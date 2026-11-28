@@ -361,6 +361,9 @@
   .bq-full th,.bq-full td{border-right:1px solid var(--line)}.bq-full th:last-child,.bq-full td:last-child{border-right:none}
   .bq-full th:not(:first-child),.bq-full td:not(:first-child){text-align:right;white-space:nowrap}
   .bq-full tr.clk{cursor:pointer}.bq-full tr.clk:hover td{background:var(--panel2)}
+  .verbox{margin:0 0 12px}.verpk{display:inline-flex;align-items:center;gap:8px;flex-wrap:wrap;max-width:100%;font-size:12.5px;color:var(--ink2)}
+  .verpk select{background:var(--panel);border:1px solid var(--line2);color:var(--ink);font:inherit;font-size:12.5px;font-weight:650;border-radius:8px;padding:6px 8px;min-height:34px;cursor:pointer;max-width:100%}
+  .verpk select:disabled{opacity:.6;cursor:default}.verln{font-size:11.5px;color:var(--muted);margin-top:4px}.bqu .verbox{padding:10px 12px 0;margin:0}
   .bqu{margin-top:14px}.bqu-h{display:flex;flex-wrap:wrap;gap:4px 10px;align-items:baseline;padding:12px 12px 0}
   .bqu-sum{font-size:12.5px;padding:6px 12px 10px;display:flex;flex-wrap:wrap;gap:4px 14px}
   .bq-full td small{color:var(--faint);font-size:10.5px}
@@ -5351,7 +5354,7 @@ function show(id){
   if(HUB.on&&!HUB.hold){ id=hubPre(id); if(id==null) return; }   // ✨ hub: which tab / page this is (an app's App Report: drawn there)
   if(!REFRESH_SILENT) closeNav();          // mobile: selecting a screen closes the drawer (not a silent background refresh — don't shut a menu the reader has open)
   if(id==='baseline') loadBaseline();     // lazy-fetch the baseline payload on first open
-  if(id==='mediation') loadMED(()=>medRerender());   // lazy-fetch daily-by-source → window to period
+  if(id==='mediation'){ loadMED(()=>medRerender()); if(APP) verEnsure(APP,()=>verRepaint(APP)); }   // lazy-fetch daily-by-source → window to period
   if(id==='overview') Promise.resolve().then(()=>{ if(bqScr()==='overview') loadMED(bqOvPaint); });   // 📡 its two revenue tiles (Meta · AdMob): the same file, once the Overview really is on screen (render() passes through it)
   if(id==='deductions') loadDED(()=>dedRerender());  // lazy-fetch per-unit decay → window to period
   if(id==='uninstall'){ loadUNI(()=>uniRerender()); US.ensure(()=>uniRerender()); }   // lazy-fetch the GA4 uninstall detail (uninstall.json.gz) + the 🧭 Studio's file
@@ -13179,17 +13182,20 @@ function openAppDetail(name){
   const winSet=curWin(), winLbl=curWinLabel(), winArr=curWinArr();
   const revCell=(v)=>v>=10?money(v):cm(+v);
   const ps=(DATA.placements||[]).filter(p=>p.app===name);
+  // 🔢 an app version picked and its files in: the KPIs and the ad-units table are that version's (b rows, the days they cover); the rest stays All versions
+  const vv=verSel(name), VD=vv!==undefined&&verSt(name)==='ok', vday=VD?verUnitDaily(name,vv,verCov(name,winArr)):null;   // (only the covered days: a Period day outside has no row)
+  const dl=p=>VD?(vday[p.id]||[]):p.daily, vTag=VD?' · all versions':'';
   // date-wise report for THIS app (latest N complete days) — same table as Overview, app-scoped
   const _dwT=DATA.today_date||''; const _dwComp=_dwT?gAxis().filter(d=>d!==_dwT):gAxis().slice();
   const _dwRows=dateWiseRows(_dwComp.slice(-DATEWISE_DEFAULT_DAYS),name);
-  const dwCard=`<div class="card pad0 dw-full" style="margin-top:14px"><div class="ct" style="padding:16px 17px 0"><h3>📅 Date-wise report <span class="faint" style="font-weight:400;font-size:11px">· latest ${_dwRows.length} days · is app ka</span></h3><span class="lnk" onclick="openDateWise('${name.replace(/'/g,"\\'")}')">View more →</span></div>${dateWiseTable(_dwRows)}</div>`;
+  const dwCard=`<div class="card pad0 dw-full" style="margin-top:14px"><div class="ct" style="padding:16px 17px 0"><h3>📅 Date-wise report <span class="faint" style="font-weight:400;font-size:11px">· latest ${_dwRows.length} days · is app ka${vTag}</span></h3><span class="lnk" onclick="openDateWise('${name.replace(/'/g,"\\'")}')">View more →</span></div>${dateWiseTable(_dwRows)}</div>`;
 
   // ----- app-level totals over the selected window (summed from each placement's per-day counts) -----
   let E=0,I=0,Q=0,M=0,C=0;
-  ps.forEach(p=>{const m=sumDaily(p.daily,winSet);E+=m.earn;I+=m.impr;Q+=m.req;M+=m.matched;C+=m.clicks;});
+  ps.forEach(p=>{const m=sumDaily(dl(p),winSet);E+=m.earn;I+=m.impr;Q+=m.req;M+=m.matched;C+=m.clicks;});
   const K={rev:E/1e6, ecpm:I?E/(I*1000):0, match:Q?Math.min(1,M/Q):0, impr:I, req:Q};
   // Google Ads marketing spend for THIS app over the SAME window (same source as Overview's table)
-  const ADSP=roasOn(), adSpend=ADSP?(spendByApp(winSet)[name]||0):0, adRoas=adSpend>0?K.rev/adSpend:null;
+  const ADSP=roasOn()&&!VD, adSpend=ADSP?(spendByApp(winSet)[name]||0):0, adRoas=adSpend>0?K.rev/adSpend:null;
 
 
   // ----- period chip bar (drives the GLOBAL range) -----
@@ -13207,22 +13213,23 @@ function openAppDetail(name){
   if(!ps.length){
     body=`<div class="card" style="padding:18px"><div class="muted">Is app ka koi placement/data nahi mila.</div></div>`;
   } else if(ADVIEW==='units'){
-    const MM=new Map(); ps.forEach(p=>MM.set(p.id,sumDaily(p.daily,winSet)));
-    const sorted=ps.slice().sort((a,b)=>MM.get(b.id).revenue-MM.get(a.id).revenue);
-    const rows=sorted.map(p=>{const m=MM.get(p.id);const cls=p.change_pct>0.02?'up':p.change_pct<-0.02?'down':'flat';
+    const MM=new Map(); ps.forEach(p=>MM.set(p.id,sumDaily(dl(p),winSet)));
+    const none=p=>{ const m=MM.get(p.id); return VD&&!(m.req||m.impr||m.earn)?1:0; };   // a version without a row of this unit: listed last, "—"
+    const sorted=ps.slice().sort((a,b)=>(none(a)-none(b))||MM.get(b.id).revenue-MM.get(a.id).revenue);
+    const rows=sorted.map(p=>{const m=MM.get(p.id);const z=none(p);const cls=p.change_pct>0.02?'up':p.change_pct<-0.02?'down':'flat';
       return `<tr class="clk" onclick="goPlacement('${p.id}')">`+
-        `<td><span class="hs ${p.band}">${p.health}</span></td>`+
+        `<td>${VD?'—':`<span class="hs ${p.band}">${p.health}</span>`}</td>`+
         `<td class="nm">${p.name}</td>`+
-        `<td style="font-weight:700;color:#fff">${revCell(m.revenue)}</td>`+
+        `<td style="font-weight:700;color:#fff">${z?'—':revCell(m.revenue)}</td>`+
         `<td>${m.impr?fmtN(m.impr):'—'}</td>`+
         `<td>${m.req?fmtN(m.req):'—'}</td>`+
         `<td class="${m.req&&m.match<0.7?'down':''}">${m.req?pct(m.match):'—'}</td>`+
         `<td>${m.matched?pct(m.show):'—'}</td>`+
         `<td>${m.impr?(m.ctr*100).toFixed(2)+'%':'—'}</td>`+
         `<td>${m.impr?cm(m.ecpm):'—'}</td>`+
-        `<td>${microbar(p.trend)} <span class="${cls}">${signed(p.change_pct)}</span></td>`+
+        `<td>${VD?'—':`${microbar(p.trend)} <span class="${cls}">${signed(p.change_pct)}</span>`}</td>`+
         `<td>${p.format||''}</td></tr>`;}).join('');
-    body=`<div class="faint" style="font-size:11.5px;padding:6px 4px 9px">🎯 Har <b style="color:var(--ink2)">ad-unit</b> ka is window ka data · revenue ke hisaab se sorted · row → poora Report Card.</div>
+    body=`<div class="faint" style="font-size:11.5px;padding:6px 4px 9px">🎯 Har <b style="color:var(--ink2)">ad-unit</b> ka is window ka data${VD?` · <b style="color:var(--ink2)">App version ${hAttr(verNm(vv))}</b> (Health aur Trend all versions ke hote hain: yahan “—”; jis ad-unit ki is version me request nahi wo neeche “—” ke saath)`:''} · revenue ke hisaab se sorted · row → poora Report Card${VD?' (all versions)':''}.</div>
       <div class="card pad0"><table style="margin:0"><thead><tr><th>Health</th><th>Ad unit</th><th>Revenue</th><th>Impr</th><th>Req</th><th>Match</th><th>Show</th><th>CTR</th><th>eCPM</th><th>Trend</th><th>Format</th></tr></thead><tbody>${rows}</tbody></table></div>`;
   } else {
     const cd=(DATA.countries_daily||{})[name]||{};
@@ -13243,7 +13250,7 @@ function openAppDetail(name){
           `<td>${m.impr?(m.ctr*100).toFixed(2)+'%':'—'}</td>`+
           `<td>${m.impr?cm(m.ecpm):'—'}</td>`+
           `<td><span class="faint">${sh.toFixed(1)}%</span></td></tr>`;}).join('');
-      body=`<div class="faint" style="font-size:11.5px;padding:6px 4px 9px">🌍 Is app ka <b style="color:var(--ink2)">country-wise</b> data (saari ad-units mila ke) · is window ka · revenue ke hisaab se sorted · <b style="color:var(--ink2)">${cr.length} countries</b>.</div>
+      body=`<div class="faint" style="font-size:11.5px;padding:6px 4px 9px">🌍 Is app ka <b style="color:var(--ink2)">country-wise</b> data (saari ad-units mila ke) · is window ka · revenue ke hisaab se sorted · <b style="color:var(--ink2)">${cr.length} countries</b>${vTag}.</div>
         <div class="card pad0"><input placeholder="🔍 Country (US, IN…)" oninput="const q=this.value.toLowerCase();this.parentElement.querySelectorAll('.cgrow').forEach(r=>{r.style.display=r.querySelector('.nm').textContent.toLowerCase().includes(q)?'':'none'})" style="margin:10px 10px 6px;background:var(--panel);border:1px solid var(--line2);color:var(--ink);border-radius:8px;padding:6px 10px;font:inherit;outline:none;max-width:240px">
         <table style="margin:0"><thead><tr><th>Country</th><th>Revenue</th><th>Impr</th><th>Req</th><th>Match</th><th>Show</th><th>CTR</th><th>eCPM</th><th>Share</th></tr></thead><tbody>${rows}</tbody></table></div>`;
     }
@@ -13271,7 +13278,7 @@ function openAppDetail(name){
   s.innerHTML=`<div class="backlnk" onclick="adBack()">← Back</div>
     <div class="verdict" style="background:linear-gradient(90deg,#12213a,transparent);border:1px solid var(--line2)"><div>${appIcon(name,38)}</div>${nameBlock}<div class="spacer"></div><div class="appstat"><div><div class="n" style="color:${app.avg_health>=75?'var(--good)':app.avg_health>=50?'var(--watch)':'var(--bad)'}">${app.avg_health}</div><div class="t">Avg health</div></div><div><div class="n" style="color:var(--bad)">${app.at_risk||0}</div><div class="t">At-risk</div></div></div></div>
     <div class="note" style="margin:2px 0 10px">⏱ <b>${pRangeLabel(RANGE)}</b> <span class="faint">(${winLbl})</span> — ye Overview wala hi period hai; yahan se ya upar "Period" se badlo.</div>
-    <div style="display:flex;gap:7px;flex-wrap:wrap;margin-bottom:12px">${perBar}</div>
+    <div style="display:flex;gap:7px;flex-wrap:wrap;margin-bottom:12px">${perBar}</div>${verPick(name)}
     <div class="row ${ADSP?'c6':'c5'}" style="margin-bottom:14px">
       ${kpi('Revenue',revCell(K.rev),winLbl,'muted')}
       ${ADSP?kpi('Ad spend',adSpend>0?money(adSpend):'—',
@@ -13282,7 +13289,7 @@ function openAppDetail(name){
       ${kpi('Requests',K.req?fmtN(K.req):'—',winLbl,'muted')}
       ${kpi('Match rate',K.req?pct(K.match):'—',winLbl,'muted')}
     </div>
-    ${adDailyPanel(name)}
+    ${adDailyPanel(name,vTag)}
     ${dwCard}
     ${switchBar}
     ${body}`;
@@ -13294,6 +13301,7 @@ function openAppDetail(name){
   if(tt)tt.innerHTML=`<span class="ain">${appIcon(name,22)}<span class="ain-t">${hAttr(name)}</span></span>`; if(ts)ts.textContent='Ad-unit & country wise · '+pRangeLabel(RANGE);
   if(!REFRESH_SILENT&&!SP.keep) window.scrollTo({top:0});   // not inside a same-view rebuild (rerender keeps the reader's place)
   if(HUB.on) hubPost('appdetail');
+  verEnsure(name,()=>verRepaint(name));   // 🔢 the app's version files (nothing to load: no call back)
 }
 // ===== App-report DAILY metric panel (metric chips + low/high/avg + hover) — app-level, from
 // each placement's per-day raw counts (no extra AdMob call; rates recomputed from summed counts). =====
@@ -13316,7 +13324,7 @@ function adDailyWin(dates){ const sp=stdSpan(dates,ADRANGE,ADCUSTOM.from,ADCUSTO
 function adDMetric(k){ const i=ADMETS.indexOf(k); if(i>=0)ADMETS.splice(i,1); else ADMETS.push(k); adRedraw(); }
 function adDWin(w){ ADRANGE=w; adRedraw(); }
 function adDCustomApply(){ const f=document.getElementById('adcf'),t=document.getElementById('adct'); ADCUSTOM={from:f?f.value:'',to:t?t.value:''}; ADRANGE='custom'; adRedraw(); }
-function adDailyPanel(appName){
+function adDailyPanel(appName,vTag){
   const S=adDailySeries(appName);
   if(!S.d.length) return `<div class="card span2" style="margin-bottom:14px"><div class="ct"><h3>📅 Daily graph</h3></div><div class="faint" style="font-size:12.5px;padding:14px 4px">Is app ka daily data nahi.</div></div>`;
   const idx=adDailyWin(S.d); const days=idx.map(i=>S.d[i]);
@@ -13345,7 +13353,7 @@ function adDailyPanel(appName){
     }).join(''); }
   const winLbl=ADRANGE==='all'?`full ${S.d.length}-day history`:!days.length?'is period me data nahi':(ADRANGE==='custom'||stdWord(ADRANGE))?`${stdWord(ADRANGE)?stdWord(ADRANGE)+' · ':''}${bDay(days[0],spanYr)}${days.length>1?' – '+bDay(days[days.length-1],spanYr):''} · ${days.length} days`:`last ${STD_N[ADRANGE]||30} days`;
   return `<div class="card span2" style="margin-bottom:14px;border-color:#2b3f5e">
-    <div class="ct"><h3>📅 ${appIcon(appName,18,'ail')}${appName} · daily graph</h3><span class="faint" style="font-size:11.5px">${winLbl} · pick a metric to see it daily · hover for value</span></div>
+    <div class="ct"><h3>📅 ${appIcon(appName,18,'ail')}${appName} · daily graph${vTag||''}</h3><span class="faint" style="font-size:11.5px">${winLbl} · pick a metric to see it daily · hover for value</span></div>
     <div style="display:flex;gap:7px;flex-wrap:wrap;margin:2px 0 2px">${rgChips}</div>${customBox}
     <div style="display:flex;gap:7px;flex-wrap:wrap;margin:11px 0 4px">${metChips}</div>
     <div style="border-top:1px solid var(--line);margin-top:10px;padding-top:6px">${charts}</div>
@@ -13962,6 +13970,86 @@ function loadMED(cb){ const b=medBuild(); if(MED&&MEDB===b){cb&&cb();return;} if
   fetch('mediation_daily.json?t='+Date.now()).then(r=>r.ok?r.json():null).then(j=>{MED=j||{dates:[],names:{},by_app:{}};MEDB=b;MEDERR=false;MEDLOADING=false;
     if(medBuild()!==b){ MEDCB.splice(0).forEach(f=>loadMED(f)); return; } fire();}).catch(()=>{MEDLOADING=false;MEDERR=true;fire();}); }
 function medRerender(){ const old=document.querySelector('.screen[data-screen=mediation]'); if(old){const f=renderMediation(); if(old.classList.contains('on'))f.classList.add('on'); old.replaceWith(f);} }
+// ---------- 🔢 APP VERSION filter (owner, 28 Nov 2026: "app version ka uppar filter ho, drop down me list aaye") ----------
+// One dropdown (verPick) on the three app views that take it — 📡 Ad units · mediation (bquCard), 💵 Revenue & Ad units
+// (openAppDetail), 🔗 Mediation (renderMediation, an app picked) — and only when DATA.ver names the app (else nothing changes).
+// Files: ver_<key>.json.gz (index: versions newest first + the days it covers) and one ver_<key>_<YYYY-MM>.json.gz per month
+// (admob_iq/version_build.py): "a" rows = ad unit × ad source × version × day, "b" rows = ad unit × version × day (the unit's
+// own totals, what the App Report sums). A version picked → the view is built from those rows over the days they cover
+// (complete_from … to; a Period day outside has no version data and is never counted as 0) and fed to the code the view
+// already has (bquWin / sumDaily / medWindow) in the shape each takes; everything else stays All versions.
+const VERSEL={};                       // app name → the picked version ('' = AdMob named none); missing = All versions
+let VERX={};                           // app name → {b: build, st:'load'|'ok'|'err', d: index, p, mo:{YYYY-MM: {st, d, p}}}
+function verOn(app){ return !!(app&&typeof DATA!=='undefined'&&DATA&&DATA.ver&&DATA.ver.apps&&DATA.ver.apps[app]); }
+function verNm(v){ return v===''?'Version not set':v; }
+function verIx(app){ const x=VERX[app]; return x&&x.b===medBuild()&&x.st==='ok'?x.d:null; }
+// the picked version (undefined = All versions); one the index no longer lists is dropped
+function verSel(app){ const v=VERSEL[app]; if(v===undefined||!verOn(app)) return undefined;
+  const I=verIx(app); if(I&&!(I.versions||[]).some(r=>r[0]===v)){ delete VERSEL[app]; return undefined; } return v; }
+// the Period's days the version data covers
+function verCov(app,win){ const I=verIx(app); if(!I) return []; const f=I.complete_from||I.from||'', t=I.to||''; return win.filter(d=>d>=f&&d<=t); }
+// the months to hold: the Period's covered ones — a Period of over 93 days only once a version is picked
+function verWant(app){ const I=verIx(app); if(!I) return []; const win=curWinArr(), cov=verCov(app,win);
+  if(win.length>93&&VERSEL[app]===undefined) return []; const ms=new Set(cov.map(d=>d.slice(0,7))); return (I.months||[]).filter(m=>ms.has(m)); }
+function verSt(app){ const x=VERX[app]; if(!x||x.b!==medBuild()) return 'load'; if(x.st!=='ok') return x.st;
+  for(const m of verWant(app)){ const e=x.mo[m]; if(!e||e.st==='load') return 'load'; if(e.st==='err') return 'err'; } return 'ok'; }
+function verMonth(app,x,e,m){ if(x.mo[m]) return x.mo[m].p;
+  const o=x.mo[m]={st:'load'}; o.p=fetchGzJson(e.idx.replace(/\.json\.gz$/,'_'+m+'.json.gz')+'?b='+encodeURIComponent(x.b))
+    .then(d=>{ if(VERX[app]===x){ o.st='ok'; o.d=d; } },()=>{ if(VERX[app]===x) o.st='err'; }); return o.p; }
+// load the index and the wanted months of an app, then cb (a failure sticks for the build: no retry loop; nothing to load: no cb)
+function verEnsure(app,cb){ const e=verOn(app)&&DATA.ver.apps[app]; if(!e) return; const b=medBuild();
+  let x=VERX[app]; if(!x||x.b!==b){ x=VERX[app]={b,st:'load',mo:{}}; x.p=fetchGzJson(e.idx+'?b='+encodeURIComponent(b)).then(d=>{ x.st='ok'; x.d=d; },()=>{ x.st='err'; }); }
+  if(x.st==='ok'&&!verWant(app).some(m=>!x.mo[m]||x.mo[m].st==='load')) return;
+  if(x.st==='err') return;
+  x.p.then(()=>{ if(VERX[app]===x&&x.st==='ok') return Promise.all(verWant(app).map(m=>verMonth(app,x,e,m))); })
+    .then(()=>{ if(VERX[app]===x){ try{ cb&&cb(); }catch(_){} } }); }
+// the loaded month files
+function verMo(app){ const x=VERX[app]; return x?Object.keys(x.mo).sort().map(m=>x.mo[m]).filter(o=>o.st==='ok').map(o=>o.d):[]; }
+// every "a" / "b" row of the days (ISO list) of a version (undefined: any) → f(month file, row, ISO day)
+function verEach(app,cov,k,ver,f){ const set=new Set(cov), vi=k==='a'?3:2;
+  verMo(app).forEach(mf=>{ const pre=mf.month+'-'; (mf[k]||[]).forEach(r=>{ const d=pre+(r[0]<10?'0':'')+r[0];
+    if(set.has(d)&&(ver===undefined||(mf.versions||[])[r[vi]]===ver)) f(mf,r,d); }); }); }
+// requests (b rows) per version over the Period's covered days → Map; null while a long Period has no months held yet
+function verReq(app){ const cov=verCov(app,curWinArr()); if(cov.length&&!verWant(app).length) return null; const m=new Map();
+  verEach(app,cov,'b',undefined,(mf,r)=>{ const v=mf.versions[r[2]]; m.set(v,(m.get(v)||0)+(+r[3]||0)); }); return m; }
+// b rows of a version → {ad unit id: [[date, earnings micros, impr, req, matched, clicks] …]} (the shape placements[*].daily has: sumDaily takes it)
+function verUnitDaily(app,ver,cov){ const o={}; verEach(app,cov,'b',ver,(mf,r,d)=>{ const u=mf.units[r[1]][0]; (o[u]||(o[u]=[])).push([d,r[7],r[5],r[3],r[4],r[6]]); }); return o; }
+// a rows of a version → the ad units file's shape (bqu_<key>: dates, names, units {n, f, s:{source: [[dayidx, req, impr, micros]]}})
+function verBqu(app,ver,cov){ const ix={}, names={}, units={}; cov.forEach((d,i)=>{ ix[d]=i; });
+  verEach(app,cov,'a',ver,(mf,r,d)=>{ const u=mf.units[r[1]], s=mf.sources[r[2]]; names[s[0]]=s[1];
+    const t=((units[u[0]]||(units[u[0]]={n:u[1],f:u[2],s:{}})).s[s[0]]||(units[u[0]].s[s[0]]={})), c=t[ix[d]]||(t[ix[d]]=[ix[d],0,0,0]);
+    c[1]+=r[4]; c[2]+=r[6]; c[3]+=r[8]; });
+  Object.values(units).forEach(e=>Object.keys(e.s).forEach(k=>{ e.s[k]=Object.values(e.s[k]); }));
+  return {v:2, dates:cov, names, units}; }
+// a rows of a version summed over the ad units → mediation_daily.json's shape (by_app: {app: {source: [[dayidx, micros, impr, matched, req]]}})
+function verMed(app,ver,cov){ const ix={}, names={}, by={}; cov.forEach((d,i)=>{ ix[d]=i; });
+  verEach(app,cov,'a',ver,(mf,r,d)=>{ const s=mf.sources[r[2]]; names[s[0]]=s[1];
+    const t=by[s[0]]||(by[s[0]]={}), c=t[ix[d]]||(t[ix[d]]=[ix[d],0,0,0,0]); c[1]+=r[8]; c[2]+=r[6]; c[3]+=r[5]; c[4]+=r[4]; });
+  Object.keys(by).forEach(k=>{ by[k]=Object.values(by[k]); });
+  return {dates:cov, names, by_app:{[app]:by}}; }
+// the Mediation tab's windowed view of the picked version (null: All versions)
+function verMedWin(){ if(!APP) return null; const v=verSel(APP); if(v===undefined||verSt(APP)!=='ok') return null;
+  const cov=verCov(APP,curWinArr()); return (cov.length&&medWindow(verMed(APP,v,cov),cov))||{port:{},byApp:{}}; }
+// the dropdown + its coverage line (the three views); '' for an app without version files
+function verPick(app){ if(!verOn(app)) return '';
+  const st=verSt(app), I=verIx(app), cur=verSel(app), win=curWinArr(), v0=win[0]||'', v1=win[win.length-1]||'';
+  let sel, note='';
+  if(st==='ok'&&I){ const R=verReq(app), f=I.complete_from||I.from||'';
+    const L=(I.versions||[]).filter(r=>R?((R.get(r[0])||0)>0||r[0]===cur):((r[1]<=v1&&r[2]>=v0)||r[0]===cur));
+    sel=`<select id="ver-sel" aria-label="App version" onchange="verSet(${hAttr(JSON.stringify(app))},this.value)"><option value=""${cur===undefined?' selected':''}>All versions</option>`
+      +L.map(r=>{ const q=R?(R.get(r[0])||0):null;
+        return `<option value="${hAttr('v:'+r[0])}"${r[0]===cur?' selected':''}>${hAttr(verNm(r[0])+(q==null?'':q>0?' · '+fmtN(q)+(q===1?' request':' requests'):' · 0 in this period'))}</option>`; }).join('')+'</select>';
+    note=`App version data: ${fmtRange(f,I.to,' – ')}`+(v0&&f&&v0<f?' · is period ke pehle ke din version data me nahi':''); }
+  else { sel=`<select id="ver-sel" aria-label="App version" disabled><option>${st==='err'?'All versions':'Loading versions…'}</option></select>`; if(st==='err') note='App version data load nahi hua'; }
+  return `<div class="verbox"><label class="verpk"><span>App version</span>${sel}</label>${note?`<div class="verln">${note}</div>`:''}</div>`; }
+// the words a view that stays All versions carries while a version is picked
+function verAll(app){ const v=verSel(app); return v!==undefined&&verSt(app)==='ok'?' · all versions':''; }
+function verSet(app,val){ if(val==='') delete VERSEL[app]; else VERSEL[app]=String(val).slice(2);
+  verEnsure(app,()=>verRepaint(app)); verRepaint(app); }
+// the view in front drawn again (nothing else on the page moves)
+function verRepaint(app){ const s=bqScr(), y=window.scrollY||0;
+  if(s==='appdetail'){ if(ADAPP===app) adRedraw(); return; }
+  if(APP!==app) return; SP.keep++; try{ if(s==='bidreq') bqListPaint(); else if(s==='mediation') medRerender(); }finally{ SP.keep--; } SP.keepY(y); }
 // ---------- 📡 META REVENUE + ADMOB REVENUE — two Overview tiles and the ad units · mediation page behind them ----------
 // Owner, 28 Nov 2026 (agreed on a mock: "haan aise hi bana do"): the two revenue tiles open the page again — All apps: one
 // row per app (App · AdMob revenue · Meta revenue · Mediation "N/M units"); an app: its ad units (Mediation ✅ / ⏳ ·
@@ -14074,7 +14162,7 @@ function bquName(n){ n=String(n==null?'':n).trim(); const bid=/\(bidding\)\s*$/i
   return bid||/^admob network$/i.test(n)?b:b+' (waterfall)'; }
 // the Period's ad units → [{n, f, o: the networks other than AdMob's own lines with requests on it (short names, its most
 // requests first), usd: [AdMob, Meta] (null: no row of it on the unit — or a v 1 file)}] — or null without the app's file
-function bquWin(app,win){ const st=BQU[app]; if(!st||st.st!=='ok') return null;
+function bquWin(app,win,st0){ const st=st0||BQU[app]; if(!st||st.st!=='ok') return null;   // (st0: a version's own state — verBqu)
   const d=st.d||{}, want=new Set(win), keep=new Set(), nm=d.names||{}, v2=+d.v>=2, rows=[];
   (d.dates||[]).forEach((x,i)=>{ if(want.has(x)) keep.add(i); });
   const kind=k=>{ const n=String(nm[k]==null?'':nm[k]).trim(); return BQ_ADM.test(n)||BQ_ADMWF.test(n)?0:BQ_META.test(n)?1:2; };   // AdMob's own · Meta bidding · another
@@ -14083,27 +14171,32 @@ function bquWin(app,win){ const st=BQU[app]; if(!st||st.st!=='ok') return null;
       (cs||[]).forEach(c=>{ if(!keep.has(c[0])) return; const r=+c[1]||0;
         if(r){ any=true; if(t>0) q[k]=(q[k]||0)+r; }
         if(v2&&t<2) mic[t]=(mic[t]||0)+(+c[3]||0)*kR((d.dates||[])[c[0]]); }); });   // 💱 each day at its month's rate (₹ view)
-    if(any) rows.push({n:String(x.n||u), f:x.f||'', usd:mic.map(v=>v==null?null:v/1e6),
+    if(any) rows.push({u, n:String(x.n||u), f:x.f||'', usd:mic.map(v=>v==null?null:v/1e6),
       o:[...new Set(Object.keys(q).map(k=>[bquName(nm[k]),q[k]]).sort((p,s)=>(s[1]-p[1])||(p[0]<s[0]?-1:p[0]>s[0]?1:0)).map(p=>p[0]))]}); });
   return rows; }
 // a unit's revenue to the cent (the agreed mock: $213.92 · $0.93 — whole dollars read $0 / $1 on small units)
 const bqM2=v=>csym()+Number(v*cfx()).toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2});
 function bquCard(W){ if(!W.ok||!(DATA&&DATA.bqu&&DATA.bqu[APP])) return '';
-  const st=BQU[APP], ds=curWinLabel(), dv=bqDev();
-  const head=`<div class="card pad0 bq-full bqu"><div class="bqu-h"><b>Ad units · mediation</b><span class="muted">${hAttr(ds)}</span></div>`;
+  const st=BQU[APP], ds=curWinLabel(), dv=bqDev(), vv=verSel(APP), VD=vv!==undefined&&verSt(APP)==='ok';   // VD: a version picked and its files in
+  const head=`<div class="card pad0 bq-full bqu"><div class="bqu-h"><b>Ad units · mediation</b><span class="muted">${hAttr(ds)}${VD?' · App version '+hAttr(verNm(vv)):''}</span></div>${verPick(APP)}`;
   if(!st||st.st==='load') return head+`<div class="bqu-note">⏳ Ad unit data load ho raha hai…</div></div>`;
   if(st.st==='err') return head+`<div class="bqu-note">Ad unit data load nahi hua — page refresh karo.</div></div>`;
-  const U=bquWin(APP,curWinArr());
-  if(!U||!U.length) return head+`<div class="bqu-note">Is period me kisi ad unit ki request nahi.</div></div>`;
+  const win=curWinArr(), cov=VD?verCov(APP,win):win;
+  if(VD&&!cov.length) return head+`<div class="bqu-note">Is period ke din app version data me nahi.</div></div>`;
+  const U=VD?bquWin(APP,cov,{st:'ok',d:verBqu(APP,vv,cov)}):bquWin(APP,win);
+  // a unit All versions has in these days but this version none: listed last with "—" (the version lost it / its mediation)
+  const seen=new Set((U||[]).map(r=>r.u)), M=VD?(bquWin(APP,cov)||[]).filter(r=>!seen.has(r.u)).map(r=>({u:r.u,n:r.n,f:r.f,usd:[null,null],o:[],miss:true})):[];
+  if(!U||(!U.length&&!M.length)) return head+`<div class="bqu-note">Is period me kisi ad unit ki request nahi.</div></div>`;
   U.sort((p,q)=>(dv?0:(q.usd[0]||0)-(p.usd[0]||0))||(p.n<q.n?-1:p.n>q.n?1:0));   // most AdMob revenue first (the developer copy: by name)
+  M.sort((p,q)=>p.n<q.n?-1:p.n>q.n?1:0);
   const fmtF=f=>String(f||'').replace(/_/g,' ').toLowerCase(), n=U.filter(r=>r.o.length).length;
-  const body=U.map(r=>`<tr><td class="nm">${hAttr(r.n)} <small>${hAttr(fmtF(r.f))}</small></td><td>${r.o.length?'✅ '+hAttr(r.o.join(' + ')):'⏳ Baaki'}</td>`
+  const body=U.concat(M).map(r=>`<tr><td class="nm">${hAttr(r.n)} <small>${hAttr(fmtF(r.f))}</small></td><td>${r.miss?'—':r.o.length?'✅ '+hAttr(r.o.join(' + ')):'⏳ Baaki'}</td>`
     +(dv?'':r.usd.map(v=>`<td>${v==null?'—':bqM2(v)}</td>`).join(''))+'</tr>').join('');
-  return head+`<div class="bqu-sum"><span>✅ Mediation ho gaya: <b>${n}</b> · ⏳ Baaki: <b>${U.length-n}</b></span></div>`
+  return head+`<div class="bqu-sum"><span>✅ Mediation ho gaya: <b>${n}</b> · ⏳ Baaki: <b>${U.length-n}</b></span>${M.length?`<span>— Is version me nahi: <b>${M.length}</b></span>`:''}</div>`
     +`<div style="overflow-x:auto"><table><thead><tr><th>Ad unit</th><th>Mediation</th>${dv?'':'<th>AdMob revenue</th><th>Meta revenue</th>'}</tr></thead><tbody>${body}</tbody></table></div>`
-    +`<div class="bqu-note">✅ = is ad unit pe AdMob ke alawa koi network chala · ⏳ Baaki = sirf AdMob${dv?'':' · AdMob revenue = AdMob Network + Waterfall · Meta revenue = Meta (bidding)'}</div></div>`; }
+    +`<div class="bqu-note">✅ = is ad unit pe AdMob ke alawa koi network chala · ⏳ Baaki = sirf AdMob${dv?'':' · AdMob revenue = AdMob Network + Waterfall · Meta revenue = Meta (bidding)'}${VD?' · — = is version me is ad unit ki request nahi':''}</div></div>`; }
 function bqListPaint(){ const el=document.querySelector('.screen[data-screen=bidreq]'); if(el) el.innerHTML=bqHtml(); }
-function bqPaint(){ if(!(MED&&MEDB===medBuild())) bqListPaint(); loadMED(bqListPaint); if(APP) bquLoad(APP,bqListPaint); }   // shown: now, and again once each file is in
+function bqPaint(){ if(!(MED&&MEDB===medBuild())) bqListPaint(); loadMED(bqListPaint); if(APP){ bquLoad(APP,bqListPaint); verEnsure(APP,()=>verRepaint(APP)); } }   // shown: now, and again once each file is in
 function bqOpen(){ hbOv('bidreq',true,bqUndo); show('bidreq'); }   // a tile's tap: phone Back → Overview (in the ✨ hub too)
 function bqUndo(){ if(bqScr()==='bidreq') show('overview'); }
 function bqClose(){ hbDrop('bidreq'); show('overview'); }               // "← Overview"
@@ -14111,8 +14204,8 @@ function bqLeft(){ if(!HB.st.some(x=>x.tag==='bidreq')) return;          // left
   Promise.resolve().then(()=>{ if(bqScr()!=='bidreq') hbDrop('bidreq'); }); }
 // Collapse windowed per-source sums [rev_micros,impr,matched,req] → the SAME row shape the engine
 // ships (mirrors dataservice._mediation_rows): fill, eCPM, revenue, share, status.
-function _medRowsFrom(bySrc){
-  const names=(MED&&MED.names)||{};
+function _medRowsFrom(bySrc,M){
+  const names=((M||MED)&&(M||MED).names)||{};
   const out=Object.keys(bySrc).map(k=>{ const v=bySrc[k]; const rev=v[0]/1e6;
     const fill=v[3]?Math.round(v[2]/v[3]*100)/100:0;
     return {ad_source:names[k]||k, fill:fill, ecpm:v[1]?rev/v[1]*1000:0, revenue:rev,
@@ -14126,25 +14219,25 @@ function _medSummary(rows){ if(!rows.length)return{networks:0,bidding_share:0,bl
           best_ecpm:{ad_source:best.ad_source, ecpm:best.ecpm}}; }
 // Window the daily-by-source mediation to the SELECTED period. Returns {port, byApp} when the whole
 // window sits inside mediation history, else null → caller falls back to the lifetime aggregate.
-function medWindow(){
-  if(!MED||!(MED.dates||[]).length||!MED.by_app) return null;
-  const winArr=curWinArr(); if(!winArr.length) return null;
-  const d0=MED.dates[0], dN=MED.dates[MED.dates.length-1];
+function medWindow(M,wa){   // (M, wa: a version's rows in MED's shape and its covered days — verMed; none: the file and the Period)
+  M=M||MED; if(!M||!(M.dates||[]).length||!M.by_app) return null;
+  const winArr=wa||curWinArr(); if(!winArr.length) return null;
+  const d0=M.dates[0], dN=M.dates[M.dates.length-1];
   if(!winArr.every(d=>d>=d0&&d<=dN)) return null;                 // window not fully covered → lifetime
   const winSet=new Set(winArr), keep=new Set();
-  MED.dates.forEach((d,i)=>{ if(winSet.has(d))keep.add(i); });
+  M.dates.forEach((d,i)=>{ if(winSet.has(d))keep.add(i); });
   const byApp={}, port={};
-  Object.keys(MED.by_app).forEach(app=>{ const srcs=MED.by_app[app], appSrc={};
+  Object.keys(M.by_app).forEach(app=>{ const srcs=M.by_app[app], appSrc={};
     Object.keys(srcs).forEach(k=>{ let rev=0,im=0,ma=0,rq=0;
-      srcs[k].forEach(r=>{ if(keep.has(r[0])){ rev+=r[1]*kR(MED.dates[r[0]]); im+=r[2]; ma+=r[3]; rq+=r[4]; } });
+      srcs[k].forEach(r=>{ if(keep.has(r[0])){ rev+=r[1]*kR(M.dates[r[0]]); im+=r[2]; ma+=r[3]; rq+=r[4]; } });
       if(rev||im||rq){ appSrc[k]=[rev,im,ma,rq]; const p=port[k]||(port[k]=[0,0,0,0]); p[0]+=rev;p[1]+=im;p[2]+=ma;p[3]+=rq; } });
-    if(Object.keys(appSrc).length) byApp[app]={rows:_medRowsFrom(appSrc)};
+    if(Object.keys(appSrc).length) byApp[app]={rows:_medRowsFrom(appSrc,M)};
   });
   return {port, byApp};
 }
 function renderMediation(){
   const s=screenDiv('mediation');const m0=DATA.mediation||{};const CLR=['#34d99a','#2f6bff','#a78bfa','#e6b84e','#22d3ee','#ff9a9a'];
-  const win=medWindow();                          // period-windowed view, or null → lifetime aggregate
+  const vw=verMedWin(), win=vw||medWindow();      // the picked app version's days, else the period-windowed view, or null → lifetime aggregate
   const covered=!!win;
   // main (App-filtered) network table + KPIs
   let m, byApp;
@@ -14186,12 +14279,12 @@ function renderMediation(){
     ? `<span class="pill p-g" style="font-size:11px;vertical-align:middle">⏱ ${pRangeLabel(RANGE)}</span> <span class="muted" style="font-size:12px">${curWinDates()} — jo period upar select kiya wahi</span>`
     : `<span class="pill p-y" style="font-size:11px;vertical-align:middle">all-time</span> <span class="muted" style="font-size:12px">${MEDLOADING?'⏳ period-wise data load ho raha hai…':((MED&&(MED.dates||[]).length)?'is lambe period ka granular mediation abhi utni history me nahi — poora aggregate dikha rahe hain':'daily mediation load hone par period-wise ho jayega')}</span>`;
   s.innerHTML=`<h2 class="sc">Mediation${APP?' · '+appIcon(APP,20,'ail')+APP:''} — network competition</h2><p class="scd">Har ad source ka fill, eCPM aur revenue share — sab real (AdMob + third-party).</p>
-    <div style="margin:0 0 12px">${periodPill}</div>
+    <div style="margin:0 0 12px">${periodPill}</div>${APP?verPick(APP):''}
     <div class="row c4" style="margin-bottom:14px">${kpi('Ad sources',m.summary.networks,'earning','muted')}${kpi('Blended fill',pct(m.summary.blended_fill),'','muted')}${kpi('Best eCPM',m.summary.best_ecpm?m.summary.best_ecpm.ad_source:'—',m.summary.best_ecpm?cm(m.summary.best_ecpm.ecpm):'','up')}${kpi('Other mediation',othTotal>0?money(othTotal):'—',medTotal?((othTotal/medTotal*100).toFixed(1)+'% of total'):'AdMob-only','muted')}</div>
     <div class="card pad0" style="margin-bottom:14px"><div class="ct" style="padding:16px 17px 0"><h3>Network performance</h3></div><table style="margin-top:10px"><thead><tr><th>Ad source</th><th>Fill</th><th>eCPM</th><th>Revenue</th><th>Rev share</th><th>Status</th></tr></thead><tbody>${rows}</tbody></table></div>
     ${appMedCard}
     <div class="row c2"><div class="card"><div class="ct"><h3>Revenue by ad source</h3></div><div style="display:flex;height:12px;border-radius:100px;overflow:hidden;background:var(--raise);margin:6px 0 12px">${shareBar}</div><div class="lgd" style="flex-wrap:wrap;gap:10px">${shareLgd}</div></div>
-    <div class="card" style="border-color:#2b466f"><div class="ct"><h3>💡 Suggestions</h3></div><div class="feed">${sug}</div></div></div>`;
+    <div class="card" style="border-color:#2b466f"><div class="ct"><h3>💡 Suggestions${vw?' · all versions':''}</h3></div><div class="feed">${sug}</div></div></div>`;
   return s;
 }
 

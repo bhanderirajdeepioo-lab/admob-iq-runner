@@ -11,7 +11,8 @@ dashboard's catalog lists (a hidden app never gets one; no catalog: no app does,
             (one source's requests on two ad units are two requests: they add up; only across sources they overlap)
   site/ver_<key>.json.gz   {"v": 1, "from", "to", "complete_from" (the app's account, admob_version.coverage),
         "months": [YYYY-MM, …], "h": {month: its file's hash}, "versions": [[version, first day, last day, requests], …]}
-        — newest first: the latest first day, a tie the higher version (natural order); requests = B's (ad unit totals)
+        — newest first: the higher version (natural order; a name not starting with a digit after those, "" last — an
+        old version first seen late never tops the list); requests = B's (ad unit totals)
   dashboard["ver"] = {"v": 2, "from", "to", "complete_from" (over the configured accounts of those apps),
         "apps": {app name: {"idx": its index file, "months": [YYYY-MM, …]}}} — absent when the feature is off or no app
         has a stored day yet.
@@ -49,13 +50,14 @@ def off(out_dir):
 
 
 def versions(app):
-    """An app's state entry → [[version, first day, last day, requests], …] newest first."""
+    """An app's state entry → [[version, first day, last day, requests], …] newest first (module doc)."""
     agg = {}
     for me in app["m"].values():
         for v, (f, l, req) in me["ver"].items():
             e = agg.setdefault(v, [f, l, 0])
             e[0], e[1], e[2] = min(e[0], f), max(e[1], l), e[2] + req
-    return [[v] + e for v, e in sorted(agg.items(), key=lambda kv: (kv[1][0], av.natural(kv[0])), reverse=True)]
+    return [[v] + e for v, e in sorted(agg.items(), key=lambda kv: (kv[0][:1].isdecimal(), av.natural(kv[0])),
+                                      reverse=True)]
 
 
 def _hashes(path):
