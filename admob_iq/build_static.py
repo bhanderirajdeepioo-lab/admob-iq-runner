@@ -866,6 +866,39 @@ def _source_step(dashboard, data_dir, out_dir, s):
         return []
 
 
+def _version_fetch_step(accounts, repo, today, s, data_dir, mode):
+    """🔢 App-version-wise AdMob data (fetch.admob_version): the last 4 report days + a chunk of the history, newest first,
+    into the private data/version/. OPTIONAL (VERSION_FETCH, default on) and failure-isolated: a failure keeps the last
+    good store and prints its health line; nothing in the build reads the store before _version_files_step."""
+    if not s.get("version_fetch", True):
+        return
+    try:
+        from .fetch import admob_version as av
+        from .fetch.fetcher import make_client
+        av.fetch(accounts, repo, today, s, data_dir, lambda a: make_client(
+            a, mode, s["google_client_id"], s["google_client_secret"], s["report_currency"]))
+    except Exception as e:
+        print(f"version fetch skipped: {type(e).__name__}", file=sys.stderr)
+
+
+def _version_files_step(dashboard, data_dir, out_dir, s, accounts, hidden, today):
+    """🔢 Its page files + dashboard["ver"] (version_build) from the store, hidden apps left out → its _headers path (one
+    splat rule while any of its files is on the site). Off (VERSION_FETCH=false): its files removed, no pointer.
+    Failure-isolated: the pointer removed, the error TYPE printed."""
+    try:
+        from . import version_build as vb
+        if s.get("version_fetch", True):
+            vb.run(dashboard, data_dir, out_dir, today, accounts, hidden)
+        else:
+            vb.off(out_dir)
+            dashboard.pop("ver", None)
+        return vb.paths(out_dir)
+    except Exception as e:
+        dashboard.pop("ver", None)
+        print(f"version files skipped: {type(e).__name__}", file=sys.stderr)
+        return ["/ver_*"] if os.path.isdir(out_dir) and any(n.startswith("ver_") for n in os.listdir(out_dir)) else []
+
+
 def _roi_paths(dashboard):
     """📈 ROI (admob_iq.roi_build, written inside the uninstall step): its ONE counts-only line and its _headers path
     (one splat rule) when it wrote its files."""
@@ -1856,9 +1889,13 @@ def build(out_dir="site", data_dir="data", today=None, mode=None):
         os.makedirs(data_dir, exist_ok=True)
         with open(ac_marker, "w", encoding="utf-8") as f:
             f.write(f"adunit_country backfilled {adunit_country_days} days\n")
+    if mode == "live" and has_creds:               # 🔢 by app version (its own store; the history above is not touched)
+        _sc.step("version_fetch")
+        _version_fetch_step(accounts, repo, today, s, data_dir, mode)
 
     _sc.step("dashboard_build")
     baseline_payload = None
+    hidden = set()                                         # the hidden-app filter's app ids (also the version files')
     acm_cm = None                                          # (live) the ad-unit × country history's whole months (ROI)
     daily_files = None                                     # (live) the Mediation / Deductions daily files: _daily_prep
     if repo.has_data():
@@ -2258,6 +2295,11 @@ def build(out_dir="site", data_dir="data", today=None, mode=None):
     # lazy files from the ROI files above (one app at a time) + the GA4 first-session stores, its daily fit and
     # calibration cached in data/be_tab — OPTIONAL (BE_TAB) and failure-isolated; without ROI files it leaves no file
     aud_paths = aud_paths + _be_step(dashboard, data_dir, out_dir, s)
+
+    _sc.step("version_files")
+    # 🔢 by app version: per app a month file a month + an index from the private data/version/ store (fetched above),
+    # its pointer dashboard["ver"] — OPTIONAL (VERSION_FETCH) and failure-isolated; hidden apps never get a file
+    aud_paths = aud_paths + _version_files_step(dashboard, data_dir, out_dir, s, accounts, hidden, today)
 
     _sc.step("intraday")
     # 📈 eCPM "same time yesterday": this build's point of today's totals so far (data/ecpm_intraday.json) — never for

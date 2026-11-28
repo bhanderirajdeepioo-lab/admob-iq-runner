@@ -31,6 +31,13 @@ MEDIATION_UNIT_DIMENSIONS = ["DATE", "APP", "AD_UNIT", "FORMAT", "PLATFORM"]
 MEDIATION_UNIT_METRICS = ["AD_REQUESTS", "MATCHED_REQUESTS", "IMPRESSIONS", "CLICKS",
                           "ESTIMATED_EARNINGS"]
 
+# 🔢 App-version-wise data (fetch/admob_version.py): the two mediation reports above split by APP_VERSION_NAME — A per ad
+# source, B the ad unit totals (no AD_SOURCE: the sources overlap, so an ad unit's requests never come from A summed).
+# The mediation report reference names no metric this dimension rules out.
+VERSION_DIMENSIONS = ["DATE", "APP", "AD_UNIT", "AD_SOURCE", "FORMAT", "PLATFORM", "APP_VERSION_NAME"]
+VERSION_UNIT_DIMENSIONS = ["DATE", "APP", "AD_UNIT", "FORMAT", "PLATFORM", "APP_VERSION_NAME"]
+VERSION_METRICS = ["AD_REQUESTS", "MATCHED_REQUESTS", "IMPRESSIONS", "CLICKS", "ESTIMATED_EARNINGS"]
+
 # Country view: a SEPARATE, lightweight report by (date, app, country) — small volume
 # (~countries × apps × days), fetched from the mediation report so per-country revenue is
 # complete (includes third-party sources). Kept out of the granular per-placement report so
@@ -316,6 +323,7 @@ class AdMobClient:
         # we record it here instead of silently truncating — the build surfaces it so a gap is
         # never invisible. Empty list = every report this run was pulled complete.
         self.truncations = []
+        self.calls = 0             # report calls made (a counts-only log line reads it)
 
     def _service(self):
         if self._svc is None:
@@ -393,6 +401,7 @@ class AdMobClient:
         matchingRowCount is the TRUE number of rows AdMob has for this query — if it exceeds
         the cap the streamed rows are truncated and must not be trusted as complete."""
         parent = f"accounts/{self.account_id}"
+        self.calls += 1
         stream = getattr(self._service().accounts(), method)().generate(
             parent=parent, body=spec).execute()
         rows, mrc = [], 0
@@ -580,7 +589,7 @@ class AdMobClient:
             return 0
         d = dv.get("DATE", "")
         rd = date(int(d[0:4]), int(d[4:6]), int(d[6:8])) if len(d) == 8 else None
-        return {"report_date": rd, "app_id": dv.get("APP"), "app_name": label("APP"),
+        out = {"report_date": rd, "app_id": dv.get("APP"), "app_name": label("APP"),
                 "ad_unit_id": dv.get("AD_UNIT"), "unit_name": label("AD_UNIT"),
                 "ad_source": dv.get("AD_SOURCE"), "source_name": label("AD_SOURCE"),
                 "country": dv.get("COUNTRY") or "All", "format": dv.get("FORMAT"),
@@ -590,6 +599,9 @@ class AdMobClient:
                 "estimated_earnings_micros": m("ESTIMATED_EARNINGS"),
                 "impression_rpm_micros": m("IMPRESSION_RPM"),
                 "observed_ecpm_micros": m("OBSERVED_ECPM")}
+        if "APP_VERSION_NAME" in dv:               # the version reports only: every other report's rows as before
+            out["app_version"] = dv["APP_VERSION_NAME"] or ""
+        return out
 
     def network_report(self, start: date, end: date,
                        dim_filters: List[Dict] = None) -> Iterator[Dict]:
@@ -625,6 +637,14 @@ class AdMobClient:
             r["account_id"] = self.account_id
             r["currency_code"] = self.currency
             yield r
+
+    def mediation_version_report(self, start: date, end: date) -> Iterator[Dict]:
+        """🔢 Report A: per (date, app, ad unit, ad source, format, platform, app version), safe-fetch split."""
+        return self._fetch_range("mediationReport", start, end, VERSION_DIMENSIONS, VERSION_METRICS)
+
+    def mediation_version_unit_report(self, start: date, end: date) -> Iterator[Dict]:
+        """🔢 Report B: the ad unit totals (no AD_SOURCE) per (date, app, ad unit, format, platform, app version)."""
+        return self._fetch_range("mediationReport", start, end, VERSION_UNIT_DIMENSIONS, VERSION_METRICS)
 
     def country_report(self, start: date, end: date) -> Iterator[Dict]:
         """Per (date, app, country) totals from the mediation report — complete per-country

@@ -273,6 +273,12 @@ def settings() -> dict:
         # 📈 ROI in the Install value tab (roi_<key>.json.gz + roi.json.gz): day-wise ROI, countries keep / cut,
         # lifetime P/L — off: no file, no pointer (the tab exactly as before)
         "roi_tab": _env("ROI_TAB", "true").lower() == "true",
+        # 🔢 AdMob by app version (fetch.admob_version: the mediation report by APP_VERSION_NAME, the last 4 report days
+        # every run + the history newest first; version_build: ver_<key>*.json.gz + dashboard["ver"]). VERSION_FETCH=false
+        # turns it off without a code push (no AdMob call, its site files and pointer removed; data/version/ kept);
+        # VERSION_FILL_DAYS = older report days filled per run and account (unset: 0 → the module's FILL_DAYS)
+        "version_fetch": switch_on(os.getenv("VERSION_FETCH")),
+        "version_fill_days": _int_env(("VERSION_FILL_DAYS",), 0),
     }
 
 

@@ -13,6 +13,8 @@ import sys
 os.environ.setdefault("IMPACT_ANY", "false")
 os.environ.setdefault("IMPACT_ANY_WORKERS", "0")   # its builds in the test's own process (tests patch the engine);
 #                                                    tests/test_impact_any_pool.py runs them side by side
+os.environ.setdefault("VERSION_FETCH", "false")    # 🔢 AdMob by app version (on in the build): the live builds of other
+#                                                    tests would ask the real client; tests/test_admob_version.py runs it
 GIVEN_FINAL_DAYS = os.environ.get("GA4_FINAL_DAYS")    # the caller's own (None: unset — the pin below)
 os.environ.setdefault("GA4_FINAL_DAYS", "3")       # before any admob_iq import: the knob is read once, at import
 SESSION_FINAL_DAYS = os.environ["GA4_FINAL_DAYS"]  # what the knob reads at its import: the session's F (parse of it)

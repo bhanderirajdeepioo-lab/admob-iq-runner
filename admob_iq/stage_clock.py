@@ -72,7 +72,7 @@ STAGES = (
     # FileRepo.flush: each history file's write (db.FileRepo.WRITE_STAGES), children of repo_flush
     "repo_write_network", "repo_write_mediation", "repo_write_snapshots", "repo_write_country",
     "repo_write_placement_country", "repo_write_mediation_unit", "repo_write_adunit_country_monthly",
-    "repo_write_adunit_country_daily",
+    "repo_write_adunit_country_daily", "version_fetch",
     "dashboard_build", "baseline_report", "data_quality", "apps_catalog", "app_icons",
     "google_ads", "gads_spend", "gads_campaign_accounts", "gads_geo", "gads_geo_weekly", "gads_geo_day",
     "gads_archive", "gads_inst", "gads_store_ids", "fx_series", "roas_build",
@@ -86,7 +86,7 @@ STAGES = (
     "roi_apps", "roi_cube", "roi_country", "roi_paid", "roi_device", "adcfg", "forecast", "impact_any",
     "cohort_files", "impact_any_finish", "uninstall_asset", "active_finish", "value_finish", "roi_finish",
     "tabs", "uninstall_studio", "active_studio", "value_studio", "audience_tab", "firstopen_tab", "source_tab", "nvr_tab",
-    "scr_tab", "cpi_tab", "be_tab", "be_organic",
+    "scr_tab", "cpi_tab", "be_tab", "be_organic", "version_files",
     "intraday", "dashboard_write", "baseline_write", "mediation_daily", "mediation_units", "deductions_daily",
     "static_files",
     "review", "review_studio", "headers", "alerts", "deploy_guard", "teardown",
