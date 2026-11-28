@@ -16,7 +16,7 @@ dashboard's catalog lists (a hidden app never gets one; no catalog: no app does,
         "apps": {app name: {"idx": its index file, "months": [YYYY-MM, …]}}} — absent when the feature is off or no app
         has a stored day yet.
 
-run() removes every other ver_ file (an app hidden or gone, a month emptied, a .tmp a cut-short write left); off() all
+run() removes every other ver_ file (a hidden app, a gone app, a month emptied, a .tmp a cut-short write left); off() all
 of them (VERSION_FETCH=false).
 """
 import gzip
@@ -84,12 +84,12 @@ def run(dashboard, data_dir, out_dir, today, accounts=(), hidden=()):
     state = av.load_state(data_dir)
     os.makedirs(out_dir, exist_ok=True)
     cat = {c.get("app_id"): c.get("app_name") for c in dashboard.get("apps_catalog") or () if c.get("app_id")}
-    if not cat and state["apps"]:                       # fail-closed: no app is known to be shown, hidden ones included
+    if not cat and state["apps"]:                       # fail-closed: no app is known to be shown, the hidden apps included
         off(out_dir)
         raise LookupError("no apps catalog")
     keep, apps, accts, err = set(), {}, set(), None
     for app, e in sorted(state["apps"].items()):
-        if app in hidden or app not in cat or not e.get("m"):
+        if not e.get("m") or app not in cat or app in hidden:
             continue
         fr, to, cf = av.coverage(state, [e.get("acct")], today)
         if to is None:
