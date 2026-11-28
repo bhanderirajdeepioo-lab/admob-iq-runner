@@ -8,16 +8,24 @@ Two mediation reports, each through the client's safe-fetch splitter (admob_clie
      several), so an ad unit's requests / matched come from B, never from A summed over its sources
   metrics AD_REQUESTS, MATCHED_REQUESTS, IMPRESSIONS, CLICKS, ESTIMATED_EARNINGS (micros).
 Every run, per account: the last REFRESH_DAYS report days (AdMob revises recent days), then up to VERSION_FILL_DAYS
-(unset: FILL_DAYS) older days not stored yet, NEWEST first, back to the account's first stored mediation day — recent
-months are usable first and a run gets only a little slower. The refresh is asked first: its busiest day sizes the
-fill's requests (about PIECE_ROWS rows each, under the 100k cap). A report's day counts as stored only once its whole
-request came back (no error, no truncation record) and its rows are on disk: a failed request is asked again next run,
-a stored older day never again. One account's fetched rows are held at a time (merged into its apps' months, then
-freed), and a run reads only the months its fetched days fall in.
+(unset: FILL_DAYS; at most MAX_FILL_DAYS) older days not stored yet or due again, NEWEST first, back to the account's
+first stored mediation day — recent months are usable first and a run gets only a little slower. The older days stop
+for the run once its fill requests took VERSION_FILL_BUDGET_SEC (unset: FILL_BUDGET_SEC) seconds; the refresh never
+stops. A stored day is due again once while "young": last fetched younger than SETTLED (the refresh's oldest day — a
+run gap left it partial) it is asked as soon as it is out of the refresh, and until then it is a hole for coverage();
+last fetched younger than its final age (s["rolling_days"]: the main history re-pulls that many days, so AdMob's
+deductions after a day closes reach it) it is asked once more at that age. A day first fetched at its final age or
+older is final at once. The refresh is asked first, sized by the account's busiest day of its last run; the busiest
+day so far sizes every request (about PIECE_ROWS rows each, under the 100k cap). A report's day counts as stored only
+once its whole request came back (no error; a truncation record leaves out only the day it names) and its rows are on
+disk: a failed request is asked again next run, a final day never again. One account's fetched rows are held at a time
+(merged into its apps' months, then freed), and a run reads only the months its fetched days fall in.
 
 data/version/state.json.gz   {"v": 1,
-    "accounts": {account id: {"start": its first mediation day, "a": [[first, last], …], "b": […]}}  (each report's
-                stored days, as runs of ISO days),
+    "accounts": {account id: {"start": its first mediation day, "a": [[first, last], …], "b": […]  (each report's
+                stored days, as runs of ISO days), "p": {"a": runs, "b": runs}  (the stored days last fetched younger
+                than SETTLED), "y": {"a": runs, "b": runs}  (… younger than their final age), "peak": {"a": rows,
+                "b": rows}  (the last run's busiest day)}},
     "apps": {app id: {"acct": account id, "name": AdMob's name, "m": {YYYY-MM: {"h": the month file's hash,
              "ver": {version: [first day, last day, B requests]}}}}}}   (the page index is made from these alone)
 data/version/<key>/<YYYY-MM>.json.gz   one app month (key = ga4_uninstall.file_key(app id)):
@@ -38,6 +46,7 @@ import json
 import os
 import re
 import sys
+import time
 from collections import Counter
 from datetime import date
 
@@ -48,12 +57,16 @@ DIR = "version"
 STATE = "state.json.gz"
 V = 1
 REFRESH_DAYS = 4              # the newest report days asked again on every run
-FILL_DAYS = 30                # older report days filled per run and account (VERSION_FILL_DAYS overrides)
-PIECE_ROWS = 60_000           # a fill request's size in rows (AdMob's cap is 100k: room for a busier day)
+SETTLED = REFRESH_DAYS - 1    # a day last fetched younger than this (the refresh's oldest day) may be partial
+FINAL_DAYS = 35               # a day's final age when the settings name none (s["rolling_days"])
+FILL_DAYS = 30                # older report days filled per run and account (VERSION_FILL_DAYS overrides) …
+MAX_FILL_DAYS = 90            # … up to this many
+FILL_BUDGET_SEC = 150         # the fill requests' seconds per run, all accounts (VERSION_FILL_BUDGET_SEC overrides)
+PIECE_ROWS = 60_000           # a request's size in rows (AdMob's cap is 100k: room for a busier day)
 
 
 class CapError(Exception):
-    """A request the splitter could not make complete (a truncation record): its days are not stored."""
+    """A day the splitter could not make complete (a truncation record): that day is not stored."""
 
 
 def natural(v):
@@ -127,12 +140,16 @@ def mediation_starts(repo):
 def coverage(state, accts, today):
     """(from, to, complete_from) ISO days over the accounts `accts`: to = the newest day up to `today` that every one of
     them stored (both reports) — an account whose first day is later is not asked for it —, complete_from = the oldest
-    day from which every day up to `to` is so, from = the oldest day any of them stored. (None, None, None) without one."""
+    day from which every day up to `to` is so, from = the oldest day any of them stored. A day out of the refresh that
+    was last fetched while it could be partial ("p") is not counted until it is fetched again. (None, None, None)
+    without one."""
     full, start = {}, {}
     for a in accts:
         st = state["accounts"].get(a) or {}
         if st.get("start"):
-            full[a] = _days(st.get("a")) & _days(st.get("b"))
+            p = st.get("p") or {}
+            part = {d for d in _days(p.get("a")) | _days(p.get("b")) if today.toordinal() - d >= REFRESH_DAYS}
+            full[a] = (_days(st.get("a")) & _days(st.get("b"))) - part
             start[a] = _ord(st["start"])
     if not any(full.values()):
         return None, None, None
@@ -151,8 +168,9 @@ def coverage(state, accts, today):
 
 def _ask(client, k, lo, hi, memo, meta, by, c):
     """One request of report k ("a" / "b") for the days lo … hi (ordinals) → its rows into `by` ({(app, month): {"a":
-    rows, "b": rows}}) and its busiest day's rows. Raises on an AdMob error or a truncation record — nothing of the
-    request is kept then."""
+    rows, "b": rows}}) → (its busiest day's rows, the days its truncation records name: their rows are left out, the
+    request's other days kept). Raises on an AdMob error or a record without its day — nothing of the request is kept
+    then."""
     sd = memo.setdefault
     buf, before = [], len(getattr(client, "truncations", None) or ())
     ask = client.mediation_version_report if k == "a" else client.mediation_version_unit_report
@@ -175,25 +193,32 @@ def _ask(client, k, lo, hi, memo, meta, by, c):
         else:
             row = (d.day, u, ver) + m
         key = (app, "%04d-%02d" % (d.year, d.month))
-        buf.append((sd(key, key), row))
-    if len(getattr(client, "truncations", None) or ()) > before:
-        raise CapError()
+        buf.append((d.toordinal(), sd(key, key), row))
+    cut = set()
+    for x in (getattr(client, "truncations", None) or ())[before:]:   # an over-cap app-day: its whole day goes
+        try:
+            cut.add(_ord(str(x["date"])[:10]))
+        except (KeyError, TypeError, ValueError):
+            raise CapError() from None
+    buf = [x for x in buf if x[0] not in cut]
     vi = 3 if k == "a" else 2
-    for key, row in buf:
+    for _o, key, row in buf:
         by.setdefault(key, {"a": [], "b": []})[k].append(row)
         c["apps"].add(key[0])
         c["versions"].add((key[0], row[vi]))
     c[k] += len(buf)
-    return max(Counter((key[1], row[0]) for key, row in buf).values(), default=0)
+    return max(Counter(o for o, _key, _row in buf).values(), default=0), cut
 
 
-def _pull(client, want, refresh, memo, meta, c):
+def _pull(client, want, refresh, memo, meta, c, peaks, fill_sec):
     """The account's wanted days of both reports → (by, the days each report came back for, the first error). The refresh
-    days are one request; the older days go newest first in pieces of about PIECE_ROWS rows by the busiest day so far."""
+    days first, then the older days newest first, in pieces of about PIECE_ROWS rows by the busiest day so far — at the
+    start the last run's (peaks: {report: rows}, set to this run's). An older-days request starts only while the run's
+    fill seconds last (fill_sec: [seconds left], shared by the accounts); the rest waits for the next run."""
     by, ok, err = {}, {"a": set(), "b": set()}, None
     for k in "ab":
-        peak = 0
-        for part in (sorted(want[k] & refresh), sorted(want[k] - refresh)):
+        peak, seen = peaks.get(k, 0), 0
+        for fill, part in ((False, sorted(want[k] & refresh)), (True, sorted(want[k] - refresh))):
             runs = []
             for d in reversed(part):                      # consecutive days, newest first
                 if runs and runs[-1][0] == d + 1:
@@ -201,15 +226,24 @@ def _pull(client, want, refresh, memo, meta, c):
                 else:
                     runs.append([d, d])
             for lo, hi in runs:
-                while hi >= lo:
+                while hi >= lo and not (fill and fill_sec[0] <= 0):
                     s = max(lo, hi - max(1, PIECE_ROWS // peak) + 1) if peak else lo
+                    t0 = time.monotonic()
                     try:
-                        peak = max(peak, _ask(client, k, s, hi, memo, meta, by, c))
-                        ok[k].update(range(s, hi + 1))
+                        n, cut = _ask(client, k, s, hi, memo, meta, by, c)
+                        peak, seen = max(peak, n), max(seen, n)
+                        ok[k].update(set(range(s, hi + 1)) - cut)
+                        if cut:                           # its day asked again next run, the health line said
+                            err = err or CapError()
+                            c["errors"] += 1
                     except Exception as e:
                         err = err or e
                         c["errors"] += 1
+                    if fill:
+                        fill_sec[0] -= time.monotonic() - t0
                     hi = s - 1
+        if seen:
+            peaks[k] = seen
     return by, ok, err
 
 
@@ -287,10 +321,14 @@ def _merge(data_dir, state, aid, by, ok, meta):
 
 def fetch(accounts, repo, today, s, data_dir, make_client):
     """Refresh + fill every account's version history (module doc) → the counts. make_client(account) → its client."""
+    s = s or {}
     state = load_state(data_dir)
     starts = mediation_starts(repo)
-    n_fill = int((s or {}).get("version_fill_days") or 0)
-    n_fill = n_fill if n_fill > 0 else FILL_DAYS          # (0, unset or a negative value: the module's chunk)
+    n_fill = int(s.get("version_fill_days") or 0)
+    n_fill = min(n_fill if n_fill > 0 else FILL_DAYS, MAX_FILL_DAYS)   # (0, unset or negative: the module's chunk)
+    sec = int(s.get("version_fill_budget_sec") or 0)
+    fill_sec = [sec if sec > 0 else FILL_BUDGET_SEC]
+    ages = (("p", SETTLED), ("y", int(s.get("rolling_days") or FINAL_DAYS)))   # young: last fetched below that age
     t = today.toordinal()
     c = {"accounts": 0, "refresh": 0, "fill": 0, "a": 0, "b": 0, "apps": set(), "versions": set(), "calls": 0,
          "errors": 0, "left": 0}
@@ -303,15 +341,19 @@ def fetch(accounts, repo, today, s, data_dir, make_client):
         st["start"] = starts[aid]
         s0 = _ord(st["start"])
         have = {k: _days(st.get(k)) for k in "ab"}
+        young = {(y, k): _days((st.get(y) or {}).get(k)) for y, _f in ages for k in "ab"}
+
+        def due(d, k):                                # report k's day d: not stored, or young and now at that age
+            return d not in have[k] or any(t - d >= f and d in young[y, k] for y, f in ages)
         refresh = set(range(max(s0, t - REFRESH_DAYS + 1), t + 1))
-        missing = [d for d in range(t - REFRESH_DAYS, s0 - 1, -1) if d not in have["a"] or d not in have["b"]]
-        want = {k: refresh | {d for d in missing[:n_fill] if d not in have[k]} for k in "ab"}
+        missing = [d for d in range(t - REFRESH_DAYS, s0 - 1, -1) if due(d, "a") or due(d, "b")]
+        want = {k: refresh | {d for d in missing[:n_fill] if due(d, k)} for k in "ab"}
         c["accounts"] += 1
         memo, meta = {}, {"app": {}, "unit": {}, "src": {}}
         try:
             client = make_client(acct)
             calls = getattr(client, "calls", 0)
-            by, ok, e1 = _pull(client, want, refresh, memo, meta, c)
+            by, ok, e1 = _pull(client, want, refresh, memo, meta, c, st.setdefault("peak", {}), fill_sec)
             c["calls"] += getattr(client, "calls", 0) - calls
             bad, e2 = _merge(data_dir, state, aid, by, ok, meta)
         except Exception as e:
@@ -320,9 +362,13 @@ def fetch(accounts, repo, today, s, data_dir, make_client):
             continue
         err, c["errors"] = err or e1 or e2, c["errors"] + len(bad)
         for k in "ab":
-            have[k] |= {d for d in ok[k] if date.fromordinal(d).isoformat()[:7] not in bad}
+            got = {d for d in ok[k] if _iso(d)[:7] not in bad}
+            have[k] |= got
             st[k] = _runs(have[k])
-        left = sum(1 for d in missing if d not in have["a"] or d not in have["b"])
+            for y, f in ages:                         # fetched now: young below that age, else past it for good
+                young[y, k] = (young[y, k] - got) | {d for d in got if t - d < f}
+                st.setdefault(y, {})[k] = _runs(young[y, k])
+        left = sum(1 for d in missing if due(d, "a") or due(d, "b"))
         c["refresh"] += len(refresh & have["a"] & have["b"] & ok["a"] & ok["b"])
         c["fill"] += len(missing) - left
         c["left"] += left

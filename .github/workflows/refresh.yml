@@ -395,9 +395,11 @@ jobs:
           AC_ACCOUNT_WORKERS:   ${{ vars.AC_ACCOUNT_WORKERS }}
           # 🔢 AdMob by app version (admob_iq/fetch/admob_version.py; empty: on): the last 4 report days every run + the
           # history newest first. VERSION_FETCH=false turns it off without a code push (its site files and pointer
-          # removed, the private data/version/ kept); VERSION_FILL_DAYS = older report days filled per run (empty: 30)
+          # removed, the private data/version/ kept); VERSION_FILL_DAYS = older report days filled per run (empty: 30, at
+          # most 90); VERSION_FILL_BUDGET_SEC = the fill requests' seconds per run (empty: 150; the 4 days never stop)
           VERSION_FETCH:        ${{ vars.VERSION_FETCH }}
           VERSION_FILL_DAYS:    ${{ vars.VERSION_FILL_DAYS }}
+          VERSION_FILL_BUDGET_SEC: ${{ vars.VERSION_FILL_BUDGET_SEC }}
           # 💱 One $→₹ rate per month (admob_iq/value_build.fetch_fx_finance): the finance site's month rates, read from its
           # D1 through Cloudflare's API with these secrets (never printed). Missing or failing: the last good copy
           # (data/fx_finance.json) is used and the health line "fx finance" shows it

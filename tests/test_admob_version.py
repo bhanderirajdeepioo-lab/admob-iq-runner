@@ -6,6 +6,8 @@ import json
 import os
 import re
 import socket
+import time
+import types
 from datetime import date, timedelta
 
 import pytest
@@ -58,12 +60,19 @@ class Fake:
         return self._rows("b", start, end)
 
 
-def _fetch(data, log, fail=(), today=TODAY, fill=0, world=WORLD, starts=STARTS, scale=1):
+def _fetch(data, log, fail=(), today=TODAY, fill=0, world=WORLD, starts=STARTS, scale=1, s=None, cls=Fake):
     repo = InMemoryRepo()
     repo.mediation = [{"account_id": a, "report_date": d.isoformat()} for a, d in starts.items()]
     accts = [{"account_id": a, "refresh_token": "rt-secret-%d" % i} for i, a in enumerate(sorted(starts))]
-    return av.fetch(accts, repo, today, {"version_fill_days": fill}, data,
-                    lambda a: Fake(a["account_id"], world, log, fail, scale))
+    return av.fetch(accts, repo, today, dict(s or {}, version_fill_days=fill), data,
+                    lambda a: cls(a["account_id"], world, log, fail, scale))
+
+
+ONE = {"world": {PUB1: WORLD[PUB1]}, "starts": {PUB1: STARTS[PUB1]}}      # PUB1 alone (from 1 Jan)
+
+
+def _ago(day, n):
+    return day - timedelta(days=n)
 
 
 def _state(data):
@@ -135,8 +144,11 @@ def test_every_run_refreshes_4_days_and_fills_the_history_newest_first_never_twi
     assert _reqs(log, PUB1, "a") == _reqs(log, PUB1, "b") == [(_d(3), TODAY), (_d(33), _d(4))]
     assert _reqs(log, PUB2, "a") == [(date(2026, 3, 7), TODAY), (date(2026, 3, 1), date(2026, 3, 6))]
     st = _state(data)["accounts"]
-    assert st[PUB1] == {"start": "2026-01-01", "a": [[_d(33).isoformat(), "2026-03-10"]],
-                        "b": [[_d(33).isoformat(), "2026-03-10"]]}
+    run = [_d(33).isoformat(), "2026-03-10"]
+    assert st[PUB1] == {"start": "2026-01-01", "a": [run], "b": [run],
+                        "p": {k: [[_d(2).isoformat(), "2026-03-10"]] for k in "ab"},     # fetched 0-2 days old
+                        "y": {k: [run] for k in "ab"},                                  # … and under 35 days old
+                        "peak": {"a": 2 * 2 * 2, "b": 2 * 2}}           # the busiest day: units × versions (× sources)
     assert c["fill"] == 30 + 6 and c["left"] == 35 and c["refresh"] == 8
     log.clear()
     c = _fetch(data, log, fill=30)                        # the next run: the refresh again, then the next 30 older days
@@ -161,6 +173,9 @@ def test_the_fill_chunk_is_the_module_constant_unless_overridden(tmp_path):
     log.clear()
     _fetch(str(tmp_path / "c"), log, fill=-5)            # a bad value: the module's chunk, never "all but 5"
     assert _reqs(log, PUB1, "a")[1] == (_d(3 + av.FILL_DAYS), _d(4))
+    log.clear()
+    _fetch(str(tmp_path / "d"), log, fill=500, starts={PUB1: date(2025, 1, 1)})
+    assert _reqs(log, PUB1, "a")[1] == (_d(3 + av.MAX_FILL_DAYS), _d(4)) and av.MAX_FILL_DAYS == 90   # at most 90
 
 
 def test_a_failed_request_keeps_its_days_unstored_and_they_are_asked_first_next_run(tmp_path, capsys, monkeypatch):
@@ -172,6 +187,7 @@ def test_a_failed_request_keeps_its_days_unstored_and_they_are_asked_first_next_
     err = capsys.readouterr().err
     assert "version fetch skipped: RuntimeError" in err.splitlines()
     log.clear()
+    monkeypatch.setattr(av, "PIECE_ROWS", 60_000)                  # (the refresh one request again: sized by its peak)
     _fetch(data, log, fill=1)
     assert _reqs(log, PUB1, "a") == [(_d(3), TODAY), (_d(6), _d(6))]          # the hole first (newest missing)
     st = _state(data)["accounts"][PUB1]
@@ -202,18 +218,102 @@ def test_a_row_of_a_day_not_asked_for_is_left_out(tmp_path):
     assert sorted(_state(data)["apps"][APP1]["m"]) == ["2026-03"]
 
 
-def test_a_truncation_record_means_not_stored(tmp_path, capsys):
+def test_a_truncation_record_without_its_day_keeps_the_whole_request_unstored(tmp_path, capsys):
     data, log = str(tmp_path), []
 
     class Cut(Fake):
         def _rows(self, k, start, end):
-            self.truncations.append({"rows": 1})                # what the splitter records on an over-cap app-day
+            self.truncations.append({"rows": 1})                # no day named: none of the request is trusted
             return super()._rows(k, start, end)
     repo = InMemoryRepo()
     repo.mediation = [{"account_id": PUB1, "report_date": "2026-03-01"}]
     av.fetch([{"account_id": PUB1}], repo, TODAY, {}, data, lambda a: Cut(PUB1, WORLD, log))
     assert _state(data)["accounts"][PUB1]["a"] == [] and not os.path.exists(av.month_path(data, APP1, "2026-03"))
     assert "version fetch skipped: CapError" in capsys.readouterr().err
+
+
+def test_an_over_cap_app_day_leaves_out_only_its_day(tmp_path, capsys):
+    data, log, cap_day = str(tmp_path), [], _d(10)
+
+    class Cut(Fake):
+        def _rows(self, k, start, end):
+            if start <= cap_day <= end:                         # what the splitter records on an over-cap app-day
+                self.truncations.append({"method": "mediationReport", "date": str(cap_day), "app_filter": [APP1],
+                                         "rows": 100_000, "matching_row_count": 100_000, "cap": 100_000})
+            return super()._rows(k, start, end)
+    c = _fetch(data, log, fill=30, cls=Cut, **ONE)
+    st = _state(data)["accounts"][PUB1]
+    for k in "ab":                                              # the rest of its request is stored
+        assert st[k] == [[_d(33).isoformat(), _d(11).isoformat()], [_d(9).isoformat(), "2026-03-10"]], k
+    feb = av.read_gz(av.month_path(data, APP1, "2026-02"))
+    assert {r[0] for r in feb["a"]} == {r[0] for r in feb["b"]} == set(range(5, 28))     # 5 … 27 Feb, no 28th
+    assert c["errors"] == 2 and "version fetch skipped: CapError" in capsys.readouterr().err.splitlines()
+    log.clear()
+    _fetch(data, log, fill=30, cls=Cut, **ONE)
+    assert _reqs(log, PUB1, "a") == [(_d(3), TODAY), (cap_day, cap_day), (_d(62), _d(34))]   # only its day again
+
+
+def test_a_day_a_run_gap_left_partial_is_a_hole_until_it_is_asked_again(tmp_path):
+    data, log, out = str(tmp_path / "data"), [], str(tmp_path / "site")
+    s = {"rolling_days": 400}                                   # (no day reaches its final age here)
+    _fetch(data, log, fill=90, s=s, **ONE)                      # the whole history; TODAY only partly over
+    later = TODAY + timedelta(days=4)                           # no good run for 3 days: TODAY-2 … TODAY were last
+    dash = {"apps_catalog": CAT}                                # fetched 0-2 days old, now out of the refresh
+    for fail, cf in (([_ago(TODAY, 2)], _ago(later, 3)), ([], date(2026, 1, 1))):
+        log.clear()
+        _fetch(data, log, fill=90, today=later, s=s, fail=fail, **ONE)
+        assert _reqs(log, PUB1, "a") == _reqs(log, PUB1, "b") == [(_ago(later, 3), later), (_ago(TODAY, 2), TODAY)]
+        vb.run(dash, data, out, later)                          # its request failed: a hole, never counted complete
+        assert (dash["ver"]["to"], dash["ver"]["complete_from"]) == (later.isoformat(), cf.isoformat())
+    log.clear()
+    _fetch(data, log, fill=90, today=later, s=s, **ONE)
+    assert _reqs(log, PUB1, "a") == [(_ago(later, 3), later)]  # fetched settled: not asked again
+
+
+def test_a_day_is_asked_once_more_at_its_final_age_and_one_older_on_its_first_fetch_is_final(tmp_path):
+    data, log = str(tmp_path), []
+    _fetch(data, log, fill=90, **ONE)                           # the history at TODAY: 4 Feb (34 days old) on young
+    for n, again in ((1, [(_d(34), _d(34))]), (1, []), (2, [(_d(33), _d(33))])):
+        log.clear()
+        day = TODAY + timedelta(days=n)
+        _fetch(data, log, fill=90, today=day, **ONE)            # (no setting: 35 days, the main history's re-pull)
+        assert _reqs(log, PUB1, "a") == _reqs(log, PUB1, "b") == [(_ago(day, 3), day)] + again, n
+    assert _state(data)["accounts"][PUB1]["y"]["a"] == [[_d(32).isoformat(), "2026-03-12"]]
+    log.clear()
+    _fetch(str(tmp_path / "r10"), [], fill=90, s={"rolling_days": 10}, **ONE)
+    _fetch(str(tmp_path / "r10"), log, fill=90, today=TODAY + timedelta(days=1), s={"rolling_days": 10}, **ONE)
+    assert _reqs(log, PUB1, "a")[1:] == [(_d(9), _d(9))]       # the settings' rolling_days is the final age
+
+
+def test_the_last_runs_busiest_day_sizes_the_next_runs_refresh(tmp_path, monkeypatch):
+    data, log = str(tmp_path), []
+    monkeypatch.setattr(av, "PIECE_ROWS", 2 * 8)                # A: 8 rows a day → 2 days a request; B: 4 → 4 days
+    _fetch(data, log, fill=10, **ONE)
+    assert _reqs(log, PUB1, "a")[0] == (_d(3), TODAY)           # the first run knows no peak: one request
+    assert _state(data)["accounts"][PUB1]["peak"] == {"a": 8, "b": 4}
+    log.clear()
+    _fetch(data, log, fill=10, **ONE)
+    assert _reqs(log, PUB1, "a")[:2] == [(_d(1), TODAY), (_d(3), _d(2))] and _reqs(log, PUB1, "b")[0] == (_d(3), TODAY)
+    _fetch(data, [], fill=10, world={PUB1: {APP1: ("Synth One", ["u1"], [("1.1", date(2026, 1, 1))])}},
+           starts=ONE["starts"])
+    assert _state(data)["accounts"][PUB1]["peak"] == {"a": 2, "b": 1}      # this run's busiest day, not the highest
+
+
+def test_the_fill_stops_for_the_run_once_its_seconds_are_spent(tmp_path, monkeypatch):
+    data, log, now = str(tmp_path), [], [0.0]
+
+    def clock():                                                # every reading 30 s on: a request "takes" 30 s
+        now[0] += 30
+        return now[0]
+    monkeypatch.setattr(av, "time", types.SimpleNamespace(monotonic=clock))
+    monkeypatch.setattr(av, "PIECE_ROWS", 1)                    # one older day a request
+    c = _fetch(data, log, fill=30, s={"version_fill_budget_sec": 100})
+    assert _reqs(log, PUB1, "a") == [(_d(3), TODAY)] + [(_d(i), _d(i)) for i in range(4, 8)]     # 4 × 30 s ≥ 100
+    assert _reqs(log, PUB1, "b") == [(_d(3), TODAY)]            # the refresh is always asked …
+    assert _reqs(log, PUB2, "a") == _reqs(log, PUB2, "b") == [(date(2026, 3, 7), TODAY)]   # … for every account
+    assert c["fill"] == 0 and c["left"] == 65 + 6
+    monkeypatch.setattr(av, "time", time)
+    assert _fetch(data, log, fill=30)["fill"] == 30 + 6         # the next run goes on from there
 
 
 # ── the store ───────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -401,12 +501,53 @@ def test_hidden_apps_get_no_file_and_lose_the_ones_they_had(tmp_path):
     assert not any(k2 in n for n in os.listdir(out))
 
 
+def test_without_a_catalog_no_app_gets_a_file_and_the_health_line_says_so(tmp_path, capsys):
+    data, out = _site(tmp_path)
+    vb.run({"apps_catalog": CAT}, data, out, TODAY)
+    assert os.listdir(out)
+    capsys.readouterr()
+    dash = {"ver": {"stale": True}}                     # the catalog step failed: which apps are hidden is unknown
+    assert build_static._version_files_step(dash, data, out, {"version_fetch": True}, [], set(), TODAY) == []
+    assert os.listdir(out) == [] and "ver" not in dash
+    assert capsys.readouterr().err.splitlines() == ["version files skipped: LookupError"]
+
+
+def test_a_missing_or_damaged_store_month_leaves_out_only_its_app(tmp_path, capsys):
+    data, out = _site(tmp_path)
+    capsys.readouterr()
+    k1, k2 = file_key(APP1), file_key(APP2)
+    os.remove(av.month_path(data, APP2, "2026-03"))                       # gone from the store
+    dash = {"apps_catalog": CAT}
+    vb.run(dash, data, out, TODAY)
+    assert list(dash["ver"]["apps"]) == ["Synth One (mine)"] and not any(k2 in n for n in os.listdir(out))
+    assert capsys.readouterr().err.splitlines() == ["version files skipped: FileNotFoundError"]
+    with gzip.open(av.month_path(data, APP1, "2026-02"), "wb") as f:     # damaged: not what the state's hash names
+        f.write(b"{}")
+    os.remove(os.path.join(out, "ver_%s_2026-02.json.gz" % k1))          # (so it is copied again)
+    vb.run(dash, data, out, TODAY)
+    assert "ver" not in dash and os.listdir(out) == []
+    assert capsys.readouterr().err.splitlines() == ["version files skipped: ValueError"]
+
+
+def test_a_tmp_file_a_cut_short_write_left_is_removed(tmp_path):
+    data, out = _site(tmp_path)
+    vb.run({"apps_catalog": CAT}, data, out, TODAY)
+    k1 = file_key(APP1)
+    for n in ("ver_%s_2026-03.json.gz.tmp" % k1, "ver_%s.json.gz.tmp" % k1):
+        open(os.path.join(out, n), "wb").close()
+    vb.run({"apps_catalog": CAT}, data, out, TODAY)                    # nothing to write: only the clean-up removes them
+    assert os.listdir(out) and not any(n.endswith(".tmp") for n in os.listdir(out))
+    open(os.path.join(out, "ver_%s.json.gz.tmp" % k1), "wb").close()
+    vb.off(out)
+    assert os.listdir(out) == []
+
+
 def test_a_month_is_copied_only_when_it_changed_or_is_missing(tmp_path, monkeypatch):
     data, out = _site(tmp_path)
     vb.run({"apps_catalog": CAT}, data, out, TODAY)
     copied = []
-    real = vb.shutil.copyfile
-    monkeypatch.setattr(vb.shutil, "copyfile", lambda s, d: copied.append(os.path.basename(d)) or real(s, d))
+    real = vb._copy
+    monkeypatch.setattr(vb, "_copy", lambda s, d, h: copied.append(os.path.basename(d)) or real(s, d, h))
     vb.run({"apps_catalog": CAT}, data, out, TODAY)
     assert copied == []
     k1 = file_key(APP1)
@@ -414,8 +555,8 @@ def test_a_month_is_copied_only_when_it_changed_or_is_missing(tmp_path, monkeypa
     _fetch(data, [], fill=0, world={PUB1: {APP1: ("Synth One", ["u1"], [("1.2", date(2026, 3, 8))])}, PUB2: {}})
     vb.run({"apps_catalog": CAT}, data, out, TODAY)
     k2 = file_key(APP2)                                   # February: missing; the two Marches: their refreshed days moved
-    assert sorted(copied) == sorted(["ver_%s_2026-02.json.gz.tmp" % k1, "ver_%s_2026-03.json.gz.tmp" % k1,
-                                     "ver_%s_2026-03.json.gz.tmp" % k2])
+    assert sorted(copied) == sorted(["ver_%s_2026-02.json.gz" % k1, "ver_%s_2026-03.json.gz" % k1,
+                                     "ver_%s_2026-03.json.gz" % k2])
 
 
 # ── the build's steps: switch, failure, health ──────────────────────────────────────────────────────────────────────
@@ -437,11 +578,14 @@ def test_the_switch(tmp_path, monkeypatch):
     for v, want in (("", 0), ("7", 7), ("x", 0)):
         monkeypatch.setenv("VERSION_FILL_DAYS", v)
         assert build_static.settings()["version_fill_days"] == want
+        monkeypatch.setenv("VERSION_FILL_BUDGET_SEC", v)
+        assert build_static.settings()["version_fill_budget_sec"] == want
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     with open(os.path.join(root, ".github", "workflows", "refresh.yml"), encoding="utf-8") as f:
         wf = f.read()
     assert "VERSION_FETCH:        ${{ vars.VERSION_FETCH }}" in wf
     assert "VERSION_FILL_DAYS:    ${{ vars.VERSION_FILL_DAYS }}" in wf
+    assert "VERSION_FILL_BUDGET_SEC: ${{ vars.VERSION_FILL_BUDGET_SEC }}" in wf
 
 
 def test_a_page_files_failure_drops_the_pointer_and_says_so(tmp_path, monkeypatch, capsys):

@@ -276,9 +276,11 @@ def settings() -> dict:
         # 🔢 AdMob by app version (fetch.admob_version: the mediation report by APP_VERSION_NAME, the last 4 report days
         # every run + the history newest first; version_build: ver_<key>*.json.gz + dashboard["ver"]). VERSION_FETCH=false
         # turns it off without a code push (no AdMob call, its site files and pointer removed; data/version/ kept);
-        # VERSION_FILL_DAYS = older report days filled per run and account (unset: 0 → the module's FILL_DAYS)
+        # VERSION_FILL_DAYS = older report days filled per run and account (unset: 0 → the module's FILL_DAYS; at most 90),
+        # VERSION_FILL_BUDGET_SEC = the fill requests' seconds per run (unset: 0 → the module's FILL_BUDGET_SEC, 150)
         "version_fetch": switch_on(os.getenv("VERSION_FETCH")),
         "version_fill_days": _int_env(("VERSION_FILL_DAYS",), 0),
+        "version_fill_budget_sec": _int_env(("VERSION_FILL_BUDGET_SEC",), 0),
     }
 
 

@@ -1,8 +1,10 @@
 """🔢 App-version-wise AdMob data — the page files (the fetch and its private store: fetch/admob_version.py). Per app the
-dashboard lists (a hidden app never gets one):
+dashboard's catalog lists (a hidden app never gets one; no catalog: no app does, and the health line says so):
 
   site/ver_<key>_<YYYY-MM>.json.gz   the store's month file, byte for byte (its format: fetch.admob_version), copied only
-        when that month changed (its hash) or the copy is missing. What the page filters by version:
+        when that month changed (its hash) or the copy is missing, and only when its bytes match the state's hash (a
+        missing or damaged store month leaves that app out of this build, with its health line). What the page filters
+        by version:
         (a) ad units · mediation — the "a" rows: requests, impressions, earnings per ad unit × source × day
         (b) Revenue & Ad units — the "b" rows: the ad unit's own requests, matched, impressions, clicks, earnings a day
         (c) Mediation — the "a" rows summed over the ad units: requests, matched, impressions, earnings per source × day
@@ -14,18 +16,21 @@ dashboard lists (a hidden app never gets one):
         "apps": {app name: {"idx": its index file, "months": [YYYY-MM, …]}}} — absent when the feature is off or no app
         has a stored day yet.
 
-run() removes every other ver_ file (an app hidden or gone, a month emptied); off() all of them (VERSION_FETCH=false).
+run() removes every other ver_ file (an app hidden or gone, a month emptied, a .tmp a cut-short write left); off() all
+of them (VERSION_FETCH=false).
 """
+import gzip
+import hashlib
 import os
 import re
-import shutil
+import sys
 
 from .db import write_json_gz_stable
 from .fetch import admob_version as av
 from .fetch.ga4_uninstall import file_key
 
 V = 1
-FILE_RE = re.compile(r"^ver_[0-9a-f]{12}(?:_\d{4}-\d{2})?\.json\.gz$")
+FILE_RE = re.compile(r"^ver_[0-9a-f]{12}(?:_\d{4}-\d{2})?\.json\.gz(?:\.tmp)?$")
 HEADER_PATHS = ["/ver_*"]                # ONE no-store splat rule however many apps × months
 
 
@@ -60,15 +65,31 @@ def _hashes(path):
         return {}
 
 
+def _copy(src, dst, h):
+    """The store's month file → dst (via dst.tmp), its bytes checked first against the state's hash (inflated, never
+    parsed): a missing or damaged month raises."""
+    with open(src, "rb") as f:
+        raw = f.read()
+    if hashlib.sha1(gzip.decompress(raw)).hexdigest()[:12] != h:
+        raise ValueError("month file does not match its hash")
+    with open(dst + ".tmp", "wb") as f:
+        f.write(raw)
+    os.replace(dst + ".tmp", dst)
+
+
 def run(dashboard, data_dir, out_dir, today, accounts=(), hidden=()):
-    """The page files and dashboard["ver"] from the store (module doc). No month file is decoded: a changed month is
-    copied as bytes, the index is made from the state's summaries."""
+    """The page files and dashboard["ver"] from the store (module doc). No month file is parsed: a changed month is
+    copied as bytes, the index is made from the state's summaries. No catalog with apps stored: every file removed and
+    LookupError raised (the step's health line); one app's failure leaves out that app and prints the line itself."""
     state = av.load_state(data_dir)
     os.makedirs(out_dir, exist_ok=True)
     cat = {c.get("app_id"): c.get("app_name") for c in dashboard.get("apps_catalog") or () if c.get("app_id")}
-    keep, apps, accts = set(), {}, set()
+    if not cat and state["apps"]:                       # fail-closed: no app is known to be shown, hidden ones included
+        off(out_dir)
+        raise LookupError("no apps catalog")
+    keep, apps, accts, err = set(), {}, set(), None
     for app, e in sorted(state["apps"].items()):
-        if app in hidden or not e.get("m") or (cat and app not in cat):
+        if app in hidden or app not in cat or not e.get("m"):
             continue
         fr, to, cf = av.coverage(state, [e.get("acct")], today)
         if to is None:
@@ -76,22 +97,27 @@ def run(dashboard, data_dir, out_dir, today, accounts=(), hidden=()):
         key = file_key(app)
         idx = "ver_%s.json.gz" % key
         had = _hashes(os.path.join(out_dir, idx))
-        for m, me in sorted(e["m"].items()):
-            fn = "ver_%s_%s.json.gz" % (key, m)
-            dst = os.path.join(out_dir, fn)
-            if had.get(m) != me["h"] or not os.path.exists(dst):
-                shutil.copyfile(av.month_path(data_dir, app, m), dst + ".tmp")
-                os.replace(dst + ".tmp", dst)
-            keep.add(fn)
-        write_json_gz_stable(os.path.join(out_dir, idx), {
-            "v": V, "from": fr, "to": to, "complete_from": cf, "months": sorted(e["m"]),
-            "h": {m: me["h"] for m, me in e["m"].items()}, "versions": versions(e)})
-        keep.add(idx)
+        names = [idx]
+        try:
+            for m, me in sorted(e["m"].items()):
+                names.append("ver_%s_%s.json.gz" % (key, m))
+                dst = os.path.join(out_dir, names[-1])
+                if had.get(m) != me["h"] or not os.path.exists(dst):
+                    _copy(av.month_path(data_dir, app, m), dst, me["h"])
+            write_json_gz_stable(os.path.join(out_dir, idx), {
+                "v": V, "from": fr, "to": to, "complete_from": cf, "months": sorted(e["m"]),
+                "h": {m: me["h"] for m, me in e["m"].items()}, "versions": versions(e)})
+        except Exception as ex:                         # this app left out (its files go below), the others shipped
+            err = err or ex
+            continue
+        keep.update(names)
         apps[cat.get(app) or e.get("name") or app] = {"idx": idx, "months": sorted(e["m"])}
         accts.add(e.get("acct"))
     for n in _ours(out_dir):
         if n not in keep:
             os.remove(os.path.join(out_dir, n))
+    if err is not None:
+        print("version files skipped: %s" % type(err).__name__, file=sys.stderr)
     conf = {a.get("account_id") for a in accounts or ()}
     fr, to, cf = av.coverage(state, list((accts & conf) or accts), today)
     if apps and to:
