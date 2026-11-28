@@ -14035,7 +14035,7 @@ function bqHtml(){ const win=curWinArr(), W=bqWin(win), dv=bqDev();
   if(!W.ok) return head+`<div class="card"><div class="muted" style="font-size:13px">${W.why==='load'?'⏳ Mediation data load ho raha hai…':W.why==='err'?'Mediation data load nahi hua — page refresh karo.':W.why==='src'?'Mediation data me “AdMob Network” source nahi mila.':'Is period ka mediation data nahi — Period badal ke dekho.'}</div></div>`;
   const R=Object.keys(MED.by_app).filter(a=>!APP||a===APP).map(a=>({a, r:revWin(win,a), nm:bqNM(a,win)})).filter(x=>x.r.has[0]||x.r.has[1])
     .sort((p,q)=>(dv?0:(q.r.usd[0]-p.r.usd[0])||(q.r.usd[1]-p.r.usd[1]))||(p.a<q.a?-1:p.a>q.a?1:0));
-  const cells=(r,nm)=>(dv?'':[0,1].map(j=>`<td>${r.has[j]?money((r.vk||r.usd)[j]):'—'}</td>`).join(''))   // (💱 vk: each day at its month's rate)+`<td>${nm&&nm[1]?nm[0]+'/'+nm[1]+' units':'—'}</td>`;
+  const cells=(r,nm)=>(dv?'':[0,1].map(j=>`<td>${r.has[j]?money((r.vk||r.usd)[j]):'—'}</td>`).join(''))+`<td>${nm&&nm[1]?nm[0]+'/'+nm[1]+' units':'—'}</td>`;
   const rows=R.map(x=>`<tr${APP?'':` class="clk" title="Tap = is app ke ad units" onclick="setApp(${hAttr(JSON.stringify(x.a))})"`}><td class="nm"><span style="display:inline-flex;align-items:center;gap:9px">${appIcon(x.a,22)}<span>${appNm(x.a)}</span></span></td>${cells(x.r,x.nm)}</tr>`).join('')
     ||`<tr><td colspan="${dv?2:4}" class="muted" style="padding:16px">Is period me${APP?' is app ka':''} koi AdMob / Meta data nahi.</td></tr>`;
   const tot=R.reduce((t,x)=>x.nm?[t[0]+x.nm[0],t[1]+x.nm[1]]:t,[0,0]);   // (the list's own apps)
