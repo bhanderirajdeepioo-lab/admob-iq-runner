@@ -99,6 +99,12 @@ for (const k of ['table', 'none']) for (const view of ['USD', 'INR']) {
 const CO = J({ T: [0, 1, 3, 7, 14, 30, 60, 90, 180, 365], rows: [['2026-01-31', 100, 15, 900, 30], ['2026-02-01', 50, 6, 900, 12]], months: [] });
 for (const k of ['table', 'none']) for (const view of ['USD', 'INR'])
   tryRun('pl ' + k + view, set(k, view) + `ROI._.set('CCY','INR'); ROI._.cohortPL(${CO})`, out.pl, k + '|' + view);
+// an app's lifetime totals (G9: the build adds its revenue in ₹ at each day's month rate as a 4th element, with a table):
+// $30 revenue, $15 spend = ₹900 billed, ₹1,800 at the month rates — All apps' "biggest loss" card prints revenue − spend
+const ALLF = J({ v: 1, ccy: 'INR', T: [0, 1, 3, 7, 14, 30, 60, 90, 180, 365], life: [], life_till: null,
+  apps: [{ app_id: AID, app: APP, ads: true, st: 'Normal', life: [30, 15, 900, 1800], r7: null, u7: null, r30: null }] });
+for (const k of ['table', 'none']) for (const view of ['USD', 'INR'])
+  tryRun('life ' + k + view, set(k, view) + `ROI._.setAll(${ALLF}); ROI._.hero('')`, out.pl, 'life|' + k + '|' + view);
 
 // ── the eCPM table row + tiles (rule C): 27–31 Jan $10 a day, 1–2 Feb $12 a day, 10,000 impressions each; 3 Feb today ──
 ctx.__EC = (() => { const d = dash(true); const days = ['2026-01-27', '2026-01-28', '2026-01-29', '2026-01-30', '2026-01-31', '2026-02-01', '2026-02-02', '2026-02-03'];

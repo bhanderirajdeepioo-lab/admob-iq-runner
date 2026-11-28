@@ -10669,6 +10669,9 @@ const RV=v=>ok(v)?v*cfx():null;                        // revenue (USD) in the v
 const billed=()=>curView()==='INR'&&CCY==='INR';
 const SV=(usd,src,k)=>billed()&&src!=null?+src:(k&&ok(usd)?RV(usd)*k:RV(usd));  // spend: ₹ as billed, else USD at that day's rate (k: 💱 kR of its day / install day)
 const MS=(usd,src,sign)=>MV(SV(usd,src),sign);
+// an app's lifetime revenue (its "life" totals [$, spend $, spend as billed, ₹]) in the view currency: with the build's month
+// table, ₹ = its 4th element (each day at its month's rate, roi_build); else / in $ the $ at the view's rate
+const LR=l=>curView()==='INR'&&fxOn()&&ok(+(l||[])[3])?+l[3]:RV((l||[])[0]||0);
 const P=v=>ok(v)?Math.round(v*100)+'%':'—';
 const N=v=>ok(v)?Math.round(v).toLocaleString('en-US'):'—';
 const fd=s=>{ try{ return fmtD(s)+' '+String(s).slice(2,4); }catch(e){ return s; } };
@@ -10722,7 +10725,7 @@ function hero(aid){
     +bigN('D7 ROAS',P(s.r7),ok(s.u7)?`<span class="${s.r7>=s.u7?'roi-up':'roi-dn'}">${s.r7>=s.u7?'▲':'▼'} usual ${P(s.u7)}</span>`:'pichhle 7 install-din')
     +bigN('Money back in',pb,pbs)+bigN('Cost / install',MPV(cpi),'Google Ads · 7 din')+`</div>`+f4Hero(d)+`</div>`; }
 function heroAll(){ const A=ALL, apps=A.apps.filter(x=>uniVis(x.app_id)&&x.ads!==false), lt=lifeTot(A.life,A.life_till);
-  const pl=x=>RV((x.life||[])[0]||0)-SV((x.life||[])[1]||0,(x.life||[])[2]!=null?x.life[2]:null);
+  const pl=x=>LR(x.life)-SV((x.life||[])[1]||0,(x.life||[])[2]!=null?x.life[2]:null);
   const loss=apps.slice().sort((a,b)=>pl(a)-pl(b))[0], best=apps.filter(x=>ok(x.r30)).sort((a,b)=>b.r30-a.r30)[0];
   const drop=apps.filter(x=>ok(x.r7)&&ok(x.u7)&&x.u7>0).sort((a,b)=>a.r7/a.u7-b.r7/b.u7)[0];
   const gps=apps.filter(x=>!f4Off(x)).map(x=>{ const by=(x.f4&&x.f4.by)||{}, k=['30','7'].find(a=>f4Big(by[a],f4C(null))); return k?[x,by[k],k]:null; }).filter(Boolean).sort((a,b)=>b[1].gap[1]-a[1].gap[1]), gp=gps[0];   // apps buying now only (a paused app's window can be months old): D30 when flagged, else D7
@@ -11916,12 +11919,12 @@ function allView(){ const A=ALL; if(VIEW==='life') return lifeView(A.life,A.life
       +(rows.length?`<div class="roi-tw"><table class="roi-t"><thead><tr><th>App</th><th>Cut layak countries</th><th>Status</th></tr></thead><tbody>${rows.map(x=>`<tr class="clk" data-roi-app="${E(x.app_id)}"><td class="roi-nm"><span class="roi-an">${appIconId(x.app_id,x.app,22)}<span>${E(x.app)}</span></span></td><td>✂️ <b>${x.cut}</b></td><td>${chip(x.st)}</td></tr>`).join('')}</tbody></table></div>`
         :'<p class="roi-note">Kisi app me abhi koi country Cut layak nahi.</p>')+`</div>`; }
   const apps=A.apps.filter(x=>uniVis(x.app_id)), cnt=k=>apps.filter(x=>x.st===k).length;
-  const key=x=>ASORT.k==='st'?ST_RANK[x.st]*1e12-((x.life||[])[1]||0):ASORT.k==='r7'?-(x.r7??-1):ASORT.k==='r30'?-(x.r30??-1):ASORT.k==='pb'?(x.pb??1e9):ASORT.k==='lp'?(RV((x.life||[])[0]||0)-SV((x.life||[])[1]||0,(x.life||[])[2])):ASORT.k==='sp'?-((x.life||[])[1]||0):0;
+  const key=x=>ASORT.k==='st'?ST_RANK[x.st]*1e12-((x.life||[])[1]||0):ASORT.k==='r7'?-(x.r7??-1):ASORT.k==='r30'?-(x.r30??-1):ASORT.k==='pb'?(x.pb??1e9):ASORT.k==='lp'?(LR(x.life)-SV((x.life||[])[1]||0,(x.life||[])[2])):ASORT.k==='sp'?-((x.life||[])[1]||0):0;
   apps.sort((a,b)=>ASORT.dir*(key(a)-key(b))||String(a.app).localeCompare(b.app));
   const th=(k,l)=>`<th aria-sort="${ASORT.k===k?(ASORT.dir>0?'ascending':'descending'):'none'}"><button type="button" data-roi-asort="${k}">${l}</button></th>`;
   const chips=`<div class="roi-chips">${['Worse','Watch','Better','Normal','Too early','N/A'].map(k=>`<span class="roi-cc">${chip(k)} <b>${cnt(k)}</b></span>`).join('')}</div>`;
   const tb=`<div class="roi-tw"><table class="roi-t"><thead><tr><th>App</th>${th('st','Status')}${th('r7','D7 ROAS')}${th('r30','D30 ROAS')}${th('pb','Money back')}<th>CPI</th>${th('sp','Lifetime spend')}<th>Lifetime revenue</th>${th('lp','Lifetime P/L')}<th>Cut countries</th></tr></thead><tbody>`
-    +apps.map(x=>{ const l=x.life||[0,0], lr=RV(l[0]||0), ls=SV(l[1]||0,l[2]!=null?l[2]:null), p=lr-ls; return `<tr class="clk" data-roi-app="${E(x.app_id)}"><td class="roi-nm"><span class="roi-an">${appIconId(x.app_id,x.app,22)}<span>${E(x.app)}</span></span></td><td>${chip(x.st)}</td><td>${vs(x.r7,x.u7)}</td><td>${vs(x.r30,x.u30)}</td><td>${x.pb!=null?PBT(x.pb):x.nb?`<small>not by D${x.nb[0]} (${P(x.nb[1])})</small>`:(x.best?`<small>${P(x.best[1])} by D${x.best[0]}</small>`:'—')}</td><td>${MPV(SV(x.cpi,x.cpi_src))}</td><td>${MV(ls)}</td><td>${MV(lr)}</td><td class="${p>=0?'roi-up':'roi-dn'}">${MV(p,true)}</td><td>${x.cut?'✂️ '+x.cut:'—'}</td></tr>`; }).join('')+`</tbody></table></div>`;
+    +apps.map(x=>{ const l=x.life||[0,0], lr=LR(l), ls=SV(l[1]||0,l[2]!=null?l[2]:null), p=lr-ls; return `<tr class="clk" data-roi-app="${E(x.app_id)}"><td class="roi-nm"><span class="roi-an">${appIconId(x.app_id,x.app,22)}<span>${E(x.app)}</span></span></td><td>${chip(x.st)}</td><td>${vs(x.r7,x.u7)}</td><td>${vs(x.r30,x.u30)}</td><td>${x.pb!=null?PBT(x.pb):x.nb?`<small>not by D${x.nb[0]} (${P(x.nb[1])})</small>`:(x.best?`<small>${P(x.best[1])} by D${x.best[0]}</small>`:'—')}</td><td>${MPV(SV(x.cpi,x.cpi_src))}</td><td>${MV(ls)}</td><td>${MV(lr)}</td><td class="${p>=0?'roi-up':'roi-dn'}">${MV(p,true)}</td><td>${x.cut?'✂️ '+x.cut:'—'}</td></tr>`; }).join('')+`</tbody></table></div>`;
   const pm=(A.months||[]).filter(m=>m[2]>0);
   const pc=pm.length?lineChart(A.T.map(a=>'D'+a),pm.slice(-6).map((m,i,arr)=>({name:fmtMon(m[0]),cls:['c1','c2','c3','c4','c5','c6'][6-arr.length+i],pts:A.T.map((a,j)=>[j,m[3][j]!=null?m[3][j]/m[2]:null,m[3][j]!=null?`${E(M(m[3][j]*kR(m[0])))} of ${E(MS(m[2],m[6]))}`:''])})),{ref:1,refl:'Breakeven 100%',label:'Portfolio ROAS by days since install, per install month'}):'';
   return chips+`<div class="roi-card"><div class="roi-ct"><h3>Har app · ROI</h3><span class="roi-note">app pe tap = us app ka Day-wise ROI · Status = pichhle 7 install-din ka D7 ROAS vs usual</span></div>${tb}</div>`
@@ -12569,7 +12572,7 @@ function wire(){ if(WIRED||typeof document==='undefined'||!document.addEventList
     if((b=at('[data-roi-app]'))){ const id=b.dataset.roiApp, x=(ALL&&ALL.apps||[]).find(z=>z.app_id===id); const nm=x?(((DATA.apps_catalog||[]).find(c=>c.app_id===id)||{}).app_name||x.app):null; if(nm) setApp(nm); return; } }); }
 // the hub's Install value card: ROI's own numbers (the actual ones — owner: "data alag ho to vo actual number dikhao")
 function cardLine(aid){ const a=appPtr(aid); if(!a||a.r7==null&&a.pb==null&&!a.nb) return null; CCY=(ptr()||{}).ccy||'INR';
-  const l=a.life||[], lp=l.length?RV(l[0]||0)-SV(l[1]||0,l[2]!=null?l[2]:null):null;
+  const l=a.life||[], lp=l.length?LR(l)-SV(l[1]||0,l[2]!=null?l[2]:null):null;
   const parts=[]; if(a.r7!=null) parts.push(`D7 ROAS <b>${P(a.r7)}</b>${a.u7!=null?` (usual ${P(a.u7)})`:''}`);
   if(a.pb!=null) parts.push(`paisa wapas ${PBT(a.pb)}`); else if(a.nb) parts.push(`${a.nb[0]} din me sirf ${P(a.nb[1])} wapas`);
   if(ok(lp)) parts.push(`lifetime <b class="${lp>=0?'roi-up':'roi-dn'}">${MC(lp,true)}</b>`);

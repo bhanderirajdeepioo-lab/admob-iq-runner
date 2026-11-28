@@ -101,6 +101,15 @@ def test_install_months_at_their_own_rate(rep):
     assert old == ["120%", "300%", "210%"]                                   # (as before: no table)
 
 
+def test_an_apps_lifetime_totals_use_the_builds_rupees(rep):
+    """All apps' ROI (G9): an app's lifetime totals [$30 revenue, $15 spend, ₹900 billed, ₹1,800 revenue at each day's
+    month rate]: in ₹ the card prints ₹1,800 − ₹900 = +₹900 (the build's 4th element); without the table the $ at today's
+    rate (30 × 90 − 900 = +₹1,800, as before); in $ $30 − $15 = +$15."""
+    card = lambda h: TAG.sub("", re.search(r'🔥 Sabse bada loss.*?roi-hv">(.*?)</span><span class="roi-hs">', h, re.S).group(1))
+    assert card(rep["pl"]["life|table|INR"]) == "+₹900" and card(rep["pl"]["life|none|INR"]) == "+₹1,800"
+    assert card(rep["pl"]["life|table|USD"]) == card(rep["pl"]["life|none|USD"]) == "+$15"
+
+
 def test_a_comparison_stays_usd(rep):
     """eCPM yesterday (2 Feb: $1.20) vs the last 7 days (27 Jan – 2 Feb: $74 ÷ 70,000 × 1,000 = $1.0571): +13.5% in $ and
     in ₹ — both sides at ONE rate, February's ₹150 (₹180.00 vs ₹158.57); per-day rates would have read +90.9%."""
