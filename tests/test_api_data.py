@@ -140,8 +140,9 @@ def test_build_mediation_daily_is_compact_and_windowable():
 
 
 def test_build_mediation_units_is_per_app_unit_source_day():
-    """📡 Ad units × source × day per app ([dayidx, requests, impressions]), the app's own dates; a row with neither
-    requests nor impressions is left out; a unit's name / format from its rows."""
+    """📡 Ad units × source × day per app ([dayidx, requests, impressions, earnings micros], v 2), the app's own dates; a
+    row with no requests, impressions or earnings is left out (earnings alone keep it); a unit's name / format from its
+    rows."""
     from admob_iq.db import InMemoryRepo
     from admob_iq.api.dataservice import build_mediation_units
     repo = InMemoryRepo()
@@ -152,13 +153,20 @@ def test_build_mediation_units_is_per_app_unit_source_day():
     zero = _med_row("2026-07-21", "App A", "app-a", "WF", "AdMob Network Waterfall", 0)
     zero.update(ad_requests=0, impressions=0)
     repo.upsert_mediation(zero)
+    late = _med_row("2026-07-23", "App B", "app-b", "WF", "AdMob Network Waterfall", 0.5)   # earnings, no request / impr
+    late.update(ad_requests=0, impressions=0)
+    repo.upsert_mediation(late)
     mu = build_mediation_units(repo)
     assert sorted(mu) == ["App A", "App B"]
     a = mu["App A"]
-    assert a["dates"] == ["2026-07-20", "2026-07-22"] and a["names"] == {"ADMOB": "AdMob Network", "META": "Meta Audience"}
+    assert a["v"] == 2 and a["dates"] == ["2026-07-20", "2026-07-22"]
+    assert a["names"] == {"ADMOB": "AdMob Network", "META": "Meta Audience"}
     assert a["units"] == {"app-a/u1": {"n": "u1", "f": "interstitial",
-                                       "s": {"ADMOB": [[0, 1000, 1000], [1, 1000, 1000]], "META": [[0, 1000, 1000]]}}}
-    assert mu["App B"]["dates"] == ["2026-07-21"] and mu["App B"]["units"]["app-b/u1"]["s"] == {"ADMOB": [[0, 1000, 1000]]}
+                                       "s": {"ADMOB": [[0, 1000, 1000, 10_000_000], [1, 1000, 1000, 12_000_000]],
+                                             "META": [[0, 1000, 1000, 4_000_000]]}}}
+    b = mu["App B"]
+    assert b["dates"] == ["2026-07-21", "2026-07-23"]
+    assert b["units"]["app-b/u1"]["s"] == {"ADMOB": [[0, 1000, 1000, 7_000_000]], "WF": [[1, 0, 0, 500_000]]}
     assert build_mediation_units(InMemoryRepo()) == {}
     # a source / unit renamed in AdMob since: its newest name (the bidding mark on the page reads it)
     for first_old in (True, False):                     # whichever row comes first from the store
@@ -169,6 +177,31 @@ def test_build_mediation_units_is_per_app_unit_source_day():
             r2.upsert_mediation(r)
         mu = build_mediation_units(r2)
         assert mu["App A"]["names"]["META"] == "Meta Audience" and mu["App A"]["units"]["app-a/u1"]["n"] == "u1"
+
+
+def test_mediation_units_summary_runs_of_days_with_requests():
+    """📡 The list's N/M input: per app → ad unit → "a" (runs of consecutive calendar days with a request from any
+    source) and "m" (from a source other than AdMob's own lines: "AdMob Network" / "AdMob Network Waterfall", any case /
+    spacing). A day with earnings but no request is no day of either; a unit (an app) without a request day is left out;
+    a missing calendar day splits a run even when it is the file's next day."""
+    from admob_iq.api.dataservice import mediation_units_summary
+    ds = ["2026-07-01", "2026-07-02", "2026-07-03", "2026-07-05", "2026-07-06", "2026-07-31", "2026-08-01"]
+    body = {"v": 2, "dates": ds,
+            "names": {"A": "AdMob Network", "W": " ADMOB NETWORK WATERFALL ", "M": "Meta Audience Network (bidding)",
+                      "P": "Pangle (bidding)"},
+            "units": {"u1": {"n": "one", "f": "BANNER", "s": {"A": [[i, 10, 5, 1] for i in range(7)],
+                                                              "M": [[1, 3, 0, 0], [2, 4, 1, 2], [5, 1, 0, 0], [6, 1, 0, 0]]}},
+                      "u2": {"n": "two", "f": "NATIVE", "s": {"W": [[0, 2, 1, 1], [3, 2, 1, 1]], "A": [[4, 1, 0, 0]]}},
+                      "u3": {"n": "three", "f": "BANNER", "s": {"A": [[0, 0, 0, 9]], "P": [[1, 0, 3, 9]]}},   # no request
+                      "u4": {"n": "four", "f": "BANNER", "s": {"P": [[3, 5, 0, 0]], "A": [[2, 0, 0, 4]]}}}}
+    other = {"v": 2, "dates": ["2026-07-01"], "names": {"A": "AdMob Network"},
+             "units": {"x": {"n": "x", "f": "BANNER", "s": {"A": [[0, 0, 0, 5]]}}}}   # earnings only: the app goes
+    assert mediation_units_summary({"App A": body, "App B": other}) == {"App A": {
+        "u1": {"a": [["2026-07-01", "2026-07-03"], ["2026-07-05", "2026-07-06"], ["2026-07-31", "2026-08-01"]],
+               "m": [["2026-07-02", "2026-07-03"], ["2026-07-31", "2026-08-01"]]},     # the month turn: one run
+        "u2": {"a": [["2026-07-01", "2026-07-01"], ["2026-07-05", "2026-07-06"]]},     # AdMob's own lines only: no "m"
+        "u4": {"a": [["2026-07-05", "2026-07-05"]], "m": [["2026-07-05", "2026-07-05"]]}}}
+    assert mediation_units_summary({}) == {}
 
 
 def test_build_mediation_daily_empty_is_safe():

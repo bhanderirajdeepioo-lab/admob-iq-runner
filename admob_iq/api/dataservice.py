@@ -373,38 +373,82 @@ def build_mediation_daily(repo):
 
 
 def build_mediation_units(repo):
-    """📡 Bid requests by AD UNIT × ad source × day, one dict per app (owner, 27 Nov 2026: "ad unit wise bid request
-    chahiye for every ad network like admob meta and admob waterfall" + marks for no mediation, a network's request gap
-    to AdMob's and requests with no impression — the page's 📡 Bid requests screen windows them to the header's Period).
-    The stored mediation report, every day (zero new fetch: the rows build_mediation_daily sums by app); a row with
-    neither requests nor impressions is left out. → {app name: {"v": 1, "dates": [YYYY-MM-DD …], "names": {source key:
-    name}, "units": {ad unit id: {"n": unit name, "f": format, "s": {source key: [[dayidx, requests, impressions] …]}}}}}"""
+    """📡 AD UNIT × ad source × day, one dict per app (owner, 27 Nov 2026: "ad unit wise bid request chahiye for every ad
+    network like admob meta and admob waterfall"; 28 Nov 2026: the page became ad units · mediation — each unit's AdMob
+    and Meta revenue and whether a network other than AdMob's own lines got its requests; the page windows them to the
+    header's Period). The stored mediation report, every day (zero new fetch: the rows build_mediation_daily sums by
+    app); a row with no requests, impressions or earnings is left out. → {app name: {"v": 2, "dates": [YYYY-MM-DD …],
+    "names": {source key: name}, "units": {ad unit id: {"n": unit name, "f": format, "s": {source key: [[dayidx,
+    requests, impressions, earnings micros] …]}}}}} (v 1 had no earnings)"""
     from collections import defaultdict
-    agg = defaultdict(lambda: defaultdict(lambda: defaultdict(dict)))   # app -> unit -> source -> day -> [req, impr]
+    agg = defaultdict(lambda: defaultdict(lambda: defaultdict(dict)))   # app -> unit -> source -> day -> [req, impr, earn]
     names, nday, meta, days = {}, {}, {}, defaultdict(set)              # a source's / unit's name: its newest row's
     for r in repo.fetch_mediation():
         d, u, k = str(r.get("report_date") or ""), r.get("ad_unit_id"), r.get("ad_source")
-        req, imp = r.get("ad_requests") or 0, r.get("impressions") or 0
-        if d in ("", "None") or not u or not k or not (req or imp):
+        req, imp, earn = r.get("ad_requests") or 0, r.get("impressions") or 0, r.get("estimated_earnings_micros") or 0
+        if d in ("", "None") or not u or not k or not (req or imp or earn):
             continue
         app = r.get("app_name") or _clean_id(r.get("app_id"))
         if d >= nday.get(k, ""):
             nday[k], names[k] = d, r.get("source_name") or _clean_id(k)
         if d >= nday.get((app, u), ""):
             nday[(app, u)], meta[(app, u)] = d, (r.get("unit_name") or _clean_id(u), r.get("format") or "")
-        c = agg[app][u][k].setdefault(d, [0, 0])
+        c = agg[app][u][k].setdefault(d, [0, 0, 0])
         c[0] += req
         c[1] += imp
+        c[2] += earn
         days[app].add(d)
     out = {}
     for app in sorted(agg):
         units, ds = agg.pop(app), sorted(days[app])
         ix = {d: i for i, d in enumerate(ds)}
-        out[app] = {"v": 1, "dates": ds, "names": {k: names[k] for k in sorted({k for s in units.values() for k in s})},
+        out[app] = {"v": 2, "dates": ds, "names": {k: names[k] for k in sorted({k for s in units.values() for k in s})},
                     "units": {u: {"n": meta[(app, u)][0], "f": meta[(app, u)][1],
-                                  "s": {k: [[ix[d], c[0], c[1]] for d, c in sorted(dd.items())]
+                                  "s": {k: [[ix[d], c[0], c[1], c[2]] for d, c in sorted(dd.items())]
                                         for k, dd in sorted(srcs.items())}}
                               for u, srcs in sorted(units.items())}}
+    return out
+
+
+_ADMOB_OWN = ("admob network", "admob network waterfall")   # AdMob's own lines (the page's BQ_ADM / BQ_ADMWF)
+
+
+def mediation_units_summary(mu):
+    """📡 The ad units · mediation list's "N/M units" for any Period without every app's file: from build_mediation_units'
+    output → {app: {ad unit id: {"a": [[first, last], …], "m": [[first, last], …]}}} — the runs of consecutive calendar
+    days (ISO dates, both ends inclusive) on which the unit got a request from any source ("a"), and from a source other
+    than AdMob's own lines ("m"; left out when none). A unit with no request on any day is left out, an app without such
+    a unit too. The page counts the units whose runs meet the Period's dates: M ("a"), N ("m")."""
+    import datetime as _dt
+
+    def runs(ix, ds, od):                                # day indexes → [[first, last], …] of consecutive calendar days
+        out = []
+        for i in sorted(ix):
+            if out and od[i] - od[out[-1][1]] == 1:
+                out[-1][1] = i
+            else:
+                out.append([i, i])
+        return [[ds[s], ds[e]] for s, e in out]
+
+    out = {}
+    for app, body in mu.items():
+        ds, nm, units = body["dates"], body["names"], {}
+        od = [_dt.date.fromisoformat(d).toordinal() for d in ds]
+        own = {k for k, n in nm.items() if str(n or "").strip().lower() in _ADMOB_OWN}
+        for u, x in body["units"].items():
+            a, m = set(), set()
+            for k, cells in x["s"].items():
+                for c in cells:
+                    if c[1]:                             # [dayidx, requests, impressions, earnings]
+                        a.add(c[0])
+                        if k not in own:
+                            m.add(c[0])
+            if a:
+                units[u] = {"a": runs(a, ds, od)}
+                if m:
+                    units[u]["m"] = runs(m, ds, od)
+        if units:
+            out[app] = units
     return out
 
 

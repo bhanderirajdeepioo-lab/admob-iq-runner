@@ -308,8 +308,12 @@ def test_the_daily_files_hold_what_their_functions_give_on_the_stored_history(tm
     # 📡 the ad units file of each app, pointed at by the dashboard (name → file), with what the function gives
     mu = dataservice.build_mediation_units(frepo)
     with gzip.open(os.path.join(out, "dashboard.json.gz"), "rt", encoding="utf-8") as f:
-        ptr = json.load(f)["bqu"]
+        dash = json.load(f)
+    ptr = dash["bqu"]
     assert sorted(ptr) == sorted(mu) == ["Synth Renamed"] and not os.path.exists(os.path.join(out, "bqu_000000000000.json.gz"))
+    # …and the list's N/M input next to it: each unit's runs of days with requests, from those same files
+    assert dash["bqu_sum"] == dataservice.mediation_units_summary(mu) and dash["bqu_sum"]["Synth Renamed"]
+    assert all(u["a"] and u["m"] for u in dash["bqu_sum"]["Synth Renamed"].values())   # (the mock: AdMob + AppLovin every day)
     for app, fn in ptr.items():
         with gzip.open(os.path.join(out, fn), "rt", encoding="utf-8") as f:
             assert json.load(f) == mu[app]
@@ -381,7 +385,8 @@ def test_an_ad_units_failure_is_said_at_its_own_step_and_ships_nothing(tmp_path,
     assert health.FAULTS["mediation units"] == "RuntimeError"
     assert not [n for n in os.listdir(out) if n.startswith("bqu_")]
     with gzip.open(os.path.join(out, "dashboard.json.gz"), "rt", encoding="utf-8") as f:
-        assert "bqu" not in json.load(f)
+        d = json.load(f)
+    assert "bqu" not in d and "bqu_sum" not in d
     assert os.path.exists(os.path.join(out, "mediation_daily.json"))   # the other daily files as before
     with gzip.open(os.path.join(out, "dashboard.json.gz"), "rt", encoding="utf-8") as f:     # the page's red banner names it
         steps = {x["name"] for f_ in json.load(f).get("build_faults") or [] if f_.get("kind") == "step" for x in f_["steps"]}

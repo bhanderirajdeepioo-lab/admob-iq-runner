@@ -1,18 +1,17 @@
-// 📡 Meta revenue / AdMob revenue tiles + the Bid requests list (frontend/index.html) — the page side, run for real: the dashboard script (the page's largest
-// <script>) in a node vm with stub browser globals, on the SYNTHETIC dashboard + mediation file tests/test_bidreq_frontend.py
-// writes (made-up apps, source ids and counts — no real data). It reports:
-//   * bqWin: the Period's sums per app (AdMob Network requests, Meta bidding requests, Meta won) for many windows, its states
-//     (the file on its way / failed / nothing for the Period / a Period day the file lacks / no "AdMob Network" source / a
-//     stale file) and its cache (a new file or another Period never reads an old answer);
-//   * the two Overview revenue tiles (Meta · AdMob Estimated earnings; All apps or an app, read-only), their texts, titles,
-//     INR view and in-place repaint (bqOvPaint) once the file lands;
-//   * the Overview's tile row (its class, the tiles in order) with and without Google Ads;
-//   * the list (rows, cells, the All apps row, an app picked in the header, the empty states), bqN's rounding edges;
-//   * loadMED: one fetch for several callers, every caller called back (also on a failure), a new build fetched again, a
-//     new build landing while the file is on its way;
-//   * the page's own show('overview'): the file is fetched once the Overview really is on screen, never when render() only
-//     passes through it; the list's wiring: its title, the hub's drill map, the Back step it pushes / drops.
-// Prints ONE JSON report; tests/test_bidreq_frontend.py asserts on it (with the expected numbers worked out by hand).
+// 📡 Meta revenue / AdMob revenue tiles + the Ad units · mediation page behind them (frontend/index.html) — the page side, run
+// for real: the dashboard script (the page's largest <script>) in a node vm with stub browser globals, on the SYNTHETIC
+// dashboard + mediation file + ad units file tests/test_bidreq_frontend.py writes (made-up apps, units, source ids and
+// counts — no real data). It reports raw HTML / values; the test parses and asserts them (expected numbers by hand):
+//   * bqWin: the Period guard (and its request sums) for many windows, its states (the file on its way / failed / nothing
+//     for the Period / a Period day the file lacks / no "AdMob Network" source / a stale file) and its cache;
+//   * the two Overview revenue tiles (Meta · AdMob Estimated earnings; All apps or an app): texts, titles, the tap into the
+//     page (All apps: "Apps →"; an app with its ad units file: "Units →"; the keyboard), the developer copy's read-only
+//     tiles, INR view and in-place repaint (bqOvPaint) once the file lands; the Overview's tile row;
+//   * the page's app list (per Period, an app picked, INR, a build without DATA.bqu_sum, the developer copy, the states);
+//   * an app's ad units card (per Period, INR, a v 1 file, the developer copy, its states, the tap into an app);
+//   * loadMED / bquLoad (one fetch for several callers, a new build, a failure, a late answer), show('overview') /
+//     show('bidreq'), the screen's wiring (title, hub drill, Back step), the hub keeping the screen on an app pick.
+// Prints ONE JSON report; tests/test_bidreq_frontend.py asserts on it.
 //   usage: node bidreq_frontend.js <script.js> <fixture.json>      (the test runs it with LC_ALL=en_US.UTF-8)
 'use strict';
 const fs = require('fs'), vm = require('vm');
@@ -78,15 +77,17 @@ const tick = async () => { for (let i = 0; i < 8; i++) await new Promise(r => se
 const rep = {};
 const step = async (name, f) => { try { rep[name] = await f(); } catch (e) { errors.push(name + ': ' + (e.stack || e.message)); } };
 const reset = (dash, app, range) => run(`DATA=JSON.parse(JSON.stringify(__FX[${JSON.stringify(dash)}])); window.__ax=null; RANGE=${JSON.stringify(range)};
-  RCUSTOM={from:'',to:''}; APP=${JSON.stringify(app)}; CURVIEW=null; 1`);
+  RCUSTOM={from:'',to:''}; APP=${JSON.stringify(app)}; CURVIEW=null; window.__DEV_VIEW__=false; 1`);
 const loadFile = () => run(`MED=JSON.parse(JSON.stringify(__FX.med)); MEDB=medBuild(); MEDERR=false; MEDLOADING=false; MEDCB=[]; 1`);
 const noFile = (extra) => run(`MED=null; MEDB=null; MEDERR=false; MEDLOADING=false; MEDCB=[]; ${extra || ''} 1`);
 const J = v => JSON.parse(run(`JSON.stringify(${v})`));
 const tiles = () => J(`['meta','admob'].map(k=>revTile(k))`);
+// Demo Gallery's ad units file in hand (fx: the fixture's key — 'bqu' v 2, 'bqu1' the same as v 1)
+const units = (fx) => run(`DATA.bqu={'Demo Gallery':'bqu_x.json.gz'}; BQU={'Demo Gallery':{st:'ok', b:medBuild(), d:JSON.parse(JSON.stringify(__FX[${JSON.stringify(fx || 'bqu')}]))}}; 1`);
 
 (async () => {
   await step('wiring', () => J(`{title:TITLES.bidreq, drill:HUB_DRILL.bidreq, render:String(render).indexOf('root.append(renderBidReq())')>=0}`));
-  // ── the sums, for every window the tests name ──
+  // ── the guard (and its sums), for every window the tests name ──
   await step('win', () => {
     reset('dash', '', 'all'); loadFile();
     const o = {};
@@ -134,8 +135,18 @@ const tiles = () => J(`['meta','admob'].map(k=>revTile(k))`);
     run('MEDLOADING=false; MEDERR=true;'); o.failed = { t: tiles(), label: run('curWinLabel()') };
     run('MEDERR=false; MED={dates:[],names:{},by_app:{}}; MEDB=medBuild();'); o.empty = { t: tiles(), label: run('curWinLabel()') };
     loadFile(); run(`MED.names={};`); o.noSource = { t: tiles(), label: run('curWinLabel()') };
+    // the developer copy: its tiles as they were (read-only), All apps and an app with its ad units file
+    for (const a of ['', 'Demo Gallery']) { reset('dash', a, '7d'); loadFile(); run('window.__DEV_VIEW__=true'); o['dev|' + a] = { t: tiles(), label: run('curWinLabel()') }; run('window.__DEV_VIEW__=false'); }
     loadFile();
     return o;
+  });
+  // the tile's own keyboard handler (its onkeydown text), run: Enter and Space open the page, another key does nothing
+  await step('keys', () => {
+    reset('dash', '', '7d'); loadFile();
+    const code = (/onkeydown="([^"]*)"/.exec(run(`revTile('admob')`)) || [])[1] || '';
+    return J(`(()=>{ const keep=bqOpen, o={open:0, prevented:0}; bqOpen=()=>{ o.open++; };
+      try{ const f=new Function('event', ${JSON.stringify(code)}); for(const key of ['Enter',' ','a','Tab']) f({key, preventDefault(){ o.prevented++; }}); }
+      finally{ bqOpen=keep; } return o; })()`);
   });
   await step('inr', () => { reset('dash', '', '7d'); loadFile(); run(`CURVIEW='INR'`); const t = tiles(), sym = run('csym()'); run(`CURVIEW=null`); return { t, sym }; });
   await step('repaint', () => {                                 // the file landed: each tile on the page is redrawn in place
@@ -156,23 +167,48 @@ const tiles = () => J(`['meta','admob'].map(k=>revTile(k))`);
     }
     return o;
   });
-  // ── the list ──
+  // ── the page: the app list ──
   await step('list', () => {
     const o = {};
     for (const r of ['yesterday', '7d', 'all']) { reset('dash', '', r); loadFile(); o[r] = run('bqHtml()'); }
-    for (const a of ['Tiny Notes', 'Quiet App']) { reset('dash', a, '7d'); loadFile(); o['app|' + a] = run('bqHtml()'); }
+    for (const a of ['Tiny Notes', 'Quiet App', 'Demo Gallery']) { reset('dash', a, '7d'); loadFile(); o['app|' + a] = run('bqHtml()'); }
+    reset('dash', '', '7d'); loadFile(); run(`CURVIEW='INR'`); o.inr = run('bqHtml()'); run(`CURVIEW=null`);
+    reset('dashOld', '', '7d'); loadFile(); o.old = run('bqHtml()');            // a build before DATA.bqu_sum: N/M "—"
+    reset('dash', '', '7d'); loadFile(); run('window.__DEV_VIEW__=true'); o.dev = run('bqHtml()'); run('window.__DEV_VIEW__=false');
     reset('dash', '', '7d'); noFile('MEDLOADING=true;'); o.loading = run('bqHtml()');
     run('MEDLOADING=false; MEDERR=true;'); o.failed = run('bqHtml()');
     run('MEDERR=false; MED={dates:[],names:{},by_app:{}}; MEDB=medBuild();'); o.empty = run('bqHtml()');
     loadFile(); run(`MED.names={};`); o.noSource = run('bqHtml()');
-    // a file day on which only other sources have rows: the Period has data, but no bid request
+    // a file day on which only other sources have rows: the Period has data, but no AdMob / Meta row
     loadFile(); run(`MED.by_app={'Demo Gallery':{[${JSON.stringify(FX.other)}]:[[0,1000000,50,100,1111]]}};`);
     o.noRows = run(`(()=>{ const keep=curWinArr; curWinArr=()=>[MED.dates[0]]; try{ return bqHtml(); } finally { curWinArr=keep; } })()`);
     loadFile();
     return o;
   });
-  await step('fmt', () => J(`[0,7,9999,9999.4,10000,52149,999949,999950,1234567,999949999,999950000,9300000000].map(bqN)
-    .concat([bqPct(0,0),bqPct(0,5),bqPct(1,3),bqPct(5,5)])`));
+  // N/M straight from DATA.bqu_sum for named windows (Tiny Notes: a run on a day the Period skips; Period order)
+  await step('nm', () => {
+    reset('dash', '', '7d');
+    const o = {};
+    for (const [k, w] of Object.entries(FX.nmWindows)) o[k] = J(`['Demo Gallery','Puzzle Quest','Alpha Tools','Tiny Notes','Echo Radio'].map(a=>bqNM(a,${JSON.stringify(w)}))`);
+    reset('dashOld', '', '7d'); o.old = J(`bqNM('Demo Gallery',curWinArr())`);
+    return o;
+  });
+  // ── the page: an app's ad units card ──
+  await step('units', () => {
+    const o = {};
+    for (const r of ['yesterday', '7d', 'all']) { reset('dash', 'Demo Gallery', r); loadFile(); units(); o[r] = run('bqHtml()'); }
+    reset('dash', 'Demo Gallery', '7d'); loadFile(); units(); run(`CURVIEW='INR'`); o.inr = run('bqHtml()'); run(`CURVIEW=null`);
+    reset('dash', 'Demo Gallery', 'yesterday'); loadFile(); units('bqu1'); o.v1 = run('bqHtml()');
+    reset('dash', 'Demo Gallery', 'yesterday'); loadFile(); units(); run('window.__DEV_VIEW__=true'); o.dev = run('bqHtml()'); run('window.__DEV_VIEW__=false');
+    reset('dash', 'Demo Gallery', 'yesterday'); loadFile(); units();
+    run(`BQU={'Demo Gallery':{st:'load', b:medBuild()}}; 1`); o.loading = run('bqHtml()');
+    run(`BQU={'Demo Gallery':{st:'err', b:medBuild()}}; 1`); o.failed = run('bqHtml()');
+    units(); run(`delete DATA.bqu; 1`); o.noPointer = run('bqHtml()');
+    units(); noFile(); o.gapPeriod = run('bqHtml()');           // a Period the list cannot answer (here: its file not in): no card
+    loadFile(); units(); run(`BQU['Demo Gallery'].d.units={}; 1`); o.nothing = run('bqHtml()');
+    reset('dash', '', 'yesterday'); loadFile(); units(); o.allApps = run('bqHtml()');   // All apps: no card, rows open their app
+    return o;
+  });
   // ── the loader ──
   await step('loader', async () => {
     reset('dash', '', '7d'); noFile('__n={a:0,b:0};');
@@ -230,47 +266,21 @@ const tiles = () => J(`['meta','admob'].map(k=>revTile(k))`);
     o.paintAfter = LIST._h.indexOf('<tr class="dw-tot">') >= 0;
     return o;
   });
-  // ── 📡 an app's ad units (bqu_<key>.json.gz): per network, the Period's requests; the three marks ──
-  await step('units', () => {
-    const tds = h => [...h.matchAll(/<tr>(<td class="nm">[\s\S]*?)<\/tr>/g)].map(m => [...m[1].matchAll(/<td[^>]*>([\s\S]*?)<\/td>/g)]
-      .map(c => c[1].replace(/<[^>]+>/g, ' ').replace(/&quot;/g, '"').replace(/&amp;/g, '&').replace(/\s+/g, ' ').trim()));
-    const cls = h => [...h.matchAll(/<td class="(bqu-[a-z]+)"/g)].map(m => m[1]);
-    reset('dash', 'Demo Gallery', 'yesterday'); loadFile();
-    run(`DATA.bqu={'Demo Gallery':'bqu_x.json.gz'}; BQU={'Demo Gallery':{st:'ok', b:medBuild(), d:JSON.parse(JSON.stringify(__FX.bqu))}}; 1`);
-    const h = run('bqHtml()').split('class="bqu-h"')[1] || '';   // the ad units card only (the app's own row is above it)
-    const o = { rows: tds(h), cls: cls(h), heads: [...h.matchAll(/<th[^>]*>([^<]*)<span class="bq-s">([^<]*)<\/span><\/th>/g)].map(m => m[1] + '|' + m[2]),
-      sum: (h.match(/<div class="bqu-sum">([\s\S]*?)<\/div>/) || ['', ''])[1].replace(/<\/span>/g, ' | ').replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim(),
-      chips: [...h.matchAll(/<span class="bqu-chip( big)?"/g)].map(m => !!m[1]), note: h.includes('AdMob Waterfall pe ye niyam nahi') };
-    run(`BQU={'Demo Gallery':{st:'load', b:medBuild()}}; 1`); o.loading = run('bqHtml()').includes('⏳ Ad unit data load ho raha hai');
-    run(`BQU={'Demo Gallery':{st:'err', b:medBuild()}}; 1`); o.failed = run('bqHtml()').includes('Ad unit data load nahi hua');
-    run(`BQU={'Demo Gallery':{st:'ok', b:medBuild(), d:__FX.bqu}}; delete DATA.bqu; 1`); o.noPointer = !run('bqHtml()').includes('bqu-h');
-    run(`DATA.bqu={'Demo Gallery':'bqu_x.json.gz'}; 1`); noFile();
-    o.gapPeriod = !run('bqHtml()').includes('bqu-h');                // a Period the list cannot answer (here: its file not in): no card
-    loadFile();
-    run(`BQU={'Demo Gallery':{st:'ok', b:medBuild(), d:Object.assign({}, __FX.bqu, {units:{}})}}; 1`);
-    o.nothing = run('bqHtml()').includes('Is period me kisi ad unit ki request nahi');
-    reset('dash', '', 'yesterday'); loadFile();
-    const all = run('bqHtml()');
-    o.allTap = all.includes('class="clk" title="Tap = is app ke ad units" onclick="setApp(&quot;Demo Gallery&quot;)"') && !all.includes('bqu-h');
-    reset('dash', 'Demo Gallery', 'yesterday'); loadFile();
-    o.appNoTap = !run('bqHtml()').includes('class="clk"');
-    return o;
-  });
   // ── 📡 the ad units file's load: a newer build's request wins whatever the order its answers land in; a failure ──
   await step('bquLoad', async () => {
     reset('dash', 'Demo Gallery', 'yesterday'); loadFile(); BQN.length = 0;
     run(`DATA.bqu={'Demo Gallery':'bqu_x.json.gz'}; DATA.generated_at='B1'; BQU={}; window.__cb=0; bquLoad('Demo Gallery',()=>{ __cb++; }); 1`);
     run(`DATA.generated_at='B2'; bquLoad('Demo Gallery',()=>{ __cb++; }); 1`);
     const urls = BQN.map(x => x.url);
-    BQN[1].ok({ v: 1, tag: 'new' }); await tick();
-    BQN[0].ok({ v: 1, tag: 'old' }); await tick();                 // the older build's answer lands last
+    BQN[1].ok({ v: 2, tag: 'new' }); await tick();
+    BQN[0].ok({ v: 2, tag: 'old' }); await tick();                 // the older build's answer lands last
     const o = { urls, kept: J(`{b:BQU['Demo Gallery'].b, st:BQU['Demo Gallery'].st, tag:BQU['Demo Gallery'].d.tag}`), cb: run('__cb') };
     BQN.length = 0; run(`DATA.generated_at='B3'; bquLoad('Demo Gallery',()=>{}); 1`); BQN[0].fail(); await tick();
     o.failed = J(`{b:BQU['Demo Gallery'].b, st:BQU['Demo Gallery'].st}`);
     run(`BQU={}; 1`);
     return o;
   });
-  // ── ✨ the hub: an app picked on the Bid requests screen keeps it (its ad units follow the app); elsewhere and a hub step as before ──
+  // ── ✨ the hub: an app picked on the Ad units screen keeps it (its ad units follow the app); elsewhere and a hub step as before ──
   await step('hubApp', () => {
     reset('dash', '', 'yesterday'); loadFile();
     run(`HUB.on=true; HUB.inHub=true; HUB.tab='overview'; window.__shown=[]; window.__show0=show; window.__render0=render; show=x=>{ __shown.push(x); }; render=()=>{}; 1`);

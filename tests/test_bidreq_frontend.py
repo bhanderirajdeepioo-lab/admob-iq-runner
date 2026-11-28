@@ -1,15 +1,21 @@
 """📡 Meta revenue / AdMob revenue — two Overview tiles (All apps and each app, on the top bar's Period: Estimated earnings of
-Meta bidding / of AdMob Network + its Waterfall line) and, still on its own screen, the list: one row per app: App · AdMob req ·
-Meta bid req · Meta won %. The other tiles stay as they were.
+Meta bidding / of AdMob Network + its Waterfall line) and, behind a tap on either, the Ad units · mediation page:
+  * All apps: one row per app with an AdMob or Meta row in the Period — App · AdMob revenue · Meta revenue · Mediation
+    "N/M units" (of its ad units with a request in the Period, those where a network other than AdMob's own lines got one,
+    from DATA.bqu_sum) — most AdMob revenue first, All apps last; a row opens its app;
+  * an app: its row and its ad units card (bqu_<key>.json.gz): Ad unit · Mediation (✅ + the other networks / ⏳ Baaki) ·
+    AdMob revenue · Meta revenue, most AdMob revenue first; a unit with no request in the Period is left out.
+The developer copy (window.__DEV_VIEW__) shows no money: mediation only, its tiles read-only as they were.
 
 The numbers are the mediation file the page already ships (mediation_daily.json, date × app × ad source → [revenue,
-impressions, matched, requests]) summed over the Period: AdMob req = the "AdMob Network" source's requests; Meta bid req =
-"Meta Audience Network (bidding)"'s requests and Meta won = its matched requests, so Meta won % = won ÷ bid requests. Other
-sources (the Meta waterfall line, a third network) never count in the requests or in the Meta revenue; the two are never added up; a Period with a day
-the file lacks shows "—", never a part-sum.
+impressions, matched, requests]), the ad units file (unit × source × day → [requests, impressions, earnings]) and the
+dashboard's bqu_sum. AdMob = "AdMob Network" + "AdMob Network Waterfall"; Meta = "Meta Audience Network (bidding)" only;
+other sources (the Meta waterfall line, a third network) never count in either revenue; a Period with a day the mediation
+file lacks shows "—", never a part-sum.
 
-tests/bidreq_frontend.js runs the page's own script on the SYNTHETIC file below (made-up apps, source ids and counts); every
-expected number here is worked out by hand from the per-day values, not through the code under test. Node runs with
+tests/bidreq_frontend.js runs the page's own script on the SYNTHETIC files below (made-up apps, units, source ids and
+counts); every expected number here is worked out by hand from the per-day values, not through the code under test. The
+ad units file is a synthetic file of its own (its unit sums are not the mediation file's app sums). Node runs with
 LC_ALL=en_US.UTF-8: the page formats with toLocaleString(), which follows the machine's locale."""
 
 import html as H
@@ -22,13 +28,15 @@ from datetime import date, timedelta
 
 import pytest
 
+from admob_iq.api.dataservice import mediation_units_summary
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 NODE = shutil.which("node")
 TAG = re.compile(r"<[^>]*>")
 
 DAYS = [(date(2026, 1, 1) + timedelta(days=i)).isoformat() for i in range(10)]     # 1 … 10 Jan
 TODAY = DAYS[-1]                                                                     # 10 Jan: the build's partial day
-GAP = "2026-01-04"                                     # a day neither the page's dates nor the file have (a real file has one)
+GAP = "2026-01-04"                                     # a day neither the page's dates nor the files have (a real file has one)
 AXIS = [d for d in DAYS if d != GAP]
 ADM, ADM_WF, META, META_WF, OTHER = "9001", "9002", "9003", "9004", "9005"
 NAMES = {ADM: "AdMob Network", ADM_WF: "AdMob Network Waterfall", META: "Meta Audience Network (bidding)",
@@ -42,7 +50,7 @@ def _per_day(app, d):
     today = d == TODAY
     if app == "Demo Gallery":
         return {ADM: (40_000, 20_000 if today else 50_000), META: ((2_000, 16_000) if today else (8_000, 40_000)),
-                ADM_WF: (5_000, 9_999), META_WF: (777, 7_777), OTHER: (100, 1_111)}       # the last three never count
+                ADM_WF: (5_000, 9_999), META_WF: (777, 7_777), OTHER: (100, 1_111)}       # META_WF / OTHER: never revenue
     if app in ("Puzzle Quest", "Alpha Tools"):                                          # the same numbers: a tie
         return {ADM: (2_000, 1_000 if today else 3_000)}
     if app == "Tiny Notes":
@@ -69,7 +77,62 @@ def _med():
     return {"dates": AXIS, "names": NAMES, "by_app": by_app, "currency": "USD"}
 
 
-def _dash(roas=None):
+# 📡 Demo Gallery's ad units file (build_mediation_units' v 2 shape, the days of AXIS): per unit its name, format and per
+# source (requests, impressions, USD earned) every day — or only on the day indexes given (0 = 1 Jan … 7 = 9 Jan, 8 = today)
+SRC = {"ADM": "AdMob Network", "WF": "AdMob Network Waterfall", "META": "Meta Audience Network (bidding)",
+       "MWF": "Meta Audience Network", "PNG": "Pangle (bidding)", "LIFT": "Liftoff Monetize (bidding)"}
+UNITS = {
+    "u01": ("Banner Home", "BANNER", {"ADM": (10_000, 5_000, 3), "WF": (3_000, 500, 1), "META": (9_900, 100, 2)}),
+    "u02": ("Inter Exit", "INTERSTITIAL", {"ADM": (5_000, 2_000, 6), "META": (3_000, 900, 5), "PNG": (2_000, 0, 4)}),
+    "u03": ("Rewarded", "REWARDED", {"ADM": (4_000, 3_000, 7)}),
+    "u04": ("Native Small", "NATIVE", {"ADM": (100, 0, 0)}),                          # requests, never earned: $0
+    "u05": ("Old Unit", "BANNER", {"ADM": (700, 600, 1, [0])}),                       # 1 Jan only
+    "u06": ("Splash Open", "APP_OPEN", {"ADM": (2_000, 1_500, 2), "WF": (1_500, 900, 3)}),
+    "u07": ("Inter Boost", "INTERSTITIAL", {"ADM": (5_000, 0, 1), "LIFT": (6_500, 3_000, 9), "PNG": (7_000, 100, 2)}),
+    "u08": ("WF Only", "BANNER", {"WF": (1_900, 600, 2)}),                            # AdMob's waterfall line alone
+    "u09": ("Meta WF Line", "BANNER", {"ADM": (1_000, 800, 1), "MWF": (800, 300, 3)}),   # Meta's waterfall line: not Meta revenue
+    "u10": ("Pangle Only", "NATIVE", {"PNG": (500, 200, 2)}),                         # no AdMob row at all
+    "u11": ("Late Earn", "BANNER", {"ADM": (0, 0, 1)}),                               # earnings, never a request: left out
+    "u12": ("Meta Zero", "REWARDED", {"ADM": (2_000, 1_000, 2), "META": (1_000, 0, 0)}),   # Meta's row, $0
+    "u13": ("New Unit", "BANNER", {"ADM": (3_000, 2_000, 4, [6, 7, 8]), "META": (2_000, 500, 1, [7])}),
+    "u14": ("Meta Gone", "INTERSTITIAL", {"ADM": (3_000, 2_000, 3), "META": (1_500, 400, 2, [0, 1])}),
+}
+
+
+def _bqu(v=2):
+    units = {}
+    for u, (n, f, srcs) in UNITS.items():
+        s = {}
+        for k, x in srcs.items():
+            req, imp, usd, days = (x + (range(len(AXIS)),))[:4]
+            s[k] = [[i, req, imp, usd * 1_000_000][:3 if v == 1 else 4] for i in days]
+        units[u] = {"n": n, "f": f, "s": s}
+    return {"v": v, "dates": AXIS, "names": SRC, "units": units}
+
+
+# DATA.bqu_sum by hand — Demo Gallery: what mediation_units_summary makes of the file above (checked below); 4 Jan (not a
+# file day) splits an every-day run. The others: made-up units (Tiny Notes' t3: a run on 4 Jan only, a day no Period has;
+# t4's runs end the day before Yesterday); Alpha Tools has none; Quiet App has no list row (no AdMob / Meta row)
+EVERY = [["2026-01-01", "2026-01-03"], ["2026-01-05", "2026-01-10"]]
+BQU_SUM = {
+    "Demo Gallery": {"u01": {"a": EVERY, "m": EVERY}, "u02": {"a": EVERY, "m": EVERY}, "u03": {"a": EVERY},
+                     "u04": {"a": EVERY}, "u05": {"a": [["2026-01-01", "2026-01-01"]]}, "u06": {"a": EVERY},
+                     "u07": {"a": EVERY, "m": EVERY}, "u08": {"a": EVERY}, "u09": {"a": EVERY, "m": EVERY},
+                     "u10": {"a": EVERY, "m": EVERY}, "u12": {"a": EVERY, "m": EVERY},
+                     "u13": {"a": [["2026-01-08", "2026-01-10"]], "m": [["2026-01-09", "2026-01-09"]]},
+                     "u14": {"a": EVERY, "m": [["2026-01-01", "2026-01-02"]]}},
+    "Puzzle Quest": {"p1": {"a": [["2026-01-01", "2026-01-10"]]},
+                     "p2": {"a": [["2026-01-01", "2026-01-03"]], "m": [["2026-01-02", "2026-01-02"]]}},
+    "Tiny Notes": {"t1": {"a": [["2026-01-06", "2026-01-10"]], "m": [["2026-01-08", "2026-01-10"]]},
+                   "t2": {"a": [["2026-01-01", "2026-01-02"], ["2026-01-09", "2026-01-09"]]},
+                   "t3": {"a": [["2026-01-04", "2026-01-04"]], "m": [["2026-01-04", "2026-01-04"]]},
+                   "t4": {"a": [["2026-01-01", "2026-01-08"]], "m": [["2026-01-01", "2026-01-08"]]}},
+    "Echo Radio": {"e1": {"a": [["2026-01-07", "2026-01-10"]], "m": [["2026-01-07", "2026-01-10"]]}},
+    "Quiet App": {"q1": {"a": [["2026-01-01", "2026-01-10"]], "m": [["2026-01-01", "2026-01-10"]]}},
+}
+
+
+def _dash(roas=None, summary=True):
     rows = [[d, 5_000_000, 2_000, 3_000, 2_500, 10] for d in AXIS]
     d = {"currency": "USD", "usd_inr": 90.0, "today_date": TODAY, "latest_complete": DAYS[-2],
          "generated_at": "2026-01-10T06:00:00Z", "apps_catalog": [], "app_icons": {}, "app_store_ids": {},
@@ -80,7 +143,10 @@ def _dash(roas=None):
          "alerts": {"counts": {"critical": 0, "warning": 0, "improving": 0}, "items": []},
          "movers": {"increasing": [], "decreasing": []}, "kpis": {"apps": len(APPS), "accounts": 1, "revenue": 0, "ecpm": 0},
          "placements": [{"id": "ca-app-pub-0000000000000001/%d" % (1000 + i), "name": "unit_%d" % i, "app": n, "daily": rows}
-                        for i, n in enumerate(APPS)]}
+                        for i, n in enumerate(APPS)],
+         "bqu": {"Demo Gallery": "bqu_x.json.gz"}}                  # only Demo Gallery has an ad units file
+    if summary:
+        d["bqu_sum"] = BQU_SUM
     if roas is not None:
         d["roas"] = roas
     return d
@@ -90,7 +156,7 @@ W7 = AXIS[1:8]                                         # the page's "Last 7 days
 WINDOWS = {"y": ["2026-01-09"], "today": [TODAY], "w7": W7, "all": AXIS[:8]}
 # by hand. Per day: Demo 50,000 AdMob / 40,000 Meta / 8,000 won (today 20,000 / 16,000 / 2,000); Puzzle and Alpha 3,000
 # AdMob (today 1,000); Tiny 2,500 AdMob from 6 Jan and 500 Meta from 8 Jan, never won (today 800 / 200); Echo 1,200 Meta /
-# 300 won from 7 Jan, no AdMob (today 400 / 100).
+# 300 won from 7 Jan, no AdMob (today 400 / 100). (bqWin's request sums: the Period guard's own numbers, no longer shown.)
 EXP = {
     "y": {"Demo Gallery": [50_000, 40_000, 8_000], "Puzzle Quest": [3_000, 0, 0], "Alpha Tools": [3_000, 0, 0],
           "Tiny Notes": [2_500, 500, 0], "Echo Radio": [0, 1_200, 300]},
@@ -103,30 +169,9 @@ EXP = {
 }
 TOT = {"y": [58_500, 41_700, 8_300], "today": [22_800, 16_600, 2_100], "w7": [402_000, 284_600, 56_900],
        "all": [458_000, 324_600, 64_900]}
-
-
-def _bqu():
-    """📡 Demo Gallery's ad units file (build_mediation_units' shape): every day of DAYS but GAP, made-up units / counts.
-    Per day: Banner Home AdMob 10,000 (5,000 impr) · Meta 9,900 · Waterfall 3,000; Inter Exit AdMob 5,000 · Meta 3,000 ·
-    Pangle 2,000 with no impression; Rewarded AdMob 4,000 only; Native Small AdMob 100 only; Splash Open AdMob 2,000 +
-    its Waterfall 1,500 (AdMob's own lines only); Inter Boost AdMob 5,000 with no impression · Liftoff 6,500 (130%);
-    WF Only the Waterfall line alone, 1,900; Round Edge AdMob 10,000 · Meta 7,960 (79.6%); Old Unit only on 1 Jan."""
-    ds = [d for d in DAYS if d != GAP]
-    every = lambda req, imp: [[i, req, imp] for i in range(len(ds))]
-    return {"v": 1, "dates": ds,
-            "names": {"ADM": "AdMob Network", "META": "Meta Audience Network (bidding)", "WF": "AdMob Network Waterfall",
-                      "PNG": "Pangle ROW SDK (bidding)", "LIFT": "Liftoff Monetize (bidding)"},
-            "units": {"u1": {"n": "Banner Home", "f": "BANNER", "s": {"ADM": every(10000, 5000), "META": every(9900, 100),
-                                                                      "WF": every(3000, 500)}},
-                      "u2": {"n": "Inter Exit", "f": "INTERSTITIAL", "s": {"ADM": every(5000, 2000), "META": every(3000, 900),
-                                                                          "PNG": every(2000, 0)}},
-                      "u3": {"n": "Rewarded", "f": "REWARDED", "s": {"ADM": every(4000, 3000)}},
-                      "u4": {"n": "Native Small", "f": "NATIVE", "s": {"ADM": every(100, 80)}},
-                      "u5": {"n": "Old Unit", "f": "BANNER", "s": {"ADM": [[0, 700, 600]]}},
-                      "u6": {"n": "Splash Open", "f": "APP_OPEN", "s": {"ADM": every(2000, 1500), "WF": every(1500, 900)}},
-                      "u7": {"n": "Inter Boost", "f": "INTERSTITIAL", "s": {"ADM": every(5000, 0), "LIFT": every(6500, 3000)}},
-                      "u8": {"n": "WF Only", "f": "BANNER", "s": {"WF": every(1900, 600)}},
-                      "u9": {"n": "Round Edge", "f": "BANNER", "s": {"ADM": every(10000, 4000), "META": every(7960, 500)}}}}
+# bqNM's own windows: 3 … 5 Jan (4 Jan is not a date of it: t3 never counts), and a Period handed in out of order
+NM_WINDOWS = {"y": ["2026-01-09"], "w7": W7, "all": AXIS[:8], "around_gap": ["2026-01-03", "2026-01-05"],
+              "unsorted": ["2026-01-09", "2026-01-02", "2026-01-05"], "today": [TODAY]}
 
 
 @pytest.fixture(scope="module")
@@ -140,9 +185,10 @@ def rep(tmp_path_factory, page_html):
     if NODE is None:
         pytest.skip("node is not installed")
     tmp = tmp_path_factory.mktemp("bidreq")
-    fx = {"dash": _dash(), "dashAds": _dash({"configured": True, "by_app": {}, "unmatched_spend_usd": 0}), "med": _med(),
-          "windows": WINDOWS, "gapIn": ["2026-01-03", GAP, "2026-01-05"], "other": OTHER,
-          "apps": ["Demo Gallery", "Puzzle Quest", "Tiny Notes", "Echo Radio", "Quiet App"], "bqu": _bqu()}
+    fx = {"dash": _dash(), "dashAds": _dash({"configured": True, "by_app": {}, "unmatched_spend_usd": 0}),
+          "dashOld": _dash(summary=False), "med": _med(), "windows": WINDOWS, "nmWindows": NM_WINDOWS,
+          "gapIn": ["2026-01-03", GAP, "2026-01-05"], "other": OTHER,
+          "apps": ["Demo Gallery", "Puzzle Quest", "Tiny Notes", "Echo Radio", "Quiet App"], "bqu": _bqu(), "bqu1": _bqu(1)}
     (tmp / "fx.json").write_text(json.dumps(fx))
     script = max(re.findall(r"<script>(.*?)</script>", page_html, re.S), key=len)
     (tmp / "app.js").write_text(script, encoding="utf-8")
@@ -155,18 +201,15 @@ def rep(tmp_path_factory, page_html):
     return r["rep"]
 
 
-def _n(n):
-    """bqN by hand: 9,518 · 52.1k · 13.5M · 1.2B."""
-    a = abs(n)
-    return ("%.1fB" % (n / 1e9) if a >= 999_950_000 else "%.1fM" % (n / 1e6) if a >= 999_950 else
-            "%.1fk" % (n / 1e3) if a >= 10_000 else format(n, ","))
+def test_the_hand_written_summary_is_what_the_build_makes_of_the_ad_units_file():
+    """The page's fixture and the build agree: mediation_units_summary on the ad units file above gives Demo Gallery's
+    bqu_sum as written by hand (the Waterfall is AdMob's own, the Meta waterfall line another network, Late Earn — no
+    request — left out, 4 Jan splits a run). v 1 files (no earnings) give the same."""
+    assert mediation_units_summary({"Demo Gallery": _bqu()}) == {"Demo Gallery": BQU_SUM["Demo Gallery"]}
+    assert mediation_units_summary({"Demo Gallery": _bqu(1)}) == {"Demo Gallery": BQU_SUM["Demo Gallery"]}
 
 
-def _pct(won, req):
-    return "%.1f%%" % (won / req * 100) if req else "—"
-
-
-# ── the sums ───────────────────────────────────────────────────────────────────────────────────
+# ── the Period guard ───────────────────────────────────────────────────────────────────────────
 def test_the_period_sums_count_only_admob_network_and_meta_bidding(rep):
     for k, exp in EXP.items():
         got = rep["win"][k]
@@ -203,27 +246,28 @@ def test_the_cache_never_answers_for_another_file_or_period(rep):
     assert c["newFile"] == [117_000, 83_400, 16_600]       # a new file (requests and wins doubled), the same Period
 
 
-def test_counts_and_rates_read_short(rep):
-    assert rep["fmt"] == ["0", "7", "9,999", "9,999", "10.0k", "52.1k", "999.9k", "1.0M", "1.2M", "999.9M", "1.0B", "9.3B",
-                          "—", "0.0%", "33.3%", "100.0%"]
-
-
 # ── the tiles ──────────────────────────────────────────────────────────────────────────────────
+KEYS = "if(event.key==='Enter'||event.key===' '){event.preventDefault();bqOpen()}"
+
+
 def _tile(h):
-    m = re.match(r'<div class="card kpi mk-kpi" data-mk="(meta|admob)" title="([^"]*)">'
+    m = re.match(r'<div class="card kpi mk-kpi( mk-tap)?" data-mk="(meta|admob)" title="([^"]*)"'
+                 r'(?: role="button" tabindex="0" onclick="bqOpen\(\)" onkeydown="([^"]*)"><span class="mk-hint" aria-hidden="true">([^<]*)</span>|>)'
                  r'<div class="l">([^<]*)</div><div class="v[^"]*">([^<]*)</div><div class="d muted">([^<]*)</div></div>$', h, re.S)
     assert m, h
-    kind, title, label, v, d = m.groups()
-    return {"kind": kind, "title": H.unescape(title), "label": label, "v": v, "d": d}
+    tap, kind, title, keys, hint, label, v, d = m.groups()
+    assert bool(tap) == (hint is not None) and keys in (None, KEYS)
+    return {"kind": kind, "title": H.unescape(title), "hint": hint, "label": label, "v": v, "d": d}
 
 
 # by hand, USD per app-day: AdMob (ADM 20 + ADM_WF 5) Demo 25, Puzzle 20, Alpha 20, Tiny 20 (from 6 Jan); Meta (META 12 only)
 # Demo 12, Tiny 12 (from 8 Jan), Echo 12 (from 7 Jan). META_WF (3) and OTHER (40) never count.
 REVT = {"y": (85, 36), "today": (85, 36), "w7": (535, 144), "all": (600, 156)}
 TIP_MIDDLE = " ki Estimated earnings — AdMob report ka “Estimated earnings” column, upar wale Period me. Revenue tile me ye shamil hai (Revenue = saare networks)."
+TIP = {"meta": "Meta Audience Network (bidding)" + TIP_MIDDLE, "admob": "AdMob Network + AdMob Network Waterfall" + TIP_MIDDLE}
 
 
-def test_all_apps_tiles_by_period(rep):
+def test_all_apps_tiles_by_period_open_the_app_list(rep):
     for r, w in (("today", "today"), ("yesterday", "y"), ("7d", "w7"), ("all", "all")):
         x = rep["tiles"]["all|" + r]
         assert x["win"] == WINDOWS[w], r
@@ -231,12 +275,13 @@ def test_all_apps_tiles_by_period(rep):
         assert meta["label"] == "Meta revenue" and adm["label"] == "AdMob revenue"
         assert meta["v"] == "$%d" % REVT[w][1] and adm["v"] == "$%d" % REVT[w][0], r
         assert meta["d"] == "Meta (bidding) · " + x["label"] and adm["d"] == "AdMob + Waterfall · " + x["label"], r
-        assert meta["title"] == "Meta Audience Network (bidding)" + TIP_MIDDLE + "\n$%d.00" % REVT[w][1], r
-        assert adm["title"] == "AdMob Network + AdMob Network Waterfall" + TIP_MIDDLE + "\n$%d.00" % REVT[w][0], r
+        assert meta["title"] == TIP["meta"] + " Tap = har app ka.\n$%d.00" % REVT[w][1], r
+        assert adm["title"] == TIP["admob"] + " Tap = har app ka.\n$%d.00" % REVT[w][0], r
+        assert meta["hint"] == adm["hint"] == "Apps →", r
     assert rep["tiles"]["all|7d"]["label"].endswith("7d")
 
 
-def test_an_apps_tiles_are_its_own_numbers_and_no_button(rep):
+def test_an_apps_tiles_are_its_own_numbers_and_open_its_ad_units_only_with_their_file(rep):
     want = {"Demo Gallery": ("$84", "$175"), "Puzzle Quest": ("—", "$140"), "Tiny Notes": ("$24", "$80"),
             "Echo Radio": ("$36", "—"), "Quiet App": ("—", "—")}
     for app, (mv, av) in want.items():
@@ -245,10 +290,27 @@ def test_an_apps_tiles_are_its_own_numbers_and_no_button(rep):
         assert (meta["v"], adm["v"]) == (mv, av), app
         assert meta["d"] == ("Meta (bidding)" if mv != "—" else "no Meta") + " · " + x["label"], app
         assert adm["d"] == ("AdMob + Waterfall" if av != "—" else "no AdMob") + " · " + x["label"], app
+        tap = app == "Demo Gallery"                            # the only app with an ad units file (DATA.bqu)
+        for t in (meta, adm):
+            assert t["hint"] == ("Units →" if tap else None), app
+            assert (" Tap = is app ke ad units." in t["title"]) is tap and "Tap = har app ka" not in t["title"], app
         for h in x["t"]:
-            assert "onclick" not in h and "<button" not in h and "mk-hint" not in h and "mk-tap" not in h
+            assert ("onclick" in h) is tap and "<button" not in h
         assert "\n$" not in (meta["title"] if mv == "—" else "") + (adm["title"] if av == "—" else "")   # no amount without rows
-    assert "\n$84.00" in _tile(rep["tiles"]["app|Demo Gallery"]["t"][0])["title"]
+    assert _tile(rep["tiles"]["app|Demo Gallery"]["t"][0])["title"] == TIP["meta"] + " Tap = is app ke ad units.\n$84.00"
+
+
+def test_the_developer_copys_tiles_stay_read_only(rep):
+    """As they were before this page came back: the same tile, no button (All apps, and an app with its ad units file)."""
+    for a, usd in (("", {"meta": 144, "admob": 535}), ("Demo Gallery", {"meta": 84, "admob": 175})):
+        for h in rep["tiles"]["dev|" + a]["t"]:
+            t = _tile(h)
+            assert t["v"] == "$%d" % usd[t["kind"]] and t["title"] == TIP[t["kind"]] + "\n$%d.00" % usd[t["kind"]], a
+            assert t["hint"] is None and "onclick" not in h and "mk-tap" not in h and 'role="button"' not in h, a
+
+
+def test_a_tile_opens_the_page_from_the_keyboard_too(rep):
+    assert rep["keys"] == {"open": 2, "prevented": 2}              # Enter and Space open it (no page scroll); others don't
 
 
 def test_in_inr_the_tiles_convert_at_the_dashboards_rate(rep):
@@ -268,6 +330,7 @@ def test_tiles_while_loading_failed_or_empty(rep):
         else:
             assert meta["d"] == why + " · " + x["label"] and adm["d"] == why + " · " + x["label"], k
         assert "\n$" not in meta["title"] + adm["title"]
+        assert meta["hint"] == adm["hint"] == "Apps →", k        # still a way into the page (it says the same there)
     x = rep["tiles"]["noSource"]                                    # a file with no "AdMob Network" source
     assert [_tile(h)["v"] for h in x["t"]] == ["—", "—"] and _tile(x["t"][0])["d"] == "no AdMob Network source · " + x["label"]
 
@@ -278,7 +341,7 @@ def test_the_tiles_on_the_page_take_their_numbers_in_place(rep):
     assert _tile(p["meta"])["v"] == "$36" and _tile(p["admob"])["v"] == "$85"
 
 
-def test_overview_row_swaps_the_two_bid_tiles_for_revenue_in_the_same_place(rep):
+def test_overview_row_keeps_the_two_revenue_tiles_in_their_place(rep):
     o = rep["overview"]
     assert o["dash"] == {"cls": "c6", "labels": ["Revenue", "Avg eCPM", "Match rate", "Meta revenue", "AdMob revenue",
                                                  "Apps · Accounts"], "mk": 2}
@@ -287,48 +350,91 @@ def test_overview_row_swaps_the_two_bid_tiles_for_revenue_in_the_same_place(rep)
                                                      "AdMob revenue", "Apps · Accounts"], "mk": 2}
 
 
-# ── the list ───────────────────────────────────────────────────────────────────────────────────
-def _rows(h):
-    body = re.search(r"<tbody>(.*?)</tbody>", h, re.S).group(1)
+# ── the page: the app list ─────────────────────────────────────────────────────────────────────
+def _list(h):
+    """The app list's rows → [name, cell texts …] (the name: an app's, or "All apps")."""
+    body = re.search(r'<div class="card pad0 bq-full"><table>.*?<tbody>(.*?)</tbody>', h, re.S).group(1)
     out = []
     for tr in re.findall(r"<tr[^>]*>(.*?)</tr>", body, re.S):
-        tds = re.findall(r"<td([^>]*)>(.*?)</td>", tr, re.S)
-        nm = re.search(r"<span>([^<]*)</span></span>$", tds[0][1])
-        name = nm.group(1) if nm else TAG.sub("", tds[0][1]).strip()
-        out.append([name] + [(TAG.sub("", t).strip(), H.unescape((re.search(r'title="([^"]*)"', a) or [None, ""])[1]))
-                             for a, t in tds[1:]])
+        tds = re.findall(r"<td[^>]*>(.*?)</td>", tr, re.S)
+        nm = re.search(r"<span>([^<]*)</span></span>$", tds[0])
+        out.append([nm.group(1) if nm else TAG.sub("", tds[0]).strip()] + [TAG.sub("", t).strip() for t in tds[1:]])
     return out
 
 
-def _cells(a, m, wn):
-    return [(_n(a), format(a, ",")) if a else ("—", ""), (_n(m), format(m, ",")) if m else ("—", ""),
-            (_pct(wn, m), "%s won of %s" % (format(wn, ","), format(m, ","))) if m else ("—", "")]
+def _heads(h, card=False):
+    part = h.split('class="bqu-h"')[1] if card else h.split('class="bqu-h"')[0]
+    return [TAG.sub("", x).strip() for x in re.findall(r"<th[^>]*>(.*?)</th>", part, re.S)]
 
 
-def test_list_rows_most_admob_requests_first_all_apps_last(rep):
-    for r, w in (("yesterday", "y"), ("7d", "w7"), ("all", "all")):
-        rows = _rows(rep["list"][r])
-        exp = sorted(EXP[w].items(), key=lambda kv: (-kv[1][0], -kv[1][1], kv[0]))   # a tie: more Meta, then the name
-        assert [x[0] for x in rows] == [a for a, _ in exp] + ["All apps"], r
-        for (app, v), row in zip(exp + [("All apps", TOT[w])], rows):
-            assert row[1:] == _cells(*v), (r, app)
-    rows = _rows(rep["list"]["7d"])
-    assert [x[0] for x in rows] == ["Demo Gallery", "Alpha Tools", "Puzzle Quest", "Tiny Notes", "Echo Radio", "All apps"]
-    assert rows[4][1:] == [("—", ""), ("3,600", "3,600"), ("25.0%", "900 won of 3,600")]       # Meta only: AdMob "—"
-    assert rows[5][1:] == [("402.0k", "402,000"), ("284.6k", "284,600"), ("20.0%", "56,900 won of 284,600")]
+# by hand (USD per app-day above; N/M: BQU_SUM's units whose runs meet the Period's dates — Demo Gallery's 7/12 Yesterday
+# are its card's ✅ 7 · ⏳ 5): AdMob revenue first, a tie by Meta revenue (Tiny Notes before Alpha / Puzzle Yesterday), then
+# by name (Alpha before Puzzle); Echo Radio has Meta only; Alpha Tools has no ad units summary
+LIST = {
+    "yesterday": [["Demo Gallery", "$25", "$12", "7/12 units"], ["Tiny Notes", "$20", "$12", "1/2 units"],
+                  ["Alpha Tools", "$20", "—", "—"], ["Puzzle Quest", "$20", "—", "0/1 units"],
+                  ["Echo Radio", "—", "$12", "1/1 units"], ["All apps", "$85", "$36", "9/16 units"]],
+    "7d": [["Demo Gallery", "$175", "$84", "8/12 units"], ["Alpha Tools", "$140", "—", "—"],
+           ["Puzzle Quest", "$140", "—", "1/2 units"], ["Tiny Notes", "$80", "$24", "2/3 units"],
+           ["Echo Radio", "—", "$36", "1/1 units"], ["All apps", "$535", "$144", "12/18 units"]],
+    "all": [["Demo Gallery", "$200", "$96", "8/13 units"], ["Alpha Tools", "$160", "—", "—"],
+            ["Puzzle Quest", "$160", "—", "1/2 units"], ["Tiny Notes", "$80", "$24", "2/3 units"],
+            ["Echo Radio", "—", "$36", "1/1 units"], ["All apps", "$600", "$156", "12/19 units"]],
+}
+
+
+def test_the_app_list_by_period_most_admob_revenue_first_all_apps_last(rep):
+    for r, exp in LIST.items():
+        h = rep["list"][r]
+        assert _list(h) == exp, r
+        assert _heads(h) == ["App", "AdMob revenue", "Meta revenue", "Mediation"], r
+        assert '<tr class="dw-tot"><td class="nm">All apps</td>' in h
     h = rep["list"]["7d"]
-    assert "<th>App</th>" in h and ">AdMob req</th>" in h and ">Meta bid req</th>" in h and "Meta won %<span class=\"bq-s\">won ÷ bid req</span></th>" in h
-    assert 'onclick="bqClose()">← Overview</span>' in h and '<div class="card pad0 bq-full">' in h
-    assert '<tr class="dw-tot"><td class="nm">All apps</td>' in h
+    assert '<div class="big">Ad units · mediation</div>' in h and 'onclick="bqClose()">← Overview</span>' in h
+    assert ("Har app aur ad unit ki AdMob aur Meta kamai, aur kis ad unit me mediation ho gaya — <b>%s</b>. Period upar se badlo."
+            % rep["tiles"]["all|7d"]["label"]) in h
+    for a in ("Demo Gallery", "Alpha Tools", "Puzzle Quest", "Tiny Notes", "Echo Radio"):     # a row opens its app
+        assert 'class="clk" title="Tap = is app ke ad units" onclick="setApp(%s)"' % H.escape(json.dumps(a)) in h
+    assert "Quiet App" not in TAG.sub("", h)                        # no AdMob / Meta row: no list row (its units: not counted)
 
 
-def test_list_follows_an_app_picked_in_the_header(rep):
+def test_the_list_in_inr_and_without_the_summary(rep):
+    assert _list(rep["list"]["inr"]) == [["Demo Gallery", "₹15,750", "₹7,560", "8/12 units"], ["Alpha Tools", "₹12,600", "—", "—"],
+                                         ["Puzzle Quest", "₹12,600", "—", "1/2 units"], ["Tiny Notes", "₹7,200", "₹2,160", "2/3 units"],
+                                         ["Echo Radio", "—", "₹3,240", "1/1 units"], ["All apps", "₹48,150", "₹12,960", "12/18 units"]]
+    assert _list(rep["list"]["old"]) == [r[:3] + ["—"] for r in LIST["7d"]]     # a build before DATA.bqu_sum: N/M "—"
+
+
+def test_n_of_m_counts_the_units_whose_days_meet_the_periods_dates(rep):
+    n = rep["nm"]
+    assert n["y"] == [[7, 12], [0, 1], [0, 0], [1, 2], [1, 1]]
+    assert n["w7"] == [[8, 12], [1, 2], [0, 0], [2, 3], [1, 1]]     # Tiny's t3 (4 Jan only) never: not a date of the Period
+    assert n["all"] == [[8, 13], [1, 2], [0, 0], [2, 3], [1, 1]]    # Demo's Old Unit (1 Jan) only here
+    assert n["around_gap"] == [[6, 11], [0, 2], [0, 0], [1, 1], [0, 0]]   # 3 and 5 Jan: t3's 4 Jan lies between, never in
+    assert n["unsorted"] == [[8, 12], [1, 2], [0, 0], [2, 3], [1, 1]]     # the Period's order does not matter
+    assert n["today"] == [[6, 12], [0, 1], [0, 0], [1, 1], [1, 1]]  # today: New Unit's Meta (9 Jan) and Meta Gone's are over
+    assert n["old"] is None
+
+
+def test_the_list_follows_an_app_picked_in_the_header(rep):
     h = rep["list"]["app|Tiny Notes"]
-    assert [x[0] for x in _rows(h)] == ["Tiny Notes"] and "dw-tot" not in h       # that app's row only, no All apps row
-    assert _rows(h)[0][1:] == _cells(10_000, 1_000, 0)
+    assert _list(h) == [["Tiny Notes", "$80", "$24", "2/3 units"]] and "dw-tot" not in h   # its row only, no All apps row
+    assert 'class="clk"' not in h and "bqu-h" not in h                # no row button; no ad units file: no card
     assert re.search(r"</b> · <[^>]*>.*Tiny Notes\. Period upar se badlo\.", h)   # the header names the app
     q = rep["list"]["app|Quiet App"]
-    assert "Is period me is app ki koi bid request nahi." in q and "dw-tot" not in q
+    assert "Is period me is app ka koi AdMob / Meta data nahi." in q and "dw-tot" not in q
+    d = rep["list"]["app|Demo Gallery"]
+    assert _list(d) == [["Demo Gallery", "$175", "$84", "8/12 units"]] and "bqu-h" in d       # its row, then its card
+    assert "⏳ Ad unit data load ho raha hai…" in d                   # (its file not in yet)
+
+
+def test_the_developer_copys_list_shows_no_money(rep):
+    h = rep["list"]["dev"]
+    assert _list(h) == [["Alpha Tools", "—"], ["Demo Gallery", "8/12 units"], ["Echo Radio", "1/1 units"],
+                        ["Puzzle Quest", "1/2 units"], ["Tiny Notes", "2/3 units"], ["All apps", "12/18 units"]]   # by name
+    assert _heads(h) == ["App", "Mediation"]
+    assert "$" not in h and "₹" not in h and "revenue" not in h.lower() and "kamai" not in h
+    assert "Har app ke kis ad unit me mediation ho gaya — <b>" in h
 
 
 def test_list_states(rep):
@@ -337,9 +443,94 @@ def test_list_states(rep):
     assert "Mediation data load nahi hua — page refresh karo." in L["failed"]
     assert "Is period ka mediation data nahi — Period badal ke dekho." in L["empty"]
     assert "Mediation data me “AdMob Network” source nahi mila." in L["noSource"]
-    assert "Is period me koi bid request nahi." in L["noRows"] and "dw-tot" not in L["noRows"]   # data, but no bid request
+    assert "Is period me koi AdMob / Meta data nahi." in L["noRows"] and "dw-tot" not in L["noRows"]   # data, but none of theirs
     for k in ("loading", "failed", "empty", "noSource", "noRows"):
         assert 'onclick="bqClose()">← Overview</span>' in L[k], k
+
+
+# ── the page: an app's ad units card ───────────────────────────────────────────────────────────
+def _card(h):
+    """The ad units card → {rows: [[unit, format, mediation, cells …]], sum, note} (the app's own row is above it)."""
+    c = h.split('class="bqu-h"')[1]
+    rows = []
+    for tr in re.findall(r"<tr>(.*?)</tr>", c.split("<tbody>")[1], re.S):
+        nm = re.match(r'<td class="nm">([^<]*) <small>([^<]*)</small></td>', tr)
+        rows.append([H.unescape(nm.group(1)), nm.group(2)] + [TAG.sub("", t).strip() for t in re.findall(r"<td>(.*?)</td>", tr, re.S)])
+    return {"rows": rows, "sum": TAG.sub("", re.search(r'<div class="bqu-sum">(.*?)</div>', c, re.S).group(1)),
+            "note": TAG.sub("", re.search(r'<div class="bqu-note">(.*?)</div>', c, re.S).group(1))}
+
+
+# by hand from UNITS (USD a day × the Period's days): AdMob = ADM + WF, Meta = META only; None = no row of it on the unit.
+# Yesterday = 9 Jan; 7d = 2, 3, 5 … 9 Jan (7 days); all = 1, 2, 3, 5 … 9 Jan (8 days). Most AdMob revenue first, a tie by name.
+CARD = {
+    "yesterday": [("Rewarded", "rewarded", "⏳ Baaki", 7, None), ("Inter Exit", "interstitial", "✅ Meta + Pangle", 6, 5),
+                  ("Splash Open", "app open", "⏳ Baaki", 5, None), ("Banner Home", "banner", "✅ Meta", 4, 2),
+                  ("New Unit", "banner", "✅ Meta", 4, 1), ("Meta Gone", "interstitial", "⏳ Baaki", 3, None),
+                  ("Meta Zero", "rewarded", "✅ Meta", 2, 0), ("WF Only", "banner", "⏳ Baaki", 2, None),
+                  ("Inter Boost", "interstitial", "✅ Pangle + Liftoff Monetize", 1, None),
+                  ("Meta WF Line", "banner", "✅ Meta (waterfall)", 1, None), ("Native Small", "native", "⏳ Baaki", 0, None),
+                  ("Pangle Only", "native", "✅ Pangle", None, None)],
+    "7d": [("Rewarded", "rewarded", "⏳ Baaki", 49, None), ("Inter Exit", "interstitial", "✅ Meta + Pangle", 42, 35),
+           ("Splash Open", "app open", "⏳ Baaki", 35, None), ("Banner Home", "banner", "✅ Meta", 28, 14),
+           ("Meta Gone", "interstitial", "✅ Meta", 21, 2), ("Meta Zero", "rewarded", "✅ Meta", 14, 0),
+           ("WF Only", "banner", "⏳ Baaki", 14, None), ("New Unit", "banner", "✅ Meta", 8, 1),
+           ("Inter Boost", "interstitial", "✅ Pangle + Liftoff Monetize", 7, None),
+           ("Meta WF Line", "banner", "✅ Meta (waterfall)", 7, None), ("Native Small", "native", "⏳ Baaki", 0, None),
+           ("Pangle Only", "native", "✅ Pangle", None, None)],
+    "all": [("Rewarded", "rewarded", "⏳ Baaki", 56, None), ("Inter Exit", "interstitial", "✅ Meta + Pangle", 48, 40),
+            ("Splash Open", "app open", "⏳ Baaki", 40, None), ("Banner Home", "banner", "✅ Meta", 32, 16),
+            ("Meta Gone", "interstitial", "✅ Meta", 24, 4), ("Meta Zero", "rewarded", "✅ Meta", 16, 0),
+            ("WF Only", "banner", "⏳ Baaki", 16, None), ("Inter Boost", "interstitial", "✅ Pangle + Liftoff Monetize", 8, None),
+            ("Meta WF Line", "banner", "✅ Meta (waterfall)", 8, None), ("New Unit", "banner", "✅ Meta", 8, 1),
+            ("Old Unit", "banner", "⏳ Baaki", 1, None), ("Native Small", "native", "⏳ Baaki", 0, None),
+            ("Pangle Only", "native", "✅ Pangle", None, None)],
+}
+COUNTS = {"yesterday": (7, 5), "7d": (8, 4), "all": (8, 5)}
+NOTE = "✅ = is ad unit pe AdMob ke alawa koi network chala · ⏳ Baaki = sirf AdMob"
+NOTE_REV = NOTE + " · AdMob revenue = AdMob Network + Waterfall · Meta revenue = Meta (bidding)"
+
+
+def _cur(v, sym="$", fx=1):
+    return "—" if v is None else sym + format(v * fx, ",")
+
+
+def test_an_apps_ad_units_mediation_and_revenue_by_period(rep):
+    for r, exp in CARD.items():
+        c = _card(rep["units"][r])
+        assert c["rows"] == [[n, f, m, _cur(a), _cur(me)] for n, f, m, a, me in exp], r
+        assert c["sum"] == "✅ Mediation ho gaya: %d · ⏳ Baaki: %d" % COUNTS[r], r
+        assert c["note"] == NOTE_REV, r
+        assert _heads(rep["units"][r], card=True) == ["Ad unit", "Mediation", "AdMob revenue", "Meta revenue"], r
+    for u in ("Late Earn", "Old Unit"):                              # no request in the Period: left out (Old Unit: all only)
+        assert u not in rep["units"]["7d"]
+    assert "Late Earn" not in rep["units"]["all"]
+    # the list's N/M of the app is its card's counts (the same Period): 8/12 = ✅ 8 · ⏳ 4
+    assert _list(rep["units"]["7d"]) == [["Demo Gallery", "$175", "$84", "8/12 units"]]
+
+
+def test_the_ad_units_card_in_inr_from_a_v1_file_and_in_the_developer_copy(rep):
+    c = _card(rep["units"]["inr"])
+    assert c["rows"] == [[n, f, m, _cur(a, "₹", 90), _cur(me, "₹", 90)] for n, f, m, a, me in CARD["7d"]]
+    by_name = sorted(CARD["yesterday"], key=lambda x: x[0])
+    v1 = _card(rep["units"]["v1"])                                   # no earnings in it: revenue "—", the order by name
+    assert v1["rows"] == [[n, f, m, "—", "—"] for n, f, m, _a, _me in by_name] and v1["sum"] == "✅ Mediation ho gaya: 7 · ⏳ Baaki: 5"
+    d = rep["units"]["dev"]
+    dc = _card(d)                                                    # no money: mediation only, by name
+    assert dc["rows"] == [[n, f, m] for n, f, m, _a, _me in by_name] and dc["sum"] == "✅ Mediation ho gaya: 7 · ⏳ Baaki: 5"
+    assert dc["note"] == NOTE and _heads(d, card=True) == ["Ad unit", "Mediation"]
+    assert "$" not in d and "₹" not in d and "revenue" not in d.lower() and "kamai" not in d
+
+
+def test_the_ad_units_card_states_and_the_tap_into_an_app(rep):
+    u = rep["units"]
+    assert "⏳ Ad unit data load ho raha hai…" in u["loading"] and "Ad unit data load nahi hua — page refresh karo." in u["failed"]
+    assert "bqu-h" not in u["noPointer"] and "bqu-h" not in u["gapPeriod"]   # no file named / a Period the list can't answer
+    assert "Is period me kisi ad unit ki request nahi." in u["nothing"]
+    assert '<b>Ad units · mediation</b><span class="muted">' in u["yesterday"]
+    assert "bqu-h" not in u["allApps"] and 'class="clk" title="Tap = is app ke ad units" onclick="setApp(&quot;Demo Gallery&quot;)"' in u["allApps"]
+    assert 'class="clk"' not in u["yesterday"]                       # an app's own row is no button
+    for k in ("yesterday", "7d", "all", "inr", "v1", "dev"):         # the old bid request marks are gone
+        assert not re.search(r"bqu-(gap|dead|chip)|0 impr|% of AdMob|Mediation nahi|Request farak", u[k]), k
 
 
 # ── the loader and the screen ──────────────────────────────────────────────────────────────────
@@ -367,9 +558,9 @@ def test_the_overview_fetches_the_file_only_when_it_is_on_screen(rep):
 
 
 def test_the_screen_is_wired_like_the_other_drill_pages(rep):
-    assert rep["wiring"] == {"title": ["Bid requests", "AdMob · Meta (bidding) · har app"], "drill": "overview", "render": True}
+    assert rep["wiring"] == {"title": ["Ad units", "AdMob · Meta revenue · mediation"], "drill": "overview", "render": True}
     s = rep["screen"]
-    assert s["open"] == {"shown": "bidreq", "steps": "bidreq"}         # a tile's tap: the list, and phone Back's step
+    assert s["open"] == {"shown": "bidreq", "steps": "bidreq"}         # a tile's tap: the page, and phone Back's step
     assert s["undo"] == "overview"
     assert s["close"] == {"shown": "overview", "steps": ""}            # "← Overview": the step goes with it
     assert s["left"] == ""                                              # left by the menu: the step goes too
@@ -388,36 +579,9 @@ def test_eleven_tiles_wrap_into_balanced_rows(page_html):
     assert ".ov-kpi.row.c11{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}" in phone
     assert ".ov-kpi.row.c11>.kpi:nth-child(11){grid-column:1/-1}" in phone   # 2-up, the 11th on its own row
     assert ".mk-kpi .v{min-height:calc(var(--vmax,24px)*1.5)}" in css       # "…" → the number: the same height
+    assert ".mk-kpi.mk-tap{position:relative;cursor:pointer" in css and ".ov-kpi .mk-kpi .mk-hint{top:15px;right:13px}" in phone
     assert ".card.pad0.bq-full table{min-width:0}" in phone                  # the list fits a phone
-
-
-
-def test_an_apps_ad_units_each_network_and_the_three_marks(rep):
-    """Yesterday (9 Jan) by hand: AdMob 36,100 requests in all; columns by each network's requests (Meta 20,860, Liftoff
-    6,500, Waterfall 6,400, Pangle 2,000); rows by AdMob's (a tie by name). Amber: Meta 60% on Inter Exit, Liftoff 130%
-    on Inter Boost (either way); not Meta 7,960 of 10,000 on Round Edge — 79.6% reads 80%, the mark follows the % as
-    printed. Red "0 impr": AdMob's own 5,000 on Inter Boost, Pangle 2,000 on Inter Exit. The Waterfall shows requests,
-    never a %. "Mediation nahi" (AdMob's own lines only): Rewarded (11% of the app's AdMob requests), Splash Open (5.5%)
-    and WF Only (the Waterfall line alone, no AdMob bidding: its 1,900 = 5.3%) red, Native Small (0.3%) light."""
-    u = rep["units"]
-    assert u["heads"] == ["AdMob|req", "Meta|req · % of AdMob", "Liftoff Monetize|req · % of AdMob", "AdMob Waterfall|req",
-                          "Pangle ROW SDK|req · % of AdMob"]
-    assert u["rows"] == [["Banner Home banner", "10.0k", "9,900 99%", "—", "3,000", "—"],
-                         ["Round Edge banner", "10.0k", "7,960 80%", "—", "—", "—"],
-                         ["Inter Boost interstitial", "5,000 0 impr", "—", "6,500 130%", "—", "—"],
-                         ["Inter Exit interstitial", "5,000", "3,000 60%", "—", "—", "2,000 40% 0 impr"],
-                         ["Rewarded rewarded Mediation nahi", "4,000", "—", "—", "—", "—"],
-                         ["Splash Open app open Mediation nahi", "2,000", "—", "—", "1,500", "—"],
-                         ["Native Small native Mediation nahi", "100", "—", "—", "—", "—"],
-                         ["WF Only banner Mediation nahi", "—", "—", "—", "1,900", "—"]]
-    assert u["cls"] == ["bqu-dead", "bqu-gap", "bqu-gap", "bqu-dead"] and u["chips"] == [True, True, False, True]
-    assert u["sum"] == "⚠️ Mediation nahi: 4 (3 bade) | Request farak: 2 | 0 impression: 2 |" and u["note"]
-
-
-def test_the_ad_units_card_states_and_the_tap_into_an_app(rep):
-    u = rep["units"]
-    assert u["loading"] and u["failed"] and u["noPointer"] and u["gapPeriod"] and u["nothing"]
-    assert u["allTap"] and u["appNoTap"]           # All apps: a row opens its app; an app's own row is no button
+    assert "bqu-gap" not in css and "bqu-dead" not in css and "bqu-chip" not in css   # the old marks' styles went with them
 
 
 def test_the_ad_units_file_a_newer_build_wins_and_a_failure_says_so(rep):
@@ -429,8 +593,8 @@ def test_the_ad_units_file_a_newer_build_wins_and_a_failure_says_so(rep):
     assert b["failed"] == {"b": "B3", "st": "err"}
 
 
-def test_the_hub_keeps_the_bid_requests_screen_when_the_app_changes(rep):
-    """A row tap / the header's pick on the list keeps the list (the app's ad units). A hub step that set its own tab
+def test_the_hub_keeps_the_ad_units_screen_when_the_app_changes(rep):
+    """A row tap / the header's pick on the list keeps the page (the app's ad units). A hub step that set its own tab
     (another tab, the ← out to All apps' Overview, Back / Forward) lands on that tab's page, not on the list."""
     h = rep["hubApp"]
     assert h["onBid"] == ["bidreq"] and h["elsewhere"] and h["elsewhere"] != ["bidreq"]
@@ -440,4 +604,3 @@ def test_the_hub_keeps_the_bid_requests_screen_when_the_app_changes(rep):
 
 def test_a_networks_bidding_and_waterfall_lines_never_share_a_name(rep):
     assert rep["bquNames"] == ["Meta", "Meta (waterfall)", "AdMob Waterfall", "AdMob Network", "AppLovin", "AppLovin (waterfall)"]
-

@@ -1652,8 +1652,10 @@ def _daily_prep(frepo):
             pre["mediation_daily"] = (None, f"mediation daily ship skipped: {e}")
     with _sc.stage("mediation_units"):
         try:
-            from .api.dataservice import build_mediation_units
-            pre["mediation_units"] = (build_mediation_units(frepo), None)
+            from .api.dataservice import build_mediation_units, mediation_units_summary
+            mu = build_mediation_units(frepo)
+            pre["mediation_units"] = (mu, None)
+            pre["bqu_sum"] = mediation_units_summary(mu)   # the page's N/M per app (dashboard["bqu_sum"]); fails with it
         except Exception as e:
             pre["mediation_units"] = (None, f"mediation units skipped: {type(e).__name__}")
             from . import health                       # now: before the page's red banner is attached (its line is
@@ -1829,6 +1831,7 @@ def build(out_dir="site", data_dir="data", today=None, mode=None):
             if mu:                                     # 📡 the page's pointer: app name → its ad units file (step below)
                 from .fetch.ga4_uninstall import file_key
                 dashboard["bqu"] = {app: "bqu_%s.json.gz" % file_key(app) for app in mu}
+                dashboard["bqu_sum"] = daily_files["bqu_sum"]   # + each unit's days with requests (the list's N/M)
         repo.release("snap")
         repo.release("pc")
         # Build the ad-unit×country baseline report (standard ranges + market eCPM trend), but ship

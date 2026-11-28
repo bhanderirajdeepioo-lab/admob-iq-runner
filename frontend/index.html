@@ -351,7 +351,7 @@
   .ec-kpi:hover{border-color:var(--cyan);background:#13223a}.ec-kpi:focus-visible{outline:2px solid var(--cyan);outline-offset:2px}
   .ec-kpi .l{padding-right:58px}
   .ec-kpi .ec-hint{position:absolute;top:16px;right:17px;font-size:10.5px;font-weight:700;color:var(--cyan);white-space:nowrap;line-height:1.4}
-  /* ===== 📡 Meta won % / Bid requests — two Overview tiles; in All apps a tap opens the app-wise list ===== */
+  /* ===== 📡 Meta revenue / AdMob revenue — two Overview tiles; a tap opens the ad units · mediation page ===== */
   .mk-kpi .v{min-height:calc(var(--vmax,24px)*1.5)}   /* "…" → the number: the same height (no page shift) */
   .mk-kpi.mk-tap{position:relative;cursor:pointer;transition:border-color .12s,background .12s}
   .mk-kpi.mk-tap:hover{border-color:var(--cyan);background:#13223a}.mk-kpi.mk-tap:focus-visible{outline:2px solid var(--cyan);outline-offset:2px}
@@ -360,15 +360,10 @@
   .bq-full{overflow-x:auto}
   .bq-full th,.bq-full td{border-right:1px solid var(--line)}.bq-full th:last-child,.bq-full td:last-child{border-right:none}
   .bq-full th:not(:first-child),.bq-full td:not(:first-child){text-align:right;white-space:nowrap}
-  .bq-full th .bq-s{display:block;font-weight:400;font-size:10px;text-transform:none;color:var(--faint)}
   .bq-full tr.clk{cursor:pointer}.bq-full tr.clk:hover td{background:var(--panel2)}
   .bqu{margin-top:14px}.bqu-h{display:flex;flex-wrap:wrap;gap:4px 10px;align-items:baseline;padding:12px 12px 0}
   .bqu-sum{font-size:12.5px;padding:6px 12px 10px;display:flex;flex-wrap:wrap;gap:4px 14px}
   .bq-full td small{color:var(--faint);font-size:10.5px}
-  .bq-full td.bqu-gap{background:rgba(240,180,41,.13);color:#f0b429}.bq-full td.bqu-gap small{color:#f0b429}
-  .bq-full td.bqu-dead{background:rgba(255,107,107,.14);color:var(--bad)}.bq-full td.bqu-dead small{color:var(--bad)}
-  .bqu-chip{display:inline-block;font-size:10.5px;padding:1px 7px;border-radius:9px;border:1px solid var(--line2);color:var(--muted);margin-left:6px;white-space:nowrap}
-  .bqu-chip.big{border-color:var(--bad);color:var(--bad);background:rgba(255,107,107,.1)}
   .bqu-note{font-size:12px;line-height:1.55;padding:10px 12px 12px;color:var(--muted)}
   body[data-screen="ecpm"] #rangectl,body[data-screen="ecpm"] #rangecustom{display:none!important}   /* the view has its own range */
   #ec-root{min-width:0}
@@ -479,7 +474,7 @@
     .ov-kpi .mk-kpi .mk-hint{top:15px;right:13px}
     .card.pad0.bq-full table{min-width:0}   /* 4 short columns fit a phone: no sideways scroll */
     .bq-full th,.bq-full td{padding:9px 8px}
-    .bq-full th:not(:first-child){white-space:normal}   /* "AdMob / req" on two lines: the 4 columns fit, numbers stay one line */
+    .bq-full th:not(:first-child){white-space:normal}   /* "AdMob / revenue" on two lines: the 4 columns fit, numbers stay one line */
     .ec-kpis.row.c4,.ec-kpis.row.c5{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
     .ec-kpis .kpi{padding:13px 12px}.ec-kpis .kpi .d{font-size:11.5px}
   }
@@ -4826,7 +4821,7 @@ const TITLES={overview:["Portfolio Overview","Live · engine-computed"],placemen
   scr:["Screens","Har screen pe views vs ads · full history (GA4 + AdMob)"],
   review:["Daily Review","One card per app per day · team review"],
   datewise:["Date-wise Report","Har din · spend · installs · revenue · P/L"],
-  bidreq:["Bid requests","AdMob · Meta (bidding) · har app"],
+  bidreq:["Ad units","AdMob · Meta revenue · mediation"],
   ecpm:["eCPM trend","Daily · monthly · har app · ad units"],
   settings:["Accounts & Apps","Connect · auto-sync"]};
 
@@ -5146,7 +5141,7 @@ function render(){
   root.append(hubOv(renderOverview()),renderPlacements(),renderReport(),renderAppDetail(),renderMovers(),renderAlerts(),
               renderDeductions(),renderCountries(),renderBaseline(),renderMediation(),renderRoas(),renderActive(),renderUninstall(),renderDateWise(),renderReco(),renderHealth(),renderSettings(),renderValue());
   root.append(renderEcpm());     // 📈 eCPM trend (from the Overview "Avg eCPM" tile): an empty shell, filled by show('ecpm')
-  root.append(renderBidReq());   // 📡 Bid requests, app-wise (from the Overview's two Meta tiles)
+  root.append(renderBidReq());   // 📡 Ad units · mediation, app-wise (from the Overview's two revenue tiles)
   root.append(renderAudience()); // 👪 Audience: an empty shell, filled by show('audience') (its app / mode / day / open folds live in AU)
   { const li=document.getElementById('nav-aud-li'); if(li) li.hidden=!AU.ptr(); }   // the tab only when this build wrote its file
   root.append(renderFirstOpen()); // 🆕 First open: the same (filled by show('firstopen'), its lazy file loads on the first open)
@@ -5335,7 +5330,7 @@ function show(id){
   document.querySelectorAll('.botbar .tabbtn').forEach(b=>b.classList.toggle('active',b.dataset.screen===id));
   if(TITLES[id]){document.getElementById('tb-title').textContent=TITLES[id][0];document.getElementById('tb-sub').textContent=TITLES[id][1];}
   if(id==='ecpm') ecPaint(); else ecLeft();   // 📈 eCPM trend: filled when shown (its own range); leaving it takes its Back steps off
-  if(id==='bidreq') bqPaint(); else bqLeft();   // 📡 Bid requests: filled when shown (the file may still be on its way); leaving it takes its Back step off
+  if(id==='bidreq') bqPaint(); else bqLeft();   // 📡 Ad units · mediation: filled when shown (the file may still be on its way); leaving it takes its Back step off
   if(id==='audience') AU.show(); else AU.left();   // 👪 Audience: the same (its lazy file loads on the first open)
   if(id==='firstopen') FO.show();                  // 🆕 First open: the same
   if(id==='scr') SCR.show(); else SCR.left();      // 🖼️ Screens: the same; leaving it takes its drill-down's Back step off
@@ -13909,22 +13904,18 @@ function loadMED(cb){ const b=medBuild(); if(MED&&MEDB===b){cb&&cb();return;} if
   fetch('mediation_daily.json?t='+Date.now()).then(r=>r.ok?r.json():null).then(j=>{MED=j||{dates:[],names:{},by_app:{}};MEDB=b;MEDERR=false;MEDLOADING=false;
     if(medBuild()!==b){ MEDCB.splice(0).forEach(f=>loadMED(f)); return; } fire();}).catch(()=>{MEDLOADING=false;MEDERR=true;fire();}); }
 function medRerender(){ const old=document.querySelector('.screen[data-screen=mediation]'); if(old){const f=renderMediation(); if(old.classList.contains('on'))f.classList.add('on'); old.replaceWith(f);} }
-// ---------- 📡 META BIDDING + BID REQUESTS — two Overview tiles and the app-wise list behind them ----------
-// Owner, 21 Nov 2026: "bidding auction %, win % kitna he for meta — ye KPI me add karna he — for all apps and abhi jo he
-// system vese hi" and "app wise bid req admob and meta dono ki kitni kitini he vo bhi add karna he"; agreed ("haan dono card
-// daal do"): two Overview tiles, All apps and each app, on the top bar's Period — "Meta won %" and "Bid requests" (AdMob ·
-// Meta) — the other tiles as they were; in All apps a tap on either opens one row per app: App · AdMob req · Meta bid req ·
-// Meta won %.
-// The numbers are the mediation report the page already ships (mediation_daily.json: date × app × ad source → [revenue,
-// impressions, matched, requests]), summed over the Period's dates — nothing new is fetched from AdMob:
-//   * AdMob req = the "AdMob Network" source's requests (its bidding; "AdMob Network Waterfall" is a line of its own);
-//   * Meta bid req = "Meta Audience Network (bidding)"'s requests; Meta won = its matched requests (for a bidding source:
-//     the auctions it won and returned an ad for), so Meta won % = won ÷ bid requests = AdMob's "Bids in auction %" ×
-//     "Win %" (those two are only in AdMob's Ads Activity report, not in the Mediation report its API gives).
-//   The sources are found by their AdMob names. One ad request goes to several sources: the two are never added up.
-// Every date of the Period must be in the file (stricter than the Mediation tab's range check): else "—", never a part-sum
-// that reads as a drop. An older build's file (a new one on its way) answers only for days before its last one: that day
-// was its build's partial one ("…" until the new file lands).
+// ---------- 📡 META REVENUE + ADMOB REVENUE — two Overview tiles and the ad units · mediation page behind them ----------
+// Owner, 28 Nov 2026 (agreed on a mock: "haan aise hi bana do"): the two revenue tiles open the page again — All apps: one
+// row per app (App · AdMob revenue · Meta revenue · Mediation "N/M units"); an app: its ad units (Mediation ✅ / ⏳ ·
+// AdMob revenue · Meta revenue). It replaced the bid requests list (21 / 27 Nov: requests, Meta won %, the three marks).
+// The numbers are the mediation report the page already ships, summed over the Period's dates — nothing new is fetched:
+// mediation_daily.json (date × app × ad source → [revenue, impressions, matched, requests]) for the tiles and the app
+// rows; an app's bqu_<key>.json.gz for its ad units; DATA.bqu_sum (each unit's days with requests) for N/M. The sources
+// are found by their AdMob names: AdMob = "AdMob Network" + "AdMob Network Waterfall", Meta = "Meta Audience Network
+// (bidding)" only. The developer copy (window.__DEV_VIEW__): no money — mediation only, its tiles read-only as before.
+// Every date of the Period must be in the file (stricter than the Mediation tab's range check; bqWin, which also still
+// sums the requests): else "—", never a part-sum that reads as a drop. An older build's file (a new one on its way)
+// answers only for days before its last one: that day was its build's partial one ("…" until the new file lands).
 const BQ_ADM=/^admob network$/i, BQ_META=/^meta audience network \(bidding\)$/i;
 const BQ_WHY={err:"couldn't load",none:'no mediation data',src:'no AdMob Network source'};
 let BQC={m:null,b:null,k:'',v:null};   // the last bqWin answer (the two tiles and the list ask for the same Period)
@@ -13953,10 +13944,7 @@ function bqWin(win){
       if(x[0]||x[1]){ apps[app]=x; t[0]+=x[0]; t[1]+=x[1]; t[2]+=x[2]; } });
     v={ok:true, apps, t}; }
   BQC={m:MED,b:MEDB,k:key,v}; return v; }
-// a count, short: 9,518 · 52.1k · 13.5M · 1.2B (the exact one is in its title)
-function bqN(n){ n=Math.round(+n||0); const a=Math.abs(n);
-  return a>=999950000?(n/1e9).toFixed(1)+'B':a>=999950?(n/1e6).toFixed(1)+'M':a>=1e4?(n/1e3).toFixed(1)+'k':n.toLocaleString(); }
-function bqPct(won,req){ return req>0?(won/req*100).toFixed(1)+'%':'—'; }
+function bqDev(){ return typeof window!=='undefined'&&!!window.__DEV_VIEW__; }   // the developer copy: no money anywhere
 // Owner, 28 Nov 2026: "kpi me ye meta won and bid req dono hata do, uski jagah meta revenue and admob revenue ka kpi add kar do".
 // Two Overview tiles on the same mediation file: Estimated earnings of AdMob (AdMob Network + its Waterfall line) and of Meta
 // bidding only (not the plain Meta waterfall line, not other networks), over the Period; app = that app only, '' = all apps.
@@ -13969,44 +13957,52 @@ function revWin(win,app){
   (app?[app]:Object.keys(MED.by_app)).forEach(a=>{ const src=MED.by_app[a]||{};
     [ka,km].forEach((ks,j)=>ks.forEach(k=>(src[k]||[]).forEach(r=>{ if(keep.has(r[0])){ usd[j]+=(+r[1]||0)/1e6; has[j]=true; } }))); });
   return {ok:true, usd, has}; }
-// one tile ('meta' | 'admob') for the header's App and Period; read-only (no button)
+// one tile ('meta' | 'admob') for the header's App and Period; a button into the page behind it (All apps: the app list;
+// an app: its ad units, when it has their file) — the developer copy's stay read-only, as they were
 function revTile(kind){
   const j=kind==='meta'?1:0, W=revWin(curWinArr(),APP), ds=curWinLabel();
   const pre=j?'Meta (bidding)':'AdMob + Waterfall', label=j?'Meta revenue':'AdMob revenue', ok=W.ok&&W.has[j];
+  const tap=!bqDev()&&(!APP||!!(DATA&&DATA.bqu&&DATA.bqu[APP]));
   let v, d;
   if(!W.ok){ v=W.why==='load'?'…':'—'; d=(W.why==='load'?pre:BQ_WHY[W.why])+' · '+ds; }
   else if(!ok){ v='—'; d='no '+(j?'Meta':'AdMob')+' · '+ds; }
   else { v=money(W.usd[j]); d=pre+' · '+ds; }
   const tip=(j?'Meta Audience Network (bidding)':'AdMob Network + AdMob Network Waterfall')+' ki Estimated earnings — AdMob report ka “Estimated earnings” column, upar wale Period me. Revenue tile me ye shamil hai (Revenue = saare networks).'
-    +(ok?'\n$'+W.usd[j].toFixed(2):'');
-  return kpi(label,v,d,'muted').replace('<div class="card kpi">',`<div class="card kpi mk-kpi" data-mk="${kind}" title="${hAttr(tip)}">`); }
+    +(tap?(APP?' Tap = is app ke ad units.':' Tap = har app ka.'):'')+(ok?'\n$'+W.usd[j].toFixed(2):'');
+  return kpi(label,v,d,'muted').replace('<div class="card kpi">',`<div class="card kpi mk-kpi${tap?' mk-tap':''}" data-mk="${kind}" title="${hAttr(tip)}"`
+    +(tap?` role="button" tabindex="0" onclick="bqOpen()" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();bqOpen()}"><span class="mk-hint" aria-hidden="true">${APP?'Units →':'Apps →'}</span>`:'>')); }
 // the file landed: the tiles on the page take their numbers in place (the same size: nothing on the page moves)
 function bqOvPaint(){ document.querySelectorAll('.mk-kpi[data-mk]').forEach(el=>{ el.outerHTML=revTile(el.dataset.mk); }); }
-// the list: one row per app with a bid request in the Period (most AdMob requests first), All apps last; an app picked in
-// the header (on the list, or restored with it): that app's row only
-function bqHtml(){ const W=bqWin(curWinArr());
+// [N, M] of an app over the Period's dates: its ad units with a request (M), those of them where a network other than
+// AdMob's own lines got one (N) — DATA.bqu_sum (each unit's runs of days: "a" any request, "m" another network's);
+// null without it (a build before it)
+function bqNM(app,win){ const S=DATA&&DATA.bqu_sum; if(!S) return null;
+  const w=win.slice().sort(), hit=rs=>(rs||[]).some(r=>{ let lo=0, hi=w.length;   // the first Period date ≥ the run's start
+    while(lo<hi){ const mid=(lo+hi)>>1; if(w[mid]<r[0]) lo=mid+1; else hi=mid; } return lo<w.length&&w[lo]<=r[1]; });
+  let n=0, m=0; Object.values(S[app]||{}).forEach(u=>{ if(hit(u.a)){ m++; if(hit(u.m)) n++; } }); return [n,m]; }
+// the list: one row per app with an AdMob or Meta row in the Period (most AdMob revenue first; the developer copy: by name,
+// mediation only), All apps last; an app picked in the header (on the list, or restored with it): that app's row only
+function bqHtml(){ const win=curWinArr(), W=bqWin(win), dv=bqDev();
   const scope=APP?' · '+appIcon(APP,14,'ail')+APP:'';
-  const head=`<div class="verdict" style="background:linear-gradient(90deg,#12213a,transparent);border:1px solid var(--line2);margin-bottom:14px"><div style="font-size:22px">📡</div><div><div class="big">Bid requests · har app</div><div class="muted" style="font-size:12.5px">AdMob Network aur Meta (bidding) ko kitni bid requests gayi, aur Meta ne kitni jeeti — <b>${curWinLabel()}</b>${scope}. Period upar se badlo.</div></div><div class="spacer"></div><span class="lnk" style="cursor:pointer;color:var(--cyan);font-weight:700" onclick="bqClose()">← Overview</span></div>`;
+  const head=`<div class="verdict" style="background:linear-gradient(90deg,#12213a,transparent);border:1px solid var(--line2);margin-bottom:14px"><div style="font-size:22px">📡</div><div><div class="big">Ad units · mediation</div><div class="muted" style="font-size:12.5px">${dv?'Har app ke':'Har app aur ad unit ki AdMob aur Meta kamai, aur'} kis ad unit me mediation ho gaya — <b>${curWinLabel()}</b>${scope}. Period upar se badlo.</div></div><div class="spacer"></div><span class="lnk" style="cursor:pointer;color:var(--cyan);font-weight:700" onclick="bqClose()">← Overview</span></div>`;
   if(!W.ok) return head+`<div class="card"><div class="muted" style="font-size:13px">${W.why==='load'?'⏳ Mediation data load ho raha hai…':W.why==='err'?'Mediation data load nahi hua — page refresh karo.':W.why==='src'?'Mediation data me “AdMob Network” source nahi mila.':'Is period ka mediation data nahi — Period badal ke dekho.'}</div></div>`;
-  const cells=x=>`<td${x[0]?` title="${x[0].toLocaleString()}"`:''}>${x[0]?bqN(x[0]):'—'}</td><td${x[1]?` title="${x[1].toLocaleString()}"`:''}>${x[1]?bqN(x[1]):'—'}</td>`
-    +`<td${x[1]?` title="${x[2].toLocaleString()} won of ${x[1].toLocaleString()}"`:''}>${bqPct(x[2],x[1])}</td>`;
-  const apps=Object.keys(W.apps).filter(a=>!APP||a===APP).sort((a,b)=>(W.apps[b][0]-W.apps[a][0])||(W.apps[b][1]-W.apps[a][1])||(a<b?-1:a>b?1:0));
-  const rows=apps.map(a=>`<tr${APP?'':` class="clk" title="Tap = is app ke ad units" onclick="setApp(${hAttr(JSON.stringify(a))})"`}><td class="nm"><span style="display:inline-flex;align-items:center;gap:9px">${appIcon(a,22)}<span>${appNm(a)}</span></span></td>${cells(W.apps[a])}</tr>`).join('')
-    ||`<tr><td colspan="4" class="muted" style="padding:16px">Is period me${APP?' is app ki':''} koi bid request nahi.</td></tr>`;
-  return head+`<div class="card pad0 bq-full"><table><thead><tr><th>App</th><th title="AdMob Network (bidding) ko gayi requests">AdMob req</th>`
-    +`<th title="Meta Audience Network (bidding) ko gayi bid requests">Meta bid req</th><th title="Meta ne jo auction jeeti aur ad diya ÷ Meta bid requests">Meta won %<span class="bq-s">won ÷ bid req</span></th></tr></thead>`
-    +`<tbody>${rows}${apps.length&&!APP?`<tr class="dw-tot"><td class="nm">All apps</td>${cells(W.t)}</tr>`:''}</tbody></table></div>`+(APP?bquCard(W):''); }
+  const R=Object.keys(MED.by_app).filter(a=>!APP||a===APP).map(a=>({a, r:revWin(win,a), nm:bqNM(a,win)})).filter(x=>x.r.has[0]||x.r.has[1])
+    .sort((p,q)=>(dv?0:(q.r.usd[0]-p.r.usd[0])||(q.r.usd[1]-p.r.usd[1]))||(p.a<q.a?-1:p.a>q.a?1:0));
+  const cells=(r,nm)=>(dv?'':[0,1].map(j=>`<td>${r.has[j]?money(r.usd[j]):'—'}</td>`).join(''))+`<td>${nm&&nm[1]?nm[0]+'/'+nm[1]+' units':'—'}</td>`;
+  const rows=R.map(x=>`<tr${APP?'':` class="clk" title="Tap = is app ke ad units" onclick="setApp(${hAttr(JSON.stringify(x.a))})"`}><td class="nm"><span style="display:inline-flex;align-items:center;gap:9px">${appIcon(x.a,22)}<span>${appNm(x.a)}</span></span></td>${cells(x.r,x.nm)}</tr>`).join('')
+    ||`<tr><td colspan="${dv?2:4}" class="muted" style="padding:16px">Is period me${APP?' is app ka':''} koi AdMob / Meta data nahi.</td></tr>`;
+  const tot=R.reduce((t,x)=>x.nm?[t[0]+x.nm[0],t[1]+x.nm[1]]:t,[0,0]);   // (the list's own apps)
+  return head+`<div class="card pad0 bq-full"><table><thead><tr><th>App</th>`
+    +(dv?'':`<th title="AdMob Network + AdMob Network Waterfall ki Estimated earnings">AdMob revenue</th><th title="Meta Audience Network (bidding) ki Estimated earnings">Meta revenue</th>`)
+    +`<th title="Ad units jin pe AdMob ke alawa koi network chala / jin pe request aayi">Mediation</th></tr></thead>`
+    +`<tbody>${rows}${R.length&&!APP?`<tr class="dw-tot"><td class="nm">All apps</td>${cells(revWin(win,''),tot)}</tr>`:''}</tbody></table></div>`+(APP?bquCard(W):''); }
 function renderBidReq(){ const s=screenDiv('bidreq'); s.innerHTML=bqHtml(); return s; }
-// 📡 an app's ad units (owner, 27 Nov 2026: "ad unit wise bid request chahiye for every ad network like admob meta and
-// admob waterfall" + marks): each network's requests over the header's Period from bqu_<key>.json.gz
-// (build_mediation_units: dates, names, units {n, f, s: {source: [[dayidx, requests, impressions] …]}}, the file named in
-// DATA.bqu[app]); a Period the list above cannot answer (bqWin: a date missing from the mediation file) shows no card.
-//   * "Mediation nahi": AdMob gets requests, no network but AdMob's own lines (bidding, waterfall) does — red when the unit
-//     has ≥ BQU_BIG of the app's AdMob requests, else a light chip;
-//   * a bidding network's requests off AdMob's by more than BQU_GAP (either way): amber, its % of AdMob's (Meta's median
-//     is 99%; "AdMob Network Waterfall" is a waterfall line — its share swings 3–144% by itself: no such mark);
-//   * ≥ BQU_DEAD requests and no impression: red ("0 impr").
-const BQU_BIG=0.05, BQU_GAP=0.2, BQU_DEAD=1000, BQU_ADMW=/^admob network waterfall$/i;
+// 📡 an app's ad units over the header's Period, from bqu_<key>.json.gz (build_mediation_units: dates, names, units {n, f,
+// s: {source: [[dayidx, requests, impressions, earnings micros] …]}} — a v 1 file has no earnings: revenue "—"), the file
+// named in DATA.bqu[app]; a Period the list above cannot answer (bqWin: a date missing from the mediation file) shows no
+// card. A unit with no request on any source in the Period is left out. Mediation: ✅ + the networks other than AdMob's
+// own lines (AdMob Network, its Waterfall) that got requests on it, ⏳ Baaki when only those did; AdMob / Meta revenue by
+// the tiles' rules, "—" when that network has no row on the unit in the Period.
 let BQU={};                                    // app name → {st:'load'|'ok'|'err', d, b}
 function bquLoad(app,cb){ const fn=(DATA&&DATA.bqu||{})[app], b=medBuild(), cur=BQU[app];
   if(!fn||(cur&&cur.b===b&&cur.st!=='err')){ if(cur&&cur.st==='load') return; cb&&cb(); return; }
@@ -14018,48 +14014,34 @@ function bquName(n){ n=String(n==null?'':n).trim(); const bid=/\(bidding\)\s*$/i
   if(/^admob network waterfall$/i.test(n)) return 'AdMob Waterfall';
   const b=/^meta audience network/i.test(n)?'Meta':n.replace(/\s*\(bidding\)\s*$/i,'');
   return bid||/^admob network$/i.test(n)?b:b+' (waterfall)'; }
-// the Period's sums → {rows:[{n, f, a (AdMob requests), ai (its impressions), s:{source:[requests, impressions]}}], others
-// (the other networks, most requests first), names} — or null without the app's file
+// the Period's ad units → [{n, f, o: the networks other than AdMob's own lines with requests on it (short names, its most
+// requests first), usd: [AdMob, Meta] (null: no row of it on the unit — or a v 1 file)}] — or null without the app's file
 function bquWin(app,win){ const st=BQU[app]; if(!st||st.st!=='ok') return null;
-  const d=st.d||{}, want=new Set(win), keep=new Set(), nm=d.names||{};
+  const d=st.d||{}, want=new Set(win), keep=new Set(), nm=d.names||{}, v2=+d.v>=2, rows=[];
   (d.dates||[]).forEach((x,i)=>{ if(want.has(x)) keep.add(i); });
-  const adm=Object.keys(nm).filter(k=>BQ_ADM.test(String(nm[k]==null?'':nm[k]).trim())), tot={}, rows=[];
-  Object.entries(d.units||{}).forEach(([u,x])=>{ const s={}; let any=false;
-    Object.entries(x.s||{}).forEach(([k,cs])=>{ let r=0,i=0; (cs||[]).forEach(c=>{ if(keep.has(c[0])){ r+=+c[1]||0; i+=+c[2]||0; } });
-      if(r||i){ s[k]=[r,i]; any=true; tot[k]=(tot[k]||0)+r; } });
-    if(any){ const a=adm.reduce((t,k)=>t+((s[k]||[0])[0]),0), ai=adm.reduce((t,k)=>t+((s[k]||[0,0])[1]),0);
-      rows.push({n:x.n||u, f:x.f||'', a, ai, s}); } });
-  rows.sort((p,q)=>(q.a-p.a)||(String(p.n)<String(q.n)?-1:1));
-  return {rows, others:Object.keys(tot).filter(k=>adm.indexOf(k)<0&&tot[k]>0).sort((p,q)=>(tot[q]-tot[p])||(p<q?-1:1)), names:nm}; }
+  const kind=k=>{ const n=String(nm[k]==null?'':nm[k]).trim(); return BQ_ADM.test(n)||BQ_ADMWF.test(n)?0:BQ_META.test(n)?1:2; };   // AdMob's own · Meta bidding · another
+  Object.entries(d.units||{}).forEach(([u,x])=>{ const q={}, mic=[null,null]; let any=false;
+    Object.entries(x.s||{}).forEach(([k,cs])=>{ const t=kind(k);
+      (cs||[]).forEach(c=>{ if(!keep.has(c[0])) return; const r=+c[1]||0;
+        if(r){ any=true; if(t>0) q[k]=(q[k]||0)+r; }
+        if(v2&&t<2) mic[t]=(mic[t]||0)+(+c[3]||0); }); });
+    if(any) rows.push({n:String(x.n||u), f:x.f||'', usd:mic.map(v=>v==null?null:v/1e6),
+      o:[...new Set(Object.keys(q).map(k=>[bquName(nm[k]),q[k]]).sort((p,s)=>(s[1]-p[1])||(p[0]<s[0]?-1:p[0]>s[0]?1:0)).map(p=>p[0]))]}); });
+  return rows; }
 function bquCard(W){ if(!W.ok||!(DATA&&DATA.bqu&&DATA.bqu[APP])) return '';
-  const st=BQU[APP], ds=curWinLabel();
-  const head=`<div class="card pad0 bq-full bqu"><div class="bqu-h"><b>Ad units · bid requests</b><span class="muted">har network · ${hAttr(ds)}</span></div>`;
+  const st=BQU[APP], ds=curWinLabel(), dv=bqDev();
+  const head=`<div class="card pad0 bq-full bqu"><div class="bqu-h"><b>Ad units · mediation</b><span class="muted">${hAttr(ds)}</span></div>`;
   if(!st||st.st==='load') return head+`<div class="bqu-note">⏳ Ad unit data load ho raha hai…</div></div>`;
   if(st.st==='err') return head+`<div class="bqu-note">Ad unit data load nahi hua — page refresh karo.</div></div>`;
   const U=bquWin(APP,curWinArr());
-  if(!U||!U.rows.length) return head+`<div class="bqu-note">Is period me kisi ad unit ki request nahi.</div></div>`;
-  const nm=U.names, appA=U.rows.reduce((t,r)=>t+r.a,0), n={no:0,big:0,gap:0,dead:0};
-  const fmtF=f=>String(f||'').replace(/_/g,' ').toLowerCase();
-  const cell=(name,v,ratio)=>{ if(!v||!v[0]) return '<td class="muted">—</td>';
-    const pc=ratio!=null?Math.round(ratio*100):null;   // (the mark follows the % as printed: 79.6% reads 80%, no mark)
-    const dead=v[0]>=BQU_DEAD&&!v[1], gap=pc!=null&&(pc<Math.round((1-BQU_GAP)*100)||pc>Math.round((1+BQU_GAP)*100));
-    if(dead) n.dead++; else if(gap) n.gap++;
-    const tip=name+': '+v[0].toLocaleString()+' requests · '+v[1].toLocaleString()+' impressions'+(ratio!=null?' · AdMob ki requests ka '+Math.round(ratio*100)+'%':'')
-      +(dead?' — requests ja rahi hain, par ek bhi ad nahi dikha':gap?' — AdMob se '+(ratio<1?'kam':'zyada')+' requests ja rahi hain':'');
-    return `<td${dead?' class="bqu-dead"':gap?' class="bqu-gap"':''} title="${hAttr(tip)}">${bqN(v[0])}${ratio!=null?` <small>${Math.round(ratio*100)}%</small>`:''}${dead?' <small>0 impr</small>':''}</td>`; };
-  // "Mediation nahi": no network but AdMob's own lines gets a request (its waterfall line is AdMob too)
-  const isW=k=>BQU_ADMW.test(String(nm[k]==null?'':nm[k]).trim());
-  const body=U.rows.map(r=>{ const oth=U.others.filter(k=>(r.s[k]||[0])[0]>0&&!isW(k)), wf=U.others.filter(isW).reduce((t,k)=>t+((r.s[k]||[0])[0]),0);
-    const no=(r.a>0||wf>0)&&!oth.length, big=no&&appA>0&&Math.max(r.a,wf)/appA>=BQU_BIG;
-    if(no){ n.no++; if(big) n.big++; }
-    const cells=U.others.map(k=>{ const v=r.s[k], bid=/\(bidding\)\s*$/i.test(String(nm[k]==null?'':nm[k]).trim());
-      return cell(bquName(nm[k]),v,bid&&r.a>0&&v&&v[0]?v[0]/r.a:null); }).join('');
-    return `<tr><td class="nm">${hAttr(r.n)} <small>${hAttr(fmtF(r.f))}</small>${no?` <span class="bqu-chip${big?' big':''}" title="${hAttr('Sirf AdMob (bidding / waterfall) ko request jaati hai, koi dusra network nahi'+(big?' — ye unit app ki AdMob requests ka '+Math.round(Math.max(r.a,wf)/appA*100)+'% leta hai':''))}">Mediation nahi</span>`:''}</td>`
-      +cell('AdMob',[r.a,r.ai],null)+cells+'</tr>'; }).join('');
-  const sum=`<div class="bqu-sum"><span>⚠️ Mediation nahi: <b>${n.no}</b>${n.big?` (<b style="color:var(--bad)">${n.big} bade</b>)`:''}</span><span>Request farak: <b>${n.gap}</b></span><span>0 impression: <b>${n.dead}</b></span></div>`;
-  const th=k=>`<th title="${hAttr(String(nm[k]==null?'':nm[k]))}">${hAttr(bquName(nm[k]))}<span class="bq-s">req${/\(bidding\)\s*$/i.test(String(nm[k]==null?'':nm[k]).trim())?' · % of AdMob':''}</span></th>`;
-  return head+sum+`<div style="overflow-x:auto"><table><thead><tr><th>Ad unit</th><th>AdMob<span class="bq-s">req</span></th>${U.others.map(th).join('')}</tr></thead><tbody>${body}</tbody></table></div>`
-    +`<div class="bqu-note"><b>Mediation nahi</b> = sirf AdMob (bidding / waterfall) ko request jaati hai, koi dusra network nahi (laal = app ki AdMob requests ka ${Math.round(BQU_BIG*100)}% ya zyada lene wala unit). <b>%</b> = bidding network ko AdMob ki requests ka kitna % mila — ${Math.round((1-BQU_GAP)*100)}% se kam ya ${Math.round((1+BQU_GAP)*100)}% se zyada: <span style="color:#f0b429">peela</span> (AdMob Waterfall pe ye niyam nahi: waterfall line apne aap kam-zyada requests leti hai). <b>0 impr</b> = ${BQU_DEAD.toLocaleString()}+ requests gayi par ek bhi ad nahi dikha. Ek hi ad request kai networks ko jaati hai — inko jodna nahi.</div></div>`; }
+  if(!U||!U.length) return head+`<div class="bqu-note">Is period me kisi ad unit ki request nahi.</div></div>`;
+  U.sort((p,q)=>(dv?0:(q.usd[0]||0)-(p.usd[0]||0))||(p.n<q.n?-1:p.n>q.n?1:0));   // most AdMob revenue first (the developer copy: by name)
+  const fmtF=f=>String(f||'').replace(/_/g,' ').toLowerCase(), n=U.filter(r=>r.o.length).length;
+  const body=U.map(r=>`<tr><td class="nm">${hAttr(r.n)} <small>${hAttr(fmtF(r.f))}</small></td><td>${r.o.length?'✅ '+hAttr(r.o.join(' + ')):'⏳ Baaki'}</td>`
+    +(dv?'':r.usd.map(v=>`<td>${v==null?'—':money(v)}</td>`).join(''))+'</tr>').join('');
+  return head+`<div class="bqu-sum"><span>✅ Mediation ho gaya: <b>${n}</b> · ⏳ Baaki: <b>${U.length-n}</b></span></div>`
+    +`<div style="overflow-x:auto"><table><thead><tr><th>Ad unit</th><th>Mediation</th>${dv?'':'<th>AdMob revenue</th><th>Meta revenue</th>'}</tr></thead><tbody>${body}</tbody></table></div>`
+    +`<div class="bqu-note">✅ = is ad unit pe AdMob ke alawa koi network chala · ⏳ Baaki = sirf AdMob${dv?'':' · AdMob revenue = AdMob Network + Waterfall · Meta revenue = Meta (bidding)'}</div></div>`; }
 function bqListPaint(){ const el=document.querySelector('.screen[data-screen=bidreq]'); if(el) el.innerHTML=bqHtml(); }
 function bqPaint(){ if(!(MED&&MEDB===medBuild())) bqListPaint(); loadMED(bqListPaint); if(APP) bquLoad(APP,bqListPaint); }   // shown: now, and again once each file is in
 function bqOpen(){ hbOv('bidreq',true,bqUndo); show('bidreq'); }   // a tile's tap: phone Back → Overview (in the ✨ hub too)
