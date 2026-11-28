@@ -252,11 +252,12 @@ KEYS = "if(event.key==='Enter'||event.key===' '){event.preventDefault();bqOpen()
 
 def _tile(h):
     m = re.match(r'<div class="card kpi mk-kpi( mk-tap)?" data-mk="(meta|admob)" title="([^"]*)"'
-                 r'(?: role="button" tabindex="0" onclick="bqOpen\(\)" onkeydown="([^"]*)"><span class="mk-hint" aria-hidden="true">([^<]*)</span>|>)'
+                 r'(?: role="button" tabindex="0" onclick="bqOpen\(\)" onkeydown="([^"]*)"><span class="mk-hint" aria-hidden="true">(<span class="mk-hw">[^<]*</span>→)</span>|>)'
                  r'<div class="l">([^<]*)</div><div class="v[^"]*">([^<]*)</div><div class="d muted">([^<]*)</div></div>$', h, re.S)
     assert m, h
     tap, kind, title, keys, hint, label, v, d = m.groups()
     assert bool(tap) == (hint is not None) and keys in (None, KEYS)
+    hint = TAG.sub("", hint) if hint is not None else None      # "Apps →" (the word hides on a phone: .mk-hw)
     return {"kind": kind, "title": H.unescape(title), "hint": hint, "label": label, "v": v, "d": d}
 
 
@@ -491,7 +492,7 @@ NOTE_REV = NOTE + " · AdMob revenue = AdMob Network + Waterfall · Meta revenue
 
 
 def _cur(v, sym="$", fx=1):
-    return "—" if v is None else sym + format(v * fx, ",")
+    return "—" if v is None else sym + format(v * fx, ",.2f")      # the card prints cents (bqM2)
 
 
 def test_an_apps_ad_units_mediation_and_revenue_by_period(rep):
@@ -579,7 +580,7 @@ def test_eleven_tiles_wrap_into_balanced_rows(page_html):
     assert ".ov-kpi.row.c11{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}" in phone
     assert ".ov-kpi.row.c11>.kpi:nth-child(11){grid-column:1/-1}" in phone   # 2-up, the 11th on its own row
     assert ".mk-kpi .v{min-height:calc(var(--vmax,24px)*1.5)}" in css       # "…" → the number: the same height
-    assert ".mk-kpi.mk-tap{position:relative;cursor:pointer" in css and ".ov-kpi .mk-kpi .mk-hint{top:15px;right:13px}" in phone
+    assert ".mk-kpi.mk-tap{position:relative;cursor:pointer" in css and ".ov-kpi .mk-kpi .mk-hint{top:15px;right:13px}" in phone and ".ov-kpi .mk-kpi .mk-hw{display:none}" in phone
     assert ".card.pad0.bq-full table{min-width:0}" in phone                  # the list fits a phone
     assert "bqu-gap" not in css and "bqu-dead" not in css and "bqu-chip" not in css   # the old marks' styles went with them
 

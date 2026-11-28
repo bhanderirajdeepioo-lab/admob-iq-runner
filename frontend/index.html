@@ -472,8 +472,10 @@
     .ec-kpi .l{padding-right:52px}
     .ov-kpi .ec-kpi .ec-hint{top:15px;right:13px}
     .ov-kpi .mk-kpi .mk-hint{top:15px;right:13px}
+    .ov-kpi .mk-kpi .mk-hw{display:none}.ov-kpi .mk-kpi.mk-tap .l{padding-right:22px}   /* a phone: the arrow alone, so "AdMob revenue" stays on one line */
     .card.pad0.bq-full table{min-width:0}   /* 4 short columns fit a phone: no sideways scroll */
     .bq-full th,.bq-full td{padding:9px 8px}
+    .card.pad0.bqu th,.card.pad0.bqu td{padding:8px 5px}.card.pad0.bqu table th:first-child,.card.pad0.bqu table td:first-child{min-width:126px}   /* the units card's 4 columns fit 375 px (8 px sides ran 19 px over; beats .card.pad0 td) */
     .bq-full th:not(:first-child){white-space:normal}   /* "AdMob / revenue" on two lines: the 4 columns fit, numbers stay one line */
     .ec-kpis.row.c4,.ec-kpis.row.c5{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
     .ec-kpis .kpi{padding:13px 12px}.ec-kpis .kpi .d{font-size:11.5px}
@@ -13970,7 +13972,7 @@ function revTile(kind){
   const tip=(j?'Meta Audience Network (bidding)':'AdMob Network + AdMob Network Waterfall')+' ki Estimated earnings — AdMob report ka “Estimated earnings” column, upar wale Period me. Revenue tile me ye shamil hai (Revenue = saare networks).'
     +(tap?(APP?' Tap = is app ke ad units.':' Tap = har app ka.'):'')+(ok?'\n$'+W.usd[j].toFixed(2):'');
   return kpi(label,v,d,'muted').replace('<div class="card kpi">',`<div class="card kpi mk-kpi${tap?' mk-tap':''}" data-mk="${kind}" title="${hAttr(tip)}"`
-    +(tap?` role="button" tabindex="0" onclick="bqOpen()" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();bqOpen()}"><span class="mk-hint" aria-hidden="true">${APP?'Units →':'Apps →'}</span>`:'>')); }
+    +(tap?` role="button" tabindex="0" onclick="bqOpen()" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();bqOpen()}"><span class="mk-hint" aria-hidden="true"><span class="mk-hw">${APP?'Units':'Apps'} </span>→</span>`:'>')); }
 // the file landed: the tiles on the page take their numbers in place (the same size: nothing on the page moves)
 function bqOvPaint(){ document.querySelectorAll('.mk-kpi[data-mk]').forEach(el=>{ el.outerHTML=revTile(el.dataset.mk); }); }
 // [N, M] of an app over the Period's dates: its ad units with a request (M), those of them where a network other than
@@ -14028,6 +14030,8 @@ function bquWin(app,win){ const st=BQU[app]; if(!st||st.st!=='ok') return null;
     if(any) rows.push({n:String(x.n||u), f:x.f||'', usd:mic.map(v=>v==null?null:v/1e6),
       o:[...new Set(Object.keys(q).map(k=>[bquName(nm[k]),q[k]]).sort((p,s)=>(s[1]-p[1])||(p[0]<s[0]?-1:p[0]>s[0]?1:0)).map(p=>p[0]))]}); });
   return rows; }
+// a unit's revenue to the cent (the agreed mock: $213.92 · $0.93 — whole dollars read $0 / $1 on small units)
+const bqM2=v=>csym()+Number(v*cfx()).toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2});
 function bquCard(W){ if(!W.ok||!(DATA&&DATA.bqu&&DATA.bqu[APP])) return '';
   const st=BQU[APP], ds=curWinLabel(), dv=bqDev();
   const head=`<div class="card pad0 bq-full bqu"><div class="bqu-h"><b>Ad units · mediation</b><span class="muted">${hAttr(ds)}</span></div>`;
@@ -14038,7 +14042,7 @@ function bquCard(W){ if(!W.ok||!(DATA&&DATA.bqu&&DATA.bqu[APP])) return '';
   U.sort((p,q)=>(dv?0:(q.usd[0]||0)-(p.usd[0]||0))||(p.n<q.n?-1:p.n>q.n?1:0));   // most AdMob revenue first (the developer copy: by name)
   const fmtF=f=>String(f||'').replace(/_/g,' ').toLowerCase(), n=U.filter(r=>r.o.length).length;
   const body=U.map(r=>`<tr><td class="nm">${hAttr(r.n)} <small>${hAttr(fmtF(r.f))}</small></td><td>${r.o.length?'✅ '+hAttr(r.o.join(' + ')):'⏳ Baaki'}</td>`
-    +(dv?'':r.usd.map(v=>`<td>${v==null?'—':money(v)}</td>`).join(''))+'</tr>').join('');
+    +(dv?'':r.usd.map(v=>`<td>${v==null?'—':bqM2(v)}</td>`).join(''))+'</tr>').join('');
   return head+`<div class="bqu-sum"><span>✅ Mediation ho gaya: <b>${n}</b> · ⏳ Baaki: <b>${U.length-n}</b></span></div>`
     +`<div style="overflow-x:auto"><table><thead><tr><th>Ad unit</th><th>Mediation</th>${dv?'':'<th>AdMob revenue</th><th>Meta revenue</th>'}</tr></thead><tbody>${body}</tbody></table></div>`
     +`<div class="bqu-note">✅ = is ad unit pe AdMob ke alawa koi network chala · ⏳ Baaki = sirf AdMob${dv?'':' · AdMob revenue = AdMob Network + Waterfall · Meta revenue = Meta (bidding)'}</div></div>`; }
