@@ -18,6 +18,7 @@ def test_usd1k_rows_are_formatted_per_user():
     js = """
     const DATA={usd_inr:96}; let VIEW='USD';
     const baseCur=()=>'USD', cfx=()=>VIEW==='INR'?96:1, csym=()=>VIEW==='INR'?'₹':'$';
+    const kNow=()=>1;   // 💱 the page's one-rate factor for 'now' amounts: 1 without a month table (as here)
     %s
     const out=[uniMoneyPU(22.13,'USD'), uniMoneyPU(1850,'USD'), uniMoneyPU(0,'USD')];
     VIEW='INR'; out.push(uniMoneyPU(22.13,'USD'));
