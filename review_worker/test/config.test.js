@@ -39,7 +39,11 @@ const GOOD = {
     },
   },
   forecast_starts: { [APP(PUB, 11)]: "2025-10-13" },
+  fx_month: { v: 1, sheet: { "2025-12": 70.5, "2026-01": 50 }, manual: { "2026-01": 200, "2026-02": 64.25 } },   // synthetic rates
 };
+// n valid months from Jan 1950 on, each at a synthetic rate
+const MONTHS = (n) => Object.fromEntries(Array.from({ length: n },
+  (_, i) => [`${1950 + Math.floor(i / 12)}-${String((i % 12) + 1).padStart(2, "0")}`, 80]));
 
 /**
  * A fake GitHub contents API behind a mocked global fetch.
@@ -194,7 +198,7 @@ test("save: the written file (indent 1) is capped at 256 KiB; a body above the r
 
 // ── validation ──────────────────────────────────────────────────────────────────────────────────
 
-test("validation: each of the five files in its real shape is accepted", async (tt) => {
+test("validation: each of the six files in its real shape is accepted", async (tt) => {
   const gh = fakeGitHub(tt);
   const t = await cfg();
   for (const [file, content] of Object.entries(GOOD)) {
@@ -205,8 +209,12 @@ test("validation: each of the five files in its real shape is accepted", async (
   }
   assert.deepEqual(gh.puts().map((c) => c.url.split("/contents/")[1]),
     ["config/account_names.json", "config/app_names.json", "config/selected_apps.json", "config/approved_ranges.json",
-      "config/forecast_starts.json"]);
+      "config/forecast_starts.json", "config/fx_month.json"]);
+  assert.equal(b64decode(gh.puts()[5].body.content), JSON.stringify(GOOD.fx_month, null, 1));
   assert.equal((await t.save({ file: "account_names", content: {} })).status, 200, "an empty map is valid");
+  for (const content of [{}, { v: 1 }, { sheet: {} }, { manual: {} }, { manual: MONTHS(600) }]) {   // parts optional; 600 months a map
+    assert.equal((await t.save({ file: "fx_month", content })).status, 200, JSON.stringify(content).slice(0, 60));
+  }
 });
 
 const BAD = [
@@ -249,6 +257,25 @@ const BAD = [
   ["forecast_starts", { [APP(PUB, 1)]: "2025-02-30" }, "start date galat"],
   ["forecast_starts", { [APP(PUB, 1)]: "13-10-2025" }, "start date galat"],
   ["forecast_starts", { [APP(PUB, 1)]: 20251013 }, "start date galat"],
+  ["fx_month", [], "object hona chahiye"],
+  ["fx_month", null, "object hona chahiye"],
+  ["fx_month", { v: 1, sheet: {}, manual: {}, note: "x" }, "sirf v / sheet / manual"],
+  ["fx_month", { Manual: {} }, "sirf v / sheet / manual"],
+  ["fx_month", { v: 2 }, "v sirf 1"],
+  ["fx_month", { v: "1" }, "v sirf 1"],
+  ["fx_month", { sheet: [] }, "\"sheet\" object"],
+  ["fx_month", { manual: null }, "\"manual\" object"],
+  ["fx_month", { manual: { "2026-13": 80 } }, "mahina galat"],
+  ["fx_month", { manual: { "2026-1": 80 } }, "mahina galat"],
+  ["fx_month", { manual: { "2026-00": 80 } }, "mahina galat"],
+  ["fx_month", { sheet: { "26-01": 80 } }, "mahina galat"],
+  ["fx_month", { manual: { "2026-01": "80" } }, "50–200"],
+  ["fx_month", { manual: { "2026-01": 49.99 } }, "50–200"],
+  ["fx_month", { manual: { "2026-01": 200.01 } }, "50–200"],
+  ["fx_month", { manual: { "2026-01": null } }, "50–200"],
+  ["fx_month", { manual: { "2026-01": true } }, "50–200"],
+  ["fx_month", { sheet: { "2026-01": [80] } }, "50–200"],
+  ["fx_month", { sheet: MONTHS(601) }, "600 mahine tak"],
 ];
 
 test("validation: every broken shape → 400 with a Hinglish reason (incl. a selected app of another publisher)", async (tt) => {

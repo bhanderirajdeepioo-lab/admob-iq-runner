@@ -393,6 +393,12 @@ jobs:
           AC_SKIP_DROPPED:      ${{ vars.AC_SKIP_DROPPED }}
           AC_PRESPLIT:          ${{ vars.AC_PRESPLIT }}
           AC_ACCOUNT_WORKERS:   ${{ vars.AC_ACCOUNT_WORKERS }}
+          # 💱 One $→₹ rate per month (admob_iq/value_build.fetch_fx_finance): the finance site's month rates, read from its
+          # D1 through Cloudflare's API with these secrets (never printed). Missing or failing: the last good copy
+          # (data/fx_finance.json) is used and the health line "fx finance" shows it
+          CLOUDFLARE_API_TOKEN:  ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          FIN_D1_ID:            ${{ secrets.FIN_D1_ID }}
           ZONE_CHECK_OUT:       /tmp/zone_check.json      # admob_iq/tz_check.py's counts (the zone check step prints them)
           HEALTH_OUT:           /tmp/health.json          # admob_iq/health.py: the failed steps' names (the health step)
           STAGE_NOW_FILE:       /tmp/stage_now            # admob_iq/stage_clock.py: the open stage (res_probe prints it)

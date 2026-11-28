@@ -159,7 +159,8 @@ The 4-week board ("cty"): a row the engine held for GA4's country split ("wait" 
 revenue / installs in no country) gets the engine's own rule on the same numbers (engine.value._cost_verdict) and
 "gap": true — the page marks it ≈ and says GA4's measured share without a country (cd "kc" "unp").
 roi.json.gz — every app's summary row (with its f4), the portfolio lifetime P/L and the portfolio install days (apps
-with spend), and the ranges the forms used (f4c).
+with spend), and the ranges the forms used (f4c). An app's "life" totals: [revenue $, spend $, spend as billed] + with
+the build's month table [revenue ₹, each day at its month's rate] (_life_inr).
 Pointer: dashboard["roi"] = {"file", "v", "apps": {app_id: {"file", "st", "r7", "u7", "pb", "lp"}}}.
 ⚙️ Ad setting changes (adcfg_build, before the forecast: build_static's adcfg.Source = the unit + country reports it
 already read; ids = the AdMob apps on the app's Play package): the app's events kept in data/adcfg/<key>.json, the
@@ -1333,6 +1334,18 @@ def _life(rev, spend, fxf, ded_rate):
                 except ValueError:
                     continue
     return [[d, _r(v[0]), _r(v[1]), _r(v[2], 2)] for d, v in sorted(out.items())]
+
+
+def _life_inr(life, month):
+    """[the revenue of these life rows in ₹, each day at its month's rate] — the 4th element of an app's lifetime totals
+    (the page's ₹ P/L). month: {YYYY-MM: USD per ₹} (the build's fx_month table, value_build._load_fx). [] without a
+    table, or when a day with revenue falls in a month it has not (the page then converts as before)."""
+    if not month:
+        return []
+    try:
+        return [_r(sum(x[1] / month[x[0][:7]] for x in life if x[1]), 2)]
+    except KeyError:
+        return []
 
 
 def _mix(rows, late, life, hs=None, sw=None):
@@ -3077,12 +3090,13 @@ def app_step(acc, store, a, key, rev, pre, cfg, out_dir, data_dir, now=None, ids
         lt_till = body["life_till"]                    # lifetime totals to the last day both sides are in (as the page)
         done = [x for x in life if not lt_till or x[0] <= lt_till]
         lt = [sum(x[1] or 0 for x in done), sum(x[2] or 0 for x in done), sum(x[3] or 0 for x in done)]
+        lt_inr = _life_inr(done, (pre.get("fx") or {}).get("month"))
         acc.apps.append({"app_id": aid, "app": a["app_name"], "key": key, "file": name, "st": summ["st"],
                          "r7": summ["r7"], "u7": summ["u7"], "pb": summ["pb"], "pbm": summ["pbm"], "best": summ["best"],
                          "cpi": summ["cpi"],
                          "r30": (summ["pools"]["30"]["r"] or {}).get("roas"),
                          "u30": (summ["pools"]["30"]["u"] or {}).get("roas"),
-                         "life": [_r(lt[0], 2), _r(lt[1], 2), _r(lt[2], 2)], "cut": cty["cut"]["n"],
+                         "life": [_r(lt[0], 2), _r(lt[1], 2), _r(lt[2], 2)] + lt_inr, "cut": cty["cut"]["n"],
                          "cut_save": cty["cut"], "cpi_src": summ["cpi_src"], "nb": summ["nb"], "fc": fcs,
                          "first": life[0][0] if life else None, "ads": bool(spend and spend.get("sids")), "f4": f4,
                          "dv": dev.get("vcount") if dev else None})
