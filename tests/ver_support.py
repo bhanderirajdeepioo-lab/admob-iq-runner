@@ -123,7 +123,7 @@ def fixture(roas=True):
     # the index's own request counts are over ALL stored days: made huge so a dropdown that used them would show
     index = {"v": 1, "from": COV[0], "to": COV[-1], "complete_from": COV[0], "months": ["2025-12", "2026-01"], "h": {},
              "versions": [["2.0", "2026-01-04", "2026-01-07", 999_999], ["1.9", "2025-12-31", "2026-01-07", 999_999], ["", "2025-12-31", "2025-12-31", 999_999]]}
-    return {"dash": dash, "dashOff": off, "med": med, "bqu": bqu, "app": APP, "days": DAYS,
+    return {"dash": dash, "dashOff": off, "med": med, "bqu": bqu, "app": APP, "days": DAYS, "idx": IDX,
             "files": {IDX: index, "ver_%s_2025-12.json.gz" % KEY: dec, "ver_%s_2026-01.json.gz" % KEY: jan}}
 
 

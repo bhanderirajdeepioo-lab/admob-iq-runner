@@ -80,6 +80,7 @@ const reset = (dash, app, range) => {
 const loaded = async (app) => { run(`verEnsure(${JSON.stringify(app)},()=>{}); 1`); await tick(); };
 const pick = (app, v) => run(`VERSEL[${JSON.stringify(app)}]=${JSON.stringify(v)}; 1`);
 const APPN = FX.app;
+const custom = (from, to) => run(`RANGE='custom'; RCUSTOM={from:${JSON.stringify(from)},to:${JSON.stringify(to)}}; window.__ax=null; 1`);   // a Period of the page's own days
 
 (async () => {
   // ── the dropdown: its options, coverage line, states (the three views share it) ──
@@ -99,6 +100,8 @@ const APPN = FX.app;
     pick(APPN, '1.9'); run(`verEnsure(${JSON.stringify(APPN)},()=>{}); 1`); await tick();
     o.longPicked = { html: run(`verPick(${JSON.stringify(APPN)})`), urls: FETCH.urls.slice() };
     run('curWinArr=__cw; 1');
+    // the Period ends after the index's last day (cut back to 2 Jan here)
+    reset('dash', APPN, 'all'); await loaded(APPN); run(`VERX[${JSON.stringify(APPN)}].d.to='2026-01-02'; 1`); o.after = run(`verPick(${JSON.stringify(APPN)})`);
     return o;
   });
   // the loader: one fetch per file, a new build, a late answer dropped, a failure kept (no retry loop)
@@ -115,6 +118,25 @@ const APPN = FX.app;
     const held = FETCH.held.splice(0); held.reverse().forEach(f => f()); await tick();      // the newer build's index answers first
     FETCH.held.splice(0).forEach(f => f()); await tick(); FETCH.held.splice(0).forEach(f => f()); await tick();
     o.race = { cb: run('__cb'), b: run(`VERX[${JSON.stringify(APPN)}].b`), st: run(`verSt(${JSON.stringify(APPN)})`) };
+    const A = JSON.stringify(APPN);
+    // one pick while the files load: the redraws it causes ask again, yet one rebuild when the files are in
+    reset('dash', APPN, 'all'); FETCH.mode = 'hold'; SCREEN.id = 'appdetail'; AD._h = '';
+    run(`window.__n=0; window.__o2=openAppDetail; openAppDetail=(n)=>{ __n++; __o2(n); }; verSet(${A},'v:2.0'); 1`);
+    o.pickBefore = run('__n'); await tick(); FETCH.held.splice(0).forEach(f => f()); await tick(); FETCH.held.splice(0).forEach(f => f()); await tick();
+    o.pickAfter = run('__n'); o.pickSt = run(`verSt(${A})`); run('openAppDetail=__o2; 1'); SCREEN.id = 'bidreq';
+    // a Period change while the files load: the later call (new months) still gets its repaint, once
+    reset('dash', APPN, 'yesterday'); FETCH.mode = 'hold'; run(`window.__c=[0,0]; verEnsure(${A},()=>{ __c[0]++; }); RANGE='all'; window.__ax=null; verEnsure(${A},()=>{ __c[1]++; }); 1`);
+    await tick(); FETCH.held.splice(0).forEach(f => f()); await tick(); FETCH.held.splice(0).forEach(f => f()); await tick();
+    o.period = { c: J('__c'), st: run(`verSt(${A})`) };
+    // another app's files start loading: the first app's are dropped (VERSEL stays)
+    reset('dash', APPN, 'all'); await loaded(APPN); run(`VERSEL[${A}]='2.0'; DATA.ver.apps['Plain App']={idx:${JSON.stringify(FX.idx)},months:[]}; 1`);
+    o.heldBefore = J('Object.keys(VERX)'); run(`verEnsure('Plain App',()=>{}); 1`); await tick();
+    o.heldAfter = J('Object.keys(VERX)'); o.kept = run(`VERSEL[${A}]`);
+    // verEach skips a held month that is not one of the Period's: its rows are never read
+    reset('dash', APPN, 'all'); await loaded(APPN);
+    run(`window.__rd={}; Object.keys(VERX[${A}].mo).forEach(m=>{ const d=VERX[${A}].mo[m].d, b=d.b; Object.defineProperty(d,'b',{get(){ __rd[m]=(__rd[m]||0)+1; return b; }}); }); 1`);
+    o.each = J(`(()=>{ let k=0; verEach(${A},['2026-01-05'],'b',undefined,()=>{ k++; }); const jan=__rd; window.__rd={}; let k2=0;
+      verEach(${A},['2025-12-31','2026-01-05'],'b',undefined,()=>{ k2++; }); return {rows:k, read:jan, rows2:k2, read2:__rd}; })()`);
     return o;
   });
   // ── Part 1: the ad units · mediation card ──
@@ -147,6 +169,8 @@ const APPN = FX.app;
     const page = async (range, v, view) => { reset('dash', APPN, range); if (v !== undefined) pick(APPN, v); if (view) run(`ADVIEW=${JSON.stringify(view)}`); await loaded(APPN); run(`openAppDetail(${A})`); return AD._h; };
     o.all = await page('all'); o.allY = await page('yesterday');
     o.v20 = await page('all', '2.0'); o.v19 = await page('all', '1.9'); o.vNone = await page('all', ''); o.v20y = await page('yesterday', '2.0');
+    reset('dash', APPN, 'all'); pick(APPN, '2.0'); custom('2025-12-29', '2025-12-30'); await loaded(APPN); run(`openAppDetail(${A})`); o.outside = AD._h;   // no Period day in the version data
+    run(`ADVIEW='countries'; openAppDetail(${A})`); o.outsideC = AD._h;
     o.countries = await page('all', '2.0', 'countries'); o.countriesAll = await page('all', undefined, 'countries');
     reset('dash', APPN, 'all'); pick(APPN, '2.0'); await loaded(APPN); run(`CURVIEW='INR'; DATA.fx_month={v:1,r:{'2025-12':97,'2026-01':99},src:{'2025-12':'finance','2026-01':'finance'},prov:'2026-01'}; openAppDetail(${A})`);
     o.inr = AD._h; run(`CURVIEW=null; delete DATA.fx_month`);
@@ -170,6 +194,7 @@ const APPN = FX.app;
     const tab = async (range, v, app) => { reset('dash', app === undefined ? APPN : app, range); if (v !== undefined) pick(APPN, v); await loaded(APPN); return run('renderMediation().innerHTML'); };
     o.all = await tab('all'); o.allY = await tab('yesterday');
     o.v20 = await tab('all', '2.0'); o.v19 = await tab('all', '1.9'); o.v20y = await tab('yesterday', '2.0'); o.vNone = await tab('all', '');
+    reset('dash', APPN, 'all'); pick(APPN, '2.0'); custom('2025-12-29', '2025-12-30'); await loaded(APPN); o.outside = run('renderMediation().innerHTML');   // no Period day in the version data
     o.allApps = await tab('all', '2.0', '');                                                              // All apps: no dropdown, as before
     reset('dash', APPN, 'all'); pick(APPN, '2.0'); await loaded(APPN); run(`CURVIEW='INR'; DATA.fx_month={v:1,r:{'2025-12':97,'2026-01':99},src:{'2025-12':'finance','2026-01':'finance'},prov:'2026-01'}; 1`);
     o.inr = run('renderMediation().innerHTML'); run(`CURVIEW=null; delete DATA.fx_month`);

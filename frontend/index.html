@@ -13183,7 +13183,8 @@ function openAppDetail(name){
   const revCell=(v)=>v>=10?money(v):cm(+v);
   const ps=(DATA.placements||[]).filter(p=>p.app===name);
   // 🔢 an app version picked and its files in: the KPIs and the ad-units table are that version's (b rows, the days they cover); the rest stays All versions
-  const vv=verSel(name), VD=vv!==undefined&&verSt(name)==='ok', vday=VD?verUnitDaily(name,vv,verCov(name,winArr)):null;   // (only the covered days: a Period day outside has no row)
+  const vv=verSel(name), VD=vv!==undefined&&verSt(name)==='ok', vcov=VD?verCov(name,winArr):[], vday=VD?verUnitDaily(name,vv,vcov):null;   // (only the covered days: a Period day outside has no row)
+  const VN=VD&&!vcov.length, vnone=`<div class="card" style="padding:18px;margin-bottom:14px"><div class="muted">${verNone(name)}</div></div>`;   // VN: no Period day in the version data → that line, never zeros
   const dl=p=>VD?(vday[p.id]||[]):p.daily, vTag=VD?' · all versions':'';
   // date-wise report for THIS app (latest N complete days) — same table as Overview, app-scoped
   const _dwT=DATA.today_date||''; const _dwComp=_dwT?gAxis().filter(d=>d!==_dwT):gAxis().slice();
@@ -13212,6 +13213,8 @@ function openAppDetail(name){
   let body='';
   if(!ps.length){
     body=`<div class="card" style="padding:18px"><div class="muted">Is app ka koi placement/data nahi mila.</div></div>`;
+  } else if(ADVIEW==='units'&&VN){
+    body=vnone;
   } else if(ADVIEW==='units'){
     const MM=new Map(); ps.forEach(p=>MM.set(p.id,sumDaily(dl(p),winSet)));
     const none=p=>{ const m=MM.get(p.id); return VD&&!(m.req||m.impr||m.earn)?1:0; };   // a version without a row of this unit: listed last, "—"
@@ -13272,14 +13275,14 @@ function openAppDetail(name){
         ${_cust?`<span class="abtn" onclick="appNameReset()">↺ AdMob name</span>`:''}
         <div class="faint" style="font-size:11.5px;flex-basis:100%;line-height:1.55">Robot agle refresh me apply karega — phir alerts, movers, tables, ROAS <b style="color:var(--ink2)">sab jagah</b> yahi naam dikhega, aur purana data bhi isi naam pe rahega. Khaali karke Save = AdMob wala naam wapas.</div>
       </div>
-      <div class="muted" style="font-size:12.5px">${app.account||''}${app.platform?' · '+app.platform:''} · ${ps.length} ad-units · <b style="color:var(--ink2)">${revCell(K.rev)}</b> <span class="faint">(${winLbl})</span></div>
+      <div class="muted" style="font-size:12.5px">${app.account||''}${app.platform?' · '+app.platform:''} · ${ps.length} ad-units${VN?'':` · <b style="color:var(--ink2)">${revCell(K.rev)}</b> <span class="faint">(${winLbl})</span>`}</div>
     </div>`;
 
   s.innerHTML=`<div class="backlnk" onclick="adBack()">← Back</div>
     <div class="verdict" style="background:linear-gradient(90deg,#12213a,transparent);border:1px solid var(--line2)"><div>${appIcon(name,38)}</div>${nameBlock}<div class="spacer"></div><div class="appstat"><div><div class="n" style="color:${app.avg_health>=75?'var(--good)':app.avg_health>=50?'var(--watch)':'var(--bad)'}">${app.avg_health}</div><div class="t">Avg health</div></div><div><div class="n" style="color:var(--bad)">${app.at_risk||0}</div><div class="t">At-risk</div></div></div></div>
     <div class="note" style="margin:2px 0 10px">⏱ <b>${pRangeLabel(RANGE)}</b> <span class="faint">(${winLbl})</span> — ye Overview wala hi period hai; yahan se ya upar "Period" se badlo.</div>
     <div style="display:flex;gap:7px;flex-wrap:wrap;margin-bottom:12px">${perBar}</div>${verPick(name)}
-    <div class="row ${ADSP?'c6':'c5'}" style="margin-bottom:14px">
+    ${VN?vnone:`<div class="row ${ADSP?'c6':'c5'}" style="margin-bottom:14px">
       ${kpi('Revenue',revCell(K.rev),winLbl,'muted')}
       ${ADSP?kpi('Ad spend',adSpend>0?money(adSpend):'—',
           adRoas!=null?`ROAS ${adRoas.toFixed(2)}× · ${winLbl}`:`No spend this period · ${winLbl}`,
@@ -13288,7 +13291,7 @@ function openAppDetail(name){
       ${kpi('Impressions',K.impr?fmtN(K.impr):'—',winLbl,'muted')}
       ${kpi('Requests',K.req?fmtN(K.req):'—',winLbl,'muted')}
       ${kpi('Match rate',K.req?pct(K.match):'—',winLbl,'muted')}
-    </div>
+    </div>`}
     ${adDailyPanel(name,vTag)}
     ${dwCard}
     ${switchBar}
@@ -13998,16 +14001,18 @@ function verMonth(app,x,e,m){ if(x.mo[m]) return x.mo[m].p;
     .then(d=>{ if(VERX[app]===x){ o.st='ok'; o.d=d; } },()=>{ if(VERX[app]===x) o.st='err'; }); return o.p; }
 // load the index and the wanted months of an app, then cb (a failure sticks for the build: no retry loop; nothing to load: no cb)
 function verEnsure(app,cb){ const e=verOn(app)&&DATA.ver.apps[app]; if(!e) return; const b=medBuild();
-  let x=VERX[app]; if(!x||x.b!==b){ x=VERX[app]={b,st:'load',mo:{}}; x.p=fetchGzJson(e.idx+'?b='+encodeURIComponent(b)).then(d=>{ x.st='ok'; x.d=d; },()=>{ x.st='err'; }); }
+  let x=VERX[app]; if(!x||x.b!==b){ for(const k in VERX) if(k!==app) delete VERX[k];   // one app's files held at a time (phone memory)
+    x=VERX[app]={b,st:'load',mo:{}}; x.p=fetchGzJson(e.idx+'?b='+encodeURIComponent(b)).then(d=>{ x.st='ok'; x.d=d; },()=>{ x.st='err'; }); }
   if(x.st==='ok'&&!verWant(app).some(m=>!x.mo[m]||x.mo[m].st==='load')) return;
   if(x.st==='err') return;
+  const n=x.n=(x.n||0)+1;   // only the latest call's callback runs (all are verRepaint(app)): one rebuild per burst of picks / Period changes
   x.p.then(()=>{ if(VERX[app]===x&&x.st==='ok') return Promise.all(verWant(app).map(m=>verMonth(app,x,e,m))); })
-    .then(()=>{ if(VERX[app]===x){ try{ cb&&cb(); }catch(_){} } }); }
+    .then(()=>{ if(VERX[app]===x&&x.n===n){ try{ cb&&cb(); }catch(_){} } }); }
 // the loaded month files
 function verMo(app){ const x=VERX[app]; return x?Object.keys(x.mo).sort().map(m=>x.mo[m]).filter(o=>o.st==='ok').map(o=>o.d):[]; }
 // every "a" / "b" row of the days (ISO list) of a version (undefined: any) → f(month file, row, ISO day)
-function verEach(app,cov,k,ver,f){ const set=new Set(cov), vi=k==='a'?3:2;
-  verMo(app).forEach(mf=>{ const pre=mf.month+'-'; (mf[k]||[]).forEach(r=>{ const d=pre+(r[0]<10?'0':'')+r[0];
+function verEach(app,cov,k,ver,f){ const set=new Set(cov), vi=k==='a'?3:2, ms=new Set(cov.map(d=>d.slice(0,7)));
+  verMo(app).forEach(mf=>{ if(!ms.has(mf.month)) return; const pre=mf.month+'-'; (mf[k]||[]).forEach(r=>{ const d=pre+(r[0]<10?'0':'')+r[0];
     if(set.has(d)&&(ver===undefined||(mf.versions||[])[r[vi]]===ver)) f(mf,r,d); }); }); }
 // requests (b rows) per version over the Period's covered days → Map; null while a long Period has no months held yet
 function verReq(app){ const cov=verCov(app,curWinArr()); if(cov.length&&!verWant(app).length) return null; const m=new Map();
@@ -14029,7 +14034,10 @@ function verMed(app,ver,cov){ const ix={}, names={}, by={}; cov.forEach((d,i)=>{
   return {dates:cov, names, by_app:{[app]:by}}; }
 // the Mediation tab's windowed view of the picked version (null: All versions)
 function verMedWin(){ if(!APP) return null; const v=verSel(APP); if(v===undefined||verSt(APP)!=='ok') return null;
-  const cov=verCov(APP,curWinArr()); return (cov.length&&medWindow(verMed(APP,v,cov),cov))||{port:{},byApp:{}}; }
+  const cov=verCov(APP,curWinArr()); if(!cov.length) return {none:true};   // no Period day in the version data: renderMediation shows verNone, never zeros
+  return medWindow(verMed(APP,v,cov),cov)||{port:{},byApp:{}}; }
+// the one line a view shows instead of its numbers when no day of the Period is in the version data (the same words as bquCard's)
+function verNone(app){ const I=verIx(app); return 'Is period ke din app version data me nahi.'+(I?' App version data: '+fmtRange(I.complete_from||I.from||'',I.to,' – '):''); }
 // the dropdown + its coverage line (the three views); '' for an app without version files
 function verPick(app){ if(!verOn(app)) return '';
   const st=verSt(app), I=verIx(app), cur=verSel(app), win=curWinArr(), v0=win[0]||'', v1=win[win.length-1]||'';
@@ -14039,11 +14047,9 @@ function verPick(app){ if(!verOn(app)) return '';
     sel=`<select id="ver-sel" aria-label="App version" onchange="verSet(${hAttr(JSON.stringify(app))},this.value)"><option value=""${cur===undefined?' selected':''}>All versions</option>`
       +L.map(r=>{ const q=R?(R.get(r[0])||0):null;
         return `<option value="${hAttr('v:'+r[0])}"${r[0]===cur?' selected':''}>${hAttr(verNm(r[0])+(q==null?'':q>0?' · '+fmtN(q)+(q===1?' request':' requests'):' · 0 in this period'))}</option>`; }).join('')+'</select>';
-    note=`App version data: ${fmtRange(f,I.to,' – ')}`+(v0&&f&&v0<f?' · is period ke pehle ke din version data me nahi':''); }
+    note=`App version data: ${fmtRange(f,I.to,' – ')}`+(v0&&f&&v0<f?' · is period ke pehle ke din version data me nahi':'')+(v1&&I.to&&v1>I.to?' · is period ke baad ke din version data me nahi':''); }
   else { sel=`<select id="ver-sel" aria-label="App version" disabled><option>${st==='err'?'All versions':'Loading versions…'}</option></select>`; if(st==='err') note='App version data load nahi hua'; }
   return `<div class="verbox"><label class="verpk"><span>App version</span>${sel}</label>${note?`<div class="verln">${note}</div>`:''}</div>`; }
-// the words a view that stays All versions carries while a version is picked
-function verAll(app){ const v=verSel(app); return v!==undefined&&verSt(app)==='ok'?' · all versions':''; }
 function verSet(app,val){ if(val==='') delete VERSEL[app]; else VERSEL[app]=String(val).slice(2);
   verEnsure(app,()=>verRepaint(app)); verRepaint(app); }
 // the view in front drawn again (nothing else on the page moves)
@@ -14242,7 +14248,7 @@ function renderMediation(){
   // main (App-filtered) network table + KPIs
   let m, byApp;
   if(covered){
-    byApp=win.byApp;
+    byApp=win.byApp||{};   // (a version with no Period day in its data: {none:true}, nothing of these is drawn)
     const mainRows=APP?((byApp[APP]&&byApp[APP].rows)||[]):_medRowsFrom(win.port);
     const sug=(APP&&m0.by_app&&m0.by_app[APP]&&m0.by_app[APP].suggestions)||m0.suggestions||[];
     m={rows:mainRows, summary:_medSummary(mainRows), suggestions:sug};
@@ -14275,15 +14281,16 @@ function renderMediation(){
     :`<tr><td colspan="6" class="muted" style="padding:16px">${covered?'Is period me kisi app me third-party mediation revenue nahi (sab AdMob se).':'Per-app mediation data agle robot run ke baad yahan aayega.'}</td></tr>`;
   const appMedCard=`<div class="card pad0" style="margin-bottom:14px"><div class="ct" style="padding:16px 17px 0"><h3>🔗 App-wise — AdMob vs other mediation</h3><span class="muted" style="font-size:12px">har app me AdMob ke <b>alawa</b> (Meta, etc.) se kitna aaya · ${othTotal>0?`total <b style="color:#a78bfa">${money(othTotal)}</b> other`:'abhi sab AdMob se'}</span></div>
     <table style="margin-top:10px"><thead><tr><th>App</th><th>Total</th><th>AdMob</th><th>Other mediation</th><th>Other %</th><th>Top other source</th></tr></thead><tbody>${appMedRows}</tbody></table></div>`;
+  const vN=!!(vw&&vw.none), vnone=`<div class="card" style="margin-bottom:14px"><div class="muted" style="font-size:13px">${verNone(APP)}</div></div>`;
   const periodPill=covered
     ? `<span class="pill p-g" style="font-size:11px;vertical-align:middle">⏱ ${pRangeLabel(RANGE)}</span> <span class="muted" style="font-size:12px">${curWinDates()} — jo period upar select kiya wahi</span>`
     : `<span class="pill p-y" style="font-size:11px;vertical-align:middle">all-time</span> <span class="muted" style="font-size:12px">${MEDLOADING?'⏳ period-wise data load ho raha hai…':((MED&&(MED.dates||[]).length)?'is lambe period ka granular mediation abhi utni history me nahi — poora aggregate dikha rahe hain':'daily mediation load hone par period-wise ho jayega')}</span>`;
   s.innerHTML=`<h2 class="sc">Mediation${APP?' · '+appIcon(APP,20,'ail')+APP:''} — network competition</h2><p class="scd">Har ad source ka fill, eCPM aur revenue share — sab real (AdMob + third-party).</p>
     <div style="margin:0 0 12px">${periodPill}</div>${APP?verPick(APP):''}
-    <div class="row c4" style="margin-bottom:14px">${kpi('Ad sources',m.summary.networks,'earning','muted')}${kpi('Blended fill',pct(m.summary.blended_fill),'','muted')}${kpi('Best eCPM',m.summary.best_ecpm?m.summary.best_ecpm.ad_source:'—',m.summary.best_ecpm?cm(m.summary.best_ecpm.ecpm):'','up')}${kpi('Other mediation',othTotal>0?money(othTotal):'—',medTotal?((othTotal/medTotal*100).toFixed(1)+'% of total'):'AdMob-only','muted')}</div>
+    ${vN?vnone:`<div class="row c4" style="margin-bottom:14px">${kpi('Ad sources',m.summary.networks,'earning','muted')}${kpi('Blended fill',pct(m.summary.blended_fill),'','muted')}${kpi('Best eCPM',m.summary.best_ecpm?m.summary.best_ecpm.ad_source:'—',m.summary.best_ecpm?cm(m.summary.best_ecpm.ecpm):'','up')}${kpi('Other mediation',othTotal>0?money(othTotal):'—',medTotal?((othTotal/medTotal*100).toFixed(1)+'% of total'):'AdMob-only','muted')}</div>
     <div class="card pad0" style="margin-bottom:14px"><div class="ct" style="padding:16px 17px 0"><h3>Network performance</h3></div><table style="margin-top:10px"><thead><tr><th>Ad source</th><th>Fill</th><th>eCPM</th><th>Revenue</th><th>Rev share</th><th>Status</th></tr></thead><tbody>${rows}</tbody></table></div>
-    ${appMedCard}
-    <div class="row c2"><div class="card"><div class="ct"><h3>Revenue by ad source</h3></div><div style="display:flex;height:12px;border-radius:100px;overflow:hidden;background:var(--raise);margin:6px 0 12px">${shareBar}</div><div class="lgd" style="flex-wrap:wrap;gap:10px">${shareLgd}</div></div>
+    ${appMedCard}`}
+    <div class="row c2">${vN?'':`<div class="card"><div class="ct"><h3>Revenue by ad source</h3></div><div style="display:flex;height:12px;border-radius:100px;overflow:hidden;background:var(--raise);margin:6px 0 12px">${shareBar}</div><div class="lgd" style="flex-wrap:wrap;gap:10px">${shareLgd}</div></div>`}
     <div class="card" style="border-color:#2b466f"><div class="ct"><h3>💡 Suggestions${vw?' · all versions':''}</h3></div><div class="feed">${sug}</div></div></div>`;
   return s;
 }

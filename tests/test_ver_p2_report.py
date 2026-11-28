@@ -70,3 +70,15 @@ def test_loading_and_no_version_data_leave_the_report_as_it_is():
     assert "Loading versions…" in p["loading"] and kpis(p["loading"]) == kpis(p["all"])
     assert "ver-sel" not in p["off"] and "all versions" not in p["off"].replace("All versions", "")
     assert units_table(p["off"]) == units_table(p["all"])
+
+
+def test_a_period_with_no_day_in_the_version_data_shows_one_line_never_zeros():
+    p = report()["p2"]
+    line = "Is period ke din app version data me nahi. App version data: 31 Dec 2025 – 7 Jan 2026"
+    assert line in text(p["outside"])
+    for h in (p["outside"], p["outsideC"]):
+        top = text(h).split("daily graph")[0]                                                # (the graph below has its own axis numbers)
+        assert "$" not in top and "Revenue" not in kpis(h) and "Impressions" not in kpis(h)
+    assert "🎯 Har" not in p["outside"] and "<th>Ad unit</th>" not in p["outside"]          # the units table is the line too
+    assert "daily graph · all versions" in text(p["outside"]) and "is app ka · all versions" in text(p["outside"])   # the rest stays, said so
+    assert "countries</b> · all versions" in p["outsideC"] and "Is period ke din" not in p["outsideC"].split("countries</b>")[1]   # countries: as they are

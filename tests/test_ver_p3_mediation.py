@@ -63,3 +63,11 @@ def test_states_and_no_version_data():
 def test_a_pick_redraws_the_tab_inside_a_same_view_rebuild():
     s = report()["p3"]["set"]
     assert s["keep"] and s["keep"][0] >= 1 and s["html"] and "Suggestions · all versions" in text(s["html"])
+
+
+def test_a_period_with_no_day_in_the_version_data_shows_one_line_never_zeros():
+    h = report()["p3"]["outside"]
+    t = text(h)
+    assert "Is period ke din app version data me nahi. App version data: 31 Dec 2025 – 7 Jan 2026" in t
+    assert "Ad sources" not in t and "Blended fill" not in t and "Network performance" not in t and "App-wise" not in t and "Revenue by ad source" not in t
+    assert "ver-sel" in h and "💡 Suggestions · all versions 💡 Add Pangle" in t            # the dropdown and the suggestions stay

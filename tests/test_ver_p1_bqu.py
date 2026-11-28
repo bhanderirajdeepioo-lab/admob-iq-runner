@@ -119,6 +119,28 @@ def test_loader_one_request_per_file_cached_per_build_late_answers_dropped():
     r = report()["loader"]
     assert len(r["inflight"]) == 1 and r["inflight"][0].startswith("ver_aaaaaaaaaaaa.json.gz?b=")       # two callers, one index request
     assert [u.split("?")[0] for u in r["landed"]["urls"]] == ["ver_aaaaaaaaaaaa.json.gz", "ver_aaaaaaaaaaaa_2025-12.json.gz", "ver_aaaaaaaaaaaa_2026-01.json.gz"]
-    assert r["landed"]["cb"] == 2 and r["landed"]["st"] == "ok"
-    assert r["cached"] == {"urls": [], "cb": 2}                                 # the same build: nothing fetched, no call back (no repaint loop)
+    assert r["landed"]["cb"] == 1 and r["landed"]["st"] == "ok"                  # (two callers while loading: one call back, the latest)
+    assert r["cached"] == {"urls": [], "cb": 1}                                 # the same build: nothing fetched, no call back (no repaint loop)
     assert r["race"] == {"cb": 10, "b": "B2", "st": "ok"}                       # the older build's answer, landing last, never calls back
+
+
+def test_the_coverage_line_also_says_when_the_period_ends_after_the_version_data():
+    h = report()["pick"]["after"]            # the index cut back to end on 2 Jan, the Period runs to 7 Jan
+    line = re.search(r'<div class="verln">([^<]*)</div>', h).group(1)
+    assert line == ("App version data: 31 Dec 2025 – 2 Jan 2026 · is period ke pehle ke din version data me nahi"
+                    " · is period ke baad ke din version data me nahi")
+    assert "baad ke din" not in report()["pick"]["yesterday"]["html"]      # a Period inside the data: no note
+
+
+def test_one_pick_while_files_load_is_one_rebuild_and_a_period_change_still_repaints():
+    r = report()["loader"]
+    assert r["pickBefore"] >= 1                          # the pick's own redraw (All versions, files still loading) …
+    assert r["pickAfter"] == r["pickBefore"] + 1 and r["pickSt"] == "ok"      # … and exactly one rebuild when the files are in
+    assert r["period"] == {"c": [0, 1], "st": "ok"}      # a later call for the new months: its call back runs (once), the first one's is superseded
+
+
+def test_only_the_current_apps_files_are_held_and_verEach_reads_only_the_periods_months():
+    r = report()["loader"]
+    assert r["heldBefore"] == ["Demo Gallery"] and r["heldAfter"] == ["Plain App"] and r["kept"] == "2.0"
+    # 5 Jan alone: 1.9 (3 units) + 2.0 (2 units) = 5 rows; the December file is never opened. With 31 Dec too: +3 (1.9) +1 (unnamed) rows, December read once
+    assert r["each"] == {"rows": 5, "read": {"2026-01": 1}, "rows2": 9, "read2": {"2025-12": 1, "2026-01": 1}}
