@@ -1,0 +1,180 @@
+"""💱 One $ → ₹ rate per month (owner, 28 Nov 2026: the finance site's month-wise rate is the truth; Settings shows it, the
+admin changes it, the whole dashboard uses it) — the page side. DATA.fx_month (the build's table, manual > finance > sheet >
+auto) drives fxM(d) / kR(d) / kS(d); every existing formatter stays, the summing loops carry the factor:
+  A · calendar amounts: revenue in ₹ at each day's month rate, spend ₹ = the bill, $ spend = the month-dated $ (backend),
+      conversion value in $ at its month's rate;
+  B · install-cohort amounts: revenue and spend of an install month at that month's rate (₹ ROAS = $ ROAS);
+  C · comparisons: both sides at ONE rate (the newer side's month), the % stays USD's.
+A build without the table: every number as before. Run for real by tests/fx_month_frontend.js on SYNTHETIC data (made-up
+names, ids, money and rates — never a real one); every expected number below is worked out by hand."""
+
+import json
+import os
+import re
+import shutil
+import subprocess
+
+import pytest
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+NODE = shutil.which("node")
+TAG = re.compile(r"<[^>]*>")
+RULE = "har mahine ka apna rate (finance)"
+
+
+@pytest.fixture(scope="module")
+def rep(tmp_path_factory):
+    if NODE is None:
+        pytest.skip("node is not installed")
+    tmp = tmp_path_factory.mktemp("fx_month")
+    with open(os.path.join(ROOT, "frontend", "index.html"), encoding="utf-8") as f:
+        script = max(re.findall(r"<script>(.*?)</script>", f.read(), re.S), key=len)
+    (tmp / "app.js").write_text(script, encoding="utf-8")
+    subprocess.run([NODE, "--check", str(tmp / "app.js")], check=True, capture_output=True)
+    out = subprocess.run([NODE, os.path.join(ROOT, "tests", "fx_month_frontend.js"), str(tmp / "app.js")],
+                         check=True, capture_output=True, text=True, timeout=300,
+                         env=dict(os.environ, LC_ALL="en_US.UTF-8"))
+    r = json.loads(out.stdout)
+    assert r["errors"] == []
+    return r
+
+
+def _kpis(h):
+    return {l: TAG.sub("", v) for l, v in re.findall(r'<div class="card kpi"><div class="l">([^<]*)</div><div class="v[^"]*">(.*?)</div>', h)}
+
+
+def _rows(h, tr=r'<tr class="clk"[^>]*>(.*?)</tr>'):
+    return [[TAG.sub("", t).strip() for t in re.findall(r"<td[^>]*>(.*?)</td>", x, re.S)] for x in re.findall(tr, h, re.S)]
+
+
+def test_the_helpers(rep):
+    """fxM: the month's rate, else the nearest earlier month, before the table its first; a bad month key (2026-13) or a rate
+    outside 50–200 (999) is skipped; no table → today's ₹90. kR = fxM ÷ today's rate in ₹ (1 in $); kS = today's ÷ fxM in $."""
+    h = json.loads(rep["helpers"])
+    assert h["on"] is True
+    assert h["m"] == [60, 150, 70, 70, 150, 150, 60]      # 15 Jan · 2 Feb · 31 Dec · Oct (before) · Mar (bad Nov 999 / 2026-13 skipped) · May · "2026-01"
+    assert h["kInr"] == pytest.approx([60 / 90, 150 / 90, 70 / 90]) and h["kSInr"] == 1
+    assert h["usd"] == {"kR": 1, "kS": pytest.approx([1.5, 0.6]), "kNow": 1}       # $ view: 90 ÷ 60, 90 ÷ 150
+    assert h["none"] == {"on": False, "m": 90, "kR": 1, "kS": 1}
+
+
+def test_overview_profit_loss_in_both_views(rep):
+    """30 Jan – 2 Feb: $12 a day revenue, ₹900 a day spend. $: revenue $48, spend 2 × $15 + 2 × $6 = $42 (the month-dated $),
+    P/L +$6 · ₹: revenue 2 × 12 × 60 + 2 × 12 × 150 = ₹5,040, spend 4 × ₹900 = ₹3,600 (the bill), P/L +₹1,440, ROAS 1.40×.
+    Conversion value ₹270 a day ($3 at today's ₹90): $ = 2 × 270/60 + 2 × 270/150 = $12.60, ₹ = ₹1,080; its D0 ₹180 a day:
+    $ = 2 × 3 + 2 × 1.2 = $8.40 → Old rev $48 − $8.40 = $39.60, ₹ = ₹720 → ₹4,320; D0 ROAS stays one rate: $8 ÷ $40 = 0.20×.
+    Avg eCPM ₹: ₹5,040 ÷ 40,000 × 1,000 = ₹126.00."""
+    u, i = _kpis(rep["ov"]["table|USD"]), _kpis(rep["ov"]["table|INR"])
+    assert (u["Revenue"], u["Ad spend"], u["Profit / Loss"], u["New revenue"], u["Old revenue"]) == ("$48", "$42", "$6", "$13", "$40")
+    assert (i["Revenue"], i["Ad spend"], i["Profit / Loss"], i["New revenue"], i["Old revenue"]) == ("₹5,040", "₹3,600", "₹1,440", "₹1,080", "₹4,320")
+    ru, ri = _rows(rep["ov"]["table|USD"])[0], _rows(rep["ov"]["table|INR"])[0]
+    assert ru[2:] == ["$421.14×", "$48", "$80.20×", "$13", "$40", "$6", "$1.20", "1", "70"]          # spend + ROAS, D0 + D0 ROAS …
+    assert ri[2:] == ["₹3,6001.40×", "₹5,040", "₹7200.20×", "₹1,080", "₹4,320", "₹1,440", "₹126.00", "1", "70"]
+    ku, ki = _kpis(rep["roas"]["table|USD"]), _kpis(rep["roas"]["table|INR"])
+    assert ku == {"AdMob revenue": "$48", "Ad spend": "$42", "Blended ROAS": "1.14×", "Net profit": "+$6"}
+    assert ki == {"AdMob revenue": "₹5,040", "Ad spend": "₹3,600", "Blended ROAS": "1.40×", "Net profit": "+₹1,440"}
+
+
+def test_without_the_table_every_number_is_as_before(rep):
+    """An older build (no fx_month, spend_fx "dated"): ₹ revenue at today's rate ($48 × 90 = ₹4,320), conversion value at one
+    rate in $ ($12), the old words, the old chip, no Settings card."""
+    i, u = _kpis(rep["ov"]["none|INR"]), _kpis(rep["ov"]["none|USD"])
+    assert (i["Revenue"], i["Ad spend"], i["Profit / Loss"], i["Old revenue"]) == ("₹4,320", "₹3,600", "₹720", "₹3,600")
+    assert (u["Revenue"], u["Ad spend"], u["New revenue"]) == ("$48", "$42", "$12")
+    assert _kpis(rep["roas"]["none|INR"])["Blended ROAS"] == "1.20×"
+    for v in ("USD", "INR"):
+        assert RULE not in rep["ov"]["none|" + v] and "us din ke apne" in rep["ov"]["none|" + v]
+    assert json.loads(rep["chip"]["none"]) == {"rate": "· $1 = ₹90.00",
+        "title": "Is rate pe convert hua: 1 USD = ₹90.00 (live frankfurter.dev, har run update) — tap: USD ⇄ INR"}
+    assert 'id="fxm-card"' not in rep["settings"]["old"]
+
+
+def test_install_months_at_their_own_rate(rep):
+    """💰 Lifetime P/L by install month (rule B): Jan — spend ₹900 ($15), revenue so far $30 → ₹1,800 at ₹60; Feb — ₹900
+    ($6), $12 → ₹1,800 at ₹150: each month 200% in ₹ AND in $. Today's one rate would have said 300% / 120% in ₹."""
+    for v, rows in (("USD", [["Feb 2026 1d", "50", "$6.0", "$12", "+$6.0", "200%"], ["Jan 2026 1d", "100", "$15", "$30", "+$15", "200%"],
+                             ["Total Jan 2026 se", "", "$21", "$42", "+$21", "200%"]]),
+                    ("INR", [["Feb 2026 1d", "50", "₹900", "₹1,800", "+₹900", "200%"], ["Jan 2026 1d", "100", "₹900", "₹1,800", "+₹900", "200%"],
+                             ["Total Jan 2026 se", "", "₹1,800", "₹3,600", "+₹1,800", "200%"]])):
+        assert [r[:6] for r in _rows(rep["pl"]["table|" + v], r"<tr[^>]*>(.*?)</tr>")[1:]] == rows, v
+    old = [r[5] for r in _rows(rep["pl"]["none|INR"], r"<tr[^>]*>(.*?)</tr>")[1:]]
+    assert old == ["120%", "300%", "210%"]                                   # (as before: no table)
+
+
+def test_a_comparison_stays_usd(rep):
+    """eCPM yesterday (2 Feb: $1.20) vs the last 7 days (27 Jan – 2 Feb: $74 ÷ 70,000 × 1,000 = $1.0571): +13.5% in $ and
+    in ₹ — both sides at ONE rate, February's ₹150 (₹180.00 vs ₹158.57); per-day rates would have read +90.9%."""
+    u, i = json.loads(rep["ec"]["USD"]), json.loads(rep["ec"]["INR"])
+    assert u["pct"] == i["pct"] == pytest.approx(0.2 / 1.48)          # (1.20 − 74/70) ÷ 74/70
+    assert u["y"] == pytest.approx(1.2) and u["w7"] == pytest.approx(74 / 70) and u["cfx"] == 1
+    assert i["y"] * i["cfx"] == pytest.approx(180) and i["w7"] * i["cfx"] == pytest.approx(74 / 70 * 150)
+    assert i["imp"] * i["cfx"] == pytest.approx(10000 * (1.2 - 74 / 70) / 1000 * 150)
+    assert _kpis(i["kpis"])["Yesterday eCPM"] == "₹180.00" and _kpis(u["kpis"])["Yesterday eCPM"] == "$1.20"
+    assert "(+13.5% vs 7-day avg ₹158.57)" in TAG.sub("", i["kpis"]) and "(+13.5% vs 7-day avg $1.06)" in TAG.sub("", u["kpis"])
+
+
+def test_the_words(rep):
+    """The rule in words, the SAME text in ₹ and in $ (the ₹ ⇄ $ toggle never moves what is under it): Overview's note,
+    Marketing ROAS's head + 💱 line (₹3,600 billed ÷ $42 = ₹85.71 a dollar; this month's own rate, not today's), the
+    account split's remark; the chip shows this month's rate and says the rule."""
+    note = lambda h: TAG.sub("", re.search(r'<div class="ov-note[^"]*"[^>]*>(.*?)</div>', h, re.S).group(1))
+    strip = lambda t: re.sub(r"\d+\.\d+×|[$₹][\d,.]+", "#", t)
+    a, b = note(rep["ov"]["table|USD"]), note(rep["ov"]["table|INR"])
+    assert RULE in a and strip(a) == strip(b) and "us din ke apne" not in a
+    scd = lambda h: re.findall(r'<p class="scd[^"]*"[^>]*>.*?</p>', h, re.S)
+    assert scd(rep["roas"]["table|USD"]) == scd(rep["roas"]["table|INR"])
+    head, fx = scd(rep["roas"]["table|INR"])
+    assert RULE in head and "ek mahine ka ROAS ₹ aur $ me same" in head
+    assert "💱 Is period ke spend ka average rate <b>$1 = ₹85.71</b> · har mahine ka apna rate (finance) · Feb 2026 $1 = ₹150.00</p>" in fx
+    assert "$ me aaj ke rate pe — campaign ka mahine-wise spend nahi (baaki sab har mahine ka apna rate, finance)" in rep["roas"]["table|INR"]
+    c = json.loads(rep["chip"]["table"])
+    assert c["rate"] == "· $1 = ₹150.00" and c["title"].startswith("Har mahine ka apna rate (finance): Feb 2026 me 1 USD = ₹150.00")
+
+
+def _card(h):
+    m = re.search(r'<div class="card" id="fxm-card".*?</table></div></div>', h, re.S)
+    return m.group(0) if m else None
+
+
+def test_settings_month_table(rep):
+    """One row per month, newest first: Month · Rate (₹ per $, 2 dp) · source chip (this month also "provisional") · Edit for
+    the admin only; a non-admin reads it; the developer copy (no money there) and a build without the table: no card."""
+    want = [["Feb 2026", "₹150.00", "Finance provisional"], ["Jan 2026", "₹60.00", "Manual"], ["Dec 2025", "₹70.00", "Sheet"]]
+    for st, edit in (("admin", True), ("none", True), ("team", False)):
+        c = _card(rep["settings"][st])
+        rows = _rows(c, r"<tr data-fxm[^>]*>(.*?)</tr>")
+        assert [r[:3] for r in rows] == want, st
+        assert c.count("data-fxm-ed=") == (3 if edit else 0) and ("admin-only" in c) == (not edit), st
+    assert _card(rep["settings"]["dev"]) is None and "💱 $ rate" not in rep["settings"]["dev"]
+
+
+def test_settings_edit_is_in_the_row(rep):
+    """Edit draws only the table's rows again: the month's row gets the number (its rate), Save / Cancel and — its manual
+    rate exists — Reset to source; the other rows stay as they were; Cancel = the table as before."""
+    e = json.loads(rep["settings"]["edit"])
+    rows = re.findall(r"<tr data-fxm[^>]*>.*?</tr>", e["edit"], re.S)
+    assert 'value="60.00"' in rows[1] and 'id="fxm-in"' in rows[1] and 'type="number"' in rows[1] and 'min="50" max="200"' in rows[1]
+    assert [TAG.sub("", b) for b in re.findall(r"<button[^>]*>.*?</button>", rows[1])] == ["Save", "Cancel", "Reset to source"]
+    assert "data-fxm-ed" not in rows[1] and 'data-fxm-ed="2026-02"' in rows[0] and 'data-fxm-ed="2025-12"' in rows[2]
+    assert "fxm-in" not in e["back"] and e["back"].count("data-fxm-ed=") == 3
+
+
+def test_settings_save_writes_the_whole_file(rep):
+    """Save = POST /api/config/save {file: fx_month, content: the whole file} (the page's own config save): v 1, the sheet as
+    read, the manual map with this month's rate (2 dp); on success the rate applies on the page at once (Jan → ₹61.26:
+    kR = 61.26 ÷ 90) and the dashboard draws again. A rate outside ₹50–200: nothing sent. Reset to source: the month leaves
+    the manual map. A refused save (non-admin): nothing changes on the page."""
+    s = rep["save"]["set"]
+    assert [c["url"] for c in s["calls"]] == ["/api/config/status", "/api/config/save"]
+    assert s["calls"][1]["body"] == {"file": "fx_month", "content": {"v": 1, "sheet": {"2025-12": 70}, "manual": {"2026-01": 61.26}}}
+    assert s["fx"]["r"]["2026-01"] == 61.26 and s["fx"]["src"]["2026-01"] == "manual" and s["fx"]["cfg"]["manual"] == {"2026-01": 61.26}
+    assert s["fx"]["k"] == pytest.approx(61.26 / 90) and s["rr"] == 1 and s["fx"]["done"] == {"2026-01": "set"}
+    b = rep["save"]["bad"]
+    assert b["calls"] == [] and b["rr"] == 0 and "₹50 se ₹200" in b["msg"] and b["fx"]["r"]["2026-01"] == 60
+    r = rep["save"]["reset"]
+    assert r["calls"][1]["body"]["content"] == {"v": 1, "sheet": {"2025-12": 70}, "manual": {}}
+    assert r["fx"]["cfg"]["manual"] == {} and r["fx"]["done"] == {"2026-01": "reset"} and r["rr"] == 1
+    f = rep["save"]["fail"]
+    assert f["calls"][1]["body"]["content"]["manual"] == {"2026-01": 60, "2026-02": 140}
+    assert f["rr"] == 0 and f["fx"]["r"]["2026-02"] == 150 and f["fx"]["done"] == {} and "Save nahi hua" in f["msg"]
+    assert any("Sirf admin" in t for t in f["toasts"])
