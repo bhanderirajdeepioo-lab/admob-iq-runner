@@ -15,6 +15,9 @@ step (one store in memory at a time; SPEC_AB_FINAL §3.4).
     line is printed: "ga4 value skipped: <ExcName>".
   * mark_notified_value: after send_alerts, like the Active tab's, over this tab's episodes.
   * update_fx_series: the ROAS step's best-effort dated USD rate series (one range call a day at most).
+  * fx_month_table / fetch_fx_finance: the ONE $→₹ rate per month (dashboard["fx_month"]; manual > finance > sheet >
+    auto) and the finance site's month rates it reads; _load_fx hands the table on as fx["month"] (engine.value._fx_fn
+    takes it first, so every dated number uses it).
 
 PRIVACY: nothing here prints except the error-type line; the counts line is build_static's (log_line).
 """
@@ -47,7 +50,16 @@ FX_HOSTS = ("https://api.frankfurter.dev/v1/%s..%s?from=%s&to=USD",
 # run). EUR based: USD per 1 unit = the day's USD rate ÷ its rate. The 90-day file, the full one for an older gap.
 FX_ECB = ("https://www.ecb.europa.eu/stats/eurofxref/eurofxref-hist-90d.xml",
           "https://www.ecb.europa.eu/stats/eurofxref/eurofxref-hist.xml")
-GEO_DAYS = 120                            # country cost days kept for the engine (≥ the 12-week country window)
+FX_GAP_DAYS = 7                           # the series starting later than its start by more than this: refilled from it
+FX_MONTH_CFG = "fx_month.json"            # config/ (next to data/): {"v": 1, "sheet": {M: ₹ per $}, "manual": {M: ₹ per $}}
+FX_FIN_FILE = "fx_finance.json"           # data/: the finance site's month rates, its last good read {"v": 1, "at", "r"}
+FX_MONTH_RE = re.compile(r"^\d{4}-(0[1-9]|1[0-2])$")
+FX_RATE_MIN, FX_RATE_MAX = 50.0, 200.0    # ₹ per $: a rate outside it is a typo, never used
+FIN_ENV = ("CLOUDFLARE_API_TOKEN", "CLOUDFLARE_ACCOUNT_ID", "FIN_D1_ID")
+FIN_URL = "https://api.cloudflare.com/client/v4/accounts/%s/d1/database/%s/query"
+FIN_SQL = "SELECT id, json FROM docs WHERE col = ?"
+FIN_TIMEOUT = 10                          # seconds a call; one retry
+GEO_DAYS = 120                           # country cost days kept for the engine (≥ the 12-week country window)
 GEO_TOL_CELLS = 250                       # the geo cache's countries a store-week at most (≈ every country / territory)
 
 
@@ -206,8 +218,9 @@ def _store_owner(data_dir, dashboard, aliases):
 
 
 def _load_fx(data_dir, dashboard, ccy):
-    """{mode, now, series}: the dated series (data/fx_series.json) when there is one, else the build's one current
-    rate (flag fx_one: "purane hafte aaj ke rate pe")."""
+    """{mode, now, series, month}: the dated series (data/fx_series.json) when there is one, else the build's one
+    current rate (flag fx_one: "purane hafte aaj ke rate pe"); month = this build's one rate per month
+    (dashboard["fx_month"]["r"], INR spend only) as USD per ₹ — engine.value._fx_fn takes it before the series."""
     now = None
     try:
         ui = (dashboard or {}).get("usd_inr")
@@ -224,7 +237,10 @@ def _load_fx(data_dir, dashboard, ccy):
     raw = _load_json(os.path.join(data_dir, FX_FILE)) or {}
     ser = raw.get(ccy) if isinstance(raw, dict) else None
     ser = {k: float(v) for k, v in (ser or {}).items() if isinstance(k, str) and isinstance(v, (int, float)) and v}
-    return {"mode": "dated" if ser else "one", "now": now, "series": ser}
+    tab = (dashboard or {}).get("fx_month")
+    r = tab.get("r") if isinstance(tab, dict) and ccy == "INR" else None
+    month = {m: 1.0 / v for m, v in (r or {}).items()}       # fx_month_table's rates: valid by construction (50…200)
+    return {"mode": "dated" if ser or month else "one", "now": now, "series": ser, "month": month}
 
 
 def _ded_rates(dashboard):
@@ -707,8 +723,9 @@ def _ecb_rates(get, ccy, first, today):
 def update_fx_series(data_dir, ccy, start, today, get=None, now=None):
     """Extend data/fx_series.json {ccy: {day: USD per unit}} from its last stored day (else `start`) to `today` with
     ONE frankfurter range call (both hosts down: the ECB's own feed, _ecb_rates), at most once every ~20 h. Weekends / holidays are simply absent (the engine takes the
-    previous business day). → the number of days added (0: nothing to do). Raises on a failed call (the caller
-    prints the error type only)."""
+    previous business day). A stored series starting more than FX_GAP_DAYS after `start` (the start moved earlier: the
+    first AdMob day, for every month's own rate) is refilled from `start` by that same call. → the number of days
+    added (0: nothing to do). Raises on a failed call (the caller prints the error type only)."""
     if not ccy or ccy == "USD" or not start:
         return 0
     path = os.path.join(data_dir, FX_FILE)
@@ -718,7 +735,10 @@ def update_fx_series(data_dir, ccy, start, today, get=None, now=None):
     t = now if now is not None else time.time()
     if ser and t - float(raw.get("_ts") or 0) < FX_EVERY_SEC:
         return 0
-    first = (date.fromisoformat(max(ser)) + timedelta(days=1)) if ser else date.fromisoformat(str(start)[:10])
+    s0 = date.fromisoformat(str(start)[:10])
+    first = (date.fromisoformat(max(ser)) + timedelta(days=1)) if ser else s0
+    if ser and (date.fromisoformat(min(ser)) - s0).days > FX_GAP_DAYS:
+        first = s0
     today = today if isinstance(today, date) else date.fromisoformat(str(today)[:10])
     if first > today:
         return 0
@@ -750,3 +770,146 @@ def update_fx_series(data_dir, ccy, start, today, get=None, now=None):
         json.dump(raw, f, sort_keys=True, separators=(",", ":"))
     os.replace(path + ".tmp", path)
     return n
+
+
+# ── one $→₹ rate per month (build_static: dashboard["fx_month"]; every dated number takes it through _load_fx) ─────
+
+class FinanceEnvError(Exception):
+    """The finance read's secrets (FIN_ENV) are not all set — the health line names this type, never a value."""
+
+
+class FinanceHTTPError(Exception):
+    """The finance D1 answered a status other than 200 (only the status is kept, never the answer)."""
+
+
+def _fx_rate_ok(v):
+    """A ₹-per-$ rate: a number (not a bool) in FX_RATE_MIN … FX_RATE_MAX (NaN and ±inf fail the range too)."""
+    return isinstance(v, (int, float)) and not isinstance(v, bool) and FX_RATE_MIN <= v <= FX_RATE_MAX
+
+
+def _fx_rates(raw):
+    """({month: ₹ per $} of a map's valid entries, sorted; how many entries were not valid). None: ({}, 0); anything
+    else that is no map counts as one."""
+    if raw is None:
+        return {}, 0
+    if not isinstance(raw, dict):
+        return {}, 1
+    ok = {m: float(v) for m, v in sorted(raw.items(), key=lambda x: str(x[0]))
+          if isinstance(m, str) and FX_MONTH_RE.match(m) and _fx_rate_ok(v)}
+    return ok, len(raw) - len(ok)
+
+
+def _months(a, b):
+    """Every month YYYY-MM from a to b, both included."""
+    y, m, out = int(a[:4]), int(a[5:7]), []
+    while "%04d-%02d" % (y, m) <= b:
+        out.append("%04d-%02d" % (y, m))
+        y, m = (y + 1, 1) if m == 12 else (y, m + 1)
+    return out
+
+
+def fx_month_table(data_dir, first=None, today=None):
+    """The ONE $→₹ rate of every month from the first data month (`first`, a day) to the report's current month
+    (`today`; "prov": provisional) → (dashboard["fx_month"], the number of invalid entries left out). A month's rate:
+    manual > finance > sheet > auto — config/fx_month.json "manual" (Settings saves it through the Worker), the finance
+    site's month rates (data/fx_finance.json: fetch_fx_finance), the same config file's "sheet" (a one-time copy kept
+    in the private repo only), the mean ₹ per $ of the month's business days in data/fx_series.json (stored as USD per
+    ₹: each day inverted, then averaged). A month none of them has (the current one before its first ECB day, an ECB
+    gap) takes the nearest earlier month's rate, one before every covered month the first covered month's, as "auto".
+    shortcut: a carried rate has no label of its own; give it one if the page must tell it apart.
+    A rate counts in FX_RATE_MIN … FX_RATE_MAX, a month as YYYY-MM; anything else is left out and counted. "cfg": the
+    config file's valid maps (Settings rewrites the whole file from them); "fin_at": when the finance rates were read."""
+    bad, cfg = 0, {}
+    path = os.path.join(os.path.dirname(os.path.abspath(data_dir)), "config", FX_MONTH_CFG)
+    if os.path.exists(path):
+        cfg = _load_json(path)
+        if not isinstance(cfg, dict):
+            cfg, bad = {}, 1
+        bad += sum(1 for k in cfg if k not in ("v", "sheet", "manual"))
+    manual, b1 = _fx_rates(cfg.get("manual"))
+    sheet, b2 = _fx_rates(cfg.get("sheet"))
+    fraw = _load_json(os.path.join(data_dir, FX_FIN_FILE))
+    fraw = fraw if isinstance(fraw, dict) else {}
+    fin, b3 = _fx_rates(fraw.get("r"))
+    ser = _load_json(os.path.join(data_dir, FX_FILE))
+    days = {}
+    for d, v in (((ser or {}).get("INR") if isinstance(ser, dict) else None) or {}).items():
+        if isinstance(d, str) and isinstance(v, (int, float)) and v > 0:
+            days.setdefault(d[:7], []).append(1.0 / v)
+    auto, b4 = _fx_rates({m: round(sum(x) / len(x), 4) for m, x in days.items()})
+    bad += b1 + b2 + b3 + b4
+    prov = (today.isoformat() if isinstance(today, date) else str(today or ""))[:7]
+    seen = sorted(set(manual) | set(fin) | set(sheet) | set(auto))
+    lo = str(first or "")[:7] if FX_MONTH_RE.match(str(first or "")[:7]) else (seen[0] if seen else None)
+    hi = prov if FX_MONTH_RE.match(prov) else (seen[-1] if seen else None)
+    months = _months(lo, hi) if lo and hi and lo <= hi else []
+    pick = {}
+    for m in months:
+        for src, tab in (("manual", manual), ("finance", fin), ("sheet", sheet), ("auto", auto)):
+            if m in tab:
+                pick[m] = (tab[m], src)
+                break
+    r, srcs = {}, {}
+    if pick:
+        prev = pick[min(pick)]
+        for m in months:
+            prev = pick.get(m) or (prev[0], "auto")
+            r[m], srcs[m] = prev
+    at = fraw.get("at")
+    return {"v": 1, "r": r, "src": srcs, "prov": hi, "fin_at": at if fin and isinstance(at, str) else None,
+            "cfg": {"sheet": sheet, "manual": manual}}, bad
+
+
+def fetch_fx_finance(data_dir, env=None, post=None, now=None):
+    """The finance site's month rates → data/fx_finance.json {"v": 1, "at": the read's time, "r": {month: ₹ per $}}
+    (on any failure the previous file stays as it was) → the number of invalid rates left out. Its D1 rows (the docs
+    table, col 'months': id YYYY-MM, json with adRate, else metaRate) through Cloudflare's D1 REST API with FIN_ENV's
+    secrets: FIN_TIMEOUT seconds a call, one retry. Raises on a missing secret, a failed call or an answer of another
+    shape (the caller prints the type only). PRIVACY: prints nothing; an exception raised here never carries the token,
+    the ids or the answer (requests' own may name the URL: only their type is ever printed)."""
+    env = os.environ if env is None else env
+    tok, acct, db = (str(env.get(k) or "").strip() for k in FIN_ENV)
+    if not (tok and acct and db):
+        raise FinanceEnvError()
+    if post is None:
+        import requests
+        post = requests.post
+    rows = None
+    for attempt in (0, 1):
+        try:
+            res = post(FIN_URL % (acct, db), json={"sql": FIN_SQL, "params": ["months"]},
+                       headers={"Authorization": "Bearer " + tok}, timeout=FIN_TIMEOUT)
+            if res.status_code != 200:
+                raise FinanceHTTPError(res.status_code)
+            j = res.json()
+            out = j.get("result") if isinstance(j, dict) and j.get("success") is True else None
+            rows = out[0].get("results") if isinstance(out, list) and out and isinstance(out[0], dict) else None
+            if not isinstance(rows, list):
+                raise ValueError("answer shape")
+            break
+        except Exception:
+            if attempt:
+                raise
+    r, bad = {}, 0
+    for row in rows:
+        m, doc = (row.get("id"), row.get("json")) if isinstance(row, dict) else (None, None)
+        try:
+            doc = json.loads(doc) if isinstance(doc, str) else doc
+        except ValueError:
+            doc = None
+        if not isinstance(doc, dict):
+            bad += 1
+            continue
+        got = [doc[k] for k in ("adRate", "metaRate") if doc.get(k) is not None]
+        ok = [float(v) for v in got if _fx_rate_ok(v)]
+        if ok and isinstance(m, str) and FX_MONTH_RE.match(m):
+            r[m] = ok[0]
+        elif got:                                   # a month not filled in yet has no rate at all: not counted
+            bad += 1
+    t = now if now is not None else datetime.now(timezone.utc)
+    path = os.path.join(data_dir, FX_FIN_FILE)
+    os.makedirs(data_dir, exist_ok=True)
+    with open(path + ".tmp", "w", encoding="utf-8") as f:
+        json.dump({"v": 1, "at": t.strftime("%Y-%m-%dT%H:%M:%SZ"), "r": r}, f, sort_keys=True, separators=(",", ":"))
+    os.replace(path + ".tmp", path)
+    return bad

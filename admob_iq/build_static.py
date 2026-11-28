@@ -73,13 +73,13 @@ def _spend_to_usd(spend, rate):
     return out
 
 
-def _spend_daily_dated(spend, data_dir):
+def _spend_daily_dated(spend, data_dir, dashboard=None):
     """The dashboard's $ view of Google Ads spend (owner-approved; the Marketing ROAS tab, Overview, the app page and the
-    hub all read it): each day's RAW rupee spend at THAT day's own INR→USD rate, with the ROI section's own dated series
-    and lookup (value_build._load_fx over data/fx_series.json + engine.value._fx_fn: a weekend / holiday takes the
-    previous business day, a day before the series its first rate).
+    hub all read it): each day's RAW rupee spend at its month's one rate (dashboard["fx_month"], the page's own table),
+    else at THAT day's own INR→USD rate, with the ROI section's own lookup (value_build._load_fx + engine.value._fx_fn: a
+    weekend / holiday takes the previous business day, a day before the series its first rate).
     → {store id: {day: USD micros}}, or None when there is nothing dated to give: spend not billed in INR (a USD account;
-    any other currency, since the page explains the rule in rupees only) or no dated series yet. Every screen then keeps
+    any other currency, since the page explains the rule in rupees only) or no dated rate yet. Every screen then keeps
     ONE rate for every day, as before. `spend` is only read; "daily" (one rate) is not touched."""
     if not isinstance(spend, dict) or spend.get("error"):
         return None
@@ -88,11 +88,53 @@ def _spend_daily_dated(spend, data_dir):
         return None
     from .engine import value as val
     from .value_build import _load_fx
-    f, mode = val._fx_fn(_load_fx(data_dir, None, ccy), ccy)
+    f, mode = val._fx_fn(_load_fx(data_dir, dashboard, ccy), ccy)
     if mode != "dated":
         return None
     return {sid: {d: int(round(v * f(date.fromisoformat(d)))) for d, v in dd.items()}
             for sid, dd in (spend.get("daily") or {}).items()}
+
+
+def _first_day(dashboard):
+    """The first AdMob placements day on the dashboard (each placement's daily rows are sorted), or None. Never raises
+    (it runs inside the ROAS step, which a raise would cost whole)."""
+    try:
+        return min((str(p["daily"][0][0])[:10] for p in dashboard.get("placements") or [] if p.get("daily")),
+                   default=None)
+    except Exception:
+        return None
+
+
+def _fx_month_step(dashboard, data_dir, first, today, fetch):
+    """💱 dashboard["fx_month"]: one $→₹ rate per month (value_build.fx_month_table: manual > finance > sheet > auto),
+    after the finance site's month rates are read when `fetch` (live builds: value_build.fetch_fx_finance; a failed read
+    keeps its last good copy). No month with a rate: no key (the dashboard as before). Health lines: "fx finance
+    skipped: <type>" (that read), "fx month skipped: <type>" (no table), "fx month skipped: DataWarning" (an invalid
+    month or rate left out). Never raises."""
+    from .value_build import fetch_fx_finance, fx_month_table
+    bad = 0
+    if fetch:
+        try:
+            bad += fetch_fx_finance(data_dir)
+        except Exception as e:
+            print(f"fx finance skipped: {type(e).__name__}", file=sys.stderr)
+    try:
+        tab, b = fx_month_table(data_dir, first, today)
+        bad += b
+        if tab["r"]:
+            dashboard["fx_month"] = tab
+    except Exception as e:
+        print(f"fx month skipped: {type(e).__name__}", file=sys.stderr)
+    if bad:
+        print("fx month skipped: DataWarning", file=sys.stderr)
+
+
+def _fx_month_off(spend, dated, tab):
+    """The output check: the dated $ spend days whose $ × their month's rate is not the rupees billed (±₹1) — every one
+    a day the page's ₹ and $ would tell apart (0: all agree)."""
+    r, raw = (tab or {}).get("r") or {}, (spend or {}).get("daily") or {}
+    return sum(1 for sid, dd in (dated or {}).items() for d, v in dd.items()
+               if abs(v * r.get(d[:7], 0) - (raw.get(sid) or {}).get(d, 0)) > 1e6)
 
 
 @_sc.timed("gads_geo")
@@ -2079,22 +2121,28 @@ def build(out_dir="site", data_dir="data", today=None, mode=None):
             if base_ccy == "INR":
                 roas_inr_usd = base_usd
             spend_usd = _spend_to_usd(spend, base_usd)
+            _sd = [d for dd in ((spend or {}).get("daily") or {}).values() for d in dd]
+            fx_first = min([x for x in (_first_day(dashboard), min(_sd) if _sd else None) if x], default=None)
             if base_ccy != "USD":
                 try:                               # the Install value tab, ROI and this tab's $ view: each day's spend at
-                    from .value_build import update_fx_series      # its OWN rate (a dated series, one range call a day at most)
-                    _sd = [d for dd in ((spend or {}).get("daily") or {}).values() for d in dd]
-                    with _sc.stage("fx_series"):
-                        update_fx_series(data_dir, base_ccy, min(_sd) if _sd else None, today)
+                    from .value_build import update_fx_series      # its month's rate (a dated series from the first
+                    with _sc.stage("fx_series"):                    # AdMob / spend day, one range call a day at most)
+                        update_fx_series(data_dir, base_ccy, fx_first, today)
                 except Exception as _fe:
                     print(f"fx series skipped: {type(_fe).__name__}", file=sys.stderr)
-            try:                                   # every screen's $ view: each day at its own rate (None: one rate)
-                spend_dated = _spend_daily_dated(spend, data_dir)
+            with _sc.stage("fx_series"):           # 💱 one $→₹ rate per month: the page and every dated number below
+                _fx_month_step(dashboard, data_dir, fx_first, today, fetch=True)
+            try:                                   # every screen's $ view: each day at its month's rate (None: one rate)
+                spend_dated = _spend_daily_dated(spend, data_dir, dashboard)
             except Exception as _de:
                 spend_dated = None
                 print(f"roas dated fx skipped: {type(_de).__name__}", file=sys.stderr)
+            fx_rule = "month" if (dashboard.get("fx_month") or {}).get("r") else "dated"
+            if spend_dated and fx_rule == "month" and _fx_month_off(spend, spend_dated, dashboard["fx_month"]):
+                print("fx month skipped: DataWarning", file=sys.stderr)    # a $ spend day × its month rate ≠ the bill
             with _sc.stage("roas_build"):
                 dashboard["roas"] = build_roas(spend_usd, store_ids, dashboard.get("apps_catalog"), roas_aliases,
-                                               daily_dated=spend_dated)
+                                               daily_dated=spend_dated, spend_fx=fx_rule)
             if s.get("ga4_value"):
                 try:                               # the Install value tab gives each app exactly the Google Ads spend
                     from .engine.roas import store_owner          # this tab does (the same store id → app map)
@@ -2103,7 +2151,7 @@ def build(out_dir="site", data_dir="data", today=None, mode=None):
                     print(f"value spend map skipped: {type(_oe).__name__}", file=sys.stderr)
             if spend is not None:
                 print(f"roas: spend for {len(dashboard['roas'].get('by_app', {}))} apps "
-                      f"({base_ccy}→USD @ {base_usd}; $ view {'dated' if spend_dated else 'one rate'})",
+                      f"({base_ccy}→USD @ {base_usd}; $ view {fx_rule if spend_dated else 'one rate'})",
                       file=sys.stderr)
             # Icon fallback via Google Ads: apps whose AdMob store listing is blank (so the main icon
             # pass found nothing) often DO have a Play package via their Google Ads campaigns (roas
@@ -2158,6 +2206,8 @@ def build(out_dir="site", data_dir="data", today=None, mode=None):
     except Exception as _e:
         print(f"usd_inr derive skipped: {_e}", file=sys.stderr)
         dashboard["usd_inr"] = None
+    if "fx_month" not in dashboard:        # 💱 the ROAS step did not make it (not run / stopped early): cached rates only
+        _fx_month_step(dashboard, data_dir, _first_day(dashboard), today, fetch=False)
 
     _sc.step("ga4")
     # GA4 Uninstall tab: fetch what is due (≤ once/~20h per app), evaluate, write its lazy assets and only

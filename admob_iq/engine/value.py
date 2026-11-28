@@ -671,18 +671,25 @@ def _prep(store, ida, rev, ded_rate, S=None):
 
 
 def _fx_fn(fx, ccy):
-    """→ fn(day) → USD per 1 unit of the spend currency (the week's own dated rate; weekends / holidays take the
-    previous business day; before the series, its first rate), and the mode ("dated" | "one")."""
+    """→ fn(day) → USD per 1 unit of the spend currency: the day's month rate (fx["month"]: the build's one rate per
+    month) first; a month it has not: the day's own dated rate (weekends / holidays take the previous business day;
+    before the series, its first rate; no series: the one current rate) — and the mode ("dated" | "one")."""
     if (ccy or "USD") == "USD":
         return (lambda d: 1.0), "dated"
     fx = fx or {}
+    month = fx.get("month") or {}
     series = sorted((k, float(v)) for k, v in ((fx.get("series") or {}).items()) if v)
     now = fx.get("now")
-    if not series:
+    if not series and not month:
         return (lambda d: now), "one"
     keys = [k for k, _ in series]
 
     def f(d):
+        r = month.get(d.isoformat()[:7])
+        if r:
+            return r
+        if not series:
+            return now
         i = bisect.bisect_right(keys, d.isoformat()) - 1
         return series[max(i, 0)][1]
     return f, "dated"

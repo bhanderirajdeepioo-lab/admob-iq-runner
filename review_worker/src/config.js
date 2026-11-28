@@ -11,7 +11,7 @@
 
 import { ApiError } from "./auth.js";
 
-export const CONFIG_FILES = ["account_names", "app_names", "selected_apps", "approved_ranges", "forecast_starts"];
+export const CONFIG_FILES = ["account_names", "app_names", "selected_apps", "approved_ranges", "forecast_starts", "fx_month"];
 export const CONFIG_MAX_BYTES = 256 * 1024;        // every file, as written (JSON.stringify(obj, null, 1), UTF-8)
 export const GH_USER_AGENT = "admob-iq-dashboard";
 export const GH_RETRIES = 3;                       // 409 / 422 on the PUT → refetch the sha and retry, up to 3 times
@@ -143,9 +143,33 @@ function vForecastStarts(c) {
   }
 }
 
+const MONTH_RE = /^\d{4}-(0[1-9]|1[0-2])$/;
+export const FX_MONTH_MAX = 600;                   // months a map (50 years)
+
+function vFxMonth(c) {
+  // 💱 one $→₹ rate per month (admob_iq/value_build.fx_month_table): {v: 1, sheet: {"YYYY-MM": ₹ per $}, manual: {…}}
+  if (!isObj(c)) throw invalid("fx_month ek object hona chahiye: {\"v\": 1, \"sheet\": {…}, \"manual\": {…}}");
+  for (const k of Object.keys(c)) {
+    if (k !== "v" && k !== "sheet" && k !== "manual") throw invalid(`fx_month me sirf v / sheet / manual: ${show(k)} nahi`);
+  }
+  if (c.v !== undefined && c.v !== 1) throw invalid("fx_month: v sirf 1 ho sakta hai");
+  for (const part of ["sheet", "manual"]) {
+    if (c[part] === undefined) continue;
+    if (!isObj(c[part])) throw invalid(`fx_month: "${part}" object hona chahiye: {"YYYY-MM": rate}`);
+    const rows = Object.entries(c[part]);
+    if (rows.length > FX_MONTH_MAX) throw invalid(`fx_month: "${part}" me ${FX_MONTH_MAX} mahine tak`);
+    for (const [m, r] of rows) {
+      if (!MONTH_RE.test(m)) throw invalid(`fx_month: mahina galat ${show(m)} (YYYY-MM chahiye)`);
+      if (typeof r !== "number" || !Number.isFinite(r) || r < 50 || r > 200) {
+        throw invalid(`fx_month: ${show(m)} ka rate 50–200 (₹ per $) ka number hona chahiye`);
+      }
+    }
+  }
+}
+
 const VALIDATORS = {
   account_names: vAccountNames, app_names: vAppNames, selected_apps: vSelectedApps, approved_ranges: vApprovedRanges,
-  forecast_starts: vForecastStarts,
+  forecast_starts: vForecastStarts, fx_month: vFxMonth,
 };
 
 /**

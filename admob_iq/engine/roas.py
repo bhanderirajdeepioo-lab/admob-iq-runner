@@ -6,9 +6,10 @@ spend (in USD) + the campaign list, so the frontend can window spend to the sele
 compute ROAS = revenue ÷ spend against the revenue it already has per app. Spend on a store id we
 can't match to an AdMob app (or store id we couldn't resolve) is surfaced as 'unmatched' rather
 than silently dropped. "daily" is USD at ONE rate (today's — every screen's ₹ view reads it, so ₹ is the exact rupee
-Google Ads billed, and so do back-end readers); "daily_dated" (INR spend, when the build has a dated rate series) is USD
-at each day's OWN rate — every screen's $ view (the Marketing ROAS tab, Overview, the app page, the hub: one helper,
-roasDaily, so they never disagree; owner-approved: old days are not re-valued at today's rate).
+Google Ads billed, and so do back-end readers); "daily_dated" (INR spend, when the build has a dated rate) is USD at each
+day's month rate (the build's one $→₹ rate per month, spend_fx "month"; without that table each day's own, "dated") —
+every screen's $ view (the Marketing ROAS tab, Overview, the app page, the hub: one helper, roasDaily, so they never
+disagree; owner-approved: old days are not re-valued at today's rate).
 """
 
 
@@ -47,14 +48,15 @@ def store_owner(app_store_ids, apps_catalog, aliases=None):
     return by_store_app
 
 
-def build_roas(spend, app_store_ids, apps_catalog, aliases=None, daily_dated=None):
+def build_roas(spend, app_store_ids, apps_catalog, aliases=None, daily_dated=None, spend_fx="dated"):
     """spend: fetch_app_spend output (or None). app_store_ids: {app_id: store_id}.
     apps_catalog: [{app_id, app_name, rev, ...}]. aliases: {google_ads_store_id: admob_app_name}
     (or a LIST of candidate names, when the app has been renamed) — manual overrides for apps whose
     AdMob store listing isn't linked (blank store id) so they'd otherwise land in 'unmatched'.
-    daily_dated: {store_id: {date: USD micros at THAT day's own rate}} (build_static._spend_daily_dated) or None —
+    daily_dated: {store_id: {date: USD micros at that day's dated rate}} (build_static._spend_daily_dated) or None —
     when given, every app / unmatched app also carries "daily_dated" (the same join and sums as "daily") and the
-    payload says spend_fx = "dated": every screen's $ view reads it; "daily" (one rate: today's) is unchanged and stays
+    payload says spend_fx: "month" (each day at its month's one rate: the build's fx_month table) or "dated" (each day
+    at its own rate: no table). Every screen's $ view reads it; "daily" (one rate: today's) is unchanged and stays
     what the ₹ view and every back-end reader read. None = no key at all (the payload exactly as before).
     Returns the roas.json payload."""
     if spend is None:                                    # Google Ads not configured (secrets missing)
@@ -120,7 +122,7 @@ def build_roas(spend, app_store_ids, apps_catalog, aliases=None, daily_dated=Non
            "unmatched_spend_usd": unmatched, "unmatched_apps": top_unmatched,
            "unmatched_count": len(unmatched_detail)}
     if daily_dated is not None:
-        out["spend_fx"] = "dated"
+        out["spend_fx"] = spend_fx
     # D0 (convval_day1) fixed once complete (google_ads.merge_spend): the last fixed date, when the next one is fixed
     # (and each date not fixed yet: fix_at), Google's reporting lag used, the measured late drift (all stores together),
     # incomplete (the latest read could fix nothing) — only the keys the cache has; none → no "d0" at all. Per app:
