@@ -219,7 +219,7 @@ def test_finance_read_writes_the_months_and_counts_the_invalid(tmp_path):
     assert vb.fetch_fx_finance(data, env=ENV, post=post, now=AT) == 4
     assert post.calls == [{"url": "https://api.cloudflare.com/client/v4/accounts/%s/d1/database/%s/query" % (ACCT, DB),
                            "json": {"sql": "SELECT id, json_extract(json,'$.adRate') AS a, json_extract(json,'$.metaRate') AS m "
-                                            "FROM docs WHERE col = ?", "params": ["months"]},
+                                            "FROM docs WHERE col = ? AND json_valid(json)", "params": ["months"]},
                            "headers": {"Authorization": "Bearer " + TOK}, "timeout": 10}]
     with open(os.path.join(data, vb.FX_FIN_FILE)) as f:
         assert json.load(f) == {"v": 1, "at": "2026-11-28T06:00:00Z",

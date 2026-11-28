@@ -58,7 +58,8 @@ FX_RATE_MIN, FX_RATE_MAX = 50.0, 200.0    # ₹ per $: a rate outside it is a ty
 FX_CHECK = 0.05                           # a manual / finance / sheet rate MORE than this off its month's ECB mean: kept, flagged
 FIN_ENV = ("CLOUDFLARE_API_TOKEN", "CLOUDFLARE_ACCOUNT_ID", "FIN_D1_ID")
 FIN_URL = "https://api.cloudflare.com/client/v4/accounts/%s/d1/database/%s/query"
-FIN_SQL = "SELECT id, json_extract(json,'$.adRate') AS a, json_extract(json,'$.metaRate') AS m FROM docs WHERE col = ?"   # the 2 rates only
+FIN_SQL = ("SELECT id, json_extract(json,'$.adRate') AS a, json_extract(json,'$.metaRate') AS m FROM docs "
+           "WHERE col = ? AND json_valid(json)")   # the 2 rates only; one broken row must not fail the whole read
 FIN_TIMEOUT = 10                          # seconds a call; one retry
 GEO_DAYS = 120                           # country cost days kept for the engine (≥ the 12-week country window)
 GEO_TOL_CELLS = 250                       # the geo cache's countries a store-week at most (≈ every country / territory)

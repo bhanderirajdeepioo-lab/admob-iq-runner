@@ -14553,7 +14553,8 @@ function faultBannerText(){ const f=tzFault(), st=((DATA.build_faults||[]).find(
 // the amber line ('' = none): build steps that reported a DATA CHECK (error "DataWarning" — a guard found inputs or
 // answers to doubt; nothing stopped updating, its days are marked on their tab). DCHK: a guard's step name → [the
 // tab's name, which days] (a new guard adds its own; an unknown name is shown as it is)
-const DCHK={'be guard':['Breakeven','kuch install dino'],'be gap':['Breakeven','kuch install dino']};   // ("be gap": round 5's ledger read)
+const DCHK={'be guard':['Breakeven','kuch install dino'],'be gap':['Breakeven','kuch install dino'],
+  'fx month':['$ rate (Settings)','kuch mahino'],'fx rate check':['$ rate (Settings)','kuch mahino'],'fx spend check':['$ spend','kuch dino']};   // ("be gap": round 5's ledger read)
 function dataCheckBannerText(links){ const st=((DATA.build_faults||[]).find(x=>x&&x.kind==='step')||{}).steps||[],
     dc=st.filter(x=>x&&x.name&&x.error==='DataWarning').map(x=>DCHK[x.name]||[x.name,'kuch dino']);
   return dc.length?'🔎 Data check: '+dc.map(([n,w])=>n+' — '+w+" pe 'data check' laga hai").join(' · ')
