@@ -211,4 +211,14 @@ get('stdper', `(()=>{ const r={}; for(const k of ['7','today','yday','tm','lm','
     pressed:(h.match(/data-r="([^"]+)" aria-pressed="true"/)||[])[1]||'', W:AS._.W(), today:DATA.today_date}; }
   ${RESET} const h0=actScreen(); r.order=[...((h0.match(/id="as-rng"[\\s\\S]*?<\\/div>/)||[''])[0]).matchAll(/data-r="([^"]+)"/g)].map(m=>m[1]);
   return JSON.stringify(r); })()`);
+// 💱 the "Daily numbers" table: each day row at its own month's rate (rule A) — Aug ₹60, Sep ₹150 (synthetic), 30 days
+// across both; the row's day, its revenue and users beside what it printed (the Python test does the sums)
+get('fxday', `(()=>{ ${RESET} KWIN='30'; CURVIEW='INR'; DATA.fx_month={v:1,r:{'2026-07':60,'2026-08':60,'2026-09':150},src:{},prov:'2026-09'};
+  actScreen(); __flush(); const A=AS._.A(), a=A.find(x=>x.ready&&x.rv.some(v=>v>0))||A[0], W=AS._.W(); AS.openDrawer(a.i);
+  const h=document.getElementById('as-drawer').innerHTML; AS.closeDrawer();
+  const tb=(h.split('<table class="as-mini">')[1]||'').split('</table>')[0];
+  const cells=[...tb.matchAll(/<tr[^>]*>([\\s\\S]*?)<\\/tr>/g)].slice(1).map(m=>[...m[1].matchAll(/<td[^>]*>([\\s\\S]*?)<\\/td>/g)].map(x=>__text(x[1])));
+  const ix=AS._.ix, days=[]; for(let i=ix(W.t);i>=Math.max(ix(W.f),a.fi);i--) days.push(i);
+  const rows=days.map((i,k)=>({d:AS._.dOf(i), rv:a.rv[i], a1:a.a1[i], rev:(cells[k]||[])[6], pu:(cells[k]||[])[7]}));
+  delete DATA.fx_month; ${RESET} return JSON.stringify({rows, fx:DATA.usd_inr, W}); })()`);
 process.stdout.write(JSON.stringify({ errors, out }));

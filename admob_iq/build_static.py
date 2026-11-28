@@ -108,18 +108,19 @@ def _first_day(dashboard):
 def _fx_month_step(dashboard, data_dir, first, today, fetch):
     """💱 dashboard["fx_month"]: one $→₹ rate per month (value_build.fx_month_table: manual > finance > sheet > auto),
     after the finance site's month rates are read when `fetch` (live builds: value_build.fetch_fx_finance; a failed read
-    keeps its last good copy). No month with a rate: no key (the dashboard as before). Health lines: "fx finance
-    skipped: <type>" (that read), "fx month skipped: <type>" (no table), "fx month skipped: DataWarning" (an invalid
-    month or rate left out). Never raises."""
+    keeps its last good copy). No month with a rate: no key (the dashboard as before). Health lines, one each at most:
+    "fx finance skipped: <type>" (that read), "fx month skipped: <type>" (no table), "fx month skipped: DataWarning" (an
+    invalid month or rate left out), "fx rate check skipped: DataWarning" (a manual / finance / sheet rate in use more
+    than 5% off its month's ECB mean — kept, but worth a look). Never raises."""
     from .value_build import fetch_fx_finance, fx_month_table
-    bad = 0
+    bad = odd = 0
     if fetch:
         try:
             bad += fetch_fx_finance(data_dir)
         except Exception as e:
             print(f"fx finance skipped: {type(e).__name__}", file=sys.stderr)
     try:
-        tab, b = fx_month_table(data_dir, first, today)
+        tab, b, odd = fx_month_table(data_dir, first, today)
         bad += b
         if tab["r"]:
             dashboard["fx_month"] = tab
@@ -127,14 +128,20 @@ def _fx_month_step(dashboard, data_dir, first, today, fetch):
         print(f"fx month skipped: {type(e).__name__}", file=sys.stderr)
     if bad:
         print("fx month skipped: DataWarning", file=sys.stderr)
+    if odd:
+        print("fx rate check skipped: DataWarning", file=sys.stderr)
 
 
 def _fx_month_off(spend, dated, tab):
     """The output check: the dated $ spend days whose $ × their month's rate is not the rupees billed (±₹1) — every one
-    a day the page's ₹ and $ would tell apart (0: all agree)."""
+    a day the page's ₹ and $ would tell apart (0: all agree) → that count; any → ONE health line "fx spend check
+    skipped: DataWarning" (its own step: never folded into the invalid-input line of _fx_month_step)."""
     r, raw = (tab or {}).get("r") or {}, (spend or {}).get("daily") or {}
-    return sum(1 for sid, dd in (dated or {}).items() for d, v in dd.items()
-               if abs(v * r.get(d[:7], 0) - (raw.get(sid) or {}).get(d, 0)) > 1e6)
+    n = sum(1 for sid, dd in (dated or {}).items() for d, v in dd.items()
+            if abs(v * r.get(d[:7], 0) - (raw.get(sid) or {}).get(d, 0)) > 1e6)
+    if n:
+        print("fx spend check skipped: DataWarning", file=sys.stderr)
+    return n
 
 
 @_sc.timed("gads_geo")
@@ -2138,8 +2145,8 @@ def build(out_dir="site", data_dir="data", today=None, mode=None):
                 spend_dated = None
                 print(f"roas dated fx skipped: {type(_de).__name__}", file=sys.stderr)
             fx_rule = "month" if (dashboard.get("fx_month") or {}).get("r") else "dated"
-            if spend_dated and fx_rule == "month" and _fx_month_off(spend, spend_dated, dashboard["fx_month"]):
-                print("fx month skipped: DataWarning", file=sys.stderr)    # a $ spend day × its month rate ≠ the bill
+            if spend_dated and fx_rule == "month":
+                _fx_month_off(spend, spend_dated, dashboard["fx_month"])     # a $ spend day × its month rate ≠ the bill
             with _sc.stage("roas_build"):
                 dashboard["roas"] = build_roas(spend_usd, store_ids, dashboard.get("apps_catalog"), roas_aliases,
                                                daily_dated=spend_dated, spend_fx=fx_rule)

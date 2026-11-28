@@ -6,8 +6,13 @@
 // list, this file validates the content strictly and commits it with the Worker's own GITHUB_TOKEN (a Cloudflare
 // Secret that only the owner sets) to the repo named by the CONFIG_REPO var.
 //
+// 💱 config/fx_month.json is the exception: the page sends ONE change ({v: 1, op: {m, rate}}), never the file, and the
+// Worker applies it to the file as it is in the repo at that moment (commitFxMonth) — a page's copy is up to 5 minutes
+// old (and from the last build), so a whole-file save from it would undo another save or a sheet committed since.
+//
 // Secrets: the token is only ever placed in the Authorization header of the GitHub request. It is never logged and
-// never returned, and no GitHub response body is passed on: only a validated commit sha / commit URL is read from it.
+// never returned, and no GitHub response body is passed on: only a validated commit sha / commit URL is read from it
+// (and, for fx_month, the file's own content, which is validated before anything is written).
 
 import { ApiError } from "./auth.js";
 
@@ -36,6 +41,7 @@ export const CFG_MSG = {
   github_conflict: "Kisi aur ne abhi save kiya — dobara try karo",
   github_unavailable: "GitHub se jud nahi paaye — thodi der baad try karo",
   too_large: "File bahut badi hai (256 KB tak)",
+  fx_broken: "config/fx_month.json kharab hai — kuch save nahi hua, admin ko batao",
 };
 
 // ── config (vars + secret) ──────────────────────────────────────────────────────────────────────
@@ -145,6 +151,7 @@ function vForecastStarts(c) {
 
 const MONTH_RE = /^\d{4}-(0[1-9]|1[0-2])$/;
 export const FX_MONTH_MAX = 600;                   // months a map (50 years)
+const fxRateOk = (r) => typeof r === "number" && Number.isFinite(r) && r >= 50 && r <= 200;
 
 function vFxMonth(c) {
   // 💱 one $→₹ rate per month (admob_iq/value_build.fx_month_table): {v: 1, sheet: {"YYYY-MM": ₹ per $}, manual: {…}}
@@ -160,11 +167,44 @@ function vFxMonth(c) {
     if (rows.length > FX_MONTH_MAX) throw invalid(`fx_month: "${part}" me ${FX_MONTH_MAX} mahine tak`);
     for (const [m, r] of rows) {
       if (!MONTH_RE.test(m)) throw invalid(`fx_month: mahina galat ${show(m)} (YYYY-MM chahiye)`);
-      if (typeof r !== "number" || !Number.isFinite(r) || r < 50 || r > 200) {
-        throw invalid(`fx_month: ${show(m)} ka rate 50–200 (₹ per $) ka number hona chahiye`);
-      }
+      if (!fxRateOk(r)) throw invalid(`fx_month: ${show(m)} ka rate 50–200 (₹ per $) ka number hona chahiye`);
     }
   }
+}
+
+/** The Settings change: {v: 1, op: {m: "YYYY-MM", rate: ₹ per $ (50–200) | null = remove that month's manual rate}}. */
+function vFxOp(c) {
+  const op = isObj(c) && c.v === 1 && Object.keys(c).length === 2 && isObj(c.op) ? c.op : null;
+  if (!op || Object.keys(op).sort().join(",") !== "m,rate") {
+    throw invalid("fx_month: sirf ek badlav bhejo — {\"v\": 1, \"op\": {\"m\": \"YYYY-MM\", \"rate\": rate ya null}}");
+  }
+  if (typeof op.m !== "string" || !MONTH_RE.test(op.m)) throw invalid(`fx_month: mahina galat ${show(op.m)} (YYYY-MM chahiye)`);
+  if (op.rate !== null && !fxRateOk(op.rate)) throw invalid(`fx_month: ${show(op.m)} ka rate 50–200 (₹ per $) ka number hona chahiye`);
+  return { m: op.m, rate: op.rate };
+}
+
+/**
+ * The file as it is in the repo now (readConfig's text; null = none yet: {v: 1, sheet: {}, manual: {}}) with the one
+ * month's manual rate set / removed; its sheet and every other month untouched → the text to commit.
+ * @throws {ApiError} 409 config_broken (the file there is not a valid fx_month: nothing is written) · 400 (the merged
+ *   file fails the same strict check, e.g. over FX_MONTH_MAX months)
+ */
+export function mergeFxMonth(text, op) {
+  let cur = text === null ? { v: 1, sheet: {}, manual: {} } : undefined;
+  if (!cur) {
+    try {
+      cur = JSON.parse(text);
+      vFxMonth(cur);
+    } catch {
+      throw new ApiError(409, "config_broken", { msg: CFG_MSG.fx_broken });
+    }
+  }
+  const manual = { ...(cur.manual || {}) };
+  if (op.rate === null) delete manual[op.m];
+  else manual[op.m] = op.rate;
+  const next = { v: 1, ...cur, manual };
+  vFxMonth(next);
+  return JSON.stringify(next, null, 1);
 }
 
 const VALIDATORS = {
@@ -173,7 +213,8 @@ const VALIDATORS = {
 };
 
 /**
- * The request body {file, content} → {file, text, bytes}: `text` is exactly what gets committed.
+ * The request body {file, content} → {file, text, bytes}: `text` is exactly what gets committed — for fx_month
+ * {file, op, bytes: 0} instead: the one change, applied to the repo's file at commit time (commitFxMonth).
  * @throws {ApiError} 400 bad_request (Hinglish reason in msg) · 413 payload_too_large
  */
 export function validateSave(body) {
@@ -184,6 +225,7 @@ export function validateSave(body) {
   if (typeof file !== "string" || !Object.prototype.hasOwnProperty.call(VALIDATORS, file)) {
     throw new ApiError(400, "bad_request", { field: "file", msg: "Galat file — " + CONFIG_FILES.join(" / ") + " me se ek" });
   }
+  if (file === "fx_month") return { file, op: vFxOp(body.content), bytes: 0 };
   VALIDATORS[file](body.content);
   const text = JSON.stringify(body.content, null, 1);
   const bytes = new TextEncoder().encode(text).length;
@@ -281,6 +323,26 @@ export async function commitConfig(cfg, file, text, message) {
     await discard(res);
     if ((res.status === 409 || res.status === 422) && attempt < GH_RETRIES) continue;
     throw ghError(res.status);
+  }
+}
+
+/**
+ * 💱 config/fx_month.json: read the file as it is NOW → apply the one change (mergeFxMonth) → ONE PUT on that sha; a
+ * 409 / 422 (someone saved in between) re-reads it and applies the change again on the new content (up to GH_RETRIES),
+ * so another save — or a sheet committed after the page's build — is never written over.
+ * @returns {Promise<{sha: string|null, commit_url: string|null, bytes: number}>}
+ * @throws {ApiError} as readConfig / putConfig / mergeFxMonth
+ */
+export async function commitFxMonth(cfg, op, message) {
+  for (let attempt = 0; ; attempt++) {
+    const cur = await readConfig(cfg, "fx_month");
+    const text = mergeFxMonth(cur.text, op);
+    try {
+      return { ...(await putConfig(cfg, "fx_month", text, message, cur.sha)), bytes: new TextEncoder().encode(text).length };
+    } catch (e) {
+      if (e instanceof ApiError && e.error === "github_conflict" && attempt < GH_RETRIES) continue;
+      throw e;
+    }
   }
 }
 

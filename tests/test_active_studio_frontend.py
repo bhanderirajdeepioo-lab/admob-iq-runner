@@ -481,3 +481,23 @@ def test_dates_outside_the_reference_year_carry_their_year(report):
     assert y["next"]["ticks"] and all(t.endswith(" 2026") for t in y["next"]["ticks"])  # every tick label itself carries the year
     assert y["now"]["ticks"] and not any(re.search(r"\b20\d\d\b", t) for t in y["now"]["ticks"])  # read in 2026: no year on a tick
     assert yr(y["now"]["tl"]) == [] and yr(y["now"]["pg"]) == []                       # read in 2026: as short as before
+
+
+def _inr(t):
+    """A printed ₹ amount (the Studio's money() / moneyU(): '₹1,234' · '₹1.23 lakh' · '₹12' · '₹0.123') → its value."""
+    t = t.replace("₹", "").replace(",", "").replace("−", "-").strip()
+    return float(t[:-5]) * 1e5 if t.endswith(" lakh") else float(t)
+
+
+def test_the_day_table_takes_each_days_own_month_rate(report):
+    """💱 One app's "Daily numbers" table (rule A: an amount dated d at d's month rate): each day row's Revenue and Revenue
+    per user at ITS month's rate — August days at ₹60, September days at ₹150 (a synthetic table, 30 days across both);
+    the window's tiles keep ONE rate (its last month's), as before."""
+    r = J(report, "fxday")
+    rows = [x for x in r["rows"] if x["rv"] is not None]
+    assert {x["d"][:7] for x in rows} >= {"2026-08", "2026-09"} and any(x["rv"] > 0 and x["d"] < "2026-09" for x in rows)
+    for x in rows:
+        want = x["rv"] * (60 if x["d"] < "2026-09" else 150)
+        assert abs(_inr(x["rev"]) - want) <= max(0.6, 0.006 * want), x
+        if x["a1"]:
+            assert abs(_inr(x["pu"]) - want / x["a1"]) <= 0.006 * want / x["a1"] + 1e-9, x

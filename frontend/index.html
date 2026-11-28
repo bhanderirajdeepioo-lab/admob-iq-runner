@@ -4728,21 +4728,29 @@ const money=(n)=>csym()+Number(n*cfx()).toLocaleString(undefined,{maximumFractio
 const cm=(n,dp)=>csym()+(Number(n)*cfx()).toFixed(dp==null?2:dp);   // small money (eCPM/rates); converts
 // 💱 one $ → ₹ rate per MONTH (owner, 28 Nov 2026: the finance site's month-wise rate is the truth, "poora dashboard wahi
 // use kare"): DATA.fx_month = the build's table {r: {YYYY-MM: ₹ per $}, src, prov, fin_at, cfg} (manual > finance > sheet >
-// auto). fxM(d) = ₹ per $ of d's month: that month, else the nearest earlier one, before the table its first; no table (a
-// build before it) → today's DATA.usd_inr, so every number stays as it was. Memo per DATA + table (a Settings save swaps r).
-let FXM=null;
+// auto). fxM(d) = ₹ per $ of d's month: that month, else the nearest earlier one, before the table its first, a "date" that
+// is none ('' / unknown) the newest (kNow relies on it); no table (a build before it) → today's DATA.usd_inr, so every
+// number stays as it was. fxT(): the table with this session's Settings saves (FXOPS) laid over it — the 5-minute DATA
+// reload brings the build's copy back, the saves stay laid over it (once a build carries one, it changes nothing); memo
+// per DATA + table + saves.
+let FXM=null, FXOPV=0;
+const FXOPS={};                                // 💱 Settings saves of this session: month → ₹ per $ | null (its manual rate removed)
 const fxOk=v=>typeof v==='number'&&isFinite(v)&&v>=50&&v<=200;
-function fxT(){ const D=(typeof DATA!=='undefined'&&DATA)||null, r=D&&D.fx_month&&D.fx_month.r;
-  if(FXM&&FXM.D===D&&FXM.r===r) return FXM;
-  const ks=r&&typeof r==='object'?Object.keys(r).filter(k=>/^\d{4}-(0[1-9]|1[0-2])$/.test(k)&&fxOk(r[k])).sort():[];
-  return FXM={D,r,ks,m:{},on:ks.length>0,v:((FXM&&FXM.v)||0)+1}; }
+function fxT(){ const D=(typeof DATA!=='undefined'&&DATA)||null, F=D&&D.fx_month, r0=F&&F.r;
+  if(FXM&&FXM.D===D&&FXM.r0===r0&&FXM.o===FXOPV) return FXM;
+  const tab=!!r0&&typeof r0==='object', r=Object.assign({},tab?r0:null), src=Object.assign({},F&&F.src), man=Object.assign({},F&&F.cfg&&F.cfg.manual);
+  // shortcut: a save stays laid over until a page reload — someone else's later change to the same month shows after one
+  if(tab) for(const m in FXOPS){ const v=FXOPS[m]; if(v==null) delete man[m]; else if(m in r){ r[m]=v; src[m]='manual'; man[m]=v; } }
+  const ks=Object.keys(r).filter(k=>/^\d{4}-(0[1-9]|1[0-2])$/.test(k)&&fxOk(r[k])).sort();
+  return FXM={D,r0,o:FXOPV,r,src,man,ks,m:{},on:ks.length>0,v:((FXM&&FXM.v)||0)+1}; }
 function fxOn(){ return fxT().on; }
 function fxM(d){ const T=fxT(); if(!T.on) return +((T.D&&T.D.usd_inr)||0)||83;
   const k=String(d||'').slice(0,7); let v=T.m[k]; if(v!==undefined) return v;
-  let i=T.ks.length-1; while(i>0&&T.ks[i]>k) i--; return T.m[k]=T.r[T.ks[i]]; }
+  let i=T.ks.length-1; if(/^\d{4}-\d{2}$/.test(k)) while(i>0&&T.ks[i]>k) i--; return T.m[k]=T.r[T.ks[i]]; }
 // a USD amount dated d → "today's-rate USD": × cfx() it prints usd × R(month of d) in ₹ and the same usd in $ — the
-// summing loops multiply by it and every formatter stays (never on an amount a formatter already prints in the view currency)
-function kR(d){ const u=+((typeof DATA!=='undefined'&&DATA&&DATA.usd_inr)||0); return u>0&&curView()==='INR'&&baseCur()==='USD'&&fxOn()?fxM(d)/u:1; }
+// summing loops multiply by it and every formatter stays (never on an amount a formatter already prints in the view currency).
+// Its denominator is cfx()'s own rate (83 when the build has no usd_inr), so the two cancel exactly.
+function kR(d){ const u=+((typeof DATA!=='undefined'&&DATA&&DATA.usd_inr)||83); return u>0&&curView()==='INR'&&baseCur()==='USD'&&fxOn()?fxM(d)/u:1; }
 // Google Ads conversion value (₹ at heart, shipped as USD at today's rate) dated d, in the $ view: its ₹ ÷ R(month of d)
 function kS(d){ const u=+((typeof DATA!=='undefined'&&DATA&&DATA.usd_inr)||0); return u>0&&curView()==='USD'&&fxOn()&&roasFxDated()?u/fxM(d):1; }
 // "now" money (an engine's per-day estimate, a this-vs-before pair): ONE rate, the newest complete day's month (rule C)
@@ -12078,17 +12086,18 @@ function fcPlan(d){ if(typeof window!=='undefined'&&window.__DEV_VIEW__) return 
   const st=plState(d), H=fcHN(fc), hs=pl.h||[30,90,180], j=Math.max(0,hs.indexOf(H));
   // spend in the view currency as the forecast card above shows it: ₹ as billed (its own rate) in the INR view
   const f=fc.f||{}, SVp=v=>ok(v)?(billed()&&f.spi!=null&&(f.sp||[])[0]>0?v*f.spi/f.sp[0]:RV(v)):null;
+  const kf=kR(f.d0), RVf=v=>{ const x=RV(v); return x==null?x:x*kf; };   // revenue at the forecast card's own rate (fcOut: 💱 its first day's month)
   const R=pl.rows.map(x=>({x,now:plRow(pl,x,+x.s0||0),p:plRow(pl,x,st.s[x.cc]||0)}));
   const sum=(k,w,i)=>R.reduce((a,o)=>a+(i==null?o[w][k]:o[w][k][i]),0);
   const sP=sum('s','p'), sN=sum('s','now'), iP=(+pl.org||0)+sum('inst','p'), iN=(+pl.org||0)+sum('inst','now');
   const base=hs.map((h,i)=>(+pl.old[i]||0)+(+pl.orgr[i]||0));
   const revP=hs.map((h,i)=>base[i]+sum('rev','p',i)), revN=hs.map((h,i)=>base[i]+sum('rev','now',i));
-  const prP=RV(revP[j])-SVp(sP)*H, prN=RV(revN[j])-SVp(sN)*H;
-  const roiP=sP>0?RV(sum('rev','p',j))/(SVp(sP)*H):null, roiN=sN>0?RV(sum('rev','now',j))/(SVp(sN)*H):null;
+  const prP=RVf(revP[j])-SVp(sP)*H, prN=RVf(revN[j])-SVp(sN)*H;
+  const roiP=sP>0?RVf(sum('rev','p',j))/(SVp(sP)*H):null, roiN=sN>0?RVf(sum('rev','now',j))/(SVp(sN)*H):null;
   const ch=(a,c,good)=>{ if(!ok(a)||!ok(c)||!c) return ''; const v=a/c-1; if(Math.abs(v)<0.005) return ' · 0%'; return ` · <span class="${(v>=0)===good?'roi-up':'roi-dn'}">${v>=0?'▲ +':'▼ −'}${Math.abs(Math.round(v*1000)/10)}%</span>`; };
   const tiles=`<div class="roi-ks6">`+tile('Spend / day',MV(SVp(sP)),`today ${MV(SVp(sN))}${ch(sP,sN,true)}`)
     +tile('Installs / day',N(iP),`today ${N(iN)}${ch(iP,iN,true)}`)
-    +tile(`Revenue · ${H} days`,MC(RV(revP[j])),`today ${MC(RV(revN[j]))}${ch(revP[j],revN[j],true)}`)
+    +tile(`Revenue · ${H} days`,MC(RVf(revP[j])),`today ${MC(RVf(revN[j]))}${ch(revP[j],revN[j],true)}`)
     +tile(`Profit · ${H} days`,`<span class="${prP>=0?'roi-up':'roi-dn'}">${MC(prP,true)}</span>`,`today ${MC(prN,true)}`,prP>=0?'roi-kg':'roi-kb')
     +tile(`ROI (paid) · ${H} days`,P(roiP),`today ${P(roiN)}`)+`</div>`;
   const nm=cc=>cc==='OT'?'🌐&nbsp;Other':`${valFlag(cc)}&nbsp;${E(valCtyName(cc))}`;
@@ -12101,8 +12110,8 @@ function fcPlan(d){ if(typeof window!=='undefined'&&window.__DEV_VIEW__) return 
     if(q.out) warn.push(`${nm(cc)} ${q.s>q.hi?'zyada':'kam'} (measured ${MV(SVp(q.lo))}–${MV(SVp(q.hi))}/day)`);
     return `<tr><td class="roi-nm">${nm(cc)}${q.out?' <span class="roi-q" title="Outside the measured range">⚠️</span>':''}</td>`
       +`<td><span class="roi-pl"><button type="button" class="roi-plb" data-roi-pl="${E(cc)}|-" aria-label="${E(cc)} spend −10%">−</button><b>${MV(SVp(q.s))}</b><button type="button" class="roi-plb" data-roi-pl="${E(cc)}|+" aria-label="${E(cc)} spend +10%">+</button></span></td>`
-      +`<td>${N(q.inst)}</td><td>${MPV(SVp(cpi))}</td><td>${MC(RV(q.rev[j]))}</td><td>${q.s>0?P(RV(q.rev[j])/(SVp(q.s)*H)):'—'}</td><td class="roi-q">${src(x)}</td></tr>`; }).join('');
-  const tot=`<tr class="roi-tot"><td>Total (paid)</td><td>${MV(SVp(sP))}</td><td>${N(sum('inst','p'))}</td><td>${MPV(SVp(sum('inst','p')>0?sP/sum('inst','p'):null))}</td><td>${MC(RV(sum('rev','p',j)))}</td><td>${P(roiP)}</td><td></td></tr>`;
+      +`<td>${N(q.inst)}</td><td>${MPV(SVp(cpi))}</td><td>${MC(RVf(q.rev[j]))}</td><td>${q.s>0?P(RVf(q.rev[j])/(SVp(q.s)*H)):'—'}</td><td class="roi-q">${src(x)}</td></tr>`; }).join('');
+  const tot=`<tr class="roi-tot"><td>Total (paid)</td><td>${MV(SVp(sP))}</td><td>${N(sum('inst','p'))}</td><td>${MPV(SVp(sum('inst','p')>0?sP/sum('inst','p'):null))}</td><td>${MC(RVf(sum('rev','p',j)))}</td><td>${P(roiP)}</td><td></td></tr>`;
   const tb=`<div class="roi-tw"><table class="roi-t roi-plt"><thead><tr><th>Country</th><th>Spend / day</th><th>Installs / day</th><th>CPI</th><th>Revenue ${H} days</th><th>ROI ${H} days</th><th>Source</th></tr></thead><tbody>${rows}${tot}</tbody></table></div>`;
   const ctl=`<div class="roi-ctl"><span class="roi-mini" role="group" aria-label="Keep total"><button type="button" data-roi-plk="1" aria-pressed="${st.keep}">Keep total ${st.keep?'on':'off'}</button></span><button type="button" class="roi-btn" data-roi-plr="1">Reset</button></div>`;
   const e=ok(pl.e)?+pl.e:0, wk=(pl.weeks||[]).map(fd).join(' + ');
@@ -13566,15 +13575,17 @@ function goPlacement(id){
   const vcls=p.verdict==='strong'?'g':p.verdict==='declining'?'r':'y';
   const vbg=p.verdict==='declining'?'var(--bad-b)':p.verdict==='strong'?'var(--good-b)':'var(--watch-b)';
   const s=document.querySelector('.screen[data-screen=reportcard]');
-  const hist=p.hist||p.trend||[];const sumN=(n)=>hist.slice(-n).reduce((a,b)=>a+b,0);
-  const rev30=sumN(30),rev60=sumN(60),rev90=sumN(90),lifetime=hist.reduce((a,b)=>a+b,0);
-  const best=hist.length?Math.max(...hist):0,worst=hist.length?Math.min(...hist):0;
+  const hist=p.hist||p.trend||[];   // (the sparkbars only: no dates in it)
+  // 30 / 60 / 90 days, lifetime, best: the dated complete days, each at its month's rate (💱 as "Revenue" above them)
+  const comp=(p.daily||[]).filter(r=>r[0]!==(DATA.today_date||'')), dv=comp.map(r=>r[1]/1e6*kR(r[0]));
+  const sumN=(n)=>dv.slice(-n).reduce((a,b)=>a+b,0);
+  const rev30=sumN(30),rev60=sumN(60),rev90=sumN(90),lifetime=dv.reduce((a,b)=>a+b,0);
+  const best=dv.length?Math.max(...dv):0;
   const volLbl=p.volatility!=null?(p.volatility<0.15?'Low':p.volatility<0.35?'Medium':'High'):'—';
   // metrics over the GLOBAL selected window (from this placement's per-day counts)
   const m=sumDaily(p.daily,curWin());const winLbl=curWinLabel();const winArr=curWinArr();
   const revCell=(v)=>v>=10?money(v):cm(+v);
   // revenue-trend chart: daily $ over the last max(30, period) COMPLETE days + 7-day-median baseline
-  const comp=(p.daily||[]).filter(r=>r[0]!==(DATA.today_date||''));
   const showN=Math.min(comp.length, Math.max(30, winArr.length));
   const chartPts=comp.slice(-showN).map(r=>({d:r[0], v:r[1]/1e6*kR(r[0])}));   // (💱 each day at its month's rate)
   const b7=comp.slice(-8,-1).map(r=>r[1]/1e6*kR(r[0])).sort((a,b)=>a-b);
@@ -14034,7 +14045,7 @@ function bqHtml(){ const win=curWinArr(), W=bqWin(win), dv=bqDev();
   const head=`<div class="verdict" style="background:linear-gradient(90deg,#12213a,transparent);border:1px solid var(--line2);margin-bottom:14px"><div style="font-size:22px">📡</div><div><div class="big">Ad units · mediation</div><div class="muted" style="font-size:12.5px">${dv?'Har app ke':'Har app aur ad unit ki AdMob aur Meta kamai, aur'} kis ad unit me mediation ho gaya — <b>${curWinLabel()}</b>${scope}. Period upar se badlo.</div></div><div class="spacer"></div><span class="lnk" style="cursor:pointer;color:var(--cyan);font-weight:700" onclick="bqClose()">← Overview</span></div>`;
   if(!W.ok) return head+`<div class="card"><div class="muted" style="font-size:13px">${W.why==='load'?'⏳ Mediation data load ho raha hai…':W.why==='err'?'Mediation data load nahi hua — page refresh karo.':W.why==='src'?'Mediation data me “AdMob Network” source nahi mila.':'Is period ka mediation data nahi — Period badal ke dekho.'}</div></div>`;
   const R=Object.keys(MED.by_app).filter(a=>!APP||a===APP).map(a=>({a, r:revWin(win,a), nm:bqNM(a,win)})).filter(x=>x.r.has[0]||x.r.has[1])
-    .sort((p,q)=>(dv?0:(q.r.usd[0]-p.r.usd[0])||(q.r.usd[1]-p.r.usd[1]))||(p.a<q.a?-1:p.a>q.a?1:0));
+    .sort((p,q)=>{ const a=p.r.vk||p.r.usd, b=q.r.vk||q.r.usd; return (dv?0:(b[0]-a[0])||(b[1]-a[1]))||(p.a<q.a?-1:p.a>q.a?1:0); });   // (💱 by the amount it prints)
   const cells=(r,nm)=>(dv?'':[0,1].map(j=>`<td>${r.has[j]?money((r.vk||r.usd)[j]):'—'}</td>`).join(''))+`<td>${nm&&nm[1]?nm[0]+'/'+nm[1]+' units':'—'}</td>`;
   const rows=R.map(x=>`<tr${APP?'':` class="clk" title="Tap = is app ke ad units" onclick="setApp(${hAttr(JSON.stringify(x.a))})"`}><td class="nm"><span style="display:inline-flex;align-items:center;gap:9px">${appIcon(x.a,22)}<span>${appNm(x.a)}</span></span></td>${cells(x.r,x.nm)}</tr>`).join('')
     ||`<tr><td colspan="${dv?2:4}" class="muted" style="padding:16px">Is period me${APP?' is app ka':''} koi AdMob / Meta data nahi.</td></tr>`;
@@ -14656,7 +14667,8 @@ function rerenderSettings(){ const old=document.querySelector('.screen[data-scre
 // below is ONLY the fallback for when that API is not reachable (404 on /api/config/status, or a network error).
 const CFG_TXT={server:'Save dashboard ke server se hota hai (aapke login se) — GitHub token ki zaroorat nahi',
   admin_only:'Sirf admin settings badal sakta hai',no_token:'Pehle 🔑 GitHub token daalo (Settings → Accounts & Apps)',
-  ok:'✅ Save ho gaya — robot agle run me poora apply karega (hide + fetch band)',net:'❌ Save fail (network/token)'};
+  ok:'✅ Save ho gaya — robot agle run me poora apply karega (hide + fetch band)',net:'❌ Save fail (network/token)',
+  fx_srv:'❌ Save fail — $ rate sirf dashboard ke server se save hota hai, abhi jud nahi paaye — thodi der baad try karo'};
 let CFGST=null, CFGST_P=null;      // /api/config/status → null (not asked yet) · {reach:false} · {reach:true,server_save,admin}
 function cfgFileKey(path){ const m=/^config\/(account_names|app_names|selected_apps|approved_ranges|forecast_starts|fx_month)\.json$/.exec(String(path||'')); return m?m[1]:null; }
 // GET /api/config/status answer → CFGST. 404, a network error, or a page that is not the API's JSON = API not reachable.
@@ -14695,6 +14707,7 @@ async function cfgSave(path,obj,msg,okMsg,noTokMsg){ const file=cfgFileKey(path)
       if(r.status===200&&r.data&&r.data.ok===true){ bToast(okMsg); return true; }
       if(r.status!==0&&r.status!==404){ bToast(cfgApiErrMsg(r.status,r.data)); return false; }
       CFGST={reach:false}; cfgRerender(); } }                               // the API went away → browser-token path
+  if(file==='fx_month'){ bToast(CFG_TXT.fx_srv); return false; }   // 💱 a change, not a file: only the Worker applies it to the file as it is now
   return ghCommitDirect(path,obj,msg,okMsg,noTokMsg); }
 // fallback: the browser's own GitHub token (Settings → 🔑). GET the sha → PUT; 409/422 → one retry with a fresh sha.
 async function ghCommitDirect(path,obj,msg,okMsg,noTokMsg){ const tok=ghToken(); if(!tok){ bToast(noTokMsg||CFG_TXT.no_token); return false; }
@@ -20771,9 +20784,9 @@ function appParts(o,wBig,wIo,pg){ const a=o.a, L=o.L, det=detOf(a), oth=det?actO
     +k('Sessions · time','per old user, per day',o.pu&&o.pu.se,'f','',`<span class="as-kp">· ${dur(o.pu&&o.pu.tm)}</span>`,deltaH(o.pu&&o.pu.tm,o.pc&&o.pc.tm,true,v=>sgnF(dur)(v),'',dur),`Sessions <b>${seR!=null?fR(seR):'—'}</b>${o.pc&&o.pc.se!=null?' (was '+d2(o.pc.se)+')':''} · ▲▼ = time`)
     +k('Ads per user','per day',o.pu&&o.pu.ad,'f','','',deltaH(o.pu&&o.pu.ad,o.pc&&o.pc.ad,true,v=>sgnF(d2)(v),'',d2),o.ar?`<span data-tk="ar:${a.i}">Ad rate <b>${arM(o.ar.v)}</b>${o.ar.im<AR_FEW||(o.arc&&o.arc.im<AR_FEW)?' · few ads — tulna pakki nahi':(arR!=null?' ('+fR(arR)+', was '+arM(o.arc.v)+')':'')}</span>`:'<span class="as-faint">Ad rate — (ads ka data nahi)</span>');
   const days=[]; for(let i=ix(W.t);i>=Math.max(ix(W.f),a.fi);i--) days.push(i);
-  const dt=`<table class="as-mini"><thead><tr><th class="as-l">Day</th><th>Old users/day</th><th>vs normal</th><th>Installs</th><th>Back next day</th><th>Time per user</th><th>Revenue</th><th>Revenue per user</th><th class="as-l">Events</th></tr></thead><tbody>`+days.map(i=>{ const d=dOf(i), inW=L&&L.W&&L.W.indexOf(i)>=0, f=inW?a.rt[i]-L.exp(i):null;
+  const dt=`<table class="as-mini"><thead><tr><th class="as-l">Day</th><th>Old users/day</th><th>vs normal</th><th>Installs</th><th>Back next day</th><th>Time per user</th><th>Revenue</th><th>Revenue per user</th><th class="as-l">Events</th></tr></thead><tbody>`+days.map(i=>{ const d=dOf(i), inW=L&&L.W&&L.W.indexOf(i)>=0, f=inW?a.rt[i]-L.exp(i):null, kd=kR(d)/kE();   // (💱 a day row at its own month's rate: money() holds the window's one rate kE)
     const ev=a.rel.filter(x=>x[0]===d).map(x=>'📦 '+esc(x[1])).concat(a.al.filter(x=>isOpen(x)&&startedOf(x)===d).map(x=>'🔔 '+SW[x.sev])).join(' · ');
-    return `<tr class="${i>a.si?'as-prow':''}"><td class="as-l">${fd(d)}${i>a.si?' ⏳':''}</td><td>${fN(a.rt[i])}</td><td class="${f==null?'as-faint':(f<0?'as-bad':'as-good')}">${f==null?(i>a.si?'⏳':'—'):fX(f)}</td><td>${fN(a.nw[i])}</td><td>${a.d1[i-1]!=null&&a.nw[i-1]&&i<=a.si?fN(a.d1[i-1])+' · '+pc(a.d1[i-1]/a.nw[i-1],1):'—'}</td><td>${dur(a.tu[i])}</td><td>${money(a.rv[i])}</td><td>${a.rv[i]!=null&&a.a1[i]?moneyU(a.rv[i]/a.a1[i]):'—'}</td><td class="as-l" style="font-family:var(--as-font);font-size:12px">${ev}</td></tr>`; }).join('')+'</tbody></table>';
+    return `<tr class="${i>a.si?'as-prow':''}"><td class="as-l">${fd(d)}${i>a.si?' ⏳':''}</td><td>${fN(a.rt[i])}</td><td class="${f==null?'as-faint':(f<0?'as-bad':'as-good')}">${f==null?(i>a.si?'⏳':'—'):fX(f)}</td><td>${fN(a.nw[i])}</td><td>${a.d1[i-1]!=null&&a.nw[i-1]&&i<=a.si?fN(a.d1[i-1])+' · '+pc(a.d1[i-1]/a.nw[i-1],1):'—'}</td><td>${dur(a.tu[i])}</td><td>${money(a.rv[i]!=null?a.rv[i]*kd:null)}</td><td>${a.rv[i]!=null&&a.a1[i]?moneyU(a.rv[i]/a.a1[i]*kd):'—'}</td><td class="as-l" style="font-family:var(--as-font);font-size:12px">${ev}</td></tr>`; }).join('')+'</tbody></table>';
   const als=sortAl(a.al.filter(x=>x.kind!=='closed')), ups=a.rel.slice().reverse();
   const srl=a.srl||[], s0=srSince(ups,srl);             // 📦 staged rollouts: their own rows, in date order with the updates
   const verdict=`<div class="as-verdict">${chip(o.pill)}<span>${L&&L.far!=null?`Old users <b class="${farCls(L)}">${fX(L.far)}/day</b> vs normal (${fR(L.relT)}) = <span class="as-insc">installs</span> <b>${L.fi==null?'?':fX(L.fi)}</b> + real <b class="${asliCls(L)}">${L.asli==null?'?':fX(L.asli)}</b>${L.usd!=null?' · ≈ <b>'+moneyL(L.usd,true)+'/day</b>':''} <span class="as-faint">· final days ${span(L.f,L.t)}</span>`:esc((L&&L.why)||whyJaldi(o)||'')}</span><span class="as-todo"><b>Next step:</b> ${esc(appTodo(o))}</span></div>`;
@@ -22171,7 +22184,7 @@ function ensure(cb){ const p=ptr(); if(!p||LOADING||(RAW&&VER===p.v)||(ERR&&VER=
     .catch(()=>{ ERR=!RAW; VER=p.v; LOADING=false; cb&&cb(); }); }
 function retry(){ ERR=false; VER=null; ensure(()=>valRerender()); valRerender(); }
 // decoded per render only when the file or the visible apps changed
-function prep(){ const sig=VER+'|'+RAW.apps.map(a=>vis(a.id)?1:0).join('')+'|'+(RAW.noga||[]).map(n=>vis(n.id)?1:0).join('');
+function prep(){ const sig=VER+'|'+fxT().v+'|'+RAW.apps.map(a=>vis(a.id)?1:0).join('')+'|'+(RAW.noga||[]).map(n=>vis(n.id)?1:0).join('');   // (💱 a.FX: the month table)
   if(sig===SIG&&M) return; SIG=sig;
   M=RAW.meta; NW=M.nw; TT=M.T; H=M.H; J1=1; J7=TT.indexOf(7); J30=TT.indexOf(30); J90=TT.indexOf(90); J365=TT.length-1; JH=TT.indexOf(H)>=0?TT.indexOf(H):TT.indexOf(90);
   LAG=Math.max(0,dDiff(M.settled,M.today)); YR=String(M.today).slice(0,4);
@@ -24243,26 +24256,26 @@ function renderHealth(){
 // owner, 28 Nov 2026 ("finance site ka month-wise rate sahi hai … Settings me dikhao, admin badal sake, poora dashboard wahi
 // use kare"): one row per month of DATA.fx_month, newest first — Month · Rate (₹ per $) · its source (Finance / Sheet / Manual
 // / Auto; this month also "provisional") · Edit (admin only; anyone else reads it). Edit = a number + Save / Cancel / "Reset to
-// source" inside the row (the rows above never move). Save writes the WHOLE config/fx_month.json — the file as the build read
-// it (fx_month.cfg) with this month's manual rate set / removed — through the Settings save (the Worker); on success the rate
-// applies on this page at once and the row says the rest follows at the next refresh. A build without the table, or the
-// developer copy (no money there): no card.
+// source" inside the row (the rows above never move). Save sends ONE change {v: 1, op: {m, rate | null}} through the Settings
+// save; the Worker applies it to the file as it is in the repo then (a sheet or another save since this page's build stays —
+// a whole-file save from this page's copy would undo them). On success the change joins FXOPS (fxT lays it over the table:
+// the rate applies on this page at once, and stays through the 5-minute DATA reload) and the row says the rest follows at
+// the next refresh. A build without the table, or the developer copy (no money there): no card.
 let FXED='';                                   // the month whose row is open for editing ('' = none)
-const FXDONE={};                               // month → 'set' | 'reset': saved in this session (its row says so)
 const FXSRCN={finance:['Finance','p-g'],sheet:['Sheet','p-b'],manual:['Manual','p-y'],auto:['Auto','']};
 const FXMRE=/^\d{4}-(0[1-9]|1[0-2])$/;
 const FXB='border:1px solid var(--line2);background:var(--panel);color:var(--ink2);font:inherit;font-size:12px;padding:5px 12px;border-radius:7px;cursor:pointer;min-height:32px';
 const FXBP='border:1px solid var(--cyan);background:rgba(61,208,240,.14);color:#fff;font:inherit;font-weight:650;font-size:12px;padding:5px 12px;border-radius:7px;cursor:pointer;min-height:32px';
-function fxmMonths(){ const r=DATA&&DATA.fx_month&&DATA.fx_month.r; return r&&typeof r==='object'?Object.keys(r).filter(k=>FXMRE.test(k)&&fxOk(r[k])).sort().reverse():[]; }
+function fxmMonths(){ return fxT().ks.slice().reverse(); }
 function fxmLock(){ return !!(CFGST&&CFGST.reach&&CFGST.admin===false); }   // (the Settings screen's own rule: a non-admin reads only)
-function fxmRow(m,lock){ const F=DATA.fx_month, s=(F.src||{})[m]||'', c=FXSRCN[s]||[s||'—',''], dn=FXDONE[m], ml=fmtMon(m);
-  if(FXED===m&&!lock){ const man=((F.cfg&&F.cfg.manual)||{})[m]!=null;
+function fxmRow(m,lock){ const T=fxT(), F=DATA.fx_month, s=T.src[m]||'', c=FXSRCN[s]||[s||'—',''], dn=m in FXOPS?(FXOPS[m]==null?'reset':'set'):'', ml=fmtMon(m);
+  if(FXED===m&&!lock){ const man=T.man[m]!=null;
     return `<tr data-fxm="${m}"><td class="nm">${ml}</td><td colspan="3"><div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center">`
-      +`<span class="faint">₹</span><input type="number" id="fxm-in" inputmode="decimal" step="0.01" min="50" max="200" value="${F.r[m].toFixed(2)}" aria-label="₹ per $ · ${ml}" style="width:96px;background:var(--panel2);border:1px solid var(--line2);border-radius:8px;padding:6px 9px;color:var(--ink);font:inherit;font-size:13px;color-scheme:dark">`
+      +`<span class="faint">₹</span><input type="number" id="fxm-in" inputmode="decimal" step="0.01" min="50" max="200" value="${T.r[m].toFixed(2)}" aria-label="₹ per $ · ${ml}" style="width:96px;background:var(--panel2);border:1px solid var(--line2);border-radius:8px;padding:6px 9px;color:var(--ink);font:inherit;font-size:13px;color-scheme:dark">`
       +`<button type="button" onclick="fxmSave('${m}')" style="${FXBP}">Save</button><button type="button" onclick="fxmEdit('')" style="${FXB}">Cancel</button>`
       +(man?`<button type="button" onclick="fxmSave('${m}',1)" style="${FXB}">Reset to source</button>`:'')+`</div>`
       +`<div class="faint" id="fxm-msg" style="font-size:11px;margin-top:4px">₹ per $ · 50 se 200 ke beech${man?' · Reset = manual hata ke source ka rate':''}</div></td></tr>`; }
-  return `<tr data-fxm="${m}"><td class="nm">${ml}</td><td style="font-weight:700">₹${F.r[m].toFixed(2)}</td>`
+  return `<tr data-fxm="${m}"><td class="nm">${ml}</td><td style="font-weight:700">₹${T.r[m].toFixed(2)}</td>`
     +`<td><span class="pill ${c[1]}">${hAttr(c[0])}</span>${m===F.prov?' <span class="pill" style="background:transparent;color:var(--ink2);border:1px solid var(--line2)">provisional</span>':''}`
     +(dn?`<div class="faint" style="font-size:11px;margin-top:3px">${dn==='reset'?'↩ Source ka rate':'✅ Saved —'} agle refresh me sab jagah</div>`:'')+`</td>`
     +`<td>${lock?'':`<button type="button" data-fxm-ed="${m}" onclick="fxmEdit('${m}')" aria-label="Edit ${ml} rate" style="${FXB}">Edit</button>`}</td></tr>`; }
@@ -24274,22 +24287,15 @@ function fxmCard(lock){ const F=DATA&&DATA.fx_month, ms=fxmMonths(); if(!ms.leng
     +`<div style="overflow-x:auto"><table class="fxm-t"><thead><tr><th>Month</th><th>Rate</th><th>Source</th><th></th></tr></thead><tbody id="fxm-body">${ms.map(m=>fxmRow(m,lock)).join('')}</tbody></table></div></div>`; }
 // Edit / Cancel: only the table's rows are drawn again (the card and everything above it stay where they are)
 function fxmEdit(m){ FXED=m||''; const b=document.getElementById('fxm-body'); if(b) b.innerHTML=fxmMonths().map(x=>fxmRow(x,fxmLock())).join(''); }
-// the file to save: the build's copy with this month's manual rate set (or removed: reset) — a month or rate the build would
-// ignore anyway is left out (the Worker takes valid entries only, so one bad old entry never blocks a save)
-function fxmBody(F,m,v){ const cl=o=>{ const x={}; Object.keys(o||{}).forEach(k=>{ if(FXMRE.test(k)&&fxOk(o[k])) x[k]=o[k]; }); return x; };
-  const cfg=F.cfg||{}, man=cl(cfg.manual); if(v==null) delete man[m]; else man[m]=v;
-  return {v:1,sheet:cl(cfg.sheet),manual:man}; }
-async function fxmSave(m,reset){ const F=DATA&&DATA.fx_month; if(!F||!F.r||!FXMRE.test(m)||!fxOk(F.r[m])) return;
+async function fxmSave(m,reset){ const T=fxT(); if(!T.on||!FXMRE.test(m)||!fxOk(T.r[m])) return;
   const say=t=>{ const e=document.getElementById('fxm-msg'); if(e) e.textContent=t; }, btns=on=>document.querySelectorAll(`[data-fxm="${m}"] button`).forEach(b=>{ b.disabled=!on; });
   let v=null; if(!reset){ const el=document.getElementById('fxm-in'); v=Math.round(parseFloat(el&&el.value)*100)/100;
     if(!fxOk(v)){ say('❌ Rate ₹50 se ₹200 ke beech daalo (jaise 88.50)'); return; } }
-  const body=fxmBody(F,m,v); btns(false); say('⏳ Saving…');
-  const ok=await ghCommitFile('config/fx_month.json',body,'fx month '+m+(reset?' back to source':' manual'),
+  btns(false); say('⏳ Saving…');
+  const ok=await ghCommitFile('config/fx_month.json',{v:1,op:{m,rate:v}},'fx month '+m+(reset?' back to source':' manual'),
     '✅ '+fmtMon(m)+(reset?': manual rate hata diya — source ka rate agle refresh me':' ka rate save ho gaya — is page pe abhi, agle refresh me sab jagah'));
   if(!ok){ btns(true); say('❌ Save nahi hua — upar ka message dekho, phir dobara try karo'); return; }
-  F.cfg=Object.assign({},F.cfg||{},{manual:body.manual});
-  if(!reset){ F.r=Object.assign({},F.r,{[m]:v}); F.src=Object.assign({},F.src||{},{[m]:'manual'}); }   // (a new table object: every memo rebuilds)
-  FXDONE[m]=reset?'reset':'set'; FXED=''; rerender(); }
+  FXOPS[m]=v; FXOPV++; FXED=''; rerender(); }   // (FXOPV: fxT and every memo keyed on fxT().v rebuild)
 
 // ---------- SETTINGS ----------
 function renderSettings(){

@@ -53,13 +53,15 @@ def test_precedence_manual_finance_sheet_auto_and_the_auto_mean(tmp_path):
               "2026-04-01": 1 / 100}
     data = world(tmp_path, cfg={"v": 1, "sheet": {"2026-01": 70, "2026-02": 71, "2026-03": 72}, "manual": {"2026-03": 60}},
                  fin={"v": 1, "at": "2026-04-10T01:00:00Z", "r": {"2026-02": 75, "2026-03": 76}}, series=series)
-    tab, bad = vb.fx_month_table(data, "2026-01-15", date(2026, 4, 10))
+    tab, bad, odd = vb.fx_month_table(data, "2026-01-15", date(2026, 4, 10))
     assert bad == 0
+    assert odd == 3        # Jan sheet 70 vs 90, Feb finance 75 vs 80, Mar manual 60 vs 64: each more than 5% off (kept)
     assert tab["r"] == {"2026-01": 70.0, "2026-02": 75.0, "2026-03": 60.0, "2026-04": 100.0}
     assert tab["src"] == {"2026-01": "sheet", "2026-02": "finance", "2026-03": "manual", "2026-04": "auto"}
     assert tab["prov"] == "2026-04" and tab["fin_at"] == "2026-04-10T01:00:00Z" and tab["v"] == 1
     assert tab["cfg"] == {"sheet": {"2026-01": 70.0, "2026-02": 71.0, "2026-03": 72.0}, "manual": {"2026-03": 60.0}}
-    only_auto, _ = vb.fx_month_table(world(tmp_path / "a", series=series), "2026-01-15", date(2026, 4, 10))
+    only_auto, _, odd = vb.fx_month_table(world(tmp_path / "a", series=series), "2026-01-15", date(2026, 4, 10))
+    assert odd == 0
     assert only_auto["r"] == {"2026-01": 90.0, "2026-02": 80.0, "2026-03": 64.0, "2026-04": 100.0}
     assert set(only_auto["src"].values()) == {"auto"} and only_auto["fin_at"] is None
     assert only_auto["cfg"] == {"sheet": {}, "manual": {}}
@@ -71,18 +73,18 @@ def test_every_month_from_the_first_data_month_to_the_current_one(tmp_path):
     typed for them stays in cfg, so Settings never drops it)."""
     data = world(tmp_path, cfg={"sheet": {"2025-06": 70}, "manual": {"2026-05": 60}},
                  series={"2025-12-01": 1 / 80, "2026-01-05": 1 / 100})
-    tab, bad = vb.fx_month_table(data, "2025-11-20", date(2026, 2, 1))
-    assert bad == 0
+    tab, bad, odd = vb.fx_month_table(data, "2025-11-20", date(2026, 2, 1))
+    assert bad == odd == 0
     assert tab["r"] == {"2025-11": 80.0, "2025-12": 80.0, "2026-01": 100.0, "2026-02": 100.0}
     assert tab["src"] == {"2025-11": "auto", "2025-12": "auto", "2026-01": "auto", "2026-02": "auto"}
     assert tab["prov"] == "2026-02" and list(tab["r"]) == sorted(tab["r"])
     assert tab["cfg"] == {"sheet": {"2025-06": 70.0}, "manual": {"2026-05": 60.0}}
     # the year turns over; without a first day the table starts at the first month any source has
-    across, _ = vb.fx_month_table(world(tmp_path / "y", series={"2025-11-03": 1 / 125}), None, "2026-01-02")
+    across, _, _ = vb.fx_month_table(world(tmp_path / "y", series={"2025-11-03": 1 / 125}), None, "2026-01-02")
     assert across["r"] == {"2025-11": 125.0, "2025-12": 125.0, "2026-01": 125.0}
     # nothing to give at all: an empty table (build_static then ships no key)
-    empty, bad = vb.fx_month_table(world(tmp_path / "e"), "2026-01-01", date(2026, 2, 1))
-    assert (empty["r"], empty["src"], empty["prov"], bad) == ({}, {}, "2026-02", 0)
+    empty, bad, odd = vb.fx_month_table(world(tmp_path / "e"), "2026-01-01", date(2026, 2, 1))
+    assert (empty["r"], empty["src"], empty["prov"], bad, odd) == ({}, {}, "2026-02", 0, 0)
 
 
 def test_invalid_input_is_left_out_and_counted(tmp_path):
@@ -91,16 +93,16 @@ def test_invalid_input_is_left_out_and_counted(tmp_path):
              "2026-10": 200}
     data = world(tmp_path, cfg={"v": 1, "sheet": sheet, "manual": {"2026-09": 80}, "Sheet": {"2026-09": 81}},
                  fin={"v": 1, "at": "x", "r": {"2026-10": 300, "2026-09": 120}})
-    tab, bad = vb.fx_month_table(data, "2026-09-01", date(2026, 10, 3))
+    tab, bad, _ = vb.fx_month_table(data, "2026-09-01", date(2026, 10, 3))
     assert bad == 10 + 1 + 1                        # 10 sheet entries + the unknown key "Sheet" + the finance 300
     assert tab["cfg"] == {"sheet": {"2026-09": 50.0, "2026-10": 200.0}, "manual": {"2026-09": 80.0}}   # the edges count
     assert tab["r"] == {"2026-09": 80.0, "2026-10": 200.0} and tab["src"] == {"2026-09": "manual", "2026-10": "sheet"}
     assert tab["fin_at"] == "x"                     # a finance rate was read (and lost to manual there)
     for i, raw in enumerate(("{not json", "[1, 2]", '"text"')):     # a config file that is no map: one, nothing used
-        t, b = vb.fx_month_table(world(tmp_path / ("r%d" % i), raw_cfg=raw, series={"2026-01-02": 0.01}),
+        t, b, _ = vb.fx_month_table(world(tmp_path / ("r%d" % i), raw_cfg=raw, series={"2026-01-02": 0.01}),
                                  "2026-01-01", date(2026, 1, 5))
         assert b == 1 and t["r"] == {"2026-01": 100.0} and t["cfg"] == {"sheet": {}, "manual": {}}, raw
-    t, b = vb.fx_month_table(world(tmp_path / "l", cfg={"sheet": [70], "manual": "80"}), None, None)
+    t, b, _ = vb.fx_month_table(world(tmp_path / "l", cfg={"sheet": [70], "manual": "80"}), None, None)
     assert b == 2 and t["r"] == {}
 
 
@@ -144,16 +146,23 @@ CATALOG = [{"app_id": "ca-app-pub-0000000000000009~1000000009", "app_name": "Alp
             "account_id": "pub-0000000000000009"}]
 
 
-def test_dollar_spend_takes_each_days_month_rate_and_says_so(tmp_path):
+def test_dollar_spend_takes_each_days_month_rate_and_says_so(tmp_path, capsys):
     data = world(tmp_path, series={"2026-01-30": 0.011, "2026-02-02": 0.0105})
     dated = _spend_daily_dated(SPEND, data, DASH)
     # by hand: ₹8,000 ÷ 80 = $100 (30 Jan) · ₹10,000 ÷ 100 = $100 (2 Feb) — not the days' own 0.011 / 0.0105
     assert dated == {SID: {"2026-01-30": 100 * INR, "2026-02-02": 100 * INR}}
     assert _spend_daily_dated(SPEND, data)[SID]["2026-01-30"] == 88 * INR     # no table: the day's own rate (as before)
+    capsys.readouterr()
     assert _fx_month_off(SPEND, dated, DASH["fx_month"]) == 0                   # $ × the month rate = the bill
+    assert capsys.readouterr().err == ""
     assert _fx_month_off(SPEND, {SID: {**dated[SID], "2026-02-02": 102 * INR}}, DASH["fx_month"]) == 1
     march = {**SPEND, "daily": {SID: {"2026-03-02": 5_000 * INR}}}
     assert _fx_month_off(march, {SID: {"2026-03-02": 50 * INR}}, DASH["fx_month"]) == 1   # a day the table has not
+    lines = capsys.readouterr().err.splitlines()
+    assert lines == ["fx spend check skipped: DataWarning"] * 2        # one per check, its own step (not "fx month")
+    for line in lines:
+        health.scan(line)
+    assert health.FAULTS == {"fx spend check": "DataWarning"}
     usd = _spend_to_usd(SPEND, 1 / 90)
     r = build_roas(usd, IDS, CATALOG, daily_dated=dated, spend_fx="month")
     assert r["spend_fx"] == "month" and r["by_app"]["Alpha Synth"]["daily_dated"] == dated[SID]
@@ -179,14 +188,15 @@ def d1(rows, success=True):
                                                                            "meta": {"rows_read": len(rows)}}]}
 
 
-ROWS = [{"id": "2026-01", "json": json.dumps({"adRate": 61.5, "metaRate": 62})},
-        {"id": "2026-02", "json": json.dumps({"metaRate": 57.25})},             # no adRate: metaRate
-        {"id": "2026-03", "json": json.dumps({"adUsd": 10})},                   # not filled in yet: no rate, not counted
-        {"id": "2026-04", "json": json.dumps({"adRate": 5000, "metaRate": 59})},  # a typo adRate: metaRate
-        {"id": "2026-05", "json": json.dumps({"adRate": 5000})},                # counted
-        {"id": "2026-5", "json": json.dumps({"adRate": 80})},                   # counted (month)
-        {"id": "2026-06", "json": "{not json"},                                 # counted
-        {"id": "2026-07", "json": json.dumps({"adRate": "80"})}]                # counted (a text)
+# the answer's rows as FIN_SQL selects them: id + the two rates (a = adRate, m = metaRate; None = not in that row's json)
+ROWS = [{"id": "2026-01", "a": 61.5, "m": 62},
+        {"id": "2026-02", "a": None, "m": 57.25},                              # no adRate: metaRate
+        {"id": "2026-03", "a": None, "m": None},                               # not filled in yet: no rate, not counted
+        {"id": "2026-04", "a": 5000, "m": 59},                                 # a typo adRate: metaRate
+        {"id": "2026-05", "a": 5000, "m": None},                               # counted
+        {"id": "2026-5", "a": 80, "m": None},                                  # counted (month)
+        ["2026-06", 80, None],                                                 # counted (no row object)
+        {"id": "2026-07", "a": "80", "m": None}]                               # counted (a text)
 
 
 def poster(*answers):
@@ -208,12 +218,13 @@ def test_finance_read_writes_the_months_and_counts_the_invalid(tmp_path):
     post = poster(Res(200, d1(ROWS)))
     assert vb.fetch_fx_finance(data, env=ENV, post=post, now=AT) == 4
     assert post.calls == [{"url": "https://api.cloudflare.com/client/v4/accounts/%s/d1/database/%s/query" % (ACCT, DB),
-                           "json": {"sql": "SELECT id, json FROM docs WHERE col = ?", "params": ["months"]},
+                           "json": {"sql": "SELECT id, json_extract(json,'$.adRate') AS a, json_extract(json,'$.metaRate') AS m "
+                                            "FROM docs WHERE col = ?", "params": ["months"]},
                            "headers": {"Authorization": "Bearer " + TOK}, "timeout": 10}]
     with open(os.path.join(data, vb.FX_FIN_FILE)) as f:
         assert json.load(f) == {"v": 1, "at": "2026-11-28T06:00:00Z",
                                 "r": {"2026-01": 61.5, "2026-02": 57.25, "2026-04": 59.0}}
-    tab, bad = vb.fx_month_table(data, "2026-01-02", date(2026, 4, 2))
+    tab, bad, _ = vb.fx_month_table(data, "2026-01-02", date(2026, 4, 2))
     assert tab["r"] == {"2026-01": 61.5, "2026-02": 57.25, "2026-03": 57.25, "2026-04": 59.0} and bad == 0
     assert tab["src"]["2026-01"] == "finance" and tab["src"]["2026-03"] == "auto" and tab["fin_at"] == "2026-11-28T06:00:00Z"
     # one retry: a 5xx, then the answer
@@ -227,6 +238,8 @@ def test_finance_read_writes_the_months_and_counts_the_invalid(tmp_path):
      requests.exceptions.ReadTimeout),
     ((Res(200, bad_json=True), Res(200, bad_json=True)), ValueError),
     ((Res(200, d1(ROWS, success=False)), Res(200, {"result": "x", "success": True})), ValueError),
+    ((Res(200, d1([])), Res(200, d1([{"id": "2026-03", "a": None, "m": None}, {"id": "2026-05", "a": 5000, "m": None}]))),
+     vb.FinanceEmptyError),                                                   # a 200 with no usable rate: never written
 ])
 def test_a_failed_finance_read_raises_after_one_retry_and_keeps_the_last_good_copy(tmp_path, answers, exc):
     good = {"v": 1, "at": "2026-11-27T06:00:00Z", "r": {"2026-01": 61.5}}
@@ -257,7 +270,7 @@ def _step(tmp_path, monkeypatch, capsys, answers=None, env=ENV, cfg=None, fetch=
         monkeypatch.setenv(k, v)
     post = poster(*(answers or ()))
     monkeypatch.setattr(requests, "post", post)
-    data = world(tmp_path, cfg=cfg, fin={"v": 1, "at": "2026-11-27T06:00:00Z", "r": {"2026-10": 75.0}},
+    data = world(tmp_path, cfg=cfg, fin={"v": 1, "at": "2026-11-27T06:00:00Z", "r": {"2026-10": 78.0}},
                  series={"2026-10-05": 1 / 80, "2026-11-02": 1 / 80})
     dash = {}
     _fx_month_step(dash, data, "2026-10-05", date(2026, 11, 28), fetch=fetch)
@@ -270,18 +283,18 @@ def _step(tmp_path, monkeypatch, capsys, answers=None, env=ENV, cfg=None, fetch=
 
 
 def test_the_step_builds_the_table_and_a_failed_read_is_one_health_line(tmp_path, monkeypatch, capsys):
-    dash, lines, post = _step(tmp_path, monkeypatch, capsys, answers=[Res(200, d1([{"id": "2026-11", "json": json.dumps(
-        {"adRate": 65.0})}]))])
+    dash, lines, post = _step(tmp_path, monkeypatch, capsys, answers=[Res(200, d1([{"id": "2026-11", "a": 79.0, "m": None}]))])
     assert lines == [] and health.FAULTS == {} and len(post.calls) == 1
-    assert dash["fx_month"]["r"] == {"2026-10": 80.0, "2026-11": 65.0}        # the fresh read replaced the old copy
+    assert dash["fx_month"]["r"] == {"2026-10": 80.0, "2026-11": 79.0}        # the fresh read replaced the old copy
     assert dash["fx_month"]["src"] == {"2026-10": "auto", "2026-11": "finance"}
     for answers, err in (([Res(403), Res(403)], "FinanceHTTPError"),
                          ([requests.exceptions.ConnectTimeout("to /accounts/%s/d1/database/%s" % (ACCT, DB))] * 2,
-                          "ConnectTimeout")):
+                          "ConnectTimeout"),
+                         ([Res(200, d1([]))] * 2, "FinanceEmptyError")):     # a 200 with no rate: the last good copy too
         health.FAULTS.clear()
         dash, lines, post = _step(tmp_path / err, monkeypatch, capsys, answers=answers)
         assert lines == ["fx finance skipped: " + err] and health.FAULTS == {"fx finance": err}
-        assert dash["fx_month"]["r"] == {"2026-10": 75.0, "2026-11": 80.0}    # the last good copy
+        assert dash["fx_month"]["r"] == {"2026-10": 78.0, "2026-11": 80.0}    # the last good copy
         assert dash["fx_month"]["src"] == {"2026-10": "finance", "2026-11": "auto"}
 
 
@@ -296,6 +309,31 @@ def test_the_step_without_secrets_bad_input_or_no_read(tmp_path, monkeypatch, ca
     empty = {}
     _fx_month_step(empty, world(tmp_path / "c"), "2026-10-05", date(2026, 11, 28), fetch=False)
     assert empty == {} and capsys.readouterr().err == ""                      # no rate at all: no key, no line
+
+
+def test_a_rate_far_from_the_ecb_mean_is_kept_and_flagged_with_its_own_line(tmp_path, capsys):
+    """A manual / finance / sheet rate in use more than 5% off its month's ECB mean (₹80 every month here): kept as it is,
+    ONE amber line "fx rate check skipped: DataWarning" — its own step, apart from the invalid-input line. Exactly 5% (84,
+    76) is not flagged; 84.01 is; a rate that lost to a higher source, or a month without an ECB day, is not checked."""
+    series = {"2026-08-03": 1 / 80, "2026-09-01": 1 / 80, "2026-10-01": 1 / 80}
+    data = world(tmp_path, cfg={"sheet": {"2026-09": 76, "2026-08": 99}, "manual": {"2026-08": 84, "2026-11": 99}},
+                 fin={"v": 1, "at": "2026-11-27T06:00:00Z", "r": {"2026-10": 84.01}}, series=series)
+    tab, bad, odd = vb.fx_month_table(data, "2026-08-03", date(2026, 11, 28))
+    assert (bad, odd) == (0, 1)                                    # Oct only (Nov 99: no ECB day in Nov to judge it by)
+    assert tab["r"] == {"2026-08": 84.0, "2026-09": 76.0, "2026-10": 84.01, "2026-11": 99.0}   # kept
+    assert tab["src"] == {"2026-08": "manual", "2026-09": "sheet", "2026-10": "finance", "2026-11": "manual"}
+    dash = {}
+    _fx_month_step(dash, data, "2026-08-03", date(2026, 11, 28), fetch=False)
+    lines = capsys.readouterr().err.splitlines()
+    assert lines == ["fx rate check skipped: DataWarning"] and dash["fx_month"]["r"]["2026-10"] == 84.01
+    with open(os.path.join(os.path.dirname(data), "config", vb.FX_MONTH_CFG), "w") as f:       # + an invalid entry
+        json.dump({"sheet": {"2026-09": 76, "2026-13": 80}, "manual": {"2026-08": 84}}, f)
+    _fx_month_step({}, data, "2026-08-03", date(2026, 11, 28), fetch=False)
+    lines = capsys.readouterr().err.splitlines()
+    assert lines == ["fx month skipped: DataWarning", "fx rate check skipped: DataWarning"]
+    for line in lines:
+        health.scan(line)
+    assert health.FAULTS == {"fx month": "DataWarning", "fx rate check": "DataWarning"}       # two amber lines, apart
 
 
 # ── the ECB series from the first AdMob day ─────────────────────────────────────────────────────────────────────────

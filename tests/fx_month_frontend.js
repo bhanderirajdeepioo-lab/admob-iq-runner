@@ -7,7 +7,9 @@
 //   * 💰 Lifetime P/L by install month (rule B), the eCPM table row + tiles (rule C: one rate, % on USD);
 //   * the texts (Overview note, Marketing ROAS head + 💱 line + the account split, the ₹/$ chip);
 //   * Settings → 💱 $ rate · month wise: the table (admin / read-only / developer copy / no table), Edit, Save's payload
-//     through the config save (POST /api/config/save), the rate applied at once, a bad number, Reset to source.
+//     through the config save (POST /api/config/save: ONE change, never the file), the rate applied at once and kept
+//     through a 5-minute DATA reload (FXOPS), two saves in a row, a bad number, Reset to source, no browser-token path;
+//   * the report card's 30 / 60 / 90 days · lifetime · best, the forecast's budget planner, the ad units list's order.
 // Prints ONE JSON report.   usage: node fx_month_frontend.js <script.js>
 'use strict';
 const fs = require('fs'), vm = require('vm');
@@ -79,8 +81,9 @@ function dash(withTable) {
 }
 ctx.__DASH = { table: dash(true), none: dash(false) };
 const set = (k, view) => `DATA=JSON.parse(JSON.stringify(__DASH[${J(k)}])); window.__ax=null; window.__DEV_VIEW__=false; RANGE='all';
-  RCUSTOM={from:'',to:''}; APP=''; CURVIEW=${J(view)}; FXED=''; CFGST={reach:true,server_save:true,admin:true};`;
-const out = { errors, helpers: {}, ov: {}, roas: {}, pl: {}, ec: {}, chip: {}, settings: {}, save: {} };
+  RCUSTOM={from:'',to:''}; APP=''; CURVIEW=${J(view)}; FXED=''; CFGST={reach:true,server_save:true,admin:true};
+  for(const k in FXOPS) delete FXOPS[k]; FXOPV++;`;
+const out = { errors, helpers: {}, ov: {}, roas: {}, pl: {}, ec: {}, chip: {}, settings: {}, save: {}, rc: {}, fc: {}, bq: {} };
 const tryRun = (name, code, sink, key) => { try { sink[key || name] = run(code); } catch (e) { errors.push(name + ': ' + (e.stack || e.message).split('\n').slice(0, 3).join(' | ')); } };
 
 // ── the helpers ──
@@ -88,6 +91,10 @@ tryRun('helpers', set('table', 'INR') + `JSON.stringify({on:fxOn(), m:['2026-01-
   kInr:[kR('2026-01-10'),kR('2026-02-10'),kR('2025-12-01')], kSInr:kS('2026-01-10'),
   usd:(()=>{ CURVIEW='USD'; return {kR:kR('2026-01-10'), kS:[kS('2026-01-10'),kS('2026-02-10')], kNow:kNow()}; })(),
   none:(()=>{ DATA=JSON.parse(JSON.stringify(__DASH.none)); CURVIEW='INR'; return {on:fxOn(), m:fxM('2026-01-15'), kR:kR('2026-01-15'), kS:(CURVIEW='USD',kS('2026-01-15'))}; })()})`, out, 'helpers');
+// no date / an unknown one → the newest month (kNow's "now"); a build without usd_inr: kR over cfx()'s own 83
+tryRun('helpers2', set('table', 'INR') + `JSON.stringify({m:['',null,undefined,'soon','2026-1-5'].map(fxM),
+  kNow:(()=>{ delete DATA.latest_complete; delete DATA.today_date; return kNow(); })(),
+  no:(()=>{ delete DATA.usd_inr; return {cfx:cfx(), kR:kR('2026-01-10'), money:money(12*kR('2026-01-10'))}; })()})`, out, 'helpers2');
 
 // ── Overview + Marketing ROAS in both views, with and without the table ──
 for (const k of ['table', 'none']) for (const view of ['USD', 'INR']) {
@@ -126,28 +133,66 @@ tryRun('settings old', set('none', 'USD') + `renderSettings().innerHTML`, out.se
 tryRun('settings edit', set('table', 'USD') + `(()=>{ const b={innerHTML:''}; __ELS['fxm-body']=b; fxmEdit('2026-01'); const a=b.innerHTML;
   fxmEdit(''); const c=b.innerHTML; delete __ELS['fxm-body']; FXED=''; return JSON.stringify({edit:a, back:c}); })()`, out.settings, 'edit');
 
+// ── the report card (G5): 30 / 60 / 90 days, lifetime and best from the dated complete days at their month's rate ──
+for (const view of ['USD', 'INR'])
+  tryRun('rc ' + view, set('table', view) + `(()=>{ Object.assign(DATA.placements[0],{hist:[12,12,12,12],verdict:'stable',health:70,deduction_pct:0,change_pct:0.1,by_country:[]});
+    const s={innerHTML:''}, q=document.querySelector; document.querySelector=sel=>sel==='.screen[data-screen=reportcard]'?s:q(sel);
+    const sh=show; show=()=>{}; try{ goPlacement(DATA.placements[0].id); }finally{ document.querySelector=q; show=sh; } return s.innerHTML; })()`, out.rc, view);
+
+// ── 🔮 the forecast (fcOut) and its budget planner (fcPlan): ONE rate, the forecast's first day's month (Feb ₹150) ──
+// 30 days of $10 old users' revenue + the paid part $0.20 a day = $306 (the planner: old 300 + AA's 2 × 3 at today's plan)
+ctx.__FCD = { app_id: AID, ccy: 'INR', life: [], fc: { T: 't1', ready: { '30': 1 }, cal: {}, hist: { rev: [] },
+  f: { d0: '2026-02-04', old: Array(30).fill(10), org: Array(30).fill(0), paid: Array(30).fill(0.2), sp: Array(30).fill(2), spi: 300, spd: 30 },
+  plan: { v: 2, weeks: ['2026-01-19', '2026-01-26'], e: 0.1, en: 10, s: 2, org: 0, n0: 0, fc_cs: 0, h: [30, 90, 180],
+    old: [300, 900, 1800], orgr: [0, 0, 0], paid: [6, 18, 30], rows: [{ cc: 'AA', s0: 2, sb: 2, ppu: 0.5, lo: 1, hi: 3, r: [3, 9, 15] }] } } };
+for (const k of ['table', 'none']) for (const view of ['USD', 'INR'])
+  tryRun('fc ' + k + view, set(k, view) + `(()=>{ ROI._.set('CCY','INR'); ROI._.set('FCH','30'); ROI._.set('PLAN',null); const d=JSON.parse(JSON.stringify(__FCD));
+    return JSON.stringify({out:ROI._.fcOut(d), plan:ROI._.fcPlan(d)}); })()`, out.fc, k + '|' + view);
+
+// ── the ad units list: sorted by the amount it prints — $10 on 31 Jan (₹600) vs $8 on 1 Feb (₹1,200) ──
+ctx.__MEDX = { dates: D, names: { s1: 'AdMob Network' }, by_app: { 'App A': { s1: [[1, 10e6, 0, 100, 100]] }, 'App B': { s1: [[2, 8e6, 0, 100, 100]] } } };
+for (const view of ['USD', 'INR'])
+  tryRun('bq ' + view, set('table', view) + `MED=JSON.parse(JSON.stringify(__MEDX)); MEDB=medBuild(); MEDERR=false; MEDLOADING=false; bqHtml()`, out.bq, view);
+
 // the save: a scripted fetch (the Worker's /api/config/status + /api/config/save), the page's own config-save helper
 function resp(status, json) { return { status, ok: status >= 200 && status < 300, type: 'basic', json: async () => JSON.parse(J(json)) }; }
-async function save(name, setup, call, answer) {
+const fxNow = `JSON.stringify((()=>{ const T=fxT(); return {r:T.r, src:T.src, man:T.man, k:kR('2026-01-20'), ops:FXOPS,
+  rows:fxmMonths().map(m=>fxmRow(m,false))}; })())`;
+// o: {setup, answer: the save's [status, body], status: the status call's, token: a browser GitHub token, after: code run
+// once the save is done (its result kept)}
+async function save(name, calls0, o = {}) {
   try {
     const calls = []; ctx.__toasts = []; ctx.__rr = 0;
     ctx.fetch = async (url, opt = {}) => { calls.push({ url: String(url), method: opt.method || 'GET', body: opt.body ? JSON.parse(opt.body) : null });
-      if (url === '/api/config/status') return resp(200, { server_save: true, admin: true });
-      if (url === '/api/config/save') return resp(...(answer || [200, { ok: true, file: 'fx_month' }]));
+      if (url === '/api/config/status') return resp(...(o.status || [200, { server_save: true, admin: true }]));
+      if (url === '/api/config/save') return resp(...(o.answer || [200, { ok: true, file: 'fx_month' }]));
       throw new Error('unexpected fetch ' + url); };
     const el = { value: '' }, msg = { textContent: '' }; ELS['fxm-in'] = el; ELS['fxm-msg'] = msg;
-    run(set('table', 'INR') + `CFGST=null; CFGST_P=null; bToast=m=>__toasts.push(String(m)); rerender=()=>{ __rr++; };` + (setup || ''));
-    el.value = (call.v == null ? '' : String(call.v));
-    await run(`fxmSave(${J(call.m)}${call.reset ? ',1' : ''})`);
-    out.save[name] = { calls, toasts: ctx.__toasts.slice(), rr: ctx.__rr, msg: msg.textContent,
-      fx: JSON.parse(run(`JSON.stringify({r:DATA.fx_month.r, src:DATA.fx_month.src, cfg:DATA.fx_month.cfg, k:kR('2026-01-20'), done:FXDONE})`)) };
-    run(`for(const k in FXDONE) delete FXDONE[k];`);
+    run(set('table', 'INR') + `CFGST=null; CFGST_P=null; bToast=m=>__toasts.push(String(m)); rerender=()=>{ __rr++; };`
+      + `localStorage.removeItem('gh_tok');` + (o.token ? `localStorage.setItem('gh_tok',${J(o.token)});` : '') + (o.setup || ''));
+    const res = {};
+    for (const [i, call] of calls0.entries()) {
+      el.value = (call.v == null ? '' : String(call.v));
+      await run(`fxmSave(${J(call.m)}${call.reset ? ',1' : ''})`);
+      res[i] = JSON.parse(run(fxNow));
+      if (call.reload) run(`DATA=JSON.parse(JSON.stringify(__DASH.table)); window.__ax=null;`);   // refreshData: the build's copy again
+    }
+    out.save[name] = { calls, toasts: ctx.__toasts.slice(), rr: ctx.__rr, msg: msg.textContent, fx: JSON.parse(run(fxNow)), each: res,
+      after: o.after ? run(o.after) : null };
   } catch (e) { errors.push('save ' + name + ': ' + (e.stack || e.message).split('\n').slice(0, 3).join(' | ')); }
 }
 (async () => {
-  await save('set', '', { m: '2026-01', v: '61.257' });
-  await save('bad', '', { m: '2026-01', v: '250' });
-  await save('reset', '', { m: '2026-01', reset: true });
-  await save('fail', '', { m: '2026-02', v: '140' }, [403, { error: 'admin_only', msg: 'Sirf admin settings badal sakta hai' }]);
+  await save('set', [{ m: '2026-01', v: '61.257' }]);
+  await save('bad', [{ m: '2026-01', v: '250' }]);
+  await save('reset', [{ m: '2026-01', reset: true }]);
+  await save('fail', [{ m: '2026-02', v: '140' }], { answer: [403, { error: 'admin_only', msg: 'Sirf admin settings badal sakta hai' }] });
+  // two saves, the 5-minute DATA reload after each (the build's copy, without either): both stay on the page
+  await save('two', [{ m: '2026-01', v: '61.5', reload: true }, { m: '2026-02', v: '140', reload: true }],
+    { after: `(()=>{ const b={innerHTML:''}; __ELS['fxm-body']=b; fxmEdit('2026-02'); const e=b.innerHTML; fxmEdit(''); delete __ELS['fxm-body'];
+      return JSON.stringify({m:[fxM('2026-01-20'),fxM('2026-02-02'),fxM('2025-12-10')], card:renderSettings().innerHTML, edit:e}); })()` });
+  // the same month saved, then reset (the build's copy has no manual rate there): the build's rate again, no Reset button
+  await save('setReset', [{ m: '2026-02', v: '140', reload: true }, { m: '2026-02', reset: true, reload: true }]);
+  // the API not reachable (404) and a browser GitHub token in the page: the change never goes to GitHub as the file
+  await save('noApi', [{ m: '2026-01', v: '61.5' }], { status: [404, null], token: 'tok-SYNTH-browser' });
   process.stdout.write(J(out));
 })();

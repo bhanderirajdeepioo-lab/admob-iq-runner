@@ -23,7 +23,7 @@ import {
   _resetSchemaForTests, validateMark, validateDeleteAny, listMarks, addMark, deleteMark,
   isCompareBody, validateCompare, listCompares, addCompare, deleteCompare,
 } from "./db.js";
-import { CFG_MSG, CONFIG_MAX_BYTES, serverSaveReady, githubConfig, validateSave, commitConfig, auditSave } from "./config.js";
+import { CFG_MSG, CONFIG_MAX_BYTES, serverSaveReady, githubConfig, validateSave, commitConfig, commitFxMonth, auditSave } from "./config.js";
 import { levelsList, levelsAct, auditLevel, _resetLevelsForTests } from "./levels.js";
 
 export { ApiError };
@@ -442,7 +442,8 @@ async function hConfigStatus(c) {
   return json(200, { server_save: serverSaveReady(c.env), admin: c.admin });
 }
 
-/** Admin → strict validation → D1 audit table ready → GitHub commit (sha refetch + retry) → audit row → {ok, sha}. */
+/** Admin → strict validation → D1 audit table ready → GitHub commit (sha refetch + retry; fx_month: its one change applied
+ *  to the repo's file as it is now) → audit row → {ok, sha}. */
 async function hConfigSave(c) {
   if (!c.admin) throw new ApiError(403, "admin_only", { msg: CFG_MSG.admin_only });
   const v = validateSave(c.body);
@@ -459,13 +460,15 @@ async function hConfigSave(c) {
   let r;
   try {
     const cfg = githubConfig(c.env);
-    r = await commitConfig(cfg, v.file, v.text, `${v.file} — saved by ${c.email} via dashboard`);
+    const msg = `${v.file} — saved by ${c.email} via dashboard`;
+    r = v.op ? await commitFxMonth(cfg, v.op, msg) : await commitConfig(cfg, v.file, v.text, msg);
   } catch (e) {
     row.result = e instanceof ApiError ? e.error : "server_error";
     await audit();
     throw e;
   }
   row.commit_sha = r.sha;
+  if (v.op) row.bytes = r.bytes;
   await audit();
   const out = { ok: true, file: v.file, sha: r.sha };
   if (r.commit_url) out.commit_url = r.commit_url;

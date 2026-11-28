@@ -416,3 +416,11 @@ def test_dates_outside_the_reference_year_carry_their_year(report):
     assert yr(y["now"]["tl"]) == []                                                    # read in 2026: as short as before
     a = y["all"]                                                                       # All time over New Year: both ends of a range carry their year
     assert "21 Jul 2025–13 Sep 2026" in a["tl"] and "install hafte 21 Jul 2025 – 13 Sep 2026" in a["foot"]
+
+
+def test_the_decode_follows_the_month_table(report):
+    """💱 The Studio's decode memo carries the month table's version (fxT().v): the same table → decoded once; a Settings
+    save laid over it (FXOPS) → decoded again, a week without spend at the saved month's rate (synthetic ₹70 → ₹95)."""
+    r = J(report, "fxmemo")
+    assert r["same"] is True and r["rebuilt"] is True
+    assert r["has"] is True and (r["fx0"], r["fx1"]) == (70, 95)

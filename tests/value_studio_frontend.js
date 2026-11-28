@@ -180,4 +180,11 @@ get('stdper', `(()=>{ const r={}; for(const k of ['7','today','yday','tm','lm','
     pressed:(h.match(/data-r="([^"]+)" aria-pressed="true"/)||[])[1]||'', W:VS._.W(), today:DATA.today_date}; }
   ${RESET} const h0=valScreen(); r.order=[...((h0.match(/id="vs-rng"[\\s\\S]*?<\\/div>/)||[''])[0]).matchAll(/data-r="([^"]+)"/g)].map(m=>m[1]);
   return JSON.stringify(r); })()`);
+// 💱 the decode memo follows the month table (a week with no spend takes its month's rate): the same table → the memo
+// holds; a Settings save laid over it (FXOPS) → decoded again with the new rate (synthetic ₹70 → ₹95)
+get('fxmemo', `(()=>{ ${RESET} const r={}; valScreen(); const ms={}; for(let i=0;i<VS._.M().nw;i++) ms[VS._.wS(i).slice(0,7)]=70;
+  DATA.fx_month={v:1,r:ms,src:{},prov:Object.keys(ms).sort().pop()}; valScreen(); const A1=VS._.A(); valScreen(); r.same=VS._.A()===A1;
+  const a=A1.find(x=>x.SP.some((s,k)=>!(s>0&&x.SR[k]!=null))), i=a?a.SP.findIndex((s,k)=>!(s>0&&a.SR[k]!=null)):-1, m=a?VS._.wS(i).slice(0,7):'';
+  r.has=!!a; r.fx0=a?a.FX[i]:null; FXOPS[m]=95; FXOPV++; valScreen(); const A2=VS._.A(); r.rebuilt=A2!==A1; r.fx1=a?A2[a.i].FX[i]:null;
+  delete FXOPS[m]; FXOPV++; delete DATA.fx_month; ${RESET} valScreen(); return JSON.stringify(r); })()`);
 process.stdout.write(JSON.stringify({ errors, out }));

@@ -58,6 +58,16 @@ def test_the_helpers(rep):
     assert h["none"] == {"on": False, "m": 90, "kR": 1, "kS": 1}
 
 
+def test_no_date_is_the_newest_month_and_kr_cancels_cfx(rep):
+    """A "date" that is none ('' / null / unknown / not YYYY-MM-DD) → the newest month (Feb ₹150), not the oldest: kNow()
+    without latest_complete / today_date is February's 150 ÷ 90. A build without usd_inr: cfx() falls back to ₹83 and kR
+    divides by that same 83 — $12 on 10 Jan prints ₹720 (12 × 60), not ₹996 (12 × 83)."""
+    h = json.loads(rep["helpers2"])
+    assert h["m"] == [150, 150, 150, 150, 150]
+    assert h["kNow"] == pytest.approx(150 / 90)
+    assert h["no"] == {"cfx": 83, "kR": pytest.approx(60 / 83), "money": "₹720"}
+
+
 def test_overview_profit_loss_in_both_views(rep):
     """30 Jan – 2 Feb: $12 a day revenue, ₹900 a day spend. $: revenue $48, spend 2 × $15 + 2 × $6 = $42 (the month-dated $),
     P/L +$6 · ₹: revenue 2 × 12 × 60 + 2 × 12 × 150 = ₹5,040, spend 4 × ₹900 = ₹3,600 (the bill), P/L +₹1,440, ROAS 1.40×.
@@ -168,22 +178,81 @@ def test_settings_edit_is_in_the_row(rep):
     assert "fxm-in" not in e["back"] and e["back"].count("data-fxm-ed=") == 3
 
 
-def test_settings_save_writes_the_whole_file(rep):
-    """Save = POST /api/config/save {file: fx_month, content: the whole file} (the page's own config save): v 1, the sheet as
-    read, the manual map with this month's rate (2 dp); on success the rate applies on the page at once (Jan → ₹61.26:
-    kR = 61.26 ÷ 90) and the dashboard draws again. A rate outside ₹50–200: nothing sent. Reset to source: the month leaves
-    the manual map. A refused save (non-admin): nothing changes on the page."""
+def test_settings_save_sends_one_change_and_keeps_it_on_the_page(rep):
+    """Save = POST /api/config/save {file: fx_month, content: {v: 1, op: {m, rate}}} — ONE change (2 dp), never the file (the
+    Worker applies it to the repo's file as it is then: a sheet or another save since this page's build stays). On success
+    it is laid over the table at once (Jan → ₹61.26, Manual, "✅ Saved"; kR = 61.26 ÷ 90) and the dashboard draws again. A
+    rate outside ₹50–200: nothing sent. Reset to source: rate null (the build's own rate until the next build, no Reset
+    button). A refused save: nothing changes."""
     s = rep["save"]["set"]
     assert [c["url"] for c in s["calls"]] == ["/api/config/status", "/api/config/save"]
-    assert s["calls"][1]["body"] == {"file": "fx_month", "content": {"v": 1, "sheet": {"2025-12": 70}, "manual": {"2026-01": 61.26}}}
-    assert s["fx"]["r"]["2026-01"] == 61.26 and s["fx"]["src"]["2026-01"] == "manual" and s["fx"]["cfg"]["manual"] == {"2026-01": 61.26}
-    assert s["fx"]["k"] == pytest.approx(61.26 / 90) and s["rr"] == 1 and s["fx"]["done"] == {"2026-01": "set"}
+    assert s["calls"][1]["body"] == {"file": "fx_month", "content": {"v": 1, "op": {"m": "2026-01", "rate": 61.26}}}
+    assert s["fx"]["r"]["2026-01"] == 61.26 and s["fx"]["src"]["2026-01"] == "manual" and s["fx"]["man"] == {"2026-01": 61.26}
+    assert s["fx"]["k"] == pytest.approx(61.26 / 90) and s["rr"] == 1 and s["fx"]["ops"] == {"2026-01": 61.26}
+    jan = TAG.sub("|", s["fx"]["rows"][1])
+    assert "₹61.26" in jan and "Manual" in jan and "✅ Saved — agle refresh me sab jagah" in jan
     b = rep["save"]["bad"]
-    assert b["calls"] == [] and b["rr"] == 0 and "₹50 se ₹200" in b["msg"] and b["fx"]["r"]["2026-01"] == 60
+    assert b["calls"] == [] and b["rr"] == 0 and "₹50 se ₹200" in b["msg"] and b["fx"]["r"]["2026-01"] == 60 and b["fx"]["ops"] == {}
     r = rep["save"]["reset"]
-    assert r["calls"][1]["body"]["content"] == {"v": 1, "sheet": {"2025-12": 70}, "manual": {}}
-    assert r["fx"]["cfg"]["manual"] == {} and r["fx"]["done"] == {"2026-01": "reset"} and r["rr"] == 1
+    assert r["calls"][1]["body"]["content"] == {"v": 1, "op": {"m": "2026-01", "rate": None}}
+    assert r["fx"]["man"] == {} and r["fx"]["ops"] == {"2026-01": None} and r["fx"]["r"]["2026-01"] == 60 and r["rr"] == 1
+    assert "↩ Source ka rate agle refresh me" in r["fx"]["rows"][1]
     f = rep["save"]["fail"]
-    assert f["calls"][1]["body"]["content"]["manual"] == {"2026-01": 60, "2026-02": 140}
-    assert f["rr"] == 0 and f["fx"]["r"]["2026-02"] == 150 and f["fx"]["done"] == {} and "Save nahi hua" in f["msg"]
+    assert f["calls"][1]["body"]["content"] == {"v": 1, "op": {"m": "2026-02", "rate": 140}}
+    assert f["rr"] == 0 and f["fx"]["r"]["2026-02"] == 150 and f["fx"]["ops"] == {} and "Save nahi hua" in f["msg"]
     assert any("Sirf admin" in t for t in f["toasts"])
+
+
+def test_saves_survive_the_data_reload_and_never_take_the_browser_token_path(rep):
+    """Two saves in a row, the 5-minute DATA reload (the build's copy, without either) after each: both stay — the rates
+    (Jan ₹61.50, Feb ₹140), the table's rows and Reset to source; each save sent only its own change. Saved then reset
+    (the build's copy has no manual rate there): the build's own rate again. The Worker not reachable, a browser GitHub
+    token in the page: the change is never written to GitHub as if it were the file — a toast says why."""
+    t = rep["save"]["two"]
+    assert [c["body"]["content"]["op"] for c in t["calls"][1:]] == [{"m": "2026-01", "rate": 61.5}, {"m": "2026-02", "rate": 140}]
+    assert t["each"]["0"]["r"]["2026-01"] == 61.5 and t["fx"]["ops"] == {"2026-01": 61.5, "2026-02": 140}
+    a = json.loads(t["after"])
+    assert a["m"] == [61.5, 140, 70]                                            # fxM after the second reload
+    rows = _rows(_card(a["card"]), r"<tr data-fxm[^>]*>(.*?)</tr>")
+    assert [r[:2] for r in rows] == [["Feb 2026", "₹140.00"], ["Jan 2026", "₹61.50"], ["Dec 2025", "₹70.00"]]
+    assert rows[0][2].startswith("Manual provisional") and rows[1][2].startswith("Manual")
+    assert [TAG.sub("", b) for b in re.findall(r"<button[^>]*>.*?</button>", a["edit"])][:3] == ["Save", "Cancel", "Reset to source"]
+    sr = rep["save"]["setReset"]
+    assert sr["fx"]["r"]["2026-02"] == 150 and sr["fx"]["src"]["2026-02"] == "finance" and "2026-02" not in sr["fx"]["man"]
+    n = rep["save"]["noApi"]
+    assert [c["url"] for c in n["calls"]] == ["/api/config/status"] and n["rr"] == 0 and n["fx"]["ops"] == {}
+    assert any("sirf dashboard ke server se" in x for x in n["toasts"])
+
+
+def test_the_report_card_sums_the_dated_days_at_their_month_rate(rep):
+    """The placement report card (G5): Last 30 days / 60d · 90d / Lifetime / best from the dated complete days, each at its
+    month's rate — the same as "Revenue" above them: ₹ 2 × 12 × 60 + 2 × 12 × 150 = ₹5,040, best 12 × 150 = ₹1,800 (its
+    undated hist at today's ₹90 would say ₹4,320 / ₹1,080); in $ $48, best $12."""
+    k = lambda h: {l: (TAG.sub("", v), TAG.sub("", d)) for l, v, d in re.findall(
+        r'<div class="card kpi"><div class="l">([^<]*)</div><div class="v[^"]*">(.*?)</div><div class="d [^"]*">(.*?)</div>', h)}
+    i, u = k(rep["rc"]["INR"]), k(rep["rc"]["USD"])
+    assert i["Revenue"][0] == i["Last 30 days"][0] == i["Lifetime (tracked)"][0] == "₹5,040"
+    assert i["60d / 90d"][0] == "₹5,040 / ₹5,040" and i["Trend (vs last wk)"][1] == "best ₹1,800"
+    assert u["Revenue"][0] == u["Last 30 days"][0] == u["Lifetime (tracked)"][0] == "$48" and u["Trend (vs last wk)"][1] == "best $12"
+
+
+def test_the_budget_planner_uses_the_forecasts_rate(rep):
+    """🔮 The forecast's budget planner (fcPlan) prints revenue at the forecast card's own rate (fcOut: its first day's
+    month, Feb ₹150): today's plan = the forecast, $306 → ₹45,900 in both, profit ₹45,900 − 30 × ₹300 billed = +₹36,900,
+    ROI (paid) $6 ÷ $60 = 10% in ₹ and $. Without the table both at today's ₹90 (₹27,540), as before."""
+    t = lambda h: {TAG.sub("", a): TAG.sub("", b) for a, b in re.findall(r'<div class="roi-kl">(.*?)</div><div class="roi-kv">(.*?)</div>', h)}
+    for k, rev, pr, roi in (("table|INR", "₹45,900", "+₹36,900", "10%"), ("table|USD", "$306", "+$246", "10%"),
+                            ("none|INR", "₹27,540", "+₹18,540", "6%")):
+        f = json.loads(rep["fc"][k])
+        o, p = t(f["out"]), t(f["plan"])
+        assert o["Revenue · agle 30 din"] == p["Revenue · 30 days"] == rev, k
+        assert o["Profit / loss · 30 din"] == p["Profit · 30 days"] == pr and p["ROI (paid) · 30 days"] == roi, k
+
+
+def test_the_ad_units_list_is_sorted_by_the_amount_it_prints(rep):
+    """The Ad units · mediation list orders the apps by the revenue it prints: $10 on 31 Jan (₹600 at Jan's ₹60) and $8 on
+    1 Feb (₹1,200 at Feb's ₹150) — App A first in $, App B first in ₹."""
+    order = lambda h: [r[0] for r in _rows(h, r"<tr[^>]*>(.*?)</tr>") if r]
+    assert order(rep["bq"]["USD"]) == ["App A", "App B", "All apps"]
+    assert order(rep["bq"]["INR"]) == ["App B", "App A", "All apps"]
+    assert _rows(rep["bq"]["INR"], r"<tr[^>]*>(.*?)</tr>")[1][1] == "₹1,200"
