@@ -605,3 +605,14 @@ def test_the_hub_keeps_the_ad_units_screen_when_the_app_changes(rep):
 
 def test_a_networks_bidding_and_waterfall_lines_never_share_a_name(rep):
     assert rep["bquNames"] == ["Meta", "Meta (waterfall)", "AdMob Waterfall", "AdMob Network", "AppLovin", "AppLovin (waterfall)"]
+
+
+def test_with_a_month_table_the_list_and_the_card_take_each_days_month_rate(rep):
+    """💱 One $→₹ rate per month: the fixture's days are all January; with January at ₹99 (the dashboard's today rate is
+    90) every ₹ amount on this page is the USD × 99 — the list (revWin's per-day sums) and the units card (its per-day
+    earnings) alike."""
+    assert _list(rep["list"]["inrFx"]) == [["Demo Gallery", "₹17,325", "₹8,316", "8/12 units"], ["Alpha Tools", "₹13,860", "—", "—"],
+                                           ["Puzzle Quest", "₹13,860", "—", "1/2 units"], ["Tiny Notes", "₹7,920", "₹2,376", "2/3 units"],
+                                           ["Echo Radio", "—", "₹3,564", "1/1 units"], ["All apps", "₹52,965", "₹14,256", "12/18 units"]]
+    c = _card(rep["units"]["inrFx"])
+    assert c["rows"] == [[n, f, m, _cur(a, "₹", 99), _cur(me, "₹", 99)] for n, f, m, a, me in CARD["7d"]]

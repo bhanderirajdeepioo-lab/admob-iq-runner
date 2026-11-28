@@ -173,6 +173,9 @@ const units = (fx) => run(`DATA.bqu={'Demo Gallery':'bqu_x.json.gz'}; BQU={'Demo
     for (const r of ['yesterday', '7d', 'all']) { reset('dash', '', r); loadFile(); o[r] = run('bqHtml()'); }
     for (const a of ['Tiny Notes', 'Quiet App', 'Demo Gallery']) { reset('dash', a, '7d'); loadFile(); o['app|' + a] = run('bqHtml()'); }
     reset('dash', '', '7d'); loadFile(); run(`CURVIEW='INR'`); o.inr = run('bqHtml()'); run(`CURVIEW=null`);
+    // 💱 a month table (1–10 Jan at ₹99, the dashboard's today rate 90): the list's revenue at the month rate
+    reset('dash', '', '7d'); loadFile(); run(`DATA.fx_month={v:1,r:{'2026-01':99},src:{'2026-01':'finance'},prov:'2026-01'}; CURVIEW='INR'`);
+    o.inrFx = run('bqHtml()'); run(`CURVIEW=null; delete DATA.fx_month`);
     reset('dashOld', '', '7d'); loadFile(); o.old = run('bqHtml()');            // a build before DATA.bqu_sum: N/M "—"
     reset('dash', '', '7d'); loadFile(); run('window.__DEV_VIEW__=true'); o.dev = run('bqHtml()'); run('window.__DEV_VIEW__=false');
     reset('dash', '', '7d'); noFile('MEDLOADING=true;'); o.loading = run('bqHtml()');
@@ -198,6 +201,8 @@ const units = (fx) => run(`DATA.bqu={'Demo Gallery':'bqu_x.json.gz'}; BQU={'Demo
     const o = {};
     for (const r of ['yesterday', '7d', 'all']) { reset('dash', 'Demo Gallery', r); loadFile(); units(); o[r] = run('bqHtml()'); }
     reset('dash', 'Demo Gallery', '7d'); loadFile(); units(); run(`CURVIEW='INR'`); o.inr = run('bqHtml()'); run(`CURVIEW=null`);
+    reset('dash', 'Demo Gallery', '7d'); loadFile(); units(); run(`DATA.fx_month={v:1,r:{'2026-01':99},src:{'2026-01':'finance'},prov:'2026-01'}; CURVIEW='INR'`);
+    o.inrFx = run('bqHtml()'); run(`CURVIEW=null; delete DATA.fx_month`);
     reset('dash', 'Demo Gallery', 'yesterday'); loadFile(); units('bqu1'); o.v1 = run('bqHtml()');
     reset('dash', 'Demo Gallery', 'yesterday'); loadFile(); units(); run('window.__DEV_VIEW__=true'); o.dev = run('bqHtml()'); run('window.__DEV_VIEW__=false');
     reset('dash', 'Demo Gallery', 'yesterday'); loadFile(); units();
