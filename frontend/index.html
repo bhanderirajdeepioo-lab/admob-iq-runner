@@ -4726,13 +4726,38 @@ function cfx(){ const v=curView(), b=baseCur(); if(v===b) return 1;   // USD⇄I
 const csym=()=>{const c=curView();return CUR_SYM[c]||(c==="USD"?"$":c+" ");};
 const money=(n)=>csym()+Number(n*cfx()).toLocaleString(undefined,{maximumFractionDigits:0});
 const cm=(n,dp)=>csym()+(Number(n)*cfx()).toFixed(dp==null?2:dp);   // small money (eCPM/rates); converts
+// 💱 one $ → ₹ rate per MONTH (owner, 28 Nov 2026: the finance site's month-wise rate is the truth, "poora dashboard wahi
+// use kare"): DATA.fx_month = the build's table {r: {YYYY-MM: ₹ per $}, src, prov, fin_at, cfg} (manual > finance > sheet >
+// auto). fxM(d) = ₹ per $ of d's month: that month, else the nearest earlier one, before the table its first; no table (a
+// build before it) → today's DATA.usd_inr, so every number stays as it was. Memo per DATA + table (a Settings save swaps r).
+let FXM=null;
+const fxOk=v=>typeof v==='number'&&isFinite(v)&&v>=50&&v<=200;
+function fxT(){ const D=(typeof DATA!=='undefined'&&DATA)||null, r=D&&D.fx_month&&D.fx_month.r;
+  if(FXM&&FXM.D===D&&FXM.r===r) return FXM;
+  const ks=r&&typeof r==='object'?Object.keys(r).filter(k=>/^\d{4}-(0[1-9]|1[0-2])$/.test(k)&&fxOk(r[k])).sort():[];
+  return FXM={D,r,ks,m:{},on:ks.length>0,v:((FXM&&FXM.v)||0)+1}; }
+function fxOn(){ return fxT().on; }
+function fxM(d){ const T=fxT(); if(!T.on) return +((T.D&&T.D.usd_inr)||0)||83;
+  const k=String(d||'').slice(0,7); let v=T.m[k]; if(v!==undefined) return v;
+  let i=T.ks.length-1; while(i>0&&T.ks[i]>k) i--; return T.m[k]=T.r[T.ks[i]]; }
+// a USD amount dated d → "today's-rate USD": × cfx() it prints usd × R(month of d) in ₹ and the same usd in $ — the
+// summing loops multiply by it and every formatter stays (never on an amount a formatter already prints in the view currency)
+function kR(d){ const u=+((typeof DATA!=='undefined'&&DATA&&DATA.usd_inr)||0); return u>0&&curView()==='INR'&&baseCur()==='USD'&&fxOn()?fxM(d)/u:1; }
+// Google Ads conversion value (₹ at heart, shipped as USD at today's rate) dated d, in the $ view: its ₹ ÷ R(month of d)
+function kS(d){ const u=+((typeof DATA!=='undefined'&&DATA&&DATA.usd_inr)||0); return u>0&&curView()==='USD'&&fxOn()&&roasFxDated()?u/fxM(d):1; }
+// "now" money (an engine's per-day estimate, a this-vs-before pair): ONE rate, the newest complete day's month (rule C)
+function kNow(){ return kR((typeof DATA!=='undefined'&&DATA&&(DATA.latest_complete||DATA.today_date))||''); }
+// a Review card's own rate (its file's fx): with a month table, R(month of the card's day)
+function fxCard(fx,day){ return fxOn()&&day?fxM(day):fx; }
 function otherCur(){ return baseCur()==="INR" ? "USD" : "INR"; }
 function curSyncUI(){ const el=document.getElementById("cur-lbl"); if(el) el.textContent=curView();
   const bt=document.getElementById("curtoggle"), r=(DATA&&DATA.usd_inr);
   const fr=document.getElementById("fx-rate");                        // always-visible rate used for conversion
-  if(fr) fr.textContent = r ? ("· $1 = ₹"+Number(r).toFixed(2)) : "";
+  const pm=fxOn()?(DATA.fx_month.prov||DATA.today_date||''):'';      // 💱 a month table: this month's own rate
+  if(fr) fr.textContent = r ? ("· $1 = ₹"+Number(pm?fxM(pm):r).toFixed(2)) : "";
   if(bt&&bt.classList) bt.classList.toggle('cur-x',!!r&&curView()!==baseCur());   // numbers converted at that rate (a phone shows it only then)
-  if(bt) bt.title = r ? ("Is rate pe convert hua: 1 USD = ₹"+Number(r).toFixed(2)+" (live frankfurter.dev, har run update) — tap: USD ⇄ INR")
+  if(bt) bt.title = r ? (pm?("Har mahine ka apna rate (finance): "+fmtMon(pm)+" me 1 USD = ₹"+fxM(pm).toFixed(2)+", purane mahine apne rate pe (Accounts & Apps → 💱 $ rate) — tap: USD ⇄ INR")
+                           :("Is rate pe convert hua: 1 USD = ₹"+Number(r).toFixed(2)+" (live frankfurter.dev, har run update) — tap: USD ⇄ INR"))
                       : "Switch currency — USD ⇄ INR"; }
 function toggleCur(){ CURVIEW = (curView()===baseCur()) ? otherCur() : baseCur();   // whole dashboard USD⇄INR
   try{ localStorage.setItem("curview", CURVIEW); }catch(e){}
@@ -5072,7 +5097,7 @@ function stdWord(key){ return monOf(key)?monName(monOf(key)):(({today:'Today',ye
 function stdCusBox(id,d0,dN,f,t,apply){ return `<div class="std-cus"><input type="date" id="${id}-f" aria-label="From" min="${d0}" max="${dN}" value="${f||d0}"><span class="faint">se</span><input type="date" id="${id}-t" aria-label="To" min="${d0}" max="${dN}" value="${t||dN}"><button type="button" onclick="${apply}(document.getElementById('${id}-f').value,document.getElementById('${id}-t').value)">Show</button></div>`; }
 function sumDaily(daily, winSet){
   let e=0,im=0,rq=0,ma=0,ck=0;
-  (daily||[]).forEach(r=>{ if(winSet.has(r[0])){ e+=r[1]; im+=r[2]; rq+=r[3]; ma+=r[4]; ck+=r[5]; } });
+  (daily||[]).forEach(r=>{ if(winSet.has(r[0])){ e+=r[1]*kR(r[0]); im+=r[2]; rq+=r[3]; ma+=r[4]; ck+=r[5]; } });   // (kR: ₹ at the day's month rate)
   return {revenue:e/1e6, earn:e, impr:im, req:rq, matched:ma, clicks:ck,
           ecpm: im? e/(im*1000) : 0, match: rq? Math.min(1, ma/rq) : 0,
           // show rate = impr/matched, both the ad unit's own totals (mediation report, every source) —
@@ -5585,10 +5610,12 @@ function hubPerName(){ if(monOf(RANGE)) return monName(monOf(RANGE)); if(RANGE==
 // the app's AdMob day: revenue / impressions on `day`, and its usual (the 7 complete days before it, per day)
 function hubRev(name){ const L=hubDay(), T=(DATA&&DATA.today_date)||''; const ax=gAxis().filter(d=>d!==T&&d<L).slice(-7), ws=new Set(ax);
   let e=0,i=0,ue=0; (DATA.placements||[]).forEach(p=>{ if(p.app!==name) return; (p.daily||[]).forEach(r=>{ if(r[0]===L){ e+=r[1]; i+=r[2]; } else if(ws.has(r[0])) ue+=r[1]; }); });
-  return {day:L,rev:e/1e6,impr:i,usual:ax.length?ue/1e6/ax.length:null,n:ax.length}; }
+  const k=kR(L); return {day:L,rev:e/1e6*k,impr:i,usual:ax.length?ue/1e6/ax.length*k:null,n:ax.length}; }   // (💱 both at L's month rate: the "usual" % stays USD's)
 // the app's Google Ads spend on `day` and its usual (the same 7 days as hubRev, per day) — USD; null when ROAS is off
-function hubSpend(name){ if(!roasOn()) return null; const L=hubDay(), T=(DATA&&DATA.today_date)||'', dd=roasDaily((DATA.roas.by_app||{})[name]);
-  const ax=gAxis().filter(d=>d!==T&&d<L).slice(-7); let u=0; ax.forEach(d=>{ u+=+dd[d]||0; });
+function hubSpend(name){ if(!roasOn()) return null; const L=hubDay(), T=(DATA&&DATA.today_date)||'', e=(DATA.roas.by_app||{})[name], dd=roasDaily(e);
+  // (💱 month rule, $ view: the usual at L's month rate too — the bill ÷ one rate, so its % is the bill's)
+  const uu=fxOn()&&roasFxMonth()&&curView()==='USD'?((e&&e.daily)||{}):dd, k=uu===dd?1:kS(L);
+  const ax=gAxis().filter(d=>d!==T&&d<L).slice(-7); let u=0; ax.forEach(d=>{ u+=(+uu[d]||0)*k; });
   return {y:(+dd[L]||0)/1e6,usual:ax.length?u/1e6/ax.length:null}; }
 function hubAct(name){ return ((DATA.active&&DATA.active.apps)||[]).find(x=>x&&x.app===name)||null; }
 // open alerts: ad units (critical / warning / watch) + approved-range breaches + the GA4 tabs' open (not "good") alerts
@@ -5634,7 +5661,7 @@ function hubRvApp(f,name){ if(!f||!Array.isArray(f.apps)) return null; const k=h
 function hubFcNote(){ const o=hubRvOpen();
   return o&&o.f&&o.f.day?`Status = aaj ka ✅ Review card (${fmtD(o.f.day)}) · eCPM, Audience, Baseline, Alerts = dashboard ka apna data`
     :(HUB.rv.loading||!HUB.rv.idx?'⏳ Review card load ho raha hai…':'Review card abhi nahi — eCPM, Audience, Baseline, Alerts dashboard ke apne data se'); }
-function hubCardsHtml(name){ const o=hubRvOpen(), ra=o&&o.f?hubRvApp(o.f,name):null, fx=o&&o.f&&o.f.meta?o.f.meta.fx:null; let au=false, fo=false, cx=false; try{ au=!!AU.ptr(); }catch(e){} try{ fo=!!FO.ptr(); }catch(e){}
+function hubCardsHtml(name){ const o=hubRvOpen(), ra=o&&o.f?hubRvApp(o.f,name):null, fx=o&&o.f&&o.f.meta?fxCard(o.f.meta.fx,o.d):null; let au=false, fo=false, cx=false; try{ au=!!AU.ptr(); }catch(e){} try{ fo=!!FO.ptr(); }catch(e){}
   try{ cx=!!CPX.ptr(); }catch(e){}   // 📉 only when this build wrote its pointer
   return HUB_FC.filter(c=>(c[0]!=='audience'||au)&&(c[0]!=='firstopen'||fo)&&(c[0]!=='cpx'||cx)).map(c=>{ const x=hubCard(c,name,ra,o,fx);
     if(c[0]==='value') try{ roiCardLine(x,name); }catch(e){}   // 📈 + the ROI line (from the dashboard's own pointer)
@@ -5652,7 +5679,7 @@ function hubCard(c,name,ra,o,fx){ const src=c[4];
   if(src==='alerts'){ const al=hubAlerts(name), adN=al.ad.length+al.rg.length;
     if(!al.n) return {st:'normal',line:'<b>0</b> open alerts'};
     const sev=al.ad.some(x=>x.severity==='critical'||x.severity==='warning')||al.rg.some(x=>x.severity==='warning')?'bigda':'dhyan';
-    return {st:sev,line:`<b>${al.n}</b> open · ad units ${adN}${al.lost>0?` (~${money(al.lost)}/day loss)`:''} · users ${al.g4}`}; }
+    return {st:sev,line:`<b>${al.n}</b> open · ad units ${adN}${al.lost>0?` (~${money(al.lost*kNow())}/day loss)`:''} · users ${al.g4}`}; }
   if(src==='base'){ const rg=(DATA.range_alerts||[]).filter(x=>x&&x.app===name), ids=new Set((DATA.placements||[]).filter(p=>p.app===name).map(p=>p.id));
     const nr=Object.keys((typeof APPR!=='undefined'&&APPR&&APPR.placements)||{}).filter(k=>ids.has(k)).length;
     if(rg.length) return {st:rg.some(x=>x.severity==='warning')?'bigda':'dhyan',line:`<b>${rg.length}</b> ad ${rg.length===1?'unit':'units'} outside approved range · ${hAttr(rg[0].place||'')}`};
@@ -5662,7 +5689,7 @@ function hubCard(c,name,ra,o,fx){ const src=c[4];
     (DATA.placements||[]).forEach(q=>{ if(q.app!==name) return; let a=0,b=0; (q.daily||[]).forEach(r=>{ if(cs.has(r[0])) a+=r[1]; else if(ps.has(r[0])) b+=r[1]; }); c+=a; p+=b;
       const dl=(a-b)/1e6; if(!top||Math.abs(dl)>Math.abs(top.d)) top={n:q.name,d:dl}; });
     c/=1e6; p/=1e6; if(!c&&!p) return {st:'lagu',line:'No AdMob revenue'};
-    const ch=p>0?(c-p)/p:null, sg=v=>(v<0?'−':'+')+money(Math.abs(v));
+    const ch=p>0?(c-p)/p:null, kc=kR(comp[comp.length-1]), sg=v=>(v<0?'−':'+')+money(Math.abs(v)*kc);   // (💱 one rate: the newest day's month)
     return {st:'info',line:`<b>${sg(c-p)}</b> last 7 days vs 7 before${ch!=null?` (${ch>=0?'+':'−'}${Math.abs(Math.round(ch*100))}%)`:''}${top&&top.d?` · top: ${hAttr(top.n)} ${sg(top.d)}`:''}`}; }
   if(src==='fo'){ try{ return FO.card(name); }catch(e){ return {st:'lagu',line:'First open ka data nahi'}; } }
   if(src==='cpx'){ try{ return CPX.card(name)||{st:'lagu',line:'—'}; }catch(e){ return {st:'lagu',line:'CPI vs eCPM ka data nahi'}; } }   // 📉 from the pointer (no file load)   // 🆕 from the dashboard's own pointer (no file load)
@@ -5728,7 +5755,7 @@ function hubRvHtml(){ const R=HUB.rv, name=APP;
     if(!f) return `<div class="card hub-rd"><div class="hub-rdd">${hubRvDay(d)}</div><div class="muted">⏳ loading…</div></div>`;
     const a=hubRvApp(f,name);
     if(!a) return `<div class="card hub-rd"><div class="hub-rdd">${hubRvDay(d)}</div><div class="muted">${f.err?'⚠️ Is din ka card load nahi hua':f.none?'Is din ka Studio card nahi':'Is din ke review me ye app nahi thi'}</div></div>`;
-    const fx=f.meta&&f.meta.fx, chips=(f.feats||[]).map(F=>{ const x=a.f&&a.f[F[0]]; const st=HUB_RVST[x&&x.st]||'lagu', bad=st==='bigda'||st==='dhyan'||st==='behtar';
+    const fx=fxCard(f.meta&&f.meta.fx,d), chips=(f.feats||[]).map(F=>{ const x=a.f&&a.f[F[0]]; const st=HUB_RVST[x&&x.st]||'lagu', bad=st==='bigda'||st==='dhyan'||st==='behtar';
       return `<span class="hub-rc st-${st}${bad?' hub-rcb':''}" title="${hAttr(F[1])}: ${hAttr(x&&x.t?x.t:WD.st[st])}"><span aria-hidden="true">${F[3]||''}</span> ${hAttr(F[2]||F[1])}: <b>${WD.st[st]}</b>${bad&&x.k?' · '+hAttr(x.k):''}</span>`; }).join('');
     const S=hubRvState(d,a.key||key);
     const rs=S?`<span class="hub-rs hub-rs-${S.st}">${HUB_RVS[S.st]}</span>${S.by?' · '+rvWho(S.by):''}${S.at?' · '+rvEsc(rvWhen(S.at)):''}${S.notes.map(n=>`<div class="hub-rn">📝 ${rvEsc(n.text||n.note||'')}${n.by?' — '+rvWho(n.by):''}</div>`).join('')}`
@@ -5755,12 +5782,12 @@ function dateWiseRows(dates,appName){
   const on=roasOn(), by=(DATA.roas&&DATA.roas.by_app)||{};
   const dset=new Set(dates);
   const rev={}, spend={}, inst={}, nrev={}, d1={};
-  fp.forEach(p=>(p.daily||[]).forEach(r=>{ if(dset.has(r[0]))rev[r[0]]=(rev[r[0]]||0)+r[1]; }));   // USD micros
+  fp.forEach(p=>(p.daily||[]).forEach(r=>{ if(dset.has(r[0]))rev[r[0]]=(rev[r[0]]||0)+r[1]*kR(r[0]); }));   // USD micros (kR: ₹ at its month's rate)
   if(on) appsShown.forEach(x=>{ const e=by[x.name]||{};
     const dd=roasDaily(e);         for(const d in dd){ if(dset.has(d))spend[d]=(spend[d]||0)+dd[d]; }   // USD micros
     const idl=e.installs_daily||{};for(const d in idl){if(dset.has(d))inst[d]=(inst[d]||0)+idl[d]; }    // count
-    const cd=e.convval_daily||{};  for(const d in cd){ if(dset.has(d))nrev[d]=(nrev[d]||0)+cd[d]; }     // USD
-    const c1=e.convval_day1_daily||{};for(const d in c1){if(dset.has(d))d1[d]=(d1[d]||0)+c1[d]; }        // D0 (fixed once complete)
+    const cd=e.convval_daily||{};  for(const d in cd){ if(dset.has(d))nrev[d]=(nrev[d]||0)+cd[d]*kS(d); }     // USD (kS: $ at its month's rate)
+    const c1=e.convval_day1_daily||{};for(const d in c1){if(dset.has(d))d1[d]=(d1[d]||0)+c1[d]*kS(d); }        // D0 (fixed once complete)
   });
   return dates.map(d=>{ const rv=(rev[d]||0)/1e6, sp=(spend[d]||0)/1e6, nr=(nrev[d]||0), dr=(d1[d]||0);
     return {d, rev:rv, spend:sp, inst:(inst[d]||0), newrev:nr, day1:dr, oldrev:rv-dr, pl:rv-sp}; });   // Old = Total − D0 (stable)
@@ -5817,13 +5844,13 @@ function renderOverview(){
   // portfolio (or app) totals summed from each placement's per-day raw counts over the window
   let E=0,I=0,Q=0,M=0;const dayRev={};
   fp.forEach(p=>{const m=sumDaily(p.daily,winSet);E+=m.earn;I+=m.impr;Q+=m.req;M+=m.matched;
-    (p.daily||[]).forEach(r=>{if(winSet.has(r[0]))dayRev[r[0]]=(dayRev[r[0]]||0)+r[1];});});
+    (p.daily||[]).forEach(r=>{if(winSet.has(r[0]))dayRev[r[0]]=(dayRev[r[0]]||0)+r[1]*kR(r[0]);});});
   const k={revenue:E/1e6, ecpm:(I?E/(I*1000):0), match_rate:(Q?M/Q:0)};
   let trendDates=Object.keys(dayRev).sort();
   let trendSeries=trendDates.map(d=>Math.round(dayRev[d]/1e6*100)/100);
   if(trendSeries.length<2){                                     // 1-day window → recent context so chart isn't empty
     const ax=gAxis().filter(d=>d!==(DATA.today_date||'')).slice(-14);const axs=new Set(ax);const dr={};
-    fp.forEach(p=>(p.daily||[]).forEach(r=>{if(axs.has(r[0]))dr[r[0]]=(dr[r[0]]||0)+r[1];}));
+    fp.forEach(p=>(p.daily||[]).forEach(r=>{if(axs.has(r[0]))dr[r[0]]=(dr[r[0]]||0)+r[1]*kR(r[0]);}));
     trendDates=ax; trendSeries=ax.map(d=>Math.round((dr[d]||0)/1e6*100)/100);
   }
   const trendTitle=ap?('Revenue trend · '+appIcon(APP,18,'ail')+APP):'Revenue trend · portfolio';
@@ -5838,7 +5865,7 @@ function renderOverview(){
     // the change the engine wrote: "85% → 56%" (match / show rate), "−42%" or "3×" (older stored text: "29pt" → 29%)
     const pctm=alChg(m.message);
     const what=m.metric?`<span class="${m.kind==='spike'?'up':'down'}" style="font-weight:700">${m.kind==='spike'?'▲':'▼'} ${OVML[m.metric]||m.metric}${pctm?' '+pctm:''}</span>`:'';
-    const lost=(x.lost&&x.lost>0)?` <span class="down" style="font-weight:700">~${money(x.lost)}/day</span>`:'';
+    const lost=(x.lost&&x.lost>0)?` <span class="down" style="font-weight:700">~${money(x.lost*kNow())}/day</span>`:'';
     const geo=(x.country&&x.country!=='All')?`<span class="geochip ${String(x.country).includes('localized')?'loc':''}">${cName(x.country)}</span>`:'';
     return `<div class="al ${sev}"><span>${ICON[x.severity]}</span><span><b>${x.place}</b> ${what}${lost}${geo}${x.app?`<div class="faint" style="font-size:11px;margin-top:3px">${appChip(x.app,14)}</div>`:''}</span></div>`;}).join('')||'<div class="al good"><span>✓</span><span>Koi alert nahi.</span></div>';
   const appsShown=APP?DATA.apps.filter(x=>x.name===APP):DATA.apps;
@@ -5846,7 +5873,7 @@ function renderOverview(){
   const appAgg={};(DATA.placements||[]).forEach(p=>{const g=appAgg[p.app]=appAgg[p.app]||{e:0,i:0};const m=sumDaily(p.daily,winSet);g.e+=m.earn;g.i+=m.impr;});
   // Google Ads marketing spend for the SAME window. Totalled only over the apps actually on screen,
   // so the KPI always matches the table below it (and the app filter, when one is picked).
-  const SHOWSP=roasOn(), SPA=spendByApp(winSet), INST=installsByApp(winSet), CVAL=convvalByApp(winSet), CVAL1=convvalDay1ByApp(winSet);
+  const SHOWSP=roasOn(), SPA=spendByApp(winSet), INST=installsByApp(winSet), CVAL=convvalByApp(winSet), CVAL1=convvalDay1ByApp(winSet), CV1R=convvalDay1ByApp(winSet,true);   // (CV1R: D0 at one rate, for D0 ROAS)
   const spendTot=appsShown.reduce((t,x)=>t+(SPA[x.name]||0),0);
   const blended=spendTot>0?k.revenue/spendTot:null;
   const unmatched=SHOWSP?((DATA.roas.unmatched_spend_usd||0)/1e6):0;
@@ -5882,7 +5909,7 @@ function renderOverview(){
   // its 24h D0 even at 0 (0.00×: no value within 24 h — once fixed, final). Data without roas.d0 (built before the D0
   // fix): the number + ROAS only, as before. A plain '—' (no spend, no D0, nothing filling: an organic app, or no
   // Google Ads day in the period) gets no tooltip, as before
-  const d0Cell=(app,d0)=>{ const st=d0State(app,winSet), sr=d0Roas(app,winSet,d0), show=d0>0||(sr!=null&&!!st),
+  const d0Cell=(app,d0)=>{ const st=d0State(app,winSet), sr=d0Roas(app,winSet,CV1R[app]||0), show=d0>0||(sr!=null&&!!st),
       r=show?sr:null;
     if(!st) return `<td>${show?money(d0):'—'}${r!=null?`<div class="muted" style="font-size:11px;margin-top:2px">`
       +`${r.toFixed(2)}×</div>`:''}</td>`;
@@ -5924,7 +5951,7 @@ function renderOverview(){
         ${revTile('admob')}
         ${lastTile}
       </div>
-      <div class="ov-note muted" style="font-size:11.5px;margin:0;opacity:.85">💡 Revenue AdMob ka <b>latest number</b> hai (baad me hua revision isme <b>pehle se shamil</b>) — aapke <b>live AdMob se match</b>. Pehle kitna tha aur kitna revise hua, wo <b>Deductions</b> tab me.${SHOWSP?` Spend <b>Google Ads (MCC)</b> se, USD me — <b>ROAS ${blended!=null?blended.toFixed(2)+'×':'—'}</b> matlab har $1 marketing pe ${blended!=null?'$'+blended.toFixed(2):'—'} revenue.${roasFxRule()} Installs yahan <b>sirf Google Ads</b> wale hain — 💸 Install value tab <b>all installs</b> (ads + organic) ginta hai, isliye wahan number bada.`:''}${unmatched>0?` <span class="down">⚠️ ${money(unmatched)} spend abhi kisi app se match nahi hua — detail <b>Marketing ROAS</b> tab me.</span>`:''}</div>
+      <div class="ov-note muted" style="font-size:11.5px;margin:0;opacity:.85">💡 Revenue AdMob ka <b>latest number</b> hai (baad me hua revision isme <b>pehle se shamil</b>) — aapke <b>live AdMob se match</b>. Pehle kitna tha aur kitna revise hua, wo <b>Deductions</b> tab me.${fxOn()&&!(SHOWSP&&roasFxRule())?' ₹ me revenue <b>har mahine ke apne rate</b> (finance) pe — Accounts &amp; Apps → 💱 $ rate.':''}${SHOWSP?` Spend <b>Google Ads (MCC)</b> se, USD me — <b>ROAS ${blended!=null?blended.toFixed(2)+'×':'—'}</b> matlab har $1 marketing pe ${blended!=null?'$'+blended.toFixed(2):'—'} revenue.${roasFxRule()} Installs yahan <b>sirf Google Ads</b> wale hain — 💸 Install value tab <b>all installs</b> (ads + organic) ginta hai, isliye wahan number bada.`:''}${unmatched>0?` <span class="down">⚠️ ${money(unmatched)} spend abhi kisi app se match nahi hua — detail <b>Marketing ROAS</b> tab me.</span>`:''}</div>
       <div class="ov-apps card pad0"><div class="ct" style="padding:16px 17px 0"><h3>${APP?'This app':'Revenue by app'}</h3><span class="faint" style="font-size:11.5px">app pe tap = poori report · ↗ = Play Store</span></div>
         <table style="margin-top:10px"><thead><tr><th>App</th>${SHOWSP?'<th>Google Ads installs<div class="faint" style="font-weight:400;font-size:10px;text-transform:none">ads only · not all installs</div></th><th>Spend<div class="faint" style="font-weight:400;font-size:10px;text-transform:none">+ ROAS</div></th>':''}<th>Total Revenue</th>${SHOWSP?'<th>D0 rev<div class="faint" style="font-weight:400;font-size:10px;text-transform:none">Google Ads · '+(DATA.roas.d0?'by date / by 24h':'first 24h')+'</div></th><th>New rev<div class="faint" style="font-weight:400;font-size:10px;text-transform:none">new users · live</div></th><th>Old rev<div class="faint" style="font-weight:400;font-size:10px;text-transform:none">Rev − D0</div></th><th>P/L<div class="faint" style="font-weight:400;font-size:10px;text-transform:none">Rev − Spend</div></th>':''}<th>eCPM</th><th>Placements</th><th>Avg health <span style="cursor:help;color:var(--faint);font-weight:400" title="Health 0–100 = revenue trend 30% + fill/match 20% + eCPM vs peer 20% + show rate 15% + no-IVT 15%.  75+ green · 50–74 yellow · below 50 red.">ⓘ</span></th></tr></thead><tbody>${appRows}</tbody></table></div>
       <div class="ov-datewise card pad0"><div class="ct" style="padding:16px 17px 0"><h3>Date-wise report <span class="faint" style="font-weight:400;font-size:11px">· latest ${dwRows.length} days</span></h3><span class="lnk" onclick="openDateWise('')">View more →</span></div>${dateWiseTable(dwRows)}</div>
@@ -5976,6 +6003,7 @@ function ecUnits(app){ if(EC.cacheD===DATA&&EC.ucache[app]) return EC.ucache[app
   ecAgg(); EC.ucache[app]=out; return out; }
 function ecDm(rows){ const T=DATA.today_date||'', dm={}; (rows||[]).forEach(r=>{ const d=r&&r[0]; if(!d||d===T) return; const z=dm[d]||(dm[d]=[0,0]); z[0]+=+r[1]||0; z[1]+=+r[2]||0; }); return dm; }
 function ecSum(dm,days){ let e=0,i=0; for(const d of days||[]){ const x=dm[d]; if(x){ e+=x[0]; i+=x[1]; } } return {e,i,ec:i?e/(i*1000):null}; }
+const ecK=(v,k)=>v==null||k===1?v:v*k;   // 💱 a comparison's both sides at ONE rate (rule C): the % stays USD's
 function ecFirst(dm){ let f=''; for(const d in dm){ const x=dm[d]; if(x&&(x[1]>0||x[0]>0)&&(!f||d<f)) f=d; } return f; }
 // the usual day-to-day swing: the median |day-to-day % change| of eCPM over the 30 days before yesterday (days with
 // ≥ EC_MIN_IMPR impressions only); null when fewer than EC_SWING_MIN pairs (a new / thin app → "Too early")
@@ -5990,8 +6018,8 @@ function ecStatus(pct,swing,yi){ if(!(yi>=EC_MIN_IMPR)) return 'lagu'; if(swing=
 // impressions × (yesterday's eCPM − the 7-day avg) ÷ 1000 (report currency)
 function ecRow(dm,W,C){ if(C&&!C.def) return ecRowC(dm,W,C);   // another comparison picked (ecCmpC); the default is this, as it always was
   const y=ecSum(dm,W.y), w=ecSum(dm,W.d7), chg=(y.ec!=null&&w.ec!=null)?y.ec-w.ec:null;
-  const pct=(chg!=null&&w.ec)?chg/w.ec:null, imp=chg!=null?y.i*chg/1000:null, swing=ecSwing(dm,W.sw), m30=ecSum(dm,W.s30);
-  return {y:y.ec,yi:y.i,ye:y.e,w7:w.ec,wi:w.i,chg,pct,imp,swing,st:ecStatus(pct,swing,y.i),act:m30.i>0,
+  const pct=(chg!=null&&w.ec)?chg/w.ec:null, imp=chg!=null?y.i*chg/1000:null, swing=ecSwing(dm,W.sw), m30=ecSum(dm,W.s30), k=kR(W.L);
+  return {y:ecK(y.ec,k),yi:y.i,ye:y.e,w7:ecK(w.ec,k),wi:w.i,chg:ecK(chg,k),pct,imp:ecK(imp,k),swing,st:ecStatus(pct,swing,y.i),act:m30.i>0,
     spark:W.s30.map(d=>{ const x=dm[d]; return (x&&x[1])?x[0]/(x[1]*1000):null; })}; }
 // ---- 🔀 what the tables compare (owner, 21 Oct: "yesterday vs 7 days — option add karo: 7 days / 14 days / 30 days / 60 days /
 // last month - change month by ‹ ›" · "this month vs last month - change month by ‹ ›"). Mode "y": yesterday vs the last 7
@@ -6074,9 +6102,9 @@ function ecMSwing(dm,swm,dn,g){ const f=ecFirst(dm), ch=[], ok=s=>s.i>=EC_MIN_IM
 function ecRowC(dm,W,C){ const f=ecFirst(dm), own=days=>(f&&days.length&&f>days[0])?days.filter(d=>d>=f):null;
   const ob=own(C.base), oc=C.m==='m'?own(C.cur):null, nc=oc?oc.length:C.ncur;
   const y=ecSum(dm,C.cur), w=ecSum(dm,C.base), chg=(y.ec!=null&&w.ec!=null)?y.ec-w.ec:null;
-  const pct=(chg!=null&&w.ec)?chg/w.ec:null, imp=chg!=null&&nc?(y.i/nc)*chg/1000:null;
+  const pct=(chg!=null&&w.ec)?chg/w.ec:null, imp=chg!=null&&nc?(y.i/nc)*chg/1000:null, k=kR(C.cur.length?C.cur[C.cur.length-1]:W.L);
   const swing=C.m==='m'?ecMSwing(dm,C.swm,C.dn,C.g):ecSwing(dm,W.sw), m30=ecSum(dm,W.s30), lowB=y.i>=EC_MIN_IMPR&&w.i>0&&w.i<EC_MIN_IMPR;
-  return {y:y.ec,yi:y.i,ye:y.e,w7:w.ec,wi:w.i,chg,pct,imp,swing,st:lowB?'lagu':ecStatus(pct,swing,y.i),act:C.m==='m'?(y.i>0||w.i>0):m30.i>0,
+  return {y:ecK(y.ec,k),yi:y.i,ye:y.e,w7:ecK(w.ec,k),wi:w.i,chg:ecK(chg,k),pct,imp:ecK(imp,k),swing,st:lowB?'lagu':ecStatus(pct,swing,y.i),act:C.m==='m'?(y.i>0||w.i>0):m30.i>0,
     spark:W.s30.map(d=>{ const x=dm[d]; return (x&&x[1])?x[0]/(x[1]*1000):null; }),nc,lowB,ob:ob&&ob.length?ecSpan(ob):'',oc:oc&&oc.length?ecSpan(oc):''}; }
 function ecCmpFrom(C){ return [C.cur[0],C.base[0]].filter(Boolean).sort()[0]||''; }   // the earliest day it reads
 // the Countries card's coverage: the days the app's country report has (any country), and the days a comparison reads on
@@ -6161,13 +6189,13 @@ function ecPts(dm,W,first,r,g){ const comp=first?W.comp.filter(d=>d>=first):W.co
   const days=comp.slice(sp[0],sp[1]+1);
   if(g==='month'){ const m0=days[0].slice(0,7), mN=days[days.length-1].slice(0,7), by={}, ord=[];
     comp.forEach(d=>{ const m=d.slice(0,7); let o=by[m]; if(!o){ o=by[m]={k:m,e:0,i:0,n:0,d0:d,d1:d}; ord.push(o); } const x=dm[d]; if(x){ o.e+=x[0]; o.i+=x[1]; } o.n++; o.d1=d; });
-    const ms=ord.map(o=>({k:o.k,e:o.e,i:o.i,n:o.n,ec:o.i?o.e/(o.i*1000):null,low:o.i>0&&o.i<EC_MIN_IMPR,
-      partial:o.k===String(W.L||'').slice(0,7)&&!ecMonthEnd(W.L),from:(o.d0.slice(8,10)!=='01')?o.d0:''}));
-    ms.forEach((p,i)=>{ p.pv=i?ms[i-1].ec:null; });
+    const ms=ord.map(o=>{ const q=kR(o.k); return {k:o.k,e:o.e*q,i:o.i,n:o.n,ec:o.i?o.e*q/(o.i*1000):null,low:o.i>0&&o.i<EC_MIN_IMPR,
+      partial:o.k===String(W.L||'').slice(0,7)&&!ecMonthEnd(W.L),from:(o.d0.slice(8,10)!=='01')?o.d0:''}; });   // (💱 a month at its own rate)
+    ms.forEach((p,i)=>{ const o=ord[i-1]; p.pv=i?ecK(o.i?o.e/(o.i*1000):null,kR(p.k)):null; });   // (vs the month before: both at this month's rate)
     return ms.filter(p=>p.k>=m0&&p.k<=mN); }
   const at=sp[0];
-  return days.map((d,j)=>{ const x=dm[d], e=x?x[0]:0, i=x?x[1]:0, pd=comp[at+j-1], px=pd?dm[pd]:null;
-    return {k:d,e,i,ec:i?e/(i*1000):null,low:i>0&&i<EC_MIN_IMPR,pv:(px&&px[1])?px[0]/(px[1]*1000):null}; }); }
+  return days.map((d,j)=>{ const x=dm[d], q=kR(d), e=x?x[0]*q:0, i=x?x[1]:0, pd=comp[at+j-1], px=pd?dm[pd]:null;   // (💱 a day at its month's rate, the day before at the same one)
+    return {k:d,e,i,ec:i?e/(i*1000):null,low:i>0&&i<EC_MIN_IMPR,pv:(px&&px[1])?px[0]*q/(px[1]*1000):null}; }); }
 // what the chart prints: the range average (earnings ÷ impressions of the whole range), min, max, latest
 function ecPtStats(pts){ const ok=pts.map((p,i)=>[p,i]).filter(([p])=>p.ec!=null), rel=ok.filter(([p])=>!p.low), base=rel.length?rel:ok;
   if(!ok.length) return {avg:null,min:-1,max:-1,last:-1};
@@ -6324,11 +6352,11 @@ function ecHm(m){ const h=Math.floor(m/60)%24; return ((h%12)||12)+':'+String(m%
 // (< 2% of that day's latest, or < EC_MIN_IMPR) is left out — its eCPM is noise. Hover / tap = that time's two numbers.
 function ecSpkPts(pts){ const last=pts.length?+pts[pts.length-1][2]||0:0, thr=Math.max(EC_MIN_IMPR,last*0.02);
   return pts.filter(p=>+p[2]>=thr&&+p[1]>=0).map(p=>[+p[0],+p[1]/(+p[2]*1000),+p[1],+p[2]]); }
-function ecTodaySpark(app){ const X=DATA&&DATA.ecpm_intraday; if(!X||X.today!==DATA.today_date) return '';
+function ecTodaySpark(app,k){ const X=DATA&&DATA.ecpm_intraday; if(!X||X.today!==DATA.today_date) return '';
   const S=app?(X.apps||{})[app]:X; if(!S) return ''; const t=ecSpkPts(S.t||[]), y=ecSpkPts(S.y||[]); if(!t.length&&!y.length) return '';
   const W=240,H=52,P=4, all=t.concat(y).map(p=>p[1]); let lo=Math.min(...all), hi=Math.max(...all); const pad=(hi-lo)*0.12||hi*0.05||1; lo-=pad; hi+=pad;
   const X_=m=>(m/1440*W).toFixed(1), Y_=v=>(P+(H-2*P)*(1-(v-lo)/(hi-lo))).toFixed(1), path=a=>a.map((p,k)=>(k?'L':'M')+X_(p[0])+' '+Y_(p[1])).join(' ');
-  const nw=t[t.length-1], data=hAttr(JSON.stringify({t:t.map(p=>[p[0],p[2],p[3]]),y:y.map(p=>[p[0],p[2],p[3]])}));
+  const nw=t[t.length-1], data=hAttr(JSON.stringify({t:t.map(p=>[p[0],p[2],p[3]]),y:y.map(p=>[p[0],p[2],p[3]]),...(k&&k!==1?{k}:{})}));   // (k: the tile's one rate, when not 1)
   return `<div class="ec-spk" data-s="${data}" onpointermove="ecSpkAt(event,this)" onclick="ecSpkAt(event,this)" onpointerleave="ecSpkOut(this)">`
     +`<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="eCPM today so far vs yesterday, through the day">`
     +`<line x1="${W/2}" y1="0" x2="${W/2}" y2="${H}" class="ec-spg0"/>`
@@ -6347,11 +6375,11 @@ function ecSpkAt(ev,el){ let d; try{ d=JSON.parse(el.getAttribute('data-s')); }c
   const last=d.t.length?d.t[d.t.length-1][0]:-1, tv=m<=last?ecSpkVal(d.t,m):null, yv=ecSpkVal(d.y,m);
   const g=el.querySelector('.ec-spg'), tip=el.querySelector('.ec-sptip'); if(!g||!tip) return; ecSpkOthers(el);
   g.setAttribute('x1',(fx*240).toFixed(1)); g.setAttribute('x2',(fx*240).toFixed(1)); g.setAttribute('visibility','visible');
-  tip.innerHTML=`<b>${ecHm(Math.min(m,1439))}</b> · today ${tv!=null?'<b>'+cm(tv)+'</b>':'—'} · yesterday ${yv!=null?'<b>'+cm(yv)+'</b>':'—'}`; tip.hidden=false;
+  tip.innerHTML=`<b>${ecHm(Math.min(m,1439))}</b> · today ${tv!=null?'<b>'+cm(tv*(d.k||1))+'</b>':'—'} · yesterday ${yv!=null?'<b>'+cm(yv*(d.k||1))+'</b>':'—'}`; tip.hidden=false;
   tip.style.left=Math.max(0,Math.min(r.width-tip.offsetWidth,fx*r.width-tip.offsetWidth/2))+'px'; }
 // a tile's daily chart: `cur` days as the line, `prev` days (the period before, matched day by day) faint, or a dashed
 // average; hover / tap = that day's numbers (both days). Days without impressions are gaps.
-function ecPairSpark(dm,cur,prev,lc,lp,avg){ const ec=d=>{ const x=dm[d]; return x&&x[1]>0?x[0]/(x[1]*1000):null; };
+function ecPairSpark(dm,cur,prev,lc,lp,avg,k){ k=k||1; if(avg!=null) avg*=k; const ec=d=>{ const x=dm[d]; return x&&x[1]>0?x[0]*k/(x[1]*1000):null; };   // (k: the tile's one rate)
   const c=(cur||[]).map(d=>[d,ec(d)]), p=(prev||[]).map(d=>[d,ec(d)]), vals=c.concat(p).map(q=>q[1]).filter(v=>v!=null);
   if(avg!=null) vals.push(avg); if(c.filter(q=>q[1]!=null).length<2) return '';
   const W=240,H=52,P=4, n=Math.max(c.length,p.length,2); let lo=Math.min(...vals), hi=Math.max(...vals); const pad=(hi-lo)*0.12||hi*0.05||1; lo-=pad; hi+=pad;
@@ -6379,23 +6407,24 @@ function ecSpkOthers(el){ document.querySelectorAll('.ec-spk').forEach(o=>{ if(o
 function ecSpkOut(el){ const g=el.querySelector('.ec-spg'), tip=el.querySelector('.ec-sptip'); if(g) g.setAttribute('visibility','hidden'); if(tip) tip.hidden=true; }
 // the tiles: Today (live, so far) · Yesterday (vs the 7-day avg) · Last 7 days · Last 30 days · This month vs the same days last month
 function ecKpis(dm,W,td){ const s=d=>ecSum(dm,d), y=s(W.y), w7=s(W.d7), p7=s(W.p7), d30=s(W.d30), p30=s(W.p30), mtd=s(W.mtd), lm=s(W.lm);
+  const k=kR(W.L), kt=kR(W.T||W.L);   // 💱 one rate per tile (rule C): yesterday's month, Today's own — every % stays USD's
   const cmp=(a,b,what)=>{ if(a.ec==null||b.ec==null) return `<span class="faint">${what}: —</span>`; const p=(a.ec-b.ec)/b.ec;
-    return `(<b class="${ecCls(p)}">${ecPct(p)}</b> vs ${what} <b>${cm(b.ec)}</b>)`; };
+    return `(<b class="${ecCls(p)}">${ecPct(p)}</b> vs ${what} <b>${cm(b.ec*k)}</b>)`; };
   const w=t=>`<span class="ec-w">${t}</span>`;
   // vs yesterday AT THE SAME TIME (both days through the same AdMob delay → like with like: red / green); without
   // yesterday's points yet, vs yesterday's whole day, plain (a part of a day vs a whole one is only a first look)
   const ix=td&&td.T?ecIntra(td.app||''):null, sm=ix&&ix.yEc!=null&&td.ec!=null;
-  const tsub=!(td&&td.T)?'':(sm?`(<b class="${ecCls((td.ec-ix.yEc)/ix.yEc)}">${ecPct((td.ec-ix.yEc)/ix.yEc)}</b> vs kal isi samay <b>${cm(ix.yEc)}</b>)`
-      :(td.ec!=null&&y.ec?`(<b>${ecPct((td.ec-y.ec)/y.ec)}</b> vs yesterday <b>${cm(y.ec)}</b> · poora din)`:`<span class="faint">${td.i?'yesterday: —':'aaj ka data abhi nahi aaya'}</span>`))
-    +(ix&&ix.hEc!=null?`<span class="ec-w ec-hr">pichhle ${ix.hrM} min: <b>${cm(ix.hEc)}</b>${ix.yhEc!=null?` · kal isi waqt <b>${cm(ix.yhEc)}</b>`:''}</span>`:'')
+  const tsub=!(td&&td.T)?'':(sm?`(<b class="${ecCls((td.ec-ix.yEc)/ix.yEc)}">${ecPct((td.ec-ix.yEc)/ix.yEc)}</b> vs kal isi samay <b>${cm(ix.yEc*kt)}</b>)`
+      :(td.ec!=null&&y.ec?`(<b>${ecPct((td.ec-y.ec)/y.ec)}</b> vs yesterday <b>${cm(y.ec*kt)}</b> · poora din)`:`<span class="faint">${td.i?'yesterday: —':'aaj ka data abhi nahi aaya'}</span>`))
+    +(ix&&ix.hEc!=null?`<span class="ec-w ec-hr">pichhle ${ix.hrM} min: <b>${cm(ix.hEc*kt)}</b>${ix.yhEc!=null?` · kal isi waqt <b>${cm(ix.yhEc*kt)}</b>`:''}</span>`:'')
     +w(fmtDY(td.T)+(ix&&ix.m!=null&&!ix.none?' · '+ecHm(ix.m)+' tak':' · ab tak')+(td.i?' · '+fmtN(td.i)+' impr':'')+(td.i&&td.i<EC_MIN_IMPR?' · low data':'')+' · not final'
       +(ix&&!sm&&ix.since?(ix.since>=td.T?` · kal-isi-samay tulna ${fmtDY(ecNextDay(td.T))} se`:' · kal isi samay ka point nahi'):''));
-  const tt=td&&td.T?kpi('Today eCPM · live',ecCm(td.ec),tsub,'muted',ecTodaySpark(td.app||'')):'';
+  const tt=td&&td.T?kpi('Today eCPM · live',ecCm(ecK(td.ec,kt)),tsub,'muted',ecTodaySpark(td.app||'',kt)):'';
   const y8=W.comp.slice(-8);   // Yesterday's chart: the 8 days up to it, and the 7-day avg it is compared with
-  return `<div class="row ${tt?'c5':'c4'} ec-kpis">${tt}${kpi('Yesterday eCPM',ecCm(y.ec),cmp(y,w7,'7-day avg')+w(ecSpan(W.y)+(y.i?' · '+fmtN(y.i)+' impr':'')),'muted',ecPairSpark(dm,y8,null,'daily','',w7.ec))}`
-    +kpi('Last 7 days',ecCm(w7.ec),cmp(w7,p7,'previous 7 days')+w(ecSpan(W.d7)),'muted',ecPairSpark(dm,W.d7,W.p7,'last 7 days','previous 7'))
-    +kpi('Last 30 days',ecCm(d30.ec),cmp(d30,p30,'previous 30 days')+w(ecSpan(W.d30)),'muted',ecPairSpark(dm,W.d30,W.p30,'last 30 days','previous 30'))
-    +kpi('This month vs last month',ecCm(mtd.ec),cmp(mtd,lm,'same days last month')+w(ecSpan(W.mtd)+(W.lm.length?' vs '+ecSpan(W.lm):'')),'muted',ecPairSpark(dm,W.mtd,W.lm,'this month','last month'))+'</div>'; }
+  return `<div class="row ${tt?'c5':'c4'} ec-kpis">${tt}${kpi('Yesterday eCPM',ecCm(ecK(y.ec,k)),cmp(y,w7,'7-day avg')+w(ecSpan(W.y)+(y.i?' · '+fmtN(y.i)+' impr':'')),'muted',ecPairSpark(dm,y8,null,'daily','',w7.ec,k))}`
+    +kpi('Last 7 days',ecCm(ecK(w7.ec,k)),cmp(w7,p7,'previous 7 days')+w(ecSpan(W.d7)),'muted',ecPairSpark(dm,W.d7,W.p7,'last 7 days','previous 7',null,k))
+    +kpi('Last 30 days',ecCm(ecK(d30.ec,k)),cmp(d30,p30,'previous 30 days')+w(ecSpan(W.d30)),'muted',ecPairSpark(dm,W.d30,W.p30,'last 30 days','previous 30',null,k))
+    +kpi('This month vs last month',ecCm(ecK(mtd.ec,k)),cmp(mtd,lm,'same days last month')+w(ecSpan(W.mtd)+(W.lm.length?' vs '+ecSpan(W.lm):'')),'muted',ecPairSpark(dm,W.mtd,W.lm,'this month','last month',null,k))+'</div>'; }
 // the chart card's points for what is open (the portfolio, or one app)
 function ecChartDm(){ const A=ecAgg(); return EC.app?(A.apps[EC.app]||{}):A.pf; }
 function ecPaintChart(){ const box=document.getElementById('ec-cc'); if(!box) return; box.innerHTML=ecChartCard(); ecDraw(); }
@@ -6543,7 +6572,7 @@ const acct=n=>String(n||'').includes(' · ')?String(n).split(' · ').slice(1).jo
 const WD_=m=>Math.floor(m*365.25/12);                    // engine.audience.window_days
 function tierMonths(age){ const out=[]; let n=0; for(let g=0;g<400;g++){ n+=n<12?1:(n<24?3:6); out.push(n); if(WD_(n)>=age) break; } return out; }   // engine.audience.tier_months
 // ---- money: the file's currency (AdMob, USD) → the dashboard's ₹ / $ view (the top bar's toggle: curView / toggleCur) ----
-function fx(){ return (RAW&&RAW.fx)||(DATA&&DATA.usd_inr)||83; }
+function fx(){ return fxOn()&&RAW&&RAW.E?fxM(RAW.E):((RAW&&RAW.fx)||(DATA&&DATA.usd_inr)||83); }   // (💱 a month table: the window's last month)
 function mv(v){ const c=(RAW&&RAW.cur)||'USD', w=curView(); if(w===c) return v; if(c==='USD'&&w==='INR') return v*fx(); if(c==='INR'&&w==='USD') return v/fx(); return v; }
 function M(usd,d){ if(usd==null||!isFinite(usd)) return '—'; const v=mv(usd), s=csym(), a=Math.abs(v);
   if(a>=10) return s+Math.round(v).toLocaleString('en-US'); if(a>=1) return s+v.toFixed(1); if(a===0) return s+'0'; return s+Number(v.toPrecision(d||2)).toString(); }
@@ -7107,7 +7136,7 @@ function paint(){ const s=(EL&&EL.isConnected!==false)?EL:document.querySelector
     h=meta+crumb+`<div class="au-strip" id="au-strip">${secStrip(a)}</div>`
       +`<div class="au-grid">${isAll?'<p class="au-intro au-wide" style="margin:0">Saare apps mila ke — neeche har sawaal ka jawab. Table me kisi app pe tap karo — us app ka view khulega.</p>':''}`
       +secPhone(a)+secDay(a)+secJourney(a)+secPakke(a)+secDead(a)+secDeadMonths(a)+secActMonths(a)+secDauMix(a)+secMoney(a)+secHow(a)+(isAll?secTable():'')+secModule(a)+'</div>'
-      +`<div class="au-foot"><b>In apps ka GA4 data nahi:</b> ${(RAW.no_ga4||[]).map(esc).join(', ')||'—'}.<br>Revenue = AdMob (Active users tab jaisa) · ₹ rate ${fx().toFixed(2)} (dashboard ka usd_inr) · numbers Active users / Uninstall / Install value tabs ki definitions se · "GA4 (lagbhag exact)" = GA4 se gina, "andaza" = model se.</div>`; }
+      +`<div class="au-foot"><b>In apps ka GA4 data nahi:</b> ${(RAW.no_ga4||[]).map(esc).join(', ')||'—'}.<br>Revenue = AdMob (Active users tab jaisa) · ₹ rate ${fx().toFixed(2)} (${fxOn()?'har mahine ka apna rate (finance) — data ke aakhri mahine ka':'dashboard ka usd_inr'}) · numbers Active users / Uninstall / Install value tabs ki definitions se · "GA4 (lagbhag exact)" = GA4 se gina, "andaza" = model se.</div>`; }
   s.innerHTML=`<div id="au-root">${h}</div>`;
   const tt=$('tb-title'), ts=$('tb-sub');
   if(tt&&ts){ if(a&&!isAll){ tt.textContent='Audience · '+short(a.n); ts.textContent=TITLES.audience[1]; } else { tt.textContent=TITLES.audience[0]; ts.textContent=TITLES.audience[1]; } }
@@ -7657,6 +7686,7 @@ function renderFirstOpen(){ return FO.render(); }
 // screen were whole) and "au" (the app's daily active users per final day, GA4's own on the same stream) — per user per
 // DAY, since GA4's users are unique within one day and one screen only; ⏳ until file 2 is here.
 const SCR=(()=>{
+const kR=globalThis.kR||(()=>1), fxOn=globalThis.fxOn||(()=>false), fxT=globalThis.fxT||(()=>({v:0}));   // 💱 the page's month-rate helpers (this module tested alone: every rate 1, as before)
 let ALL=null, VER=null, LOADING=false, ERR=false, EL=null, WIRED=false, CH=null;
 // the period (owner's standard picker, one for All apps and every app page) + its Custom from / to; PREAD: the saved one
 // read (lazily, on the first paint — never at script load)
@@ -8776,18 +8806,18 @@ function sigLong(s){ const c=s&&s[0];
 const V4M=new WeakMap();
 // the last complete AdMob day's index in file 2 (adm_days: every unit null after latest_complete alike; -1 none)
 const admLast=a=>{ let k=Array.isArray(a)?a.length-1:-1; while(k>=0&&a[k]==null) k--; return k; };
-function v4Rows(x,f2,lo,hi){ let m=V4M.get(f2); if(!m||m.x!==x){ m={x,v:new Map(),kl:admLast(f2.adt)}; V4M.set(f2,m); } const mk=lo+'|'+hi; if(m.v.has(mk)) return m.v.get(mk);
+function v4Rows(x,f2,lo,hi){ let m=V4M.get(f2); if(!m||m.x!==x){ m={x,v:new Map(),kl:admLast(f2.adt)}; V4M.set(f2,m); } const mk=lo+'|'+hi+(fxOn()?'|'+curView()+'|'+fxT().v:''); if(m.v.has(mk)) return m.v.get(mk);   // (💱 a month table: the view + the table convert its revenue)
   const sc=f2.screens||[], n=sc.length, V=new Array(n).fill(0), G=new Array(n).fill(0), A=new Array(n).fill(0), R=new Array(n).fill(0), RA=new Array(n).fill(0);
   // (beside na: nc = GA4 copy days — the read came, but at grain c the build drops screen-wise ads it cannot tell apart
   // (r null) · nx = days whose ads by screen GA4 cut, sampled or thresholded (no a, its state o / s / t) · nb = days whose
   // store month file the build could not read (no a, its state x) · ng = days GA4 gave the ads by screen without the
   // format (grain c, r kept): they count in Ads)
   let nd=0, nv=0, na=0, nm=0, nc=0, nx=0, nb=0, ng=0;
-  fDays(f2,x,lo,hi,d=>{ nd++; if(!d) return;
+  fDays(f2,x,lo,hi,(d,dt)=>{ nd++; if(!d) return; const q=kR(dt);   // (💱 the day's month rate)
     if(Array.isArray(d.v)){ nv++; for(const q of d.v){ if(q[0]<n){ V[q[0]]+=+q[1]||0; G[q[0]]+=+q[2]||0; } } }
     const a=d.a; if(a&&Array.isArray(a.r)){ na++; if(a.g==='c') ng++; for(const q of a.r){ if(q[0]<n) A[q[0]]+=a.g==='f'?(+q[1]||0)+(+q[2]||0)+(+q[3]||0):(+q[q.length-1]||0); } }
     else if(a&&a.r==null) nc++; else if(!a&&d.st&&['o','s','t'].includes(d.st.a)) nx++; else if(!a&&d.st&&d.st.a==='x') nb++;
-    if(Array.isArray(d.m)){ nm++; for(const q of d.m){ if(q[0]<n){ R[q[0]]+=+q[1]||0; RA[q[0]]+=+q[2]||0; } } } });
+    if(Array.isArray(d.m)){ nm++; for(const z of d.m){ if(z[0]<n){ R[z[0]]+=(+z[1]||0)*q; RA[z[0]]+=+z[2]||0; } } } });
   const key=pk(x,lo,hi), pw=pwOf(f2,key), pu=(f2.pu||{})[key]||null, us={}, sw=sigWin(x,pw,lo,hi), fin=finals(x,sw[0],sw[1]);
   if(pu&&Array.isArray(pu.u)) for(const q of pu.u) us[q[0]]=+q[1]||0;
   // (no final day in the period: no signal anywhere — none sorts a row or keeps it in view either)
@@ -8808,7 +8838,7 @@ function v4Rows(x,f2,lo,hi){ let m=V4M.get(f2); if(!m||m.x!==x){ m={x,v:new Map(
   const fs=Array.isArray(f2.fs4)?f2.fs4:[], fd=Array.isArray(f2.fsd)?f2.fsd:[], kl=m.kl;
   let fsR=0, fsn=0;
   fs.forEach((t,j)=>{ const arr=fd[j]||[]; let rq=0,mt=0,im=0,rv=0,dn=0,dd=0;
-    fDays({d0:f2.d0,days:arr},x,lo,hi,v=>{ dd++; if(!v) return; dn++; rq+=+v[0]||0; mt+=+v[1]||0; im+=+v[2]||0; rv+=+v[3]||0; });
+    fDays({d0:f2.d0,days:arr},x,lo,hi,(v,dt)=>{ dd++; if(!v) return; dn++; rq+=+v[0]||0; mt+=+v[1]||0; im+=+v[2]||0; rv+=(+v[3]||0)*kR(dt); });
     fsR+=rv; fsn=Math.max(fsn,dn);
     // (a trigger with nothing in the period is left out — unless it carries the period's signal (its ads stopped: 🔻), or
     // the period has an AdMob day still to come (past kl), or no AdMob day at all, and it served in the last 28 complete
@@ -8819,7 +8849,7 @@ function v4Rows(x,f2,lo,hi){ let m=V4M.get(f2); if(!m||m.x!==x){ m={x,v:new Map(
     const k1=arr.findIndex(v=>v!=null), late=k1>=0&&dIx({d0:f2.d0},lo)>=k1;
     rows.push({t:'f',i:j,name:t[1],nameH:E(t[1]),fmt:t[0],units:Array.isArray(t[2])?t[2]:[],users:null,views:null,eng:null,tu:null,ads:dn?im:null,rev:dn?rv:null,rq,mt,dn,dd,sig:sig?sig['f'+j]||[]:null,open:gi>=0?gi:null,
       why:dn?'':late?'AdMob ka din abhi poora nahi (~1–2 din baad)':'is period me AdMob ka data nahi'}); });
-  let aR=0, an=0; fDays({d0:f2.d0,days:Array.isArray(f2.adt)?f2.adt:[]},x,lo,hi,v=>{ if(v){ aR+=+v[3]||0; an++; } });
+  let aR=0, an=0; fDays({d0:f2.d0,days:Array.isArray(f2.adt)?f2.adt:[]},x,lo,hi,(v,dt)=>{ if(v){ aR+=(+v[3]||0)*kR(dt); an++; } });
   // no revenue day at all in the period (the m read's history still filling): GA4's revenue is unknown, never "$0"; a
   // property in another currency (f2.cur, shipped when not USD): never shown as $ — one why for each of its "—"
   const cur=f2.cur&&f2.cur!=='USD'?String(f2.cur):'', hasM=nm>0&&!cur;
@@ -9159,6 +9189,7 @@ function renderScreens(){ return SCR.render(); }
 // DATA.cpi + cpi.json.gz + cpi_<key>.json.gz); the "now" numbers of any period are summed here from the same DATA the
 // Marketing ROAS tab uses (roas.by_app, placements), so the two tabs never disagree ----
 const CPX=(()=>{
+const fxOn=globalThis.fxOn||(()=>false), fxM=globalThis.fxM||(()=>83);   // 💱 the page's month-rate helpers (this module tested alone: every rate 1, as before)
 let EL=null, WIRED=false, KEEPING=false;
 // the period (its own picker: Last 14 days first, ending at the alarm's data day t) + Custom from / to; PREAD: the saved one
 // read (lazily, on the first paint — never at script load)
@@ -9686,7 +9717,7 @@ function ensureBe(id){ const a=beA(id); if(!a) return; loadF(a.file,a.v,j=>!!j&&
 // list's sums) — the file's $ number × this = ₹; the one rate when DATA has no spend that day; null = no rate (the $ is printed)
 function beK(nm,x){ const d=DD(); let b='USD', dt=false; try{ b=baseCur(); dt=!!roasFxDated(); }catch(err){}
   if(b!=='USD') return d&&+d.usd_inr>0?+d.usd_inr:null;                     // (a ₹ base: the page's own USD → ₹ rate)
-  const e=d&&d.roas&&d.roas.by_app&&d.roas.by_app[nm], v=e&&e.daily?+e.daily[x]||0:0, u=dt&&e&&e.daily_dated?(+e.daily_dated[x]||0)/1e6:v/1e6, k=v>0&&u>0?inr(d,v)/u:inr(d,1e6);
+  const e=d&&d.roas&&d.roas.by_app&&d.roas.by_app[nm], v=e&&e.daily?+e.daily[x]||0:0, u=dt&&e&&e.daily_dated?(+e.daily_dated[x]||0)/1e6:v/1e6, k=v>0&&u>0?inr(d,v)/u:(fxOn()?fxM(x):inr(d,1e6));   // (💱 no spend that day: its month's own rate)
   return k>0&&isFinite(k)?k:null; }
 const beSp=(v,k)=>VIN()&&k?fI(v*k):fU(v), beCpi=(v,k)=>VIN()&&k?fCpi(v*k):'$'+v.toFixed(v<0.1?3:2);   // (no rate: the file's $ as it is)
 const beFold=c=>c==='…'||c==='...';                                         // the folded small countries ("baaki chhote")
@@ -10608,6 +10639,7 @@ function renderCpx(){ return CPX.render(); }
 // views fold under "📊 More details" (roiWrap); nothing in them changes. Money: revenue USD → the top bar's ₹ / $; Google
 // Ads spend in ₹ exactly as billed (the files carry it) — "actual number" — and in $ at each day's own rate.
 const ROI=(()=>{
+const kR=globalThis.kR||(()=>1), fxOn=globalThis.fxOn||(()=>false), fxT=globalThis.fxT||(()=>({v:0}));   // 💱 the page's month-rate helpers (this module tested alone: every rate 1, as before)
 let ALL=null, ALLV=null, ALLERR=false, ALLBUSY=false;
 const AF={}, AERR={}, ABUSY={};                       // one app's file by key
 let VIEW='day', GRAIN='day', MET='roas', SHOW=60, LSHOW=60, LG='cohort', CTYO='', CSORT={k:'dec',dir:1}, ASORT={k:'st',dir:1};
@@ -10632,8 +10664,11 @@ function MPV(x){ if(!ok(x)) return '—'; const a=Math.abs(x);
 function MP(v){ return ok(v)?MPV(v*cfx()):'—'; }
 const RV=v=>ok(v)?v*cfx():null;                        // revenue (USD) in the view currency
 const billed=()=>curView()==='INR'&&CCY==='INR';
-const SV=(usd,src)=>billed()&&src!=null?+src:RV(usd);  // spend: ₹ as billed, else USD at that day's rate
+const SV=(usd,src,k)=>billed()&&src!=null?+src:(k&&ok(usd)?RV(usd)*k:RV(usd));  // spend: ₹ as billed, else USD at that day's rate (k: 💱 kR of its day / install day)
 const MS=(usd,src,sign)=>MV(SV(usd,src),sign);
+// an app's lifetime revenue (its "life" totals [$, spend $, spend as billed, ₹]) in the view currency: with the build's month
+// table, ₹ = its 4th element (each day at its month's rate, roi_build); else / in $ the $ at the view's rate
+const LR=l=>curView()==='INR'&&fxOn()&&ok(+(l||[])[3])?+l[3]:RV((l||[])[0]||0);
 const P=v=>ok(v)?Math.round(v*100)+'%':'—';
 const N=v=>ok(v)?Math.round(v).toLocaleString('en-US'):'—';
 const fd=s=>{ try{ return fmtD(s)+' '+String(s).slice(2,4); }catch(e){ return s; } };
@@ -10662,7 +10697,7 @@ function inner(aid){
     +`<div class="roi-seg" role="tablist">${tabs.map(([k,l])=>`<button type="button" role="tab" aria-selected="${VIEW===k}" data-roi-view="${k}">${l}</button>`).join('')}</div></div>`;
   return `<div id="roi-hero">${hero(aid)}</div>`+hd+`<div id="roi-body">${body(aid)}</div>`; }
 // ---- the summary card on top (owner: "clear … boring na lage"): status, one sentence, 4 big numbers, the engine's next step ----
-function lifeTot(life,till){ let r=0,s=0,n=0; for(const x of life||[]){ if(till&&x[0]>till) continue; r+=RV(+x[1]||0)||0; s+=SV(+x[2]||0,x[3]!=null?+x[3]:null)||0; n++; } return {r,s,p:r-s,n}; }
+function lifeTot(life,till){ let r=0,s=0,n=0; for(const x of life||[]){ if(till&&x[0]>till) continue; const k=kR(x[0]); r+=(RV(+x[1]||0)||0)*k; s+=SV(+x[2]||0,x[3]!=null?+x[3]:null,k)||0; n++; } return {r,s,p:r-s,n}; }   // (💱 each day at its month's rate)
 function MC(x,sign){ if(!ok(x)) return '—'; const a=Math.abs(x), inr=curView()==='INR', sg=x<0?MI:(sign&&x>0?'+':'');   // big money, short
   // (the unit on the rounded value: 99.96 lakh → "1.00 Cr", $999.6K → "$1.0M" — never "100.0 lakh" / "$1000K")
   const t=inr?(a>=9.995e6?(a/1e7).toFixed(a>=1e9?0:2)+' Cr':a>=1e5?(a/1e5).toFixed(1)+' lakh':null):(a>=999.5e3?(a/1e6).toFixed(1)+'M':a>=1e4?(a/1e3).toFixed(0)+'K':null);
@@ -10687,7 +10722,7 @@ function hero(aid){
     +bigN('D7 ROAS',P(s.r7),ok(s.u7)?`<span class="${s.r7>=s.u7?'roi-up':'roi-dn'}">${s.r7>=s.u7?'▲':'▼'} usual ${P(s.u7)}</span>`:'pichhle 7 install-din')
     +bigN('Money back in',pb,pbs)+bigN('Cost / install',MPV(cpi),'Google Ads · 7 din')+`</div>`+f4Hero(d)+`</div>`; }
 function heroAll(){ const A=ALL, apps=A.apps.filter(x=>uniVis(x.app_id)&&x.ads!==false), lt=lifeTot(A.life,A.life_till);
-  const pl=x=>RV((x.life||[])[0]||0)-SV((x.life||[])[1]||0,(x.life||[])[2]!=null?x.life[2]:null);
+  const pl=x=>LR(x.life)-SV((x.life||[])[1]||0,(x.life||[])[2]!=null?x.life[2]:null);
   const loss=apps.slice().sort((a,b)=>pl(a)-pl(b))[0], best=apps.filter(x=>ok(x.r30)).sort((a,b)=>b.r30-a.r30)[0];
   const drop=apps.filter(x=>ok(x.r7)&&ok(x.u7)&&x.u7>0).sort((a,b)=>a.r7/a.u7-b.r7/b.u7)[0];
   const gps=apps.filter(x=>!f4Off(x)).map(x=>{ const by=(x.f4&&x.f4.by)||{}, k=['30','7'].find(a=>f4Big(by[a],f4C(null))); return k?[x,by[k],k]:null; }).filter(Boolean).sort((a,b)=>b[1].gap[1]-a[1].gap[1]), gp=gps[0];   // apps buying now only (a paused app's window can be months old): D30 when flagged, else D7
@@ -10787,6 +10822,8 @@ function groupRows(d){ const rows=d.rows||[]; if(GRAIN==='day') return rows.slic
     if(!g.has(k)) g.set(k,[]); g.get(k).push(r); });
   return [...g.entries()].sort((a,b)=>a[0]<b[0]?1:-1).map(([k,rs])=>({k,lab:k,rows:rs})); }
 function agg(gr,c,T){ let v=0, fin=true; for(const r of gr.rows){ const [x,f]=cum(r,c,T); if(!ok(x)) return [null,false]; v+=x; fin=fin&&f; } return [v,fin]; }
+// 💱 the same sum with each install day at its month's rate (rule B) — the amounts; agg's USD stays for ROAS
+function aggK(gr,c,T){ let v=0; for(const r of gr.rows){ const [x]=cum(r,c,T); if(!ok(x)) return null; v+=x*kR(r[R.X]); } return v; }
 function sumK(gr,i){ let s=0; for(const r of gr.rows){ if(r[i]==null) return null; s+=+r[i]; } return s; }
 function rowLabel(gr,d){ if(GRAIN==='month') return fmtMon(gr.k); if(GRAIN==='week'){ const e=new Date(gr.k+'T00:00:00Z'); e.setUTCDate(e.getUTCDate()+6); const en=e.toISOString().slice(0,10); return gr.k.slice(0,4)!==en.slice(0,4)?fd(gr.k)+'–'+fd(en):fmtD(gr.k)+'–'+fmtD(en)+' '+gr.k.slice(2,4); }   // (a week over New Year: both ends with their year)
   return relLab(d,gr.k)+fd(gr.k); }
@@ -10898,19 +10935,20 @@ function cohortTable(d,src){ if(src&&src.msg) return `<div class="roi-ctl">${src
   // the first SHOW drawn now, the rest by lzNext as the reader scrolls (CARD.lz)
   const all=!!(CARD&&CARD.all), T=d.T, groups=groupRows(d), shown=all?groups:groups.slice(0,SHOW), C=cols(xx?d0:d,shown.flatMap(g=>g.rows));
   const head=`<tr><th>Install ${GRAIN==='day'?'date':GRAIN}</th><th>Status</th><th>Installs</th><th>Spend</th><th>CPI</th><th>Breakeven</th>${C.map(c=>`<th>${c.lab}</th>`).join('')}<th>So far</th></tr>`;
-  const row=gr=>{ const n=sumK(gr,R.n)||0, sp=sumK(gr,R.sp), spv=SV(sp,sumK(gr,R.spi)); let prev=null;
+  const row=gr=>{ const n=sumK(gr,R.n)||0, sp=sumK(gr,R.sp), spv=SV(sp,sumK(gr,R.spi)); let prev=null, prevK=null;
     const st=GRAIN==='day'?gr.rows[0][R.st]:null;
-    const cells=C.map(c=>{ const [v,fin]=agg(gr,c,T); const x=cell(v,sp,MET,prev,n); prev=ok(v)?v:prev; const rt=xx?null:retOf(gr,c);   // 🔁 retention (Not split: no users)
+    const cells=C.map(c=>{ const [v,fin]=agg(gr,c,T), vk=fxOn()?aggK(gr,c,T):v; const x=MET==='roas'?cell(v,sp,MET,prev,n):cell(vk,sp,MET,prevK,n); prev=ok(v)?v:prev; prevK=ok(vk)?vk:prevK; const rt=xx?null:retOf(gr,c);   // 🔁 retention (Not split: no users)
       // "·": the mode has no number (ROAS % without spend, Per install without installs) though the day's value is
       // there → the line as in every other mode ("—" when not measured); the day not reached → a line only if seen
       if(!ok(x)) return xx?'<td class="roi-na">—</td>':`<td class="roi-na">·${ok(v)||rt?retLn(rt,c,gr,!fin,false):''}</td>`;
-      const ro=sp?v/sp:null; return `<td class="${roasCls(ro)}${fin?'':' roi-nf'}" title="${E(c.lab+': '+M(v)+(sp?' · ROAS '+P(ro):'')+(fin?'':' · not final'))}">${fmtCell(x,MET)}${xx?'':retLn(rt,c,gr,!fin,!fin)}</td>`; }).join('');
+      const ro=sp?v/sp:null; return `<td class="${roasCls(ro)}${fin?'':' roi-nf'}" title="${E(c.lab+': '+M(vk)+(sp?' · ROAS '+P(ro):'')+(fin?'':' · not final'))}">${fmtCell(x,MET)}${xx?'':retLn(rt,c,gr,!fin,!fin)}</td>`; }).join('');
     let so=null, be=null, sob=null;
     if(GRAIN==='day'){ const r=gr.rows[0]; so=sob=r[R.s]; be=beDay(r,C,T); }
     else { so=xx?null:gr.rows.reduce((a,r)=>a+(+r[R.s]||0),0); be=xx?null:beGrp(gr,C,T,sp);   // (🧩 Not split: no revenue to add)
       sob=gr.rows.every(r=>ok(r[R.s]))?so:null; }   // "% back" only when every day's so far is measured (else —, never a $0 as read)
+    const soK=!ok(so)?so:GRAIN==='day'?so*kR(gr.rows[0][R.X]):gr.rows.reduce((a,r)=>a+(+r[R.s]||0)*kR(r[R.X]),0);   // (💱 its install days' month rates)
     const qb=GRAIN==='day'?(+gr.rows[0][R.q]||0):0, q=qb?` <span class="roi-q" title="${E((src&&src.qt?src.qt(qb):[qb&1?'Is din ka GA4 read install-day read se match nahi hua':'',qb&2?'D30 ke baad GA4 ne kuch revenue kisi install din ko nahi diya (GA4 ka "(other)")':'',qb&4?'D30 ke baad GA4 ke report pe data loss / thresholding / sampling ka flag tha — asli kamai thodi alag (kam ya zyada) ho sakti hai':'']).filter(Boolean).join(' · ')+' — numbers ≈')}">≈</span>`:'';
-    return `<tr data-roi-k="${E(gr.k)}"><td class="roi-nm">${E(rowLabel(gr,d))}${q}</td><td>${st?chip(st):''}</td><td>${xx?'—':N(n)}</td><td>${MV(spv)}</td><td>${spv&&n?MPV(spv/n):'—'}</td>${beTd(be,sp,sob)}${cells}<td>${M(so)}${sp&&ok(so)?` <small>${P(so/sp)}</small>`:''}</td></tr>`; };
+    return `<tr data-roi-k="${E(gr.k)}"><td class="roi-nm">${E(rowLabel(gr,d))}${q}</td><td>${st?chip(st):''}</td><td>${xx?'—':N(n)}</td><td>${MV(spv)}</td><td>${spv&&n?MPV(spv/n):'—'}</td>${beTd(be,sp,sob)}${cells}<td>${M(soK)}${sp&&ok(so)?` <small>${P(so/sp)}</small>`:''}</td></tr>`; };
   const body=(all?shown.slice(0,SHOW):shown).map(row).join('');
   if(all) CARD.lz=shown.length>SHOW?{g:shown,row,n:SHOW,K:Object.assign({},CARD,{lz:null,last:null}),ret:[RET_NEW,RET_UU,RET_QU],ax:RET_AX,ccy:CCY,
     leg:()=>retNote(d.rows,src&&src.rows?src.cc:'',C)}:null;
@@ -11137,10 +11175,10 @@ function beAvg(rows,T,o){ o=o||{}; const ms=ok(o.minsp)&&o.minsp>0?+o.minsp:5;
 function cohKpi(d,cs){ const rows=cs&&cs.rows?cs.rows:cs&&cs.msg?null:(d.rows||[]), cc=cs&&cs.rows?cs.cc:'', xx=cc==='XX', un=cc==='--', ld=!rows&&!!(cs&&cs.ld);
   const inr=curView()==='INR', who=cc?'country':'app', sq=[];
   let sp=0, nsp=0, rv=0, nrv=0, n=0, nn=0, lo='', hi='';
-  for(const r of rows||[]){ const x=r[R.X], v=r[R.sp]==null?null:SV(r[R.sp],r[R.spi]), k=ok(v);
+  for(const r of rows||[]){ const x=r[R.X], kx=kR(x), v=r[R.sp]==null?null:SV(r[R.sp],r[R.spi],kx), k=ok(v);
     if(!lo||x<lo) lo=x; if(!hi||x>hi) hi=x;
     if(k){ sp+=v; nsp++; }
-    if(ok(r[R.s])){ rv+=r[R.s]; nrv++; }
+    if(ok(r[R.s])){ rv+=r[R.s]*kx; nrv++; }   // (💱 rule B: the install day's month rate)
     if(r[R.n]!=null){ n+=+r[R.n]; nn++; }
     sq.push([x,!k]); }
   sq.sort((a,b)=>a[0]<b[0]?-1:a[0]>b[0]?1:0);
@@ -11260,12 +11298,12 @@ const benchRows=(bn,p)=>{ const rs=bn?bn.querySelectorAll('tr[data-roi-k]'):[]; 
 function monthCurves(d){ const T=d.T, ms=(d.months||[]).filter(m=>m[2]>0).slice(-6);
   if(!ms.length) return '<p class="roi-note">Abhi kisi install mahine pe Google Ads spend nahi.</p>';
   const cls=['c1','c2','c3','c4','c5','c6'];
-  const series=ms.map((m,i)=>({name:fmtMon(m[0]),cls:cls[(cls.length-ms.length+i)%cls.length],pts:T.map((a,j)=>[j,m[3][j]!=null?m[3][j]/m[2]:null,m[3][j]!=null?`${E(M(m[3][j]))} of ${E(MS(m[2],m[6]))}`:''])}));
+  const series=ms.map((m,i)=>({name:fmtMon(m[0]),cls:cls[(cls.length-ms.length+i)%cls.length],pts:T.map((a,j)=>[j,m[3][j]!=null?m[3][j]/m[2]:null,m[3][j]!=null?`${E(M(m[3][j]*kR(m[0])))} of ${E(MS(m[2],m[6]))}`:''])}));
   return lineChart(T.map(a=>'D'+a),series,{ref:1,refl:'Breakeven 100%',label:'ROAS by days since install, per install month',xt:10}); }
 function deltaChart(d){ const rows=(d.rows||[]).filter(r=>Array.isArray(r[R.d])&&r[R.n]>0);
   if(!rows.length) return '';
   const L=(d.lags||31), sums=new Array(L).fill(0), ns=new Array(L).fill(0), take=rows.slice(-35);
-  take.forEach(r=>{ const dd=r[R.d]; for(let i=0;i<L&&i<r[R.df];i++){ sums[i]+=(dd[i]-(i?dd[i-1]:0)); ns[i]+=r[R.n]; } });
+  take.forEach(r=>{ const dd=r[R.d], q=kR(r[R.X]); for(let i=0;i<L&&i<r[R.df];i++){ sums[i]+=(dd[i]-(i?dd[i-1]:0))*q; ns[i]+=r[R.n]; } });
   const vals=sums.map((s,i)=>ns[i]?s/ns[i]:null);
   return `<div class="roi-card"><div class="roi-ct"><h3>Har din ki nayi kamai · per install</h3><span class="roi-note">pichhle 35 install-din (sirf final din) · bar pe tap = number</span></div>`
     +barChart(vals.map((v,i)=>'D'+i),vals,{fmt:MP,label:'Revenue added on each day since install, per install',tip:i=>`${E(MP(vals[i]))} per install on day ${i} · ${N(ns[i])} installs`})
@@ -11274,7 +11312,7 @@ function dayView(d){ const s=d.sum||{}, pl=s.pools||{}, g=a=>(pl[a]||{}), r=a=>(
   const tdy=(s.today||[]).slice().reverse();
   const tdTile=(row,lab)=>{ if(!row) return tile(lab,'—','');
     const sp=row[R.sp], so=row[R.s], rl=relLab(d,row[R.X]).replace(' · ','');
-    return tile((rl||'Install day')+' · '+fmtD(row[R.X]),`${M(so)}`,`${N(row[R.n])} installs · spend ${MS(sp,row[R.spi])}${sp?` · <b>${P(so/sp)}</b> back`:''} · <i>${row[R.df]>0?'so far':'not final'}</i>`); };
+    return tile((rl||'Install day')+' · '+fmtD(row[R.X]),`${M(ok(so)?so*kR(row[R.X]):so)}`,`${N(row[R.n])} installs · spend ${MS(sp,row[R.spi])}${sp?` · <b>${P(so/sp)}</b> back`:''} · <i>${row[R.df]>0?'so far':'not final'}</i>`); };
   const cov=ok(s.cov)?`GA4 me AdMob ka ${P(s.cov)} revenue dikhta hai — har install-din ka hissa GA4 se, total AdMob ka (matched).`:'Revenue GA4 ke install-din split × AdMob ka total.';
   const kp=`<div class="roi-ks6">${tdTile(tdy[0],'Today')}${tdTile(tdy[1],'Yesterday')}`
     +tile('D0 ROAS',vs(r(0).roas,u(0).roas),'install ke din')
@@ -11381,14 +11419,14 @@ function devList(by,tot,min,cap){ const rows=[]; let all=0;
   return {rows:keep, rest:{n:r4(rn), models:all-keep.length, share:tot[0]?Math.round(rn/tot[0]*1e4)/1e4:null},
     tot:{n:r4(tot[0]),p:r4(tot[1]),cost:r4(tot[2]),rev:r4(tot[3]),d1:r4(tot[4]),dn:r4(tot[5]),pk:r4(tot[6])}}; }
 // a file's cells into the sums (cc: one country, '' = every country)
-function devAdd(S,f,rows,cc){ const md=f.md||[], cs=f.cc||[]; for(const r of rows||[]){ if(cc&&cs[r[1]]!==cc) continue;
-    const m=md[r[0]]; let e=S.by[m]; if(!e) e=S.by[m]=[0,0,0,0,0,0,0]; for(let i=0;i<7;i++){ const v=+r[2+i]||0; e[i]+=v; S.tot[i]+=v; } } }
+function devAdd(S,f,rows,cc,k){ const md=f.md||[], cs=f.cc||[]; for(const r of rows||[]){ if(cc&&cs[r[1]]!==cc) continue;
+    const m=md[r[0]]; let e=S.by[m]; if(!e) e=S.by[m]=[0,0,0,0,0,0,0]; for(let i=0;i<7;i++){ const v=(+r[2+i]||0)*(k&&(i===2||i===3)?k:1); e[i]+=v; S.tot[i]+=v; } } }   // (k: 💱 cost + revenue at the install month's rate)
 // [lo, hi] of install days (Custom, a month) → {busy, n} | {err} | {stale} | the period as the build's button: {rows, rest,
 // tot, by: {cc}, from, to, u, old (days of months before the hourly fetch's window not filled yet)}; min: a list's installs
 // (both ends inside [first, today]: a range wholly outside the data is never upside down; the cache: this index's own —
 // another app or another build never answers from it)
 function devRange(D,lo,hi,cc,min){ const cl=x=>x<D.first?D.first:x>D.today?D.today:x; lo=cl(lo); hi=cl(hi); if(lo>hi) [lo,hi]=[hi,lo];
-  const mi=min!=null?min:(D.rmin||30), key=[D.key,D.today,D.first,lo,hi,cc||'',mi].join('|'); if(DVC.k===key&&DVC.d===D&&DVC.v&&DVC.v.rows) return DVC.v;
+  const mi=min!=null?min:(D.rmin||30), key=[D.key,D.today,D.first,lo,hi,cc||'',mi].concat(fxOn()?[curView(),fxT().v]:[]).join('|'); if(DVC.k===key&&DVC.d===D&&DVC.v&&DVC.v.rows) return DVC.v;
   const idx={}; (D.months||[]).forEach(e=>{ idx[e[0]]=e; }); const hot=String(D.hot||'').slice(0,7);
   const parts=[], files=[]; let ym=lo.slice(0,7);
   while(ym<=hi.slice(0,7)){ const e=idx[ym]||[ym,null,null,null], a=(ym+'-01')<D.first?D.first:ym+'-01', l=monLastDay(ym), b=l>D.today?D.today:l;
@@ -11399,11 +11437,11 @@ function devRange(D,lo,hi,cc,min){ const cl=x=>x<D.first?D.first:x>D.today?D.tod
   const busy=st.filter(x=>x.busy).length; if(busy) return {busy:true,n:busy,of:st.length};
   if(st.some(x=>x.err)) return {err:true}; if(st.some(x=>x.stale)) return {stale:true};
   const A={by:{},tot:[0,0,0,0,0,0,0]}, C={by:{},tot:[0,0,0,0,0,0,0]}; let u=[0,0,0,0,0,null,0,0,0,0,0,0], old=0, fi=0;
-  parts.forEach(p=>{ const e=p.e, has=p.whole?!!e[2]:!!e[3], f=has?st[fi++].j:null;
-    if(p.whole){ if(f){ devAdd(A,f,f.c,''); if(cc) devAdd(C,f,f.c,cc); }
+  parts.forEach(p=>{ const e=p.e, has=p.whole?!!e[2]:!!e[3], f=has?st[fi++].j:null, kx=kR(p.ym);
+    if(p.whole){ if(f){ devAdd(A,f,f.c,'',kx); if(cc) devAdd(C,f,f.c,cc,kx); }
       const mu=e[1]||[dDiff(p.a,p.b)+1,0,0,0,0,null,0,0,0,0,0,0]; u=dvUAdd(u,mu); if(p.ym<hot) old+=(mu[0]||0)-(mu[1]||0); }
     else { const days=dDiff(p.a,p.b)+1; let pu=[days,0,0,0,0,null,0,0,0,0,0,0];
-      if(f) Object.keys(f.X||{}).forEach(x=>{ if(x<p.a||x>p.b) return; const de=f.X[x]; devAdd(A,f,de.c,''); if(cc) devAdd(C,f,de.c,cc);
+      if(f) Object.keys(f.X||{}).forEach(x=>{ if(x<p.a||x>p.b) return; const de=f.X[x]; devAdd(A,f,de.c,'',kx); if(cc) devAdd(C,f,de.c,cc,kx);
         pu=dvUAdd(pu,de.u); pu[0]-=1; });
       u=dvUAdd(u,pu); if(p.ym<hot) old+=(pu[0]||0)-(pu[1]||0); } });
   const cap=D.rcap||[800,150], out=devList(A.by,A.tot,mi,cap[0]); out.by={}; if(cc) out.by[cc]=devList(C.by,C.tot,mi,cap[1]);
@@ -11666,7 +11704,8 @@ function mixCell(v,tot,lab,tip,nf){ const s=v>0&&tot>0?v/tot:0;
   return `<td class="mx"${s?` style="--mx:${(3+Math.min(1,s)*13).toFixed(1)}%"`:''} title="${E(tip)}: ${E(MV(RV(v)))}"><span class="mx-l"><small>${E(lab||'')}</small> <b>${s?E(mixPc(s)):'—'}</b></span>`
     +(v>0?` <span class="mx-a${nf?' roi-rtnf':''}">${E(MC(RV(v)))}</span>`:'')+`</td>`; }
 function mixRows(mix){ const adm=mix.adm||{};
-  return Object.keys(mix.m).sort().reverse().map(M=>{ const cs=mix.m[M]||{}, att=Object.values(cs).reduce((s,v)=>s+(+v||0),0), a=+adm[M]||0;
+  return Object.keys(mix.m).sort().reverse().map(M=>{ const q=kR(M), cs={}; Object.entries(mix.m[M]||{}).forEach(([C,v])=>{ cs[C]=(+v||0)*q; });   // (💱 the calendar month's own rate)
+    const att=Object.values(cs).reduce((s,v)=>s+(+v||0),0), a=(+adm[M]||0)*q;
     const tot=Math.max(a,att); return {M,cs,tot,att,a,unk:Math.max(0,a-att)}; }).filter(r=>r.att>0); }   // (no split: no row)
 function mixTable(mix){ if(!mixOk(mix)) return '';
   const till=String(mix.till||''), rows=mixRows(mix), mon=C=>fmtMon(C).slice(0,3), ncol=4+MIX_COLS;
@@ -11704,7 +11743,7 @@ function mixCoh(mix){ if(!mixOk(mix)) return '';
   const ix=M=>+M.slice(0,4)*12+(+M.slice(5,7)-1), coh={};
   // (a month after till — All apps' till is the apps' most common day, one app can be a month on — is no column: so never
   // in a line's Total either, each line stays 100%)
-  ms.filter(M=>M<=tm).forEach(M=>Object.entries(m[M]||{}).forEach(([C,v])=>{ const k=ix(M)-ix(C); if(C>=first&&k>=0&&+v>0) (coh[C]=coh[C]||{})[k]=+v; }));
+  ms.filter(M=>M<=tm).forEach(M=>Object.entries(m[M]||{}).forEach(([C,v])=>{ const k=ix(M)-ix(C); if(C>=first&&k>=0&&+v>0) (coh[C]=coh[C]||{})[k]=+v*kR(M); }));   // (💱 an earnings month at its own rate)
   const rows=Object.keys(coh).sort().reverse(); if(!rows.length) return '';
   const maxK=Math.max(...rows.map(C=>ix(tm)-ix(C))), part=+till.slice(8,10)<new Date(+tm.slice(0,4),+tm.slice(5,7),0).getDate();
   const body=rows.map(C=>{ const e=coh[C], tot=Object.values(e).reduce((t,v)=>t+v,0), last=ix(tm)-ix(C);
@@ -11729,9 +11768,9 @@ function cohortPL(co){ const T=co.T||[0,1,3,7,14,30,60,90,180,365], g=new Map();
     e.n+=+r[1]||0; e.sp+=+r[2]; e.spk++; if(r[3]==null) e.bi=false; else e.spi+=+r[3]; e.s+=+r[4]||0; g.set(k,e); });
   const cur=new Map((co.months||[]).map(m=>[m[0],m]));
   let tS=0,tR=0, first=null; const rows=[...g.entries()].filter(([k,e])=>e.spk>0&&e.sp>0).sort((a,b)=>a[0]<b[0]?1:-1).map(([k,e])=>{
-    const spv=billed()&&e.bi?e.spi:RV(e.sp), rv=RV(e.s), pl=rv-spv, ro=spv?rv/spv:null; tS+=spv; tR+=rv; first=k;
-    let day=null; const m=cur.get(k); if(m&&m[1]){ const sv=billed()&&m[3]!=null?m[3]:RV(m[1]); let last=[0,0];
-      for(let j=0;j<T.length;j++){ const v=m[2][j]; if(v==null) break; const q=RV(v)/sv; if(q>=1){ day=q>last[1]?Math.round(last[0]+(T[j]-last[0])*(1-last[1])/(q-last[1])):T[j]; break; } last=[T[j],q]; } }
+    const kx=kR(k), spv=billed()&&e.bi?e.spi:RV(e.sp)*kx, rv=RV(e.s)*kx, pl=rv-spv, ro=spv?rv/spv:null; tS+=spv; tR+=rv; first=k;   // (💱 rule B: the install month's rate)
+    let day=null; const m=cur.get(k); if(m&&m[1]){ const sv=billed()&&m[3]!=null?m[3]:RV(m[1])*kx; let last=[0,0];
+      for(let j=0;j<T.length;j++){ const v=m[2][j]; if(v==null) break; const q=RV(v)*kx/sv; if(q>=1){ day=q>last[1]?Math.round(last[0]+(T[j]-last[0])*(1-last[1])/(q-last[1])):T[j]; break; } last=[T[j],q]; } }
     const st=ro==null?'—':ro>=1?`<span class="roi-ok">✅ Wapas aa gaya${day!=null?(day===0?' · usi din':` · ~day ${day}`):''}</span>`:`<span class="roi-wt">⏳ ${P(ro)} wapas</span>`;
     const full=new Date(+k.slice(0,4),+k.slice(5,7),0).getDate();
     return `<tr><td class="roi-nm">${E(fmtMon(k))}${e.spk<full?` <small>${e.spk}d</small>`:''}</td><td>${N(e.n)}</td><td>${MV(spv)}</td><td>${MV(rv)}</td><td class="${pl>=0?'roi-up':'roi-dn'}">${MV(pl,true)}</td><td class="${roasCls(ro)}">${P(ro)}</td><td>${st}</td></tr>`; }).join('');
@@ -11741,7 +11780,7 @@ function cohortPL(co){ const T=co.T||[0,1,3,7,14,30,60,90,180,365], g=new Map();
     +`<tr class="roi-tot"><td class="roi-nm">Total <small>${E(fmtMon(first||''))} se</small></td><td></td><td>${MV(tS)}</td><td>${MV(tR)}</td><td class="${tp>=0?'roi-up':'roi-dn'}">${MV(tp,true)}</td><td class="${roasCls(tS?tR/tS:null)}">${P(tS?tR/tS:null)}</td><td></td></tr></tbody></table>`; }
 function lifeView(life,till,d,co,mix){ life=life||[]; if(d) CCY=d.ccy||null; if(!life.length) return `<div class="roi-card"><p class="roi-note">Lifetime data abhi nahi.</p></div>`;
   const tl=till||life[life.length-1][0], done=life.filter(x=>x[0]<=tl), live=life.filter(x=>x[0]>tl);
-  const V=x=>[x[0],RV(+x[1]||0)||0,SV(+x[2]||0,x[3]!=null?+x[3]:null)||0];   // [day, revenue, spend] in the view currency
+  const V=x=>{ const k=kR(x[0]); return [x[0],(RV(+x[1]||0)||0)*k,SV(+x[2]||0,x[3]!=null?+x[3]:null,k)||0]; };   // [day, revenue, spend] in the view currency (💱 the day's month rate)
   const dv=done.map(V), lv=live.map(V);
   let cr=0, cs=0, first=null; const cum=dv.map(x=>{ cr+=x[1]; cs+=x[2]; if(first==null&&cs>0&&cr>=cs) first=x[0]; return [x[0],cr,cs]; });
   const pr=cr-cs, inProfit=pr>=0;
@@ -11753,7 +11792,7 @@ function lifeView(life,till,d,co,mix){ life=life||[]; if(d) CCY=d.ccy||null; if(
     +tile('Last full day · '+E(lastD[0]?fdy(lastD[0]):''),MV(lastD[1]),`spend ${MV(lastD[2])} · <b>${MV((lastD[1]||0)-(lastD[2]||0),true)}</b>`)
     +(liveD&&liveD[1]>0?tile('Today · live',MV(liveD[1]),`spend ${MV(liveD[2])} · <i>abhi pura din nahi</i>`):'')
     +(()=>{ if(!co) return ''; const g=new Map(); (co.rows||[]).forEach(r=>{ const k=String(r[0]).slice(0,7); const e=g.get(k)||{sp:0,spi:0,bi:true,s:0,ok:true}; if(r[2]==null) e.ok=false; else e.sp+=+r[2]; if(r[3]==null) e.bi=false; else e.spi+=+r[3]; e.s+=+r[4]||0; g.set(k,e); });
-      const ms=[...g.values()].filter(e=>e.ok&&e.sp>0); if(!ms.length) return ''; const paid=ms.filter(e=>RV(e.s)>=(billed()&&e.bi?e.spi:RV(e.sp))).length;
+      const ms=[...g.entries()].filter(([,e])=>e.ok&&e.sp>0); if(!ms.length) return ''; const paid=ms.filter(([k,e])=>RV(e.s)*kR(k)>=(billed()&&e.bi?e.spi:RV(e.sp)*kR(k))).length;
       return tile('Install months in profit',`${paid} <small>of ${ms.length}</small>`,'har mahine ke installs ki ab tak ki kamai ≥ us mahine ka spend',paid*2>=ms.length?'roi-kg':''); })()+`</div>`;
   const step=Math.max(1,Math.ceil(cum.length/400)), pts=cum.filter((x,i)=>i%step===0||i===cum.length-1);
   const ch=lineChart(pts.map(x=>fd(x[0])),[{name:'Revenue (cumulative)',cls:'c2',pts:pts.map((x,i)=>[i,x[1]])},{name:'Ads spend (cumulative)',cls:'c5',pts:pts.map((x,i)=>[i,x[2]])}],
@@ -11824,7 +11863,8 @@ function f4Hero(d){ const f=d.f4, c=f4C(d); if(!f||!f.by||!Object.keys(f.by).len
   const dc=f.dec||{}, v=f4V(dc), D=v==='off'?F4_OFF:F4_DEC[v]||F4_DEC.early;
   const dl=`<div class="roi-f4d st-${D[2]}"><b>🧭 ${D[0]} ${E(D[1])}</b> <span>· marginal ROI se: ${f4DecTxt(f,sym,c)}</span></div>`;
   const wn=f4Big(e,c)?`<div class="roi-f4w">⚠️ <b>${f4Org(e)}:</b> paid share sirf <b>${P(f4S(e))}</b> — paid-only ROI blended se ${ms?'':'~'}<b>${P(e.gap[1])}</b> kam (${ms?'GA4 measured':`range ${f4Rg(e.gap)}`}). Blended dekh ke budget mat badhao.</div>`:'';
-  const money=`Spend ${MS(e.sp,e.spi)} → kamai: blended ${M(e.rev)}${has?(ms?` · paid-only ${M(e.paid[1]*e.sp)}`:` · paid-only ~${M(e.paid[1]*e.sp)} (${M(e.paid[0]*e.sp)}–${M(e.paid[2]*e.sp)})`):''}`;
+  const fr=fxOn()&&billed()&&e.spi>0&&e.sp>0?e.spi/e.sp:0, Mf=v=>fr&&ok(v)?MV(v*fr):M(v);   // 💱 rule B: the install days at their spend's own rate
+  const money=`Spend ${MS(e.sp,e.spi)} → kamai: blended ${Mf(e.rev)}${has?(ms?` · paid-only ${Mf(e.paid[1]*e.sp)}`:` · paid-only ~${Mf(e.paid[1]*e.sp)} (${Mf(e.paid[0]*e.sp)}–${Mf(e.paid[2]*e.sp)})`):''}`;
   const ads=e.s!=null?`Google Ads installs ${N(e.na)} ÷ GA4 installs ${N(e.nn)}${e.days_na<e.days?` (${e.days_na} of ${e.days} din)`:''}`:'';
   const sh=ms?`✓ <b>GA4 measured:</b> paid share <b>${P(e.m.sw)}</b> (Google Ads campaign se aaye installs ÷ saare, ${e.m.days} of ${e.days} din)${ads?` · Ads count: ${P(e.s)} = ${ads}`:''} · paid install organic se <b>${f4X2(e.m.p)}</b> kamata (D${E(h)}, install weeks ${E(fd(e.m.from))}–${E(wk(e.m.to))}: ${N(e.m.np)} paid + ${N(e.m.no)} organic)`
     :has?`Paid share <b>${P(e.s)}</b> = ${ads}`:'Paid share nahi (Google Ads installs ki ginti nahi)';
@@ -11876,14 +11916,14 @@ function allView(){ const A=ALL; if(VIEW==='life') return lifeView(A.life,A.life
       +(rows.length?`<div class="roi-tw"><table class="roi-t"><thead><tr><th>App</th><th>Cut layak countries</th><th>Status</th></tr></thead><tbody>${rows.map(x=>`<tr class="clk" data-roi-app="${E(x.app_id)}"><td class="roi-nm"><span class="roi-an">${appIconId(x.app_id,x.app,22)}<span>${E(x.app)}</span></span></td><td>✂️ <b>${x.cut}</b></td><td>${chip(x.st)}</td></tr>`).join('')}</tbody></table></div>`
         :'<p class="roi-note">Kisi app me abhi koi country Cut layak nahi.</p>')+`</div>`; }
   const apps=A.apps.filter(x=>uniVis(x.app_id)), cnt=k=>apps.filter(x=>x.st===k).length;
-  const key=x=>ASORT.k==='st'?ST_RANK[x.st]*1e12-((x.life||[])[1]||0):ASORT.k==='r7'?-(x.r7??-1):ASORT.k==='r30'?-(x.r30??-1):ASORT.k==='pb'?(x.pb??1e9):ASORT.k==='lp'?(RV((x.life||[])[0]||0)-SV((x.life||[])[1]||0,(x.life||[])[2])):ASORT.k==='sp'?-((x.life||[])[1]||0):0;
+  const key=x=>ASORT.k==='st'?ST_RANK[x.st]*1e12-((x.life||[])[1]||0):ASORT.k==='r7'?-(x.r7??-1):ASORT.k==='r30'?-(x.r30??-1):ASORT.k==='pb'?(x.pb??1e9):ASORT.k==='lp'?(LR(x.life)-SV((x.life||[])[1]||0,(x.life||[])[2])):ASORT.k==='sp'?-((x.life||[])[1]||0):0;
   apps.sort((a,b)=>ASORT.dir*(key(a)-key(b))||String(a.app).localeCompare(b.app));
   const th=(k,l)=>`<th aria-sort="${ASORT.k===k?(ASORT.dir>0?'ascending':'descending'):'none'}"><button type="button" data-roi-asort="${k}">${l}</button></th>`;
   const chips=`<div class="roi-chips">${['Worse','Watch','Better','Normal','Too early','N/A'].map(k=>`<span class="roi-cc">${chip(k)} <b>${cnt(k)}</b></span>`).join('')}</div>`;
   const tb=`<div class="roi-tw"><table class="roi-t"><thead><tr><th>App</th>${th('st','Status')}${th('r7','D7 ROAS')}${th('r30','D30 ROAS')}${th('pb','Money back')}<th>CPI</th>${th('sp','Lifetime spend')}<th>Lifetime revenue</th>${th('lp','Lifetime P/L')}<th>Cut countries</th></tr></thead><tbody>`
-    +apps.map(x=>{ const l=x.life||[0,0], lr=RV(l[0]||0), ls=SV(l[1]||0,l[2]!=null?l[2]:null), p=lr-ls; return `<tr class="clk" data-roi-app="${E(x.app_id)}"><td class="roi-nm"><span class="roi-an">${appIconId(x.app_id,x.app,22)}<span>${E(x.app)}</span></span></td><td>${chip(x.st)}</td><td>${vs(x.r7,x.u7)}</td><td>${vs(x.r30,x.u30)}</td><td>${x.pb!=null?PBT(x.pb):x.nb?`<small>not by D${x.nb[0]} (${P(x.nb[1])})</small>`:(x.best?`<small>${P(x.best[1])} by D${x.best[0]}</small>`:'—')}</td><td>${MPV(SV(x.cpi,x.cpi_src))}</td><td>${MV(ls)}</td><td>${MV(lr)}</td><td class="${p>=0?'roi-up':'roi-dn'}">${MV(p,true)}</td><td>${x.cut?'✂️ '+x.cut:'—'}</td></tr>`; }).join('')+`</tbody></table></div>`;
+    +apps.map(x=>{ const l=x.life||[0,0], lr=LR(l), ls=SV(l[1]||0,l[2]!=null?l[2]:null), p=lr-ls; return `<tr class="clk" data-roi-app="${E(x.app_id)}"><td class="roi-nm"><span class="roi-an">${appIconId(x.app_id,x.app,22)}<span>${E(x.app)}</span></span></td><td>${chip(x.st)}</td><td>${vs(x.r7,x.u7)}</td><td>${vs(x.r30,x.u30)}</td><td>${x.pb!=null?PBT(x.pb):x.nb?`<small>not by D${x.nb[0]} (${P(x.nb[1])})</small>`:(x.best?`<small>${P(x.best[1])} by D${x.best[0]}</small>`:'—')}</td><td>${MPV(SV(x.cpi,x.cpi_src))}</td><td>${MV(ls)}</td><td>${MV(lr)}</td><td class="${p>=0?'roi-up':'roi-dn'}">${MV(p,true)}</td><td>${x.cut?'✂️ '+x.cut:'—'}</td></tr>`; }).join('')+`</tbody></table></div>`;
   const pm=(A.months||[]).filter(m=>m[2]>0);
-  const pc=pm.length?lineChart(A.T.map(a=>'D'+a),pm.slice(-6).map((m,i,arr)=>({name:fmtMon(m[0]),cls:['c1','c2','c3','c4','c5','c6'][6-arr.length+i],pts:A.T.map((a,j)=>[j,m[3][j]!=null?m[3][j]/m[2]:null,m[3][j]!=null?`${E(M(m[3][j]))} of ${E(MS(m[2],m[6]))}`:''])})),{ref:1,refl:'Breakeven 100%',label:'Portfolio ROAS by days since install, per install month'}):'';
+  const pc=pm.length?lineChart(A.T.map(a=>'D'+a),pm.slice(-6).map((m,i,arr)=>({name:fmtMon(m[0]),cls:['c1','c2','c3','c4','c5','c6'][6-arr.length+i],pts:A.T.map((a,j)=>[j,m[3][j]!=null?m[3][j]/m[2]:null,m[3][j]!=null?`${E(M(m[3][j]*kR(m[0])))} of ${E(MS(m[2],m[6]))}`:''])})),{ref:1,refl:'Breakeven 100%',label:'Portfolio ROAS by days since install, per install month'}):'';
   return chips+`<div class="roi-card"><div class="roi-ct"><h3>Har app · ROI</h3><span class="roi-note">app pe tap = us app ka Day-wise ROI · Status = pichhle 7 install-din ka D7 ROAS vs usual</span></div>${tb}</div>`
     +f4All(apps)+(pc?`<div class="roi-card"><div class="roi-ct"><h3>Saare apps (jin pe ads) · ROAS by day · har install mahina</h3><span class="roi-note">dashed = 100%</span></div>${pc}</div>`:''); }
 // ---- 🔮 Forecast (owner, 14 Oct: "next 6 month ka prediction … AI back testing … khud learn karega", start date
@@ -11962,10 +12002,10 @@ function fcView(d){ const fc=d.fc; CCY=d.ccy||null;
   return (any?ctl+fcHzNote(fc)+`<div id="roi-fc-out">${fcOut(d)}</div><div id="roi-fc-plan">${fcPlan(d)}</div>`:`<div class="roi-card"><p class="roi-note">⏳ Model ko abhi kaafi tests nahi mile — 30 din ka forecast <b>${E(fd((fc.ready_from||{})['30']||''))}</b> se (shuru ke din: ${E(fdy(fc.start))}). Har 2 hafte pe ek back-test banta hai; kisi horizon ke 4 tests ho jaayein tab woh dikhta hai.</p></div>`)
     +fcWhy(d)+fcAds(d)+fcAcc(d)+fcLearn(d)+fcStart(d); }
 function fcOut(d){ const fc=d.fc, f=fc.f, H=fcHN(fc), m=1+FCM, c=(fc.cal||{})[String(H)]||{};
-  const rev=fcTot(f,fcMul(fc,m).r).map(v=>RV(v)), spd=(billed()&&f.spi!=null)?f.sp.map(v=>f.spi*(v>0?1:0)*m):f.sp.map(v=>RV(v)*m);
+  const kf=kR(f.d0), rev=fcTot(f,fcMul(fc,m).r).map(v=>{ const x=RV(v); return x==null?x:x*kf; }), spd=(billed()&&f.spi!=null)?f.sp.map(v=>f.spi*(v>0?1:0)*m):f.sp.map(v=>RV(v)*m);
   const R=fcSum(rev,H), S=fcSum(spd,H), Pr=R-S, [lo,hi]=fcRange(R,c.lo,c.hi);
   // breakeven: lifetime cash P/L so far + the forecast's daily profit
-  let p0=0; const till=d.life_till; for(const x of d.life||[]){ if(till&&x[0]>till) continue; p0+=(RV(+x[1]||0)||0)-(SV(+x[2]||0,x[3]!=null?+x[3]:null)||0); }
+  let p0=0; const till=d.life_till; for(const x of d.life||[]){ if(till&&x[0]>till) continue; const k=kR(x[0]); p0+=(RV(+x[1]||0)||0)*k-(SV(+x[2]||0,x[3]!=null?+x[3]:null,k)||0); }   // (💱 each day at its month's rate)
   let cum=p0, cross=null; for(let i=0;i<rev.length;i++){ const before=cum; cum+=rev[i]-spd[i]; if(cross==null&&((before<0&&cum>=0)||(before>=0&&cum<0))) cross=[fcDay(f.d0,i),cum>=0]; }
   const be=p0>=0?(cross&&!cross[1]?`<span class="roi-dn">Loss me jaayega ~${E(fd(cross[0]))}</span>`:`<span class="roi-up">Profit me hai</span>`):(cross&&cross[1]?`<span class="roi-up">Profit me aayega ~${E(fd(cross[0]))}</span>`:`<span class="roi-dn">${rev.length===180?'6 mahine':'agle '+rev.length+' din'} me nahi</span>`);
   const acc=fcAccTxt(c,H);
@@ -11985,7 +12025,7 @@ function fcUsers(d,rev,spd){ const fc=d.fc, f=fc.f, h=fc.hist||{}, H=fcHN(fc), m
   const hs={dau:(h.dau||[]).slice(-90), n:(h.n||[]).slice(-90), un:(h.un||[]).slice(-90)};
   const avg=(a,i0,i1)=>{ let s=0,k=0; for(let i=i0;i<i1&&i<a.length;i++){ if(ok(a[i])){ s+=a[i]; k++; } } return k?s/k:null; };
   const last=(a,n)=>avg(a,Math.max(0,a.length-n),a.length);
-  const hrev=(h.rev||[]).slice(-30).map(v=>ok(v)?RV(v):null), hsp=(billed()?(h.spi||[]):(h.sp||[]).map(v=>ok(v)?RV(v):null)).slice(-30);
+  const hrev=(h.rev||[]).slice(-30).map((v,i,a)=>ok(v)?RV(v)*kR(fcDay(f.d0,i-a.length)):null), hsp=(billed()?(h.spi||[]):(h.sp||[]).map(v=>ok(v)?RV(v):null)).slice(-30);
   const ch=(a,b,good)=>{ if(!ok(a)||!ok(b)||!b) return ''; const x=a/b-1, up=x>=0; if(Math.abs(x)<0.005) return ' <span>0%</span>'; return ` <span class="${Math.abs(x)<0.02?'':(up===good?'roi-up':'roi-dn')}">${up?'▲ +':'▼ −'}${Math.abs(Math.round(x*100))}%</span>`; };
   // "abhi" = the last 7 days (the spend run-rate the forecast keeps); the table adds the last 30 days
   const i30=avg(fu.n,0,30), u30=fu.un?avg(fu.un,0,30):null, a7=last(hs.n,7), b7=last(hs.un,7), a0=last(hs.n,30), b0=last(hs.un,30);
@@ -12142,7 +12182,7 @@ function fcBand(fc,H){ const b=fc.hz&&fc.hz.band, c=(fc.cal||{})[String(H)]||{};
     for(let k=1;k<b.length;k++){ if(d<=b[k][0]){ const a=b[k-1], z=b[k], t=(d-a[0])/(z[0]-a[0]); return [a[1]+(z[1]-a[1])*t,a[2]+(z[2]-a[2])*t]; } }
     const z=b[b.length-1]; return [z[1],z[2]]; }; }
 function fcChart(fc,H,rev,spd){ const evs=fcCalEv(fc,H), W=CHW(), Hh=(W<720?220:250)+(evs.length?14:0), m={t:evs.length?30:16,r:W<720?54:70,b:26,l:W<720?44:52};
-  const hr=(fc.hist.rev||[]).slice(-90).map(v=>RV(v)), n0=hr.length, n=n0+H, bd=fcBand(fc,H);
+  const hr=(fc.hist.rev||[]).slice(-90).map((v,i,a)=>{ const x=RV(v); return x==null?x:x*kR(fcDay(fc.f.d0,i-a.length)); }), n0=hr.length, n=n0+H, bd=fcBand(fc,H);   // (💱 each past day at its month's rate)
   const fr=rev.slice(0,H), rg=fr.map((v,i)=>{ const b=bd(i); return fcRange(v,b[0],b[1]); }), lo=rg.map(x=>x[0]), hi=rg.map(x=>x[1]);
   const ln=[...hr,...fr].filter(ok); if(!ln.length) return '<p class="roi-note">Data nahi.</p>';
   const cap=Math.max(...ln)*2, all=ln.concat(hi.filter(ok).map(v=>Math.min(v,cap)));   // a very wide range never squashes the lines
@@ -12529,7 +12569,7 @@ function wire(){ if(WIRED||typeof document==='undefined'||!document.addEventList
     if((b=at('[data-roi-app]'))){ const id=b.dataset.roiApp, x=(ALL&&ALL.apps||[]).find(z=>z.app_id===id); const nm=x?(((DATA.apps_catalog||[]).find(c=>c.app_id===id)||{}).app_name||x.app):null; if(nm) setApp(nm); return; } }); }
 // the hub's Install value card: ROI's own numbers (the actual ones — owner: "data alag ho to vo actual number dikhao")
 function cardLine(aid){ const a=appPtr(aid); if(!a||a.r7==null&&a.pb==null&&!a.nb) return null; CCY=(ptr()||{}).ccy||'INR';
-  const l=a.life||[], lp=l.length?RV(l[0]||0)-SV(l[1]||0,l[2]!=null?l[2]:null):null;
+  const l=a.life||[], lp=l.length?LR(l)-SV(l[1]||0,l[2]!=null?l[2]:null):null;
   const parts=[]; if(a.r7!=null) parts.push(`D7 ROAS <b>${P(a.r7)}</b>${a.u7!=null?` (usual ${P(a.u7)})`:''}`);
   if(a.pb!=null) parts.push(`paisa wapas ${PBT(a.pb)}`); else if(a.nb) parts.push(`${a.nb[0]} din me sirf ${P(a.nb[1])} wapas`);
   if(ok(lp)) parts.push(`lifetime <b class="${lp>=0?'roi-up':'roi-dn'}">${MC(lp,true)}</b>`);
@@ -12542,6 +12582,7 @@ return {ptr, appPtr, block, repaint, cardLine, _:{devView, devRange, devList, DV
 // groups' GA4 total revenue (USD) and sessions; source_<key>.json.gz: the GA4 channels themselves. Everything under
 // #src-root, classes src-* (+ the ROI card / table look).
 const SRC=(()=>{
+const kR=globalThis.kR||(()=>1), fxOn=globalThis.fxOn||(()=>false);   // 💱 the page's month-rate helpers (this module tested alone: every rate 1, as before)
 let ALL=null, ALLV='', ALLBUSY=false, ALLERR=false, PER='30', PF='', PTO='', SHOWD=31, WIRED=false;
 const AF={}, ABUSY={}, AERR={};
 const G=[['Paid','c4'],['Notification','c3'],['Organic','c2'],['Other','c1']];
@@ -12584,7 +12625,7 @@ function rng(a,per){ const n=(a.rev||[]).length, at=d=>Math.round((t0(d)-t0(a.d0
 function cusRange(mn,mx){ let f=PF||mn, t=PTO||mx; if(f>t) [f,t]=[t,f]; return [f,t]; }
 function sum(a,i0,i1){ const s=[0,0,0,0], ss=[0,0,0,0]; let miss=0, smp=0, n=0;
   for(let i=i0;i<=i1;i++){ n++; const r=a.rev[i], q=a.ses[i]; if(!r){ miss++; continue; }
-    for(let g=0;g<4;g++){ s[g]+=+r[g]||0; ss[g]+=+(q&&q[g])||0; } if(a.mk&&a.mk[i]) smp++; }
+    const k=kR(iso(t0(a.d0)+i*DAY)); for(let g=0;g<4;g++){ s[g]+=(+r[g]||0)*k; ss[g]+=+(q&&q[g])||0; } if(a.mk&&a.mk[i]) smp++; }   // (💱 the day's month rate)
   return {s, ss, t:s[0]+s[1]+s[2]+s[3], miss, smp, n}; }
 // today / yesterday while GA4 still splits their sessions into channels: most of it sits in "(other)" for a day or two
 // (measured 31 Oct 2026: 50–100 % on the two newest days, ≤ 1 % from the third)
@@ -12654,12 +12695,12 @@ function monthRows(a){ const m=new Map();
 const ADM_N=3, ADM_OFF=0.10;
 const prevMon=k=>{ const y=+k.slice(0,4), m=+k.slice(5,7); return m===1?(y-1)+'-12':y+'-'+String(m-1).padStart(2,'0'); };
 function admChk(a){ const adm=new Map((a&&a.adm)||[]); if(!adm.size) return null; const ms=new Map(monthRows(a)), used=[], nfm=nfMonths(a);
-  let g=0, m=0, k=a.today.slice(0,7);
+  let g=0, m=0, gk=0, mk=0, k=a.today.slice(0,7);
   for(let i=0;i<ADM_N;i++){ k=prevMon(k); const usd=+adm.get(k)||0, e=ms.get(k); if(!(usd>0)||!e||e.miss||e.n<28||nfm[k]) continue;
-    g+=e.s[0]+e.s[1]+e.s[2]+e.s[3]; m+=usd; used.unshift(k); }
-  return used.length&&m>=100?{r:g/m, g, m, from:used[0], to:used[used.length-1], n:used.length}:null; }
+    const q=kR(k); g+=e.s[0]+e.s[1]+e.s[2]+e.s[3]; m+=usd; gk+=(e.s[0]+e.s[1]+e.s[2]+e.s[3])*q; mk+=usd*q; used.unshift(k); }
+  return used.length&&m>=100?Object.assign({r:g/m, g, m, from:used[0], to:used[used.length-1], n:used.length},fxOn()?{gk,mk}:{}):null; }   // (r on USD; gk / mk: 💱 the months at their rates, printed)
 function admOff(a){ const c=admChk(a); return c&&Math.abs(c.r-1)>=ADM_OFF?c:null; }
-function admTxt(c){ return `${fmtMon(c.from)}${c.n>1?' – '+fmtMon(c.to):''}: GA4 ${MV(c.g)} · AdMob ${MV(c.m)}`; }
+function admTxt(c){ return `${fmtMon(c.from)}${c.n>1?' – '+fmtMon(c.to):''}: GA4 ${MV(c.gk!=null?c.gk:c.g)} · AdMob ${MV(c.mk!=null?c.mk:c.m)}`; }
 function appView(a){ const [i0,i1]=rng(a,PER), x=sum(a,i0,i1), cur=a.today.slice(0,7), c=admOff(a);
   const top=`<div class="roi-card">${head(PER==='all'?'poori history · '+fdy(a.d0)+' se':perLabel(a,PER))}${chips(a.d0,a.today)}`
     +(x.n&&x.t>0?tiles(x)+bar(x.s,x.t):`<p class="roi-note">Is period me revenue nahi.</p>`)
@@ -12672,14 +12713,14 @@ function appView(a){ const [i0,i1]=rng(a,PER), x=sum(a,i0,i1), cur=a.today.slice
   // the first months GA4 read whole with $0 (before the app earned): one line, not a row each
   const ms=monthRows(a); let z=ms.length; while(z>0&&!ms[z-1][1].miss&&!(ms[z-1][1].s.some(v=>v>0))) z--;
   const zl=z>0&&ms.length-z>=2, nfm=nfMonths(a), ft=ftOf(a);
-  const mr=(zl?ms.slice(0,z):ms).map(([k,e])=>{ const t=e.s[0]+e.s[1]+e.s[2]+e.s[3];
-    return `<tr><td class="roi-nm">${E(fmtMon(k))}${k===cur?' <small>so far</small>':''}${e.miss?` <small title="${e.miss} din ka data abhi nahi">· ${e.miss} din baaki</small>`:''}${nfm[k]?` <small>· ${nfm[k]} din abhi final nahi</small>`:''}</td>${tcell(t)}${e.s.map(v=>cell(v,t)).join('')}</tr>`; }).join('')
+  const mr=(zl?ms.slice(0,z):ms).map(([k,e])=>{ const q=kR(k), t=(e.s[0]+e.s[1]+e.s[2]+e.s[3])*q;   // (💱 the month's own rate)
+    return `<tr><td class="roi-nm">${E(fmtMon(k))}${k===cur?' <small>so far</small>':''}${e.miss?` <small title="${e.miss} din ka data abhi nahi">· ${e.miss} din baaki</small>`:''}${nfm[k]?` <small>· ${nfm[k]} din abhi final nahi</small>`:''}</td>${tcell(t)}${e.s.map(v=>cell(v*q,t)).join('')}</tr>`; }).join('')
     +(zl?`<tr class="src-z"><td class="roi-nm" colspan="6">${E(fmtMon(ms[ms.length-1][0]))} – ${E(fmtMon(ms[z][0]))} · ${ms.length-z} mahine GA4 me kamai ${MV(0)} (kamai ${E(fmtMon(ms[z-1][0]))} se shuru)</td></tr>`:'');
   const months=`<div class="roi-card"><div class="roi-ct"><h3>Month by month</h3><span class="roi-note">poori history, naya mahina upar</span></div><div class="roi-tw"><table class="roi-t"><thead><tr><th>Month</th><th>Total</th>${G.map(g=>`<th>${g[0]}</th>`).join('')}</tr></thead><tbody>${mr}</tbody></table></div></div>`;
   const ti=a.rev.length-1, rows=[];
   for(let i=ti;i>=0&&rows.length<SHOWD;i--){ const d=iso(t0(a.d0)+i*DAY), r=a.rev[i], lab=i===ti?'Today <small>so far</small>':i===ti-1?'Yesterday':fdy(d);
     if(!r){ rows.push(`<tr><td class="roi-nm">${lab}</td><td colspan="5" class="roi-note" style="text-align:left">⏳ abhi nahi aaya</td></tr>`); continue; }
-    const t=r[0]+r[1]+r[2]+r[3]; rows.push(`<tr><td class="roi-nm">${lab}${ft&&d>ft?' <small>· not final</small>':''}${a.mk&&a.mk[i]?' <small title="GA4 sampled">≈</small>':''}${i>=ti-1&&t>0&&r[3]/t>=0.2?' <small title="GA4 abhi is din ke channels process kar raha hai">⏳ processing</small>':''}</td>${tcell(t)}${r.map(v=>cell(v,t)).join('')}</tr>`); }
+    const t=r[0]+r[1]+r[2]+r[3]; rows.push(`<tr><td class="roi-nm">${lab}${ft&&d>ft?' <small>· not final</small>':''}${a.mk&&a.mk[i]?' <small title="GA4 sampled">≈</small>':''}${i>=ti-1&&t>0&&r[3]/t>=0.2?' <small title="GA4 abhi is din ke channels process kar raha hai">⏳ processing</small>':''}</td>${tcell(t*kR(d))}${r.map(v=>cell(v*kR(d),t*kR(d))).join('')}</tr>`); }
   const more=ti+1>SHOWD?`<p class="roi-note"><button type="button" class="roi-lnk" data-src-more="1">Aur ${Math.min(60,ti+1-SHOWD)} din dikhao</button> · ${ti+1} din me se ${Math.min(SHOWD,ti+1)}</p>`:'';
   const days=`<div class="roi-card"><div class="roi-ct"><h3>Day by day</h3><span class="roi-note">Today / Yesterday upar · ${E(a.tz)}</span></div><div class="roi-tw"><table class="roi-t"><thead><tr><th>Day</th><th>Total</th>${G.map(g=>`<th>${g[0]}</th>`).join('')}</tr></thead><tbody>${rows.join('')}</tbody></table></div>${more}</div>`;
   return top+chCard(a,i0,i1)+months+days; }
@@ -12688,7 +12729,7 @@ function chCard(a,i0,i1){ const d=chOf(a), hd=`<div class="roi-ct"><h3>GA4 chann
   if(!d){ if(AERR[a.file]) return `<div class="roi-card">${hd}<p class="roi-note">⚠️ Channels load nahi hue. <button type="button" class="roi-lnk" data-src-retry="1">Try again</button></p></div>`;
     ensureCh(a,repaint); return `<div class="roi-card">${hd}<p class="roi-note">⏳ Channels load ho rahe hain…</p></div>`; }
   const off=Math.round((t0(a.d0)-t0(d.d0))/DAY), ch=d.ch||[], S=ch.map(()=>[0,0]);
-  for(let i=i0;i<=i1;i++){ const r=d.days[i+off]; if(!r) continue; r.forEach((v,c)=>{ if(v){ S[c][0]+=+v[0]||0; S[c][1]+=+v[3]||0; } }); }
+  for(let i=i0;i<=i1;i++){ const r=d.days[i+off]; if(!r) continue; const k=kR(iso(t0(a.d0)+i*DAY)); r.forEach((v,c)=>{ if(v){ S[c][0]+=+v[0]||0; S[c][1]+=(+v[3]||0)*k; } }); }
   const ts=S.reduce((p,q)=>p+q[0],0), tr=S.reduce((p,q)=>p+q[1],0);
   const grp=c=>{ const gs=(ALL&&ALL.groups)||[]; for(let i=0;i<gs.length;i++) if((gs[i][2]||[]).includes(c)) return i; return 3; };
   const rows=ch.map((c,i)=>({c,ses:S[i][0],rev:S[i][1],g:grp(c)})).filter(o=>o.ses||o.rev).sort((p,q)=>q.rev-p.rev||q.ses-p.ses)
@@ -12819,6 +12860,7 @@ return {ptr, block, repaint, xCty, xDev, _:{rng, sum, monthRows, allView, appVie
 // day the two groups' ad revenue (USD) + impressions, sessions + users, every ad unit and every country. The period picker
 // as every one (Today … Last month, All time, Custom). Everything under #nvr-root, classes nvr-* (+ the ROI card / table look).
 const NVR=(()=>{
+const kR=globalThis.kR||(()=>1);   // 💱 the page's month-rate helpers (this module tested alone: every rate 1, as before)
 let PER='30', PF='', PTO='', WIRED=false, US={k:'rev',d:-1}, CS={k:'rev',d:-1}, UALL=false, CALL=false, CHP=[];   // CHP: the chart's days (its tooltip)
 let CC='';   // the picked country ('' = All countries; owner, 2 Nov 2026: "isme country ka option add karo … top 5 country revenue wise") — kept across apps and periods
 const AF={}, ABUSY={}, AERR={};
@@ -12867,9 +12909,10 @@ function rng(d){ const pe=isD(d.td)?addD(d.td,-PE_LAG):d.final_till, T=tdOf(d), 
 function sums(d,lo,hi){ const t=[0,0,0,0,0,0], s=[0,0,0,0], u={}, c={}; let n=0, miss=0, nf=0;
   const i0=Math.round((t0(lo)-t0(d.first_day))/DAY), i1=Math.round((t0(hi)-t0(d.first_day))/DAY);
   for(let i=Math.max(0,i0);i<=Math.min(d.days.length-1,i1);i++){ const r=d.days[i]; if(!r){ miss++; continue; } n++; if(r[0]>d.final_till) nf++;
-    for(let j=0;j<6;j++) t[j]+=+r[1][j]||0; for(let j=0;j<4;j++) s[j]+=+r[2][j]||0;
-    for(const k in r[3]){ const e=u[k]||(u[k]=[0,0,0,0]); for(let j=0;j<4;j++) e[j]+=+r[3][k][j]||0; }
-    for(const k in r[4]){ const e=c[k]||(c[k]=[0,0,0,0]); for(let j=0;j<4;j++) e[j]+=+r[4][k][j]||0; } }
+    const q=kR(r[0]), K=j=>j%2?1:q;   // (💱 revenue — the even places — at the day's month rate)
+    for(let j=0;j<6;j++) t[j]+=(+r[1][j]||0)*K(j); for(let j=0;j<4;j++) s[j]+=+r[2][j]||0;
+    for(const k in r[3]){ const e=u[k]||(u[k]=[0,0,0,0]); for(let j=0;j<4;j++) e[j]+=(+r[3][k][j]||0)*K(j); }
+    for(const k in r[4]){ const e=c[k]||(c[k]=[0,0,0,0]); for(let j=0;j<4;j++) e[j]+=(+r[4][k][j]||0)*K(j); } }
   return {t,s,u,c,n,miss,nf}; }
 function perCtl(d){ const [lo,hi]=rng(d), T=tdOf(d);
   return `<div class="roi-ctl"><span class="roi-mini nvr-per" role="group" aria-label="Period">${PERS.map(([k,l])=>`<button type="button" data-nvr-per="${k}" aria-pressed="${PER===k}">${l}</button>`).join('')}${monMover(PER,T,d.first_day,(k,l,on,dis,ar)=>`<button type="button" data-nvr-per="${k}" aria-pressed="${on}"${dis?' disabled':''} aria-label="${ar}">${l}</button>`)}</span></div>`
@@ -12887,8 +12930,8 @@ function tiles(x){ const c=CC?x.c[CC]:null, t=c?[c[0],c[1],c[2],c[3],0,0]:x.t, e
 // the daily chart: both eCPMs on every day of the period (a day under 100 impressions in a group: no point there), the
 // latest value and the period's eCPM printed at each line's end; hover / tap = that day
 function chart(d,lo,hi){ const pts=[]; for(let k=lo;k<=hi;k=addD(k,1)){ const i=Math.round((t0(k)-t0(d.first_day))/DAY), r=d.days[i];
-    const v=r?(CC?(r[4][CC]||[0,0,0,0]):r[1]):null;   // the day: a picked country's, else the app's
-    pts.push(v?{k,n:v[1]>=100?EC(v[0],v[1]):null,r:v[3]>=100?EC(v[2],v[3]):null,ni:v[1],ri:v[3],nf:k>d.final_till}:{k,n:null,r:null}); }
+    const v=r?(CC?(r[4][CC]||[0,0,0,0]):r[1]):null, q=kR(k);   // the day: a picked country's, else the app's (💱 at its month's rate)
+    pts.push(v?{k,n:v[1]>=100?EC(v[0]*q,v[1]):null,r:v[3]>=100?EC(v[2]*q,v[3]):null,ni:v[1],ri:v[3],nf:k>d.final_till}:{k,n:null,r:null}); }
   CHP=pts.map(p=>[p.k,p.n,p.r,p.ni||0,p.ri||0,p.nf?1:0]);
   if(pts.filter(p=>p.n!=null||p.r!=null).length<2) return '';
   const W=720, H=220, m={t:14,r:92,b:24,l:44}, ys=pts.flatMap(p=>[p.n,p.r]).filter(ok), mx=Math.max(...ys)*1.08||1, n=pts.length;
@@ -12936,6 +12979,7 @@ function ucShard(aid,cc){ const u=ucOf(aid), fv=u&&!u.big&&u.files[shardOf(cc,u.
 // shard of different builds never mix their indexes): u = the tables' sums over the days the country read has; what GA4
 // gave = kept vs truth (this file's own country total, a whole read) over the MEASURED days only — read by the country
 // store, present in this file and final in both (older than the recent days both still re-read, at different hours)
+// (💱 the tables' revenue at the day's month rate; kept vs truth — what GA4 gave — stays USD)
 function ucView(d,j,cc,lo,hi,rd){ const off=Math.round((t0(j.d0)-t0(d.first_day))/DAY), at=s=>Math.round((t0(s)-t0(j.d0))/DAY);
   // (lastFinal: the newest day neither store re-reads any more — today − rw, the file's "rw" = their recent window; a file
   // before it: final till − 3 = today − 5, the window then)
@@ -12944,7 +12988,7 @@ function ucView(d,j,cc,lo,hi,rd){ const off=Math.round((t0(j.d0)-t0(d.first_day)
   for(let i=i0;i<=i1;i++){ if(!inRd(i)) continue; nRead++; const r=d.days[i+off]; if(i>lastFinal||!r) continue; meas.add(i);
     const v=r[4]&&r[4][cc]; if(v) for(let k=0;k<4;k++) truth[k]+=+v[k]||0; }
   for(const r of (j.c[cc]||[])){ const i=r[0]; if(i<i0||i>i1||!inRd(i)) continue; const e=u[r[1]]||(u[r[1]]=[0,0,0,0]), g=r[2]*2;
-    e[g]+=+r[3]||0; e[g+1]+=+r[4]||0; if(meas.has(i)){ kept[g]+=+r[3]||0; kept[g+1]+=+r[4]||0; } }
+    e[g]+=(+r[3]||0)*kR(addD(j.d0,i)); e[g+1]+=+r[4]||0; if(meas.has(i)){ kept[g]+=+r[3]||0; kept[g+1]+=+r[4]||0; } }
   const nd=Math.max(0,i1-i0+1); return {u, kept, truth, nd, miss:nd-nRead, nMeas:meas.size}; }
 const PCT=v=>(v>=0?'+':'−')+Math.abs(v*100).toFixed(Math.abs(v)<0.1?1:0)+'%';
 function view(aid,d){ const [lo,hi]=rng(d), x=sums(d,lo,hi), t=x.t, nt=t[0]+t[2]+t[4];
@@ -13252,8 +13296,8 @@ function adDailySeries(appName){
   const d=Object.keys(byDay).sort();
   const rev=[],ecpm=[],ctr=[],match=[],show=[],req=[];
   d.forEach(x=>{ const o=byDay[x];
-    rev.push(o.e/1e6); req.push(o.q);
-    ecpm.push(o.i? o.e/(o.i*1000) : null);              // rates blank on 0-impression days
+    const q=kR(x); rev.push(o.e/1e6*q); req.push(o.q);   // (💱 the day's month rate)
+    ecpm.push(o.i? o.e*q/(o.i*1000) : null);              // rates blank on 0-impression days
     ctr.push(o.i? o.c/o.i : null);
     match.push(o.q? Math.min(1,o.m/o.q) : null);
     show.push(o.m? o.i/o.m : null); });
@@ -13532,14 +13576,14 @@ function goPlacement(id){
   // revenue-trend chart: daily $ over the last max(30, period) COMPLETE days + 7-day-median baseline
   const comp=(p.daily||[]).filter(r=>r[0]!==(DATA.today_date||''));
   const showN=Math.min(comp.length, Math.max(30, winArr.length));
-  const chartPts=comp.slice(-showN).map(r=>({d:r[0], v:r[1]/1e6}));
-  const b7=comp.slice(-8,-1).map(r=>r[1]/1e6).sort((a,b)=>a-b);
+  const chartPts=comp.slice(-showN).map(r=>({d:r[0], v:r[1]/1e6*kR(r[0])}));   // (💱 each day at its month's rate)
+  const b7=comp.slice(-8,-1).map(r=>r[1]/1e6*kR(r[0])).sort((a,b)=>a-b);
   const base=b7.length?b7[Math.floor((b7.length-1)/2)]:0;
   // where did the drop concentrate (app-level proxy, window vs equal prior window)
   const dc=dropByCountry(p.app, winArr); let geoNote='';
   if(dc && dc.totalDrop>1){
     const drops=dc.rows.filter(r=>r.drop>0), t0=drops[0];
-    if(t0 && t0.drop/dc.totalDrop>=0.6) geoNote=`Zyadatar <b style="color:#fff">${cName(t0.country)}</b> me — window me ${csym()}${Math.round(t0.pre*cfx())} se ${csym()}${Math.round(t0.cur*cfx())} (localized)`;
+    if(t0 && t0.drop/dc.totalDrop>=0.6) geoNote=`Zyadatar <b style="color:#fff">${cName(t0.country)}</b> me — window me ${csym()}${Math.round(t0.pre*cfx()*kR(winArr[winArr.length-1]))} se ${csym()}${Math.round(t0.cur*cfx()*kR(winArr[winArr.length-1]))} (localized)`;
     else if(drops.length>=2 && (drops[0].drop+drops[1].drop)/dc.totalDrop>=0.75) geoNote=`Mostly <b style="color:#fff">${cName(drops[0].country)} + ${cName(drops[1].country)}</b> me (localized)`;
     else geoNote='Kaafi countries me faila hua (<b style="color:#fff">global</b>) — sirf ek geo ka issue nahi';
   }
@@ -13591,7 +13635,7 @@ function renderMovers(){
   // placement's per-day counts. Today (partial) is excluded so it's a fair complete-vs-complete read.
   const comp=gAxis().filter(d=>d!==(DATA.today_date||''));
   const curSet=new Set(comp.slice(-7)), prevSet=new Set(comp.slice(-14,-7));
-  const revCell=(v)=>{const a=Math.abs(v); return a>=10?money(a):cm(a);};   // always abs; caller adds the sign
+  const kM=kR(comp[comp.length-1]), revCell=(v)=>{const a=Math.abs(v)*kM; return a>=10?money(a):cm(a);};   // always abs; caller adds the sign (💱 both weeks at one rate: the % stays USD's)
   const pls=(DATA.placements||[]).filter(p=>!APP||p.app===APP);
   const data=pls.map(p=>{ let c=0,pr=0; (p.daily||[]).forEach(r=>{ if(curSet.has(r[0]))c+=r[1]; if(prevSet.has(r[0]))pr+=r[1]; });
     c/=1e6; pr/=1e6; const d=c-pr; return {p,cur:c,prev:pr,delta:d,pct:pr>0?d/pr:(c>0?null:0)}; });
@@ -13650,6 +13694,7 @@ function ntNote(){ const n=DATA&&DATA.notify, how='Critical turant, warnings hou
   return how+(n.telegram&&n.email?'':(n.telegram||n.email?' Jo Off hai uska setup baaki hai.':' Dono ka setup baaki hai.'))+set; }
 function renderAlerts(){
   const s=screenDiv('alerts');const a=DATA.alerts;
+  const mA=v=>money(v*kNow());   // 💱 the engine's per-day estimates: the newest month's rate
   const items=(a.items||[]).filter(x=>!APP||x.app===APP);
   // SPEC_SIMPLIFY §7: this screen = ad units only (the GA4 tabs' changes live on their own tabs and in ✅ Review);
   // "Total issues" = critical + warning — good news is never an issue
@@ -13658,12 +13703,12 @@ function renderAlerts(){
   const mlabel={revenue:'Revenue',requests:'Requests',match_rate:'Match rate',show_rate:'Show rate',ctr:'CTR'};
   const cards=items.map(x=>{const sev=x.severity==='critical'?'crit':x.severity;
     const cause=x.kind==='zero'?'Ad unit band / SDK request nahi aa rahi — integration check karo.':x.kind==='spike'?'🚨 Invalid-traffic (IVT) risk — traffic source check karo.':'Sharp drop — floor / demand / dusre ad networks dekho.';
-    const lost=(x.lost&&x.lost>0)?`<span class="pill p-r" style="margin-left:7px">~${money(x.lost)}/day loss</span>`:'';
-    const size=x.base_rev!=null?`≈${money(x.base_rev)}/day placement`:'';
+    const lost=(x.lost&&x.lost>0)?`<span class="pill p-r" style="margin-left:7px">~${mA(x.lost)}/day loss</span>`:'';
+    const size=x.base_rev!=null?`≈${mA(x.base_rev)}/day placement`:'';
     // one row per metric that dropped for this placement
     const rows=(x.metrics||[]).map(m=>{const pctm=alChg(m.message);
-      const detail=m.metric==='revenue'?`${money(x.base_rev)} → ${money(m.current)}`:`now ${fmtVal(m.metric,m.current)}`;
-      const ml=(m.lost&&m.lost>0)?` · ~${money(m.lost)}/day`:'';
+      const detail=m.metric==='revenue'?`${mA(x.base_rev)} → ${mA(m.current)}`:`now ${fmtVal(m.metric,m.current)}`;
+      const ml=(m.lost&&m.lost>0)?` · ~${mA(m.lost)}/day`:'';
       const arrow=m.kind==='spike'?'▲':'▼';
       return `<div style="font-size:12.5px;display:flex;gap:7px;align-items:baseline"><span class="${m.kind==='spike'?'up':'down'}" style="font-weight:800">${arrow}</span><span style="min-width:78px;color:#fff;font-weight:650">${mlabel[m.metric]||m.metric}</span><span class="${m.kind==='spike'?'up':'down'}" style="font-weight:700">${pctm}</span><span class="muted">· ${detail}${ml}</span></div>`;}).join('');
     const metricList=(x.metrics||[]).map(m=>m.metric).join(' ');
@@ -13672,9 +13717,9 @@ function renderAlerts(){
   const allOk=`<div class="card" style="text-align:center;padding:26px"><div style="font-size:28px">✅</div><div style="font-weight:750;color:#fff;margin-top:6px">Sab theek — koi badi placement me dikkat nahi</div><div class="muted" style="font-size:13px;margin-top:4px">Chhoti $1-5/day placements ka noise hata diya hai. Jab bhi kisi ${APP?appIcon(APP,14,'ail')+APP:'badi'} placement me revenue/requests sharp gire ya IVT ka signal aaye, wahi yahan dikhega.</div></div>`;
   const list=cards||allOk;
   const pctTxt=((a.min_share||0.005)*100).toFixed(1)+'%';
-  const minU=a.min_usd?money(a.min_usd):null;
+  const minU=a.min_usd?mA(a.min_usd):null;
   const appFloor=(APP&&a.floor&&typeof a.floor==='object')?a.floor[APP]:null;
-  const thr=appFloor!=null?`threshold ≈ ${money(appFloor)}/day (${appIcon(APP,14,'ail')}${APP} ka ${pctTxt}${minU?`, min ${minU}`:''})`:`threshold = har app ke apne revenue ka ${pctTxt}${minU?`, min ${minU}/day`:''}`;
+  const thr=appFloor!=null?`threshold ≈ ${mA(appFloor)}/day (${appIcon(APP,14,'ail')}${APP} ka ${pctTxt}${minU?`, min ${minU}`:''})`:`threshold = har app ke apne revenue ka ${pctTxt}${minU?`, min ${minU}/day`:''}`;
   const rules=[['Koi metric = 0 (band)','Critical','p-r'],['Revenue drop > 40%','Warn','p-y'],['Requests drop > 50%','Warn','p-y'],['Match rate falls 20+','Warn','p-y'],['CTR spike > 3× (IVT)','Critical','p-r'],['Show rate falls 15+','Watch','p-b']];
   const g4n=[DATA.uninstall,DATA.active,DATA.value].some(x=>x&&Array.isArray(x.alerts)&&x.alerts.length);   // only when those tabs have news
   const ga4=g4n?`<div class="note smp-ga4" style="margin-bottom:12px">Users, uninstall aur install value ki khabar ab unke apne tabs me hai: ${DATA.uninstall?'<span class="lnk" onclick="show(\'uninstall\')">Uninstall ›</span> ':''}${DATA.active?'<span class="lnk" onclick="show(\'active\')">Active users ›</span> ':''}${DATA.value?'<span class="lnk" onclick="show(\'value\')">Install value ›</span> ':''}· har din ka ek card: <span class="lnk" onclick="show(\'review\')">✅ Review ›</span></div>`:'';
@@ -13685,7 +13730,7 @@ function renderAlerts(){
     <div class="chips"><span class="chip on" onclick="filterAlerts('all')">All</span><span class="chip" onclick="filterAlerts('critical')">🔴 Critical</span><span class="chip" onclick="filterAlerts('warning')">🟠 Warning</span><span class="chip" style="margin-left:8px" onclick="filterAlerts('revenue')">Revenue</span><span class="chip" onclick="filterAlerts('requests')">Requests</span><span class="chip" onclick="filterAlerts('match_rate')">Match rate</span><span class="chip" onclick="filterAlerts('ctr')">CTR</span></div>
     <div class="row c3"><div class="span2" style="display:grid;gap:10px;align-content:start">${list}</div>
     <div style="display:grid;gap:14px;align-content:start">
-      <div class="card"><div class="ct"><h3>Alert rules</h3></div><div class="muted" style="font-size:12px;margin:-4px 0 10px">Sirf un placements pe jinki revenue <b style="color:var(--ink2)">us app ke total ka ≥${pctTxt}</b> ho${minU?` (ya min ${minU}/day)`:''}${appFloor!=null?` — ${appIcon(APP,14,'ail')}${APP} ≈ ${money(appFloor)}/day`:''} — improvements yahan nahi (wo Movers me).</div>${rules.map((r,i)=>`<div class="rule"><span class="rst on">✓ On</span><div style="flex:1">${r[0]}</div><span class="pill ${r[2]}">${r[1]}</span></div>`).join('')}<div style="font-size:11px;color:var(--muted);margin-top:9px">Ye rules engine me fixed hain — har data pull pe chalte hain, yahan se on / off nahi hote. Compare: <b>aakhri poora din</b> (kal${DATA.latest_complete?', '+smpD(DATA.latest_complete):''}) vs <b>pichhle 7 dino ka median</b>. Aaj (adhura din) count nahi hota. Har data pull pe check.</div></div>
+      <div class="card"><div class="ct"><h3>Alert rules</h3></div><div class="muted" style="font-size:12px;margin:-4px 0 10px">Sirf un placements pe jinki revenue <b style="color:var(--ink2)">us app ke total ka ≥${pctTxt}</b> ho${minU?` (ya min ${minU}/day)`:''}${appFloor!=null?` — ${appIcon(APP,14,'ail')}${APP} ≈ ${mA(appFloor)}/day`:''} — improvements yahan nahi (wo Movers me).</div>${rules.map((r,i)=>`<div class="rule"><span class="rst on">✓ On</span><div style="flex:1">${r[0]}</div><span class="pill ${r[2]}">${r[1]}</span></div>`).join('')}<div style="font-size:11px;color:var(--muted);margin-top:9px">Ye rules engine me fixed hain — har data pull pe chalte hain, yahan se on / off nahi hote. Compare: <b>aakhri poora din</b> (kal${DATA.latest_complete?', '+smpD(DATA.latest_complete):''}) vs <b>pichhle 7 dino ka median</b>. Aaj (adhura din) count nahi hota. Har data pull pe check.</div></div>
       <div class="card"><div class="ct"><h3>Notifications</h3></div><div class="rule"><span style="font-size:15px">✈️</span><div style="flex:1">Telegram <span class="muted" style="font-size:11px">· free</span></div>${ntSt('telegram')}</div><div class="rule"><span style="font-size:15px">✉️</span><div style="flex:1">Email <span class="muted" style="font-size:11px">· free</span></div>${ntSt('email')}</div><div style="font-size:11px;color:var(--muted);margin-top:9px">${ntNote()}</div></div>
     </div></div>`;
   return s;
@@ -13711,24 +13756,24 @@ function dedWin(){ const winSet=new Set(curWinArr()), keep=new Set(); const dts=
 function _dedVis(an){ return appVisibleByName(an) && (!APP || an===APP); }
 // total CURRENT (ab) day revenue per date-string, from placements' daily (visible apps / APP filter)
 function dedDayRevenue(){ const ab={};
-  (DATA.placements||[]).forEach(p=>{ if(!_dedVis(p.app))return; (p.daily||[]).forEach(r=>{ ab[r[0]]=(ab[r[0]]||0)+(r[1]||0); }); }); return ab; }
+  (DATA.placements||[]).forEach(p=>{ if(!_dedVis(p.app))return; (p.daily||[]).forEach(r=>{ ab[r[0]]=(ab[r[0]]||0)+(r[1]||0)*kR(r[0]); }); }); return ab; }
 // LEVEL 0 rows: one per date in-window that had a real deduction — {di,date,ded,ab,pehle,apps}. Newest first.
 function dedDateRows(keep){ const abByDate=dedDayRevenue(), agg={};
   Object.keys(DED.data||{}).forEach(uid=>{ const an=(DED.units[uid]||{}).app_name||uid; if(!_dedVis(an))return;
-    DED.data[uid].forEach(r=>{ if(keep.has(r[0])&&r[1]>r[2]){ const g=agg[r[0]]||(agg[r[0]]={ded:0,apps:new Set()}); g.ded+=r[1]-r[2]; g.apps.add(an); } }); });
+    DED.data[uid].forEach(r=>{ if(keep.has(r[0])&&r[1]>r[2]){ const g=agg[r[0]]||(agg[r[0]]={ded:0,apps:new Set()}); g.ded+=(r[1]-r[2])*kR(DED.dates[r[0]]); g.apps.add(an); } }); });
   const out=[]; Object.keys(agg).forEach(k=>{ const di=+k,ded=agg[k].ded; if(ded<=0)return; const date=DED.dates[di],ab=abByDate[date]||0; out.push({di,date,ded,ab,pehle:ab+ded,apps:agg[k].apps.size}); });
   out.sort((a,b)=>a.date<b.date?1:-1); return out; }                       // newest date on top
 // LEVEL 1: apps that decayed on ONE date (affected pehle/ab) — sorted by $ desc
 function dedAppsForDate(di){ const byApp={};
   Object.keys(DED.data||{}).forEach(uid=>{ const an=(DED.units[uid]||{}).app_name||uid; if(!_dedVis(an))return;
-    DED.data[uid].forEach(r=>{ if(r[0]===di&&r[1]>r[2]){ const g=byApp[an]||(byApp[an]={app:an,first:0,latest:0,ded:0,units:0}); g.first+=r[1];g.latest+=r[2];g.ded+=r[1]-r[2];g.units++; } }); });
+    DED.data[uid].forEach(r=>{ if(r[0]===di&&r[1]>r[2]){ const g=byApp[an]||(byApp[an]={app:an,first:0,latest:0,ded:0,units:0}), k=kR(DED.dates[di]); g.first+=r[1]*k;g.latest+=r[2]*k;g.ded+=(r[1]-r[2])*k;g.units++; } }); });
   return Object.values(byApp).sort((x,y)=>y.ded-x.ded); }
 // LEVEL 2: ad-units that decayed on ONE date for ONE app
 function dedUnitsForDate(di,app){ const out=[];
   Object.keys(DED.data||{}).forEach(uid=>{ if(((DED.units[uid]||{}).app_name||uid)!==app)return;
-    (DED.data[uid]||[]).forEach(r=>{ if(r[0]===di&&r[1]>r[2]) out.push({uid,name:(DED.units[uid]||{}).unit_name||uid,first:r[1],latest:r[2],ded:r[1]-r[2]}); }); });
+    (DED.data[uid]||[]).forEach(r=>{ if(r[0]===di&&r[1]>r[2]){ const k=kR(DED.dates[di]); out.push({uid,name:(DED.units[uid]||{}).unit_name||uid,first:r[1]*k,latest:r[2]*k,ded:(r[1]-r[2])*k}); } }); });
   return out.sort((x,y)=>y.ded-x.ded); }
-function dedCell(uid,di){ let f=0,l=0; (DED.data[uid]||[]).forEach(r=>{ if(r[0]===di){f+=r[1];l+=r[2];} }); return {first:f,latest:l,ded:f-l}; }
+function dedCell(uid,di){ let f=0,l=0; const k=kR(DED.dates[di]); (DED.data[uid]||[]).forEach(r=>{ if(r[0]===di){f+=r[1]*k;l+=r[2]*k;} }); return {first:f,latest:l,ded:f-l}; }
 // Attribute a unit's deduction across its countries by that unit's revenue share (from acd) on the
 // SAME date(s). AdMob doesn't split deduction by geo, so this is a revenue-weighted estimate —
 // labelled as such, never presented as an exact AdMob per-country number.
@@ -13766,7 +13811,7 @@ function renderDeductions(){
   const {keep}=dedWin();
   const hasInWin=Object.keys(DED.data).some(uid=>DED.data[uid].some(r=>keep.has(r[0])&&r[1]>r[2]&&_dedVis((DED.units[uid]||{}).app_name||uid)));
   const last5keep=new Set((DED.dates||[]).map((_,i)=>i).slice(-5));
-  let last5=0; Object.keys(DED.data).forEach(uid=>{ if(!_dedVis((DED.units[uid]||{}).app_name||uid))return; DED.data[uid].forEach(r=>{ if(last5keep.has(r[0]))last5+=r[1]-r[2]; }); });
+  let last5=0; Object.keys(DED.data).forEach(uid=>{ if(!_dedVis((DED.units[uid]||{}).app_name||uid))return; DED.data[uid].forEach(r=>{ if(last5keep.has(r[0]))last5+=(r[1]-r[2])*kR(DED.dates[r[0]]); }); });
   // Deduction only exists on CLOSED days. If the selected period (Today/Yesterday — still live) has
   // no observed decay, show an HONEST empty state — no big number — and point to 7d/30d.
   if(!hasInWin){
@@ -13844,10 +13889,10 @@ function renderCountries(){
     const bag={};const apps=APP?[APP]:Object.keys(cdAll);
     apps.forEach(an=>{const cc=cdAll[an]||{};Object.keys(cc).forEach(country=>{
       const g=bag[country]=bag[country]||{e:0,i:0,q:0,m:0,c:0};
-      cc[country].forEach(r=>{if(winSet.has(r[0])){g.e+=r[1];g.i+=r[2];g.q+=r[3];g.m+=r[4];g.c+=r[5];}});});});
+      cc[country].forEach(r=>{if(winSet.has(r[0])){g.e+=r[1]*kR(r[0]);g.i+=r[2];g.q+=r[3];g.m+=r[4];g.c+=r[5];}});});});
     // TRUE window total across ALL countries == the placement/mediation total (the country
     // report ties to mediation exactly), so the headline matches Overview; rows show the top earners.
-    let trueE=0;(APP?(DATA.placements||[]).filter(p=>p.app===APP):(DATA.placements||[])).forEach(p=>(p.daily||[]).forEach(r=>{if(winSet.has(r[0]))trueE+=r[1];}));
+    let trueE=0;(APP?(DATA.placements||[]).filter(p=>p.app===APP):(DATA.placements||[])).forEach(p=>(p.daily||[]).forEach(r=>{if(winSet.has(r[0]))trueE+=r[1]*kR(r[0]);}));
     const tot=trueE||Object.values(bag).reduce((a,b)=>a+b.e,0)||1;
     cs=Object.entries(bag).filter(([k,v])=>v.e>0).map(([country,v])=>({country,tier:tierMap[country]||3,
       revenue:v.e/1e6,ecpm:v.i?v.e/(v.i*1000):0,match:v.q?Math.min(1,v.m/v.q):0,show:v.m?v.i/v.m:0,
@@ -13953,12 +13998,12 @@ function bqDev(){ return typeof window!=='undefined'&&!!window.__DEV_VIEW__; }  
 const BQ_ADMWF=/^admob network waterfall$/i;
 function revWin(win,app){
   const W=bqWin(win); if(!W.ok) return W;
-  const want=new Set(win), keep=new Set(), nm=MED.names||{}, ka=[], km=[], usd=[0,0], has=[false,false];
+  const want=new Set(win), keep=new Set(), nm=MED.names||{}, ka=[], km=[], usd=[0,0], vk=[0,0], has=[false,false];   // (vk: 💱 each day at its month's rate — the tile; usd: its $ tooltip)
   (MED.dates||[]).forEach((d,i)=>{ if(want.has(d)) keep.add(i); });
   Object.keys(nm).forEach(k=>{ const n=String(nm[k]==null?'':nm[k]).trim(); if(BQ_ADM.test(n)||BQ_ADMWF.test(n)) ka.push(k); else if(BQ_META.test(n)) km.push(k); });
   (app?[app]:Object.keys(MED.by_app)).forEach(a=>{ const src=MED.by_app[a]||{};
-    [ka,km].forEach((ks,j)=>ks.forEach(k=>(src[k]||[]).forEach(r=>{ if(keep.has(r[0])){ usd[j]+=(+r[1]||0)/1e6; has[j]=true; } }))); });
-  return {ok:true, usd, has}; }
+    [ka,km].forEach((ks,j)=>ks.forEach(k=>(src[k]||[]).forEach(r=>{ if(keep.has(r[0])){ const v=(+r[1]||0)/1e6; usd[j]+=v; vk[j]+=v*kR(MED.dates[r[0]]); has[j]=true; } }))); });
+  return Object.assign({ok:true, usd, has},fxOn()?{vk}:{}); }
 // one tile ('meta' | 'admob') for the header's App and Period; a button into the page behind it (All apps: the app list;
 // an app: its ad units, when it has their file) — the developer copy's stay read-only, as they were
 function revTile(kind){
@@ -13968,7 +14013,7 @@ function revTile(kind){
   let v, d;
   if(!W.ok){ v=W.why==='load'?'…':'—'; d=(W.why==='load'?pre:BQ_WHY[W.why])+' · '+ds; }
   else if(!ok){ v='—'; d='no '+(j?'Meta':'AdMob')+' · '+ds; }
-  else { v=money(W.usd[j]); d=pre+' · '+ds; }
+  else { v=money((W.vk||W.usd)[j]); d=pre+' · '+ds; }
   const tip=(j?'Meta Audience Network (bidding)':'AdMob Network + AdMob Network Waterfall')+' ki Estimated earnings — AdMob report ka “Estimated earnings” column, upar wale Period me. Revenue tile me ye shamil hai (Revenue = saare networks).'
     +(tap?(APP?' Tap = is app ke ad units.':' Tap = har app ka.'):'')+(ok?'\n$'+W.usd[j].toFixed(2):'');
   return kpi(label,v,d,'muted').replace('<div class="card kpi">',`<div class="card kpi mk-kpi${tap?' mk-tap':''}" data-mk="${kind}" title="${hAttr(tip)}"`
@@ -13990,7 +14035,7 @@ function bqHtml(){ const win=curWinArr(), W=bqWin(win), dv=bqDev();
   if(!W.ok) return head+`<div class="card"><div class="muted" style="font-size:13px">${W.why==='load'?'⏳ Mediation data load ho raha hai…':W.why==='err'?'Mediation data load nahi hua — page refresh karo.':W.why==='src'?'Mediation data me “AdMob Network” source nahi mila.':'Is period ka mediation data nahi — Period badal ke dekho.'}</div></div>`;
   const R=Object.keys(MED.by_app).filter(a=>!APP||a===APP).map(a=>({a, r:revWin(win,a), nm:bqNM(a,win)})).filter(x=>x.r.has[0]||x.r.has[1])
     .sort((p,q)=>(dv?0:(q.r.usd[0]-p.r.usd[0])||(q.r.usd[1]-p.r.usd[1]))||(p.a<q.a?-1:p.a>q.a?1:0));
-  const cells=(r,nm)=>(dv?'':[0,1].map(j=>`<td>${r.has[j]?money(r.usd[j]):'—'}</td>`).join(''))+`<td>${nm&&nm[1]?nm[0]+'/'+nm[1]+' units':'—'}</td>`;
+  const cells=(r,nm)=>(dv?'':[0,1].map(j=>`<td>${r.has[j]?money((r.vk||r.usd)[j]):'—'}</td>`).join(''))   // (💱 vk: each day at its month's rate)+`<td>${nm&&nm[1]?nm[0]+'/'+nm[1]+' units':'—'}</td>`;
   const rows=R.map(x=>`<tr${APP?'':` class="clk" title="Tap = is app ke ad units" onclick="setApp(${hAttr(JSON.stringify(x.a))})"`}><td class="nm"><span style="display:inline-flex;align-items:center;gap:9px">${appIcon(x.a,22)}<span>${appNm(x.a)}</span></span></td>${cells(x.r,x.nm)}</tr>`).join('')
     ||`<tr><td colspan="${dv?2:4}" class="muted" style="padding:16px">Is period me${APP?' is app ka':''} koi AdMob / Meta data nahi.</td></tr>`;
   const tot=R.reduce((t,x)=>x.nm?[t[0]+x.nm[0],t[1]+x.nm[1]]:t,[0,0]);   // (the list's own apps)
@@ -14026,7 +14071,7 @@ function bquWin(app,win){ const st=BQU[app]; if(!st||st.st!=='ok') return null;
     Object.entries(x.s||{}).forEach(([k,cs])=>{ const t=kind(k);
       (cs||[]).forEach(c=>{ if(!keep.has(c[0])) return; const r=+c[1]||0;
         if(r){ any=true; if(t>0) q[k]=(q[k]||0)+r; }
-        if(v2&&t<2) mic[t]=(mic[t]||0)+(+c[3]||0); }); });
+        if(v2&&t<2) mic[t]=(mic[t]||0)+(+c[3]||0)*kR((d.dates||[])[c[0]]); }); });   // 💱 each day at its month's rate (₹ view)
     if(any) rows.push({n:String(x.n||u), f:x.f||'', usd:mic.map(v=>v==null?null:v/1e6),
       o:[...new Set(Object.keys(q).map(k=>[bquName(nm[k]),q[k]]).sort((p,s)=>(s[1]-p[1])||(p[0]<s[0]?-1:p[0]>s[0]?1:0)).map(p=>p[0]))]}); });
   return rows; }
@@ -14080,7 +14125,7 @@ function medWindow(){
   const byApp={}, port={};
   Object.keys(MED.by_app).forEach(app=>{ const srcs=MED.by_app[app], appSrc={};
     Object.keys(srcs).forEach(k=>{ let rev=0,im=0,ma=0,rq=0;
-      srcs[k].forEach(r=>{ if(keep.has(r[0])){ rev+=r[1]; im+=r[2]; ma+=r[3]; rq+=r[4]; } });
+      srcs[k].forEach(r=>{ if(keep.has(r[0])){ rev+=r[1]*kR(MED.dates[r[0]]); im+=r[2]; ma+=r[3]; rq+=r[4]; } });
       if(rev||im||rq){ appSrc[k]=[rev,im,ma,rq]; const p=port[k]||(port[k]=[0,0,0,0]); p[0]+=rev;p[1]+=im;p[2]+=ma;p[3]+=rq; } });
     if(Object.keys(appSrc).length) byApp[app]={rows:_medRowsFrom(appSrc)};
   });
@@ -14253,7 +14298,7 @@ function placementGeo(p){
       ACD.dates.forEach((d,i)=>{ if(winSet.has(d))keep.add(i); });
       const rec=ACD.data[p.id]; const out=[]; let tot=0;
       Object.keys(rec).forEach(c=>{ let rq=0,ma=0,im=0,ea=0;
-        rec[c].forEach(r=>{ if(keep.has(r[0])){ rq+=r[1]; ma+=r[2]; im+=r[3]; ea+=r[5]; } });
+        rec[c].forEach(r=>{ if(keep.has(r[0])){ rq+=r[1]; ma+=r[2]; im+=r[3]; ea+=r[5]*kR(ACD.dates[r[0]]); } });
         if(ea>0||im>0){ const rev=ea/1e6; tot+=rev; out.push({country:c,revenue:rev,ecpm:im?ea/(im*1000):0,match:rq?Math.min(1,ma/rq):0,impr:im}); } });
       out.forEach(x=>x.share=tot?x.revenue/tot:0);
       out.sort((a,b)=>b.revenue-a.revenue);
@@ -14412,11 +14457,15 @@ function roasOn(){ const R=(typeof DATA!=='undefined'&&DATA)?DATA.roas:null; ret
 // $ view (owner-approved): each day's rupee spend at THAT day's own INR→USD rate (daily_dated, the ROI section's dated
 // series) — old days are not re-valued at today's rate. ₹ view: "daily" (one rate: today's) = the exact ₹ Google Ads
 // billed. Only for INR spend on a USD AdMob account (the page explains INR; any other spend currency keeps one rate).
+// 💱 "month" (owner, 28 Nov 2026): the same $ view with each day's rupees at its MONTH's own rate (DATA.fx_month, finance) —
+// the backend's daily_dated is month based then; roasFxMonth() picks the words
 function roasFxDated(){ const R=(typeof DATA!=='undefined'&&DATA)?DATA.roas:null;
-  return !!(R&&R.spend_fx==='dated'&&R.currency_src==='INR'&&baseCur()==='USD'); }
+  return !!(R&&(R.spend_fx==='dated'||R.spend_fx==='month')&&R.currency_src==='INR'&&baseCur()==='USD'); }
+function roasFxMonth(){ return roasFxDated()&&DATA.roas.spend_fx==='month'; }
 function roasDaily(e){ return (e&&((roasFxDated()&&curView()==='USD'&&e.daily_dated)||e.daily))||{}; }
 // the rule in words — the SAME text in ₹ and in $ (same height: the ₹ ⇄ $ toggle never moves what is under it)
-function roasFxRule(){ return roasFxDated()?` <b>$ me:</b> har din ka spend <b>us din ke apne</b> INR→USD rate pe (purana din = us din ka rate, aaj ka nahi). <b>₹ me:</b> wahi ₹ jo Google Ads ne bill kiya, AdMob revenue aaj ke rate pe — isliye ₹ aur $ ka ROAS thoda alag ho sakta hai.`:''; }
+function roasFxRule(){ if(roasFxMonth()) return ` <b>₹ / $:</b> har mahine ka apna rate (finance) — spend ₹ me wahi jo Google Ads ne bill kiya, $ me us mahine ke rate se${fxOn()?'; AdMob revenue ₹ me bhi us mahine ke rate se — ek mahine ka ROAS ₹ aur $ me same':''}.`;
+  return roasFxDated()?` <b>$ me:</b> har din ka spend <b>us din ke apne</b> INR→USD rate pe (purana din = us din ka rate, aaj ka nahi). <b>₹ me:</b> wahi ₹ jo Google Ads ne bill kiya, AdMob revenue aaj ke rate pe — isliye ₹ aur $ ka ROAS thoda alag ho sakta hai.`:''; }
 function spendByApp(winSet){
   const out={}; if(!roasOn())return out;
   const by=DATA.roas.by_app||{};
@@ -14437,15 +14486,15 @@ function convvalByApp(winSet){                        // Google Ads conversion v
   const out={}; if(!roasOn())return out;
   const by=DATA.roas.by_app||{};
   Object.keys(by).forEach(app=>{ const dd=(by[app]||{}).convval_daily||{}; let s=0;
-    for(const d in dd){ if(winSet.has(d))s+=dd[d]; }
+    for(const d in dd){ if(winSet.has(d))s+=dd[d]*kS(d); }
     if(s>0)out[app]=s; });                            // USD; absent when no conversion value tracked
   return out;
 }
-function convvalDay1ByApp(winSet){                    // Google Ads D0 value (USD; fixed once complete), windowed to period
+function convvalDay1ByApp(winSet,one){                // Google Ads D0 value (USD; fixed once complete), windowed to period (one: at one rate)
   const out={}; if(!roasOn())return out;
   const by=DATA.roas.by_app||{};
   Object.keys(by).forEach(app=>{ const dd=(by[app]||{}).convval_day1_daily||{}; let s=0;
-    for(const d in dd){ if(winSet.has(d))s+=dd[d]; }
+    for(const d in dd){ if(winSet.has(d))s+=dd[d]*(one?1:kS(d)); }
     if(s>0)out[app]=s; });                            // D0 (the <1-day lag bucket); absent when not tracked
   return out;
 }
@@ -14527,15 +14576,15 @@ function faultBannersHtml(){ const t=faultBannerText(), L=dataCheckLinks(), d=da
 function d0DayState(app,winSet){ const D=(DATA.roas||{}).d0; if(!D) return null;
   const e=((DATA.roas.by_app)||{})[app]||{}, dv=e.convval_d0day_daily||{}, sp=e.daily||{},
     late=d0DayLate(D), now=Date.now(), st={D, e, val:0, roas:null, k:0, n:0, has:false, days:[], pend:[], miss:[]};
-  let s=0;
+  let s=0, v1=0;   // (v1: the D0 at one rate: its ROAS stays Google's ₹ ÷ ₹)
   new Set([...Object.keys(sp),...Object.keys(dv)]).forEach(d=>{ if(!winSet.has(d)) return;
     const hv=typeof dv[d]==='number'&&isFinite(dv[d]), c=sp[d]||0;
-    if(hv){ st.has=true; st.val+=dv[d]; s+=c; st.days.push(d); }
+    if(hv){ st.has=true; st.val+=dv[d]*kS(d); v1+=dv[d]; s+=c; st.days.push(d); }
     if(!(c>0)) return;
     st.n++;
     if(hv){ st.k++; return; }
     const t=d0DayAt(D,d,e); (isFinite(t)&&now<t+late?st.pend:st.miss).push(d); });
-  st.roas=s>0?st.val/(s/1e6):null; [st.days,st.pend,st.miss].forEach(a=>a.sort()); return st; }
+  st.roas=s>0?v1/(s/1e6):null; [st.days,st.pend,st.miss].forEach(a=>a.sort()); return st; }
 // date d's Day moment (ms) for an app (e: its by_app entry): its d0day_next, else d0.day_next — that moment, a day per
 // date from its date (NaN when neither: the Day number never started); its morning read may come up to
 // day_next.late_h later (ms; the backend's limit, 3 h when the data does not say)
@@ -14609,7 +14658,7 @@ const CFG_TXT={server:'Save dashboard ke server se hota hai (aapke login se) —
   admin_only:'Sirf admin settings badal sakta hai',no_token:'Pehle 🔑 GitHub token daalo (Settings → Accounts & Apps)',
   ok:'✅ Save ho gaya — robot agle run me poora apply karega (hide + fetch band)',net:'❌ Save fail (network/token)'};
 let CFGST=null, CFGST_P=null;      // /api/config/status → null (not asked yet) · {reach:false} · {reach:true,server_save,admin}
-function cfgFileKey(path){ const m=/^config\/(account_names|app_names|selected_apps|approved_ranges|forecast_starts)\.json$/.exec(String(path||'')); return m?m[1]:null; }
+function cfgFileKey(path){ const m=/^config\/(account_names|app_names|selected_apps|approved_ranges|forecast_starts|fx_month)\.json$/.exec(String(path||'')); return m?m[1]:null; }
 // GET /api/config/status answer → CFGST. 404, a network error, or a page that is not the API's JSON = API not reachable.
 function cfgStatusOf(r){ if(!r||!r.status||r.status===404) return {reach:false};
   const j=r.data; if(r.status===200&&j&&typeof j==='object'&&typeof j.server_save==='boolean') return {reach:true,server_save:j.server_save,admin:j.admin===true};
@@ -15133,7 +15182,7 @@ function renderRoas(){
     const tot=accs.reduce((t,a)=>t+a.cost,0)||1;
     const lines=accs.map(a=>`<div class="cbrk"><span class="cdot ${a.active?'on':'off'}"></span><span class="cbnm"><b>${a.name}</b> <span class="faint">· ${a.n} camp${a.n>1?'s':''}${a.active<a.n?' · '+a.active+' active':''}</span></span><span class="cbamt">${money(a.cost/1e6)}</span><span class="cbpct faint">${Math.round(a.cost/tot*100)}%</span></div>`).join('');
     const warn=accs.length>1?` <span class="down">⚠️ ${accs.length} alag Google Ads accounts is app pe — normally 1 app = 1 account, matlab koi campaign galat app pe set hai</span>`:'';
-    return `<tr class="rcamp" id="rcamp-${idx}" style="display:none"><td colspan="6" style="background:var(--panel2);padding:2px 17px 12px"><div class="cbhd faint">App id <b>${r.storeId||'—'}</b> · <b>Adwords account</b>-wise spend (ek account ke saare campaigns ka total · data-window${hasD?' · $ me aaj ke rate pe — campaign ka din-wise spend nahi':''})${warn}</div>${lines}</td></tr>`;
+    return `<tr class="rcamp" id="rcamp-${idx}" style="display:none"><td colspan="6" style="background:var(--panel2);padding:2px 17px 12px"><div class="cbhd faint">App id <b>${r.storeId||'—'}</b> · <b>Adwords account</b>-wise spend (ek account ke saare campaigns ka total · data-window${hasD?(roasFxMonth()?' · $ me aaj ke rate pe — campaign ka mahine-wise spend nahi (baaki sab har mahine ka apna rate, finance)':' · $ me aaj ke rate pe — campaign ka din-wise spend nahi'):''})${warn}</div>${lines}</td></tr>`;
   };
   const trows=rows.map((r,idx)=>{ const hasC=(r.camps||[]).length;
     return `<tr class="clk" onclick="openAppDetail('${(r.app||'').replace(/'/g,"\\'")}')">
@@ -15164,7 +15213,8 @@ function renderRoas(){
   // the rule in numbers (the same line in ₹ and $): the period's spend-weighted rate = what Google Ads billed in ₹ ÷ the
   // same spend at each day's own rate in $
   const fxAvg=hasD&&totD>0&&fxNow>0?totOne*fxNow/totD:null;
-  const fxLine=fxAvg?`<p class="scd roas-fx" style="margin-top:-10px">💱 Is period ke spend ka average rate <b>${fxTxt(fxAvg)}</b> · aaj ${fxTxt(fxNow)}</p>`:'';
+  const fxPm=roasFxMonth()&&fxOn()?(DATA.fx_month.prov||DATA.today_date||''):'';   // 💱 month rule: this month's own rate, not today's
+  const fxLine=fxAvg?`<p class="scd roas-fx" style="margin-top:-10px">💱 Is period ke spend ka average rate <b>${fxTxt(fxAvg)}</b> · ${fxPm?`har mahine ka apna rate (finance) · ${fmtMon(fxPm)} ${fxTxt(fxM(fxPm))}`:'aaj '+fxTxt(fxNow)}</p>`:'';
   s.innerHTML=head+fxLine+((totSpend<=0&&R.note)?`<div class="note" style="margin:0 0 12px;font-size:12.5px">🔗 Google Ads <b>connected</b> — par is period me koi app-campaign spend nahi mila (apps organic dikhenge).</div>`:'')+
     `<div class="row c4" style="margin-bottom:14px">${kpi('AdMob revenue',money(totRev),winLbl,'muted')}${kpi('Ad spend',money(totSpend),winLbl,'muted')}${kpi('Blended ROAS',blended!=null?blended.toFixed(2)+'×':'—',blended!=null?(blended>=1?'profitable':'below 1× — loss'):'no spend',blended!=null?(blended>=1?'up':'down'):'muted')}${kpi('Net profit',(net>=0?'+':'−')+money(Math.abs(net)),'revenue − spend',net>=0?'up':'down')}</div>
     <div class="card pad0"><div class="ct" style="padding:16px 17px 0"><h3>App-wise ROAS — biggest spend first</h3><span class="muted" style="font-size:12px">${winLbl} · ROAS 2× = har $1 spend pe $2 revenue · revenue = total AdMob (organic + paid)</span></div>
@@ -16347,7 +16397,8 @@ const isINR=()=>curView()==='INR';
 const inINR=v=>baseCur()==='INR'?v:v*FXR();          // the same amount in ₹ (the ₹10 / ₹1,000 rules)
 const symOf=()=>isINR()?'₹':(curView()==='USD'?'$':csym());
 function moneyL(v,sign){ if(v==null||!isFinite(v)) return '—'; if(Math.abs(inINR(v))<10) return '~'+symOf()+'0'; return money(v,sign); }
-function money(v,sign){ if(v==null||!isFinite(v)) return '—'; const inr=isINR(), x=v*cfx(), a=Math.abs(x);
+const kE=()=>{ try{ return W&&W.t?kR(W.t):kNow(); }catch(e){ return 1; } };   // 💱 the studio's per-day money at ONE rate: its window's last month
+function money(v,sign){ if(v==null||!isFinite(v)) return '—'; const inr=isINR(), x=v*cfx()*kE(), a=Math.abs(x);
   const sg=sign?(x>0.005?'+':(x<-0.005?MI:'')):(x<0?MI:''), sym=symOf();
   let s; if(inr&&a>=1e5) s=trim((a/1e5).toFixed(a>=1e6?1:2))+' lakh'; else if(a>=100) s=(inr?nfi:nf).format(Math.round(a)); else if(a>=10) s=a.toFixed(0); else s=a.toFixed(a>=1?1:2);
   return sg+sym+s; }
@@ -18257,14 +18308,14 @@ function uniChg(r){ if(r==null||r===''||!isFinite(+r)) return '—'; const x=Mat
 // money per 1,000 users: the row's currency → the dashboard's base → the USD / INR view (cm: small money, 2 decimals)
 function uniMoney(v,cur){ const b=baseCur(), c=cur||b, r=(DATA&&DATA.usd_inr)||83; let x=+v;
   if(c!==b){ if(c==='USD'&&b==='INR') x*=r; else if(c==='INR'&&b==='USD') x/=r; }
-  return cm(x,2); }
+  return cm(x*kNow(),2); }   // (💱 an engine "now" value: the newest month's rate)
 // money PER USER from an engine value stored per 1,000 users (unit 'usd1k'): ÷1,000, 3 significant digits below 1
 // ("$0.0221", "₹2.13") so a per-user figure never shows the per-1,000 number under a per-user label; sig = 4: one digit
 // more (a before → after pair that would print one number twice); a non-zero amount under 0.00001 (a tiny change) says
 // so ("<$0.00001"), never an exponent
 function uniMoneyPU(v1k,cur,sig){ const b=baseCur(), c=cur||b, r=(DATA&&DATA.usd_inr)||83; let x=(+v1k)/1000;
   if(c!==b){ if(c==='USD'&&b==='INR') x*=r; else if(c==='INR'&&b==='USD') x/=r; }
-  const y=x*cfx(), a=Math.abs(y), sg=y<0?'\u2212':'';
+  const y=x*cfx()*kNow(), a=Math.abs(y), sg=y<0?'\u2212':'';
   if(a>0&&a<1e-5) return sg+'<'+csym()+'0.00001';
   return sg+csym()+(a>=1?a.toFixed(sig>3?3:2):String(+a.toPrecision(sig>3?4:3))); }
 // ---- 🧮 installs vs per-user split (SPEC_SPLIT), shared by Active users, Uninstall, Install value, Update impact and the
@@ -19790,12 +19841,13 @@ const FXR=()=>+((typeof DATA!=='undefined'&&DATA&&DATA.usd_inr)||0)||(M&&M.fx)||
 const isINR=()=>curView()==='INR';
 const inINR=v=>baseCur()==='INR'?v:v*FXR();          // the same amount in ₹ (the ₹10 / ₹1,000 rules)
 const symOf=()=>isINR()?'₹':(curView()==='USD'?'$':csym());
-function money(v,sign){ if(v==null||!isFinite(v)) return '—'; const inr=isINR(), x=v*cfx(), a=Math.abs(x);
+const kE=()=>{ try{ return W&&W.t?kR(W.t):kNow(); }catch(e){ return 1; } };   // 💱 the studio's per-day money at ONE rate: its window's last month
+function money(v,sign){ if(v==null||!isFinite(v)) return '—'; const inr=isINR(), x=v*cfx()*kE(), a=Math.abs(x);
   const sg=sign?(x>0.005?'+':(x<-0.005?MI:'')):(x<0?MI:''), sym=symOf();
   let s; if(inr&&a>=1e5) s=trim((a/1e5).toFixed(a>=1e6?1:2))+' lakh'; else if(a>=100) s=(inr?nfi:nf).format(Math.round(a)); else if(a>=10) s=a.toFixed(0); else s=a.toFixed(a>=1?1:2);
   return sg+sym+s; }
 function moneyL(v,sign){ if(v==null||!isFinite(v)) return '—'; if(Math.abs(inINR(v))<10) return '~'+symOf()+'0'; return money(v,sign); }
-function moneyU(v){ if(v==null||!isFinite(v)) return '—'; const x=Math.abs(v*cfx()), sym=symOf();   // money PER USER: 3 significant digits
+function moneyU(v){ if(v==null||!isFinite(v)) return '—'; const x=Math.abs(v*cfx()*kE()), sym=symOf();   // money PER USER: 3 significant digits
   return (v<0?MI:'')+sym+(x>=100?nf.format(Math.round(x)):(x===0?'0':trim(x.toPrecision(3)))); }
 const pad2=n=>String(n).padStart(2,'0');
 function dur(s){ if(s==null||!isFinite(s)) return '—'; s=Math.round(Math.abs(s)); if(s<60) return s+'s'; if(s<3600) return Math.floor(s/60)+'m '+pad2(s%60)+'s'; return Math.floor(s/3600)+'h '+pad2(Math.floor(s%3600/60))+'m'; }
@@ -20985,11 +21037,11 @@ function actCurOf(d){ return (d&&d.currency)||(DATA&&DATA.active&&DATA.active.cu
 function actPerU(v){ if(!actOk(v)) return '—'; const x=+v/1000, a=Math.abs(x); return a>=10?x.toFixed(0):(a>=1?x.toFixed(1):x.toFixed(2)); }
 function actMoneyU(v,cur){ if(!actOk(v)) return '—'; const b=baseCur(), c=cur||b, r=(DATA&&DATA.usd_inr)||83; let x=+v/1000;
   if(c!==b){ if(c==='USD'&&b==='INR') x*=r; else if(c==='INR'&&b==='USD') x/=r; }
-  x*=cfx(); const a=Math.abs(x); return csym()+(a>=1?x.toFixed(2):(a>=0.01?x.toFixed(3):x.toFixed(4))); }
+  x*=cfx()*kNow(); const a=Math.abs(x); return csym()+(a>=1?x.toFixed(2):(a>=0.01?x.toFixed(3):x.toFixed(4))); }
 function actMoney(v,cur,big){ if(!actOk(v)) return '—';
   if(!big){ const s=uniMoney(+v,cur); return (+v>0&&/(^|[^0-9.])0\.00$/.test(s))?'<'+s.slice(0,-4)+'0.01':s; }   // a tiny real amount: "<$0.01", never a "$0.00" that reads as zero
   const b=baseCur(), c=cur||b, r=(DATA&&DATA.usd_inr)||83; let x=+v; if(c!==b){ if(c==='USD'&&b==='INR') x*=r; else if(c==='INR'&&b==='USD') x/=r; }
-  return csym()+Number(x*cfx()).toLocaleString(undefined,{maximumFractionDigits:0}); }
+  return csym()+Number(x*cfx()*kNow()).toLocaleString(undefined,{maximumFractionDigits:0}); }
 function actUsual(u,pts){ if(!actOk(u)) return ''; const x=Math.abs(+u)*(pts?1:100), t=x<10?x.toFixed(1).replace(/\.0$/,''):String(Math.round(x)); return 'aam utaar-chadhaav ±'+t+'%'; }
 function actConst(k,d){ const c=DATA&&DATA.active&&DATA.active.consts; return (c&&actOk(c[k]))?+c[k]:d; }
 function actOldLbl(K){ return 'Installed '+((!actOk(K)||+K>=30)?'30+':(+K+1)+'+')+' days ago'; }
@@ -21154,7 +21206,7 @@ function actNoteBlock(d){ try{ const T=(d&&d.tiles)||{}, nt=[];
     if(S&&Array.isArray(S.note)) nt.push(...S.note); });
   return splitNotesOnce(nt,{cls:'act-notes'}); }catch(e){ return ''; } }
 function actMoneyP(v,cur){ if(!actOk(v)) return '—'; const b=baseCur(), c=cur||b, r=(DATA&&DATA.usd_inr)||83; let x=+v;   // actMoney with 4 significant digits
-  if(c!==b){ if(c==='USD'&&b==='INR') x*=r; else if(c==='INR'&&b==='USD') x/=r; } x*=cfx(); return (x<0?'−':'')+csym()+String(+Math.abs(x).toPrecision(4)); }
+  if(c!==b){ if(c==='USD'&&b==='INR') x*=r; else if(c==='INR'&&b==='USD') x/=r; } x*=cfx()*kNow(); return (x<0?'−':'')+csym()+String(+Math.abs(x).toPrecision(4)); }
 function actInstPart(IN,M){ const p=actOk(IN.part)?+IN.part:null, r=M&&actOk(M.rel)?+M.rel:null;   // the installs' part of the returning users' change
   if(p==null||Math.abs(p)*100<0.5) return '';
   const pts=Math.abs(p*100).toFixed(1).replace(/\.0$/,'');
@@ -21982,7 +22034,7 @@ function valFinalAt(n){ return n+uniLag()+valLate(); }
 function valH(d){ return (d&&valOk(d.horizon))?+d.horizon:((DATA&&DATA.value&&valOk(DATA.value.horizon))?+DATA.value.horizon:valConst('H',90)); }
 const VAL_T=[0,1,3,7,14,30,60,90,180,365];
 function valT(){ const c=DATA&&DATA.value&&DATA.value.consts, t=c&&(c.T||c.t); return (Array.isArray(t)&&t.length===10&&t.every(valOk))?t.map(Number):VAL_T; }
-function valUsd(v){ const b=baseCur(), r=(DATA&&DATA.usd_inr)||83; let x=+v; if(b==='INR') x*=r; return x*cfx(); }   // USD → the view currency
+function valUsd(v){ const b=baseCur(), r=(DATA&&DATA.usd_inr)||83; let x=+v; if(b==='INR') x*=r; return x*cfx()*kNow(); }   // USD → the view currency (💱 the newest month's rate)
 // per-install money: ≥0.1 → 2 decimals ("$1.25", "₹0.35") · ≥0.01 → 3 ("$0.021") · below that 2 significant digits ("$0.0042")
 // — never "<$0.01", never a "$0.00" that reads as zero
 function valMoney(v){ if(!valOk(v)) return '—'; const x=valUsd(v), a=Math.abs(x), sg=x<0?'−':''; let t;
@@ -22131,7 +22183,7 @@ A.forEach((a,k)=>{ a.i=k;
   const v=dec(a.v).map(sc(1e6)), lo=dec(a.lo).map(sc(1e6)), hi=dec(a.hi).map(sc(1e6));
   a.V=[]; a.LO=[]; a.HI=[]; for(let i=0;i<NW;i++){ a.V.push(v.slice(i*10,i*10+10)); a.LO.push(lo.slice(i*10,i*10+10)); a.HI.push(hi.slice(i*10,i*10+10)); }
   a.PP=dec(a.pp); a.PLO=dec(a.plo); a.PHI=dec(a.phi); a.PF=dec(a.pf); a.P365=dec(a.p365).map(sc(10));
-  a.FX=a.SP.map((s,i)=>(s>0&&a.SR[i]!=null)?a.SR[i]/s:(a.fxL||FXR()));
+  a.FX=a.SP.map((s,i)=>(s>0&&a.SR[i]!=null)?a.SR[i]/s:(fxOn()?fxM(wS(i)):(a.fxL||FXR())));   // (💱 no spend that week: its month's rate)
   a.SPD=a.spd?dec(a.spd):null;
   a.first=a.N.findIndex(x=>x!=null);
   const C=a.cty; if(C){ const cc=C.cc?C.cc.split(','):[], col={};
@@ -22369,7 +22421,7 @@ function wkFile(a,i){ const n=a.N[i]; if(n==null) return null; const sp=a.SP[i],
     prof:q.jw?q.profV/7:null, rel:a.rel.filter(r=>wOf(r[0])===i).map(r=>({d:r[0],l:r[1]}))}; }
 function wkDet(a,w){ const ok=x=>x!=null&&x!==''&&isFinite(+x), jo=w.t_o!=null&&TT.indexOf(w.t_o)>=0?TT.indexOf(w.t_o):-1, n=ok(w.n)?+w.n:null; if(n==null) return null;
   const v=TT.map((t,j)=>{ const x=j<=jo?(w.rpi||[])[j]:(w.rpip||[])[j]; return ok(x)?+x:null; }), sp=ok(w.spend)?+w.spend:null;
-  const kind=valSpendWait(w)?'wait':(valNoAds(w)?'none':'ads'), fx=(sp>0&&ok(w.spend_src))?w.spend_src/sp:(a.fxL||FXR());
+  const kind=valSpendWait(w)?'wait':(valNoAds(w)?'none':'ads'), fx=(sp>0&&ok(w.spend_src))?w.spend_src/sp:(fxOn()?fxM(w.from):(a.fxL||FXR()));
   let qm=0; for(let j=0;j<10;j++) if((w.est||[])[j]||(w.Lq||[])[j]) qm|=1<<j;
   const p100=TT.map((t,j)=>{ const x=j<=jo?(w.L||[])[j]:(w.Lp||[])[j]; return ok(x)?+x:null; });   // the engine's own "back per 100 of ads" (the old table's number)
   const P=w.pay&&typeof w.pay==='object'?w.pay:null, jd=!!w.judged;
@@ -23056,10 +23108,11 @@ function verTable(o){ const V=o.a.ver; if(!V) return '';
 function longTable(o){ const L=o.a.lng; if(!L) return ''; if(!L.rows||!L.rows.length) return `<div class="vs-ok">${eTxt(L.t||'Mahine-wise data abhi nahi',o.a.fxL)}</div>`;
   const dc=(r,t)=>{ const D=L.rows[0].d[t], k=r.r, v=D.v[k], st=D.s[k], ret=D.r[k], inn=D.i[k]; if(st==='w') return `<td class="vs-faint">in ${inn||'?'} d</td>`; if(st==='n') return '<td class="vs-faint">No data</td>'; if(v==null) return '<td class="vs-faint">—</td>';
     return `<td${st==='f'?' class="vs-faint"':''}>${ret!=null?fN(ret):'—'}<small>${pc(v/100,1)}</small></td>`; };
-  const rc=(r,t)=>{ const Rr=L.rows[0].R[t], k=r.r, v=Rr.v[k], f=+Rr.f[k], inn=Rr.i[k]; if(v==null) return (f&4)&&inn?`<span class="vs-faint">in ${inn} d</span>`:'—'; return ((f&1)||(f&2)?'≈':'')+mP(cv(v,o.a.fxL)); };
+  const fxR=r=>fxOn()&&/^\d{4}-\d{2}$/.test(r.k)?fxM(r.k):o.a.fxL;   // (💱 rule B: an install month at its own rate; a quarter row as before)
+  const rc=(r,t)=>{ const Rr=L.rows[0].R[t], k=r.r, v=Rr.v[k], f=+Rr.f[k], inn=Rr.i[k]; if(v==null) return (f&4)&&inn?`<span class="vs-faint">in ${inn} d</span>`:'—'; return ((f&1)||(f&2)?'≈':'')+mP(cv(v,fxR(r))); };
   const rows=L.rows.map(r=>{ const yv=r.k.slice(0,4), m=r.k.match(/-(\d\d)$/), q=r.k.match(/-Q(\d)$/), lab=m?MO[+m[1]-1]+' '+yv:(q?'Q'+q[1]+' '+yv:r.k);
     const b=r.b365; const v365=L.rows[0].R['365'].v[r.r];
-    return `<tr><td class="vs-l"><b>${lab}${r.part?' ⏳':''}</b>${r.rel?' <span title="'+r.rel+' update is mahine">📦</span>':''}<small>${fN(r.n)} installs</small></td>${['30','60','90','180','365'].map(t=>dc(r,t)).join('')}<td>${rc(r,'30')} · ${rc(r,'90')} · ${rc(r,'180')} · ${rc(r,'365')}</td><td>${b!=null&&v365!=null?(r.bf&1?'≈':'')+mP(cv(v365/(b/100),o.a.fxL))+'<small>'+(r.bf&1?'≈':'')+pc(b/100,0)+' back</small>':(r.bf&2?'<span class="vs-faint">Little ads</span>':'—')}</td></tr>`; }).join('');
+    return `<tr><td class="vs-l"><b>${lab}${r.part?' ⏳':''}</b>${r.rel?' <span title="'+r.rel+' update is mahine">📦</span>':''}<small>${fN(r.n)} installs</small></td>${['30','60','90','180','365'].map(t=>dc(r,t)).join('')}<td>${rc(r,'30')} · ${rc(r,'90')} · ${rc(r,'180')} · ${rc(r,'365')}</td><td>${b!=null&&v365!=null?(r.bf&1?'≈':'')+mP(cv(v365/(b/100),fxR(r)))+'<small>'+(r.bf&1?'≈':'')+pc(b/100,0)+' back</small>':(r.bf&2?'<span class="vs-faint">Little ads</span>':'—')}</td></tr>`; }).join('');
   return `${L.t?`<div class="vs-secnote" style="padding-top:0">${eTxt(L.t,o.a.fxL)}</div>`:''}<div class="vs-tw" style="max-height:420px"><table class="vs-mini vs-dtbl"><thead><tr><th class="vs-l">Installed in</th><th>Day 30</th><th>Day 60</th><th>Day 90</th><th>Day 180</th><th>Day 365</th><th>Earning/install · 30d · 90d · 6mo · 1yr</th><th>1 yr vs cost/install</th></tr></thead><tbody>${rows}</tbody></table></div><div class="vs-secnote">Day N = kitne log install ke N-ve din app khol rahe (chhota % = installs me se) · 1 yr vs cost = us mahine ka cost/install, aur saal me kitna wapas · ≈ = andaza · ⏳ = mahina poora data me nahi</div>`; }
 function lock(on){ try{ document.body.classList.toggle('vs-lock',!!on); }catch(e){} try{ hbOv('vs-drawer',!!on,closeDrawer); }catch(e){} }   // phone Back closes the drawer
 function openDrawer(i){ layer(); i=+i; if(!A[i]) return; detLoadV(A[i]); ST.drawer=i; ST.did=A[i].id; ST.dScroll=0; hideTip(); renderDrawer(); const d=$('vs-drawer'); d.classList.add('vs-on'); d.setAttribute('aria-hidden','false'); $('vs-scrim').classList.add('vs-on'); lock(true); d.scrollTop=0; setTimeout(()=>{ const b=d.querySelector('.vs-icb'); if(b&&b.focus) b.focus({preventScroll:true}); },60); }
@@ -24186,6 +24239,58 @@ function renderHealth(){
   return s;
 }
 
+// ---------- 💱 $ RATE · MONTH WISE (Settings) ----------
+// owner, 28 Nov 2026 ("finance site ka month-wise rate sahi hai … Settings me dikhao, admin badal sake, poora dashboard wahi
+// use kare"): one row per month of DATA.fx_month, newest first — Month · Rate (₹ per $) · its source (Finance / Sheet / Manual
+// / Auto; this month also "provisional") · Edit (admin only; anyone else reads it). Edit = a number + Save / Cancel / "Reset to
+// source" inside the row (the rows above never move). Save writes the WHOLE config/fx_month.json — the file as the build read
+// it (fx_month.cfg) with this month's manual rate set / removed — through the Settings save (the Worker); on success the rate
+// applies on this page at once and the row says the rest follows at the next refresh. A build without the table, or the
+// developer copy (no money there): no card.
+let FXED='';                                   // the month whose row is open for editing ('' = none)
+const FXDONE={};                               // month → 'set' | 'reset': saved in this session (its row says so)
+const FXSRCN={finance:['Finance','p-g'],sheet:['Sheet','p-b'],manual:['Manual','p-y'],auto:['Auto','']};
+const FXMRE=/^\d{4}-(0[1-9]|1[0-2])$/;
+const FXB='border:1px solid var(--line2);background:var(--panel);color:var(--ink2);font:inherit;font-size:12px;padding:5px 12px;border-radius:7px;cursor:pointer;min-height:32px';
+const FXBP='border:1px solid var(--cyan);background:rgba(61,208,240,.14);color:#fff;font:inherit;font-weight:650;font-size:12px;padding:5px 12px;border-radius:7px;cursor:pointer;min-height:32px';
+function fxmMonths(){ const r=DATA&&DATA.fx_month&&DATA.fx_month.r; return r&&typeof r==='object'?Object.keys(r).filter(k=>FXMRE.test(k)&&fxOk(r[k])).sort().reverse():[]; }
+function fxmLock(){ return !!(CFGST&&CFGST.reach&&CFGST.admin===false); }   // (the Settings screen's own rule: a non-admin reads only)
+function fxmRow(m,lock){ const F=DATA.fx_month, s=(F.src||{})[m]||'', c=FXSRCN[s]||[s||'—',''], dn=FXDONE[m], ml=fmtMon(m);
+  if(FXED===m&&!lock){ const man=((F.cfg&&F.cfg.manual)||{})[m]!=null;
+    return `<tr data-fxm="${m}"><td class="nm">${ml}</td><td colspan="3"><div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center">`
+      +`<span class="faint">₹</span><input type="number" id="fxm-in" inputmode="decimal" step="0.01" min="50" max="200" value="${F.r[m].toFixed(2)}" aria-label="₹ per $ · ${ml}" style="width:96px;background:var(--panel2);border:1px solid var(--line2);border-radius:8px;padding:6px 9px;color:var(--ink);font:inherit;font-size:13px;color-scheme:dark">`
+      +`<button type="button" onclick="fxmSave('${m}')" style="${FXBP}">Save</button><button type="button" onclick="fxmEdit('')" style="${FXB}">Cancel</button>`
+      +(man?`<button type="button" onclick="fxmSave('${m}',1)" style="${FXB}">Reset to source</button>`:'')+`</div>`
+      +`<div class="faint" id="fxm-msg" style="font-size:11px;margin-top:4px">₹ per $ · 50 se 200 ke beech${man?' · Reset = manual hata ke source ka rate':''}</div></td></tr>`; }
+  return `<tr data-fxm="${m}"><td class="nm">${ml}</td><td style="font-weight:700">₹${F.r[m].toFixed(2)}</td>`
+    +`<td><span class="pill ${c[1]}">${hAttr(c[0])}</span>${m===F.prov?' <span class="pill" style="background:transparent;color:var(--ink2);border:1px solid var(--line2)">provisional</span>':''}`
+    +(dn?`<div class="faint" style="font-size:11px;margin-top:3px">${dn==='reset'?'↩ Source ka rate':'✅ Saved —'} agle refresh me sab jagah</div>`:'')+`</td>`
+    +`<td>${lock?'':`<button type="button" data-fxm-ed="${m}" onclick="fxmEdit('${m}')" aria-label="Edit ${ml} rate" style="${FXB}">Edit</button>`}</td></tr>`; }
+function fxmCard(lock){ const F=DATA&&DATA.fx_month, ms=fxmMonths(); if(!ms.length) return '';
+  try{ if(typeof window!=='undefined'&&window.__DEV_VIEW__) return ''; }catch(e){}
+  const fin=F.fin_at?smpIst(F.fin_at):'';
+  return `<div class="card" id="fxm-card" style="margin-bottom:14px"><div class="ct"><h3>💱 $ rate · month wise</h3><span class="faint" style="font-size:11.5px">₹ per $ · har mahine ka apna rate (finance)</span></div>`
+    +`<div class="muted" style="font-size:12px;line-height:1.5;margin:2px 0 6px">Revenue aur spend ₹ ⇄ $ <b>us mahine ke rate</b> se hote hain (spend ₹ me wahi jo Google Ads ne bill kiya). <b>Finance</b> = finance site${fin?' ('+hAttr(fin)+' ko padha)':''} · <b>Sheet</b> = sheet ki copy · <b>Manual</b> = yahan badla · <b>Auto</b> = ECB ka mahine ka average. Is mahine ka rate <b>provisional</b> — mahina poora hone tak badal sakta hai.${lock?` <span data-cfg="admin-only" class="faint">🔒 ${CFG_TXT.admin_only}</span>`:''}</div>`
+    +`<div style="overflow-x:auto"><table class="fxm-t"><thead><tr><th>Month</th><th>Rate</th><th>Source</th><th></th></tr></thead><tbody id="fxm-body">${ms.map(m=>fxmRow(m,lock)).join('')}</tbody></table></div></div>`; }
+// Edit / Cancel: only the table's rows are drawn again (the card and everything above it stay where they are)
+function fxmEdit(m){ FXED=m||''; const b=document.getElementById('fxm-body'); if(b) b.innerHTML=fxmMonths().map(x=>fxmRow(x,fxmLock())).join(''); }
+// the file to save: the build's copy with this month's manual rate set (or removed: reset) — a month or rate the build would
+// ignore anyway is left out (the Worker takes valid entries only, so one bad old entry never blocks a save)
+function fxmBody(F,m,v){ const cl=o=>{ const x={}; Object.keys(o||{}).forEach(k=>{ if(FXMRE.test(k)&&fxOk(o[k])) x[k]=o[k]; }); return x; };
+  const cfg=F.cfg||{}, man=cl(cfg.manual); if(v==null) delete man[m]; else man[m]=v;
+  return {v:1,sheet:cl(cfg.sheet),manual:man}; }
+async function fxmSave(m,reset){ const F=DATA&&DATA.fx_month; if(!F||!F.r||!FXMRE.test(m)||!fxOk(F.r[m])) return;
+  const say=t=>{ const e=document.getElementById('fxm-msg'); if(e) e.textContent=t; }, btns=on=>document.querySelectorAll(`[data-fxm="${m}"] button`).forEach(b=>{ b.disabled=!on; });
+  let v=null; if(!reset){ const el=document.getElementById('fxm-in'); v=Math.round(parseFloat(el&&el.value)*100)/100;
+    if(!fxOk(v)){ say('❌ Rate ₹50 se ₹200 ke beech daalo (jaise 88.50)'); return; } }
+  const body=fxmBody(F,m,v); btns(false); say('⏳ Saving…');
+  const ok=await ghCommitFile('config/fx_month.json',body,'fx month '+m+(reset?' back to source':' manual'),
+    '✅ '+fmtMon(m)+(reset?': manual rate hata diya — source ka rate agle refresh me':' ka rate save ho gaya — is page pe abhi, agle refresh me sab jagah'));
+  if(!ok){ btns(true); say('❌ Save nahi hua — upar ka message dekho, phir dobara try karo'); return; }
+  F.cfg=Object.assign({},F.cfg||{},{manual:body.manual});
+  if(!reset){ F.r=Object.assign({},F.r,{[m]:v}); F.src=Object.assign({},F.src||{},{[m]:'manual'}); }   // (a new table object: every memo rebuilds)
+  FXDONE[m]=reset?'reset':'set'; FXED=''; rerender(); }
+
 // ---------- SETTINGS ----------
 function renderSettings(){
   const s=screenDiv('settings');const accts=DATA.accounts||[];
@@ -24220,6 +24325,7 @@ function renderSettings(){
       ${visBlock}${hidBlock}</div>`;}).join('');
   s.innerHTML=`<h2 class="sc">Accounts &amp; Apps</h2><p class="scd">Neeche har account ki apps me se jo chahiye wahi <b>tick</b> karo — untick wali dashboard se hat jaayengi aur aage fetch bhi band (purana data delete nahi hoga). Save karne ke baad robot agle run me poora apply karega.</p>
     <div class="row c2" style="margin-bottom:14px">${cards}</div>
+    ${fxmCard(cfgLock)}
     <div class="card" style="margin-bottom:14px;display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:11px 13px">
       ${cfgSrv?`<span data-cfg="server-note" style="font-size:12.5px;color:var(--ink2)">${CFG_TXT.server}</span>`:`<span style="font-size:12.5px;color:var(--ink2)">🔑 Selection save karne ke liye GitHub token:</span>${tokBar}`}
       ${cfgLock?`<span style="margin-left:auto">${cfgLockNote}</span><button disabled aria-disabled="true" title="${CFG_TXT.admin_only}" style="border:1px solid #4ade80;background:rgba(74,222,128,.14);color:#fff;font:inherit;font-weight:650;font-size:12.5px;padding:6px 14px;border-radius:8px;opacity:.45;cursor:not-allowed">💾 Selection save</button>`
@@ -24511,7 +24617,7 @@ function rvRestLi(doc,S,a,f,lab,live,P,fx,ro){
 function rvCardHtml(doc,S,key,mode,o){
   o=o||{}; mode=mode||"live";
   const a=rvAppOf(doc,key); if(!a) return "";
-  const live=mode==="live", hadm=mode==="history_admin", P=live?"t":"h", d=doc.day, fx=doc.fx;
+  const live=mode==="live", hadm=mode==="history_admin", P=live?"t":"h", d=doc.day, fx=fxCard(doc.fx,doc.day);
   const SS=live? rvS(S,d) : rvHistS(S,d);
   const feats=rvFeats(doc), st=rvStOf(SS,key), sObj=SS.states[key]||null, ro=!!o.ro;
   let rank=o.rank;
@@ -24608,7 +24714,7 @@ function rvFlagLine(doc,S,x,admin){
 function rvNotesHtml(S,key){ return (S.notes||[]).filter(n=>n.app===key).map(n=>'<div class="rv-nt">📝 '+rvEsc(n.text)+' <span class="rv-meta">— '+rvWho(n.who)+", "+rvEsc(rvWhen(n.at))+"</span></div>").join(""); }
 function rvSummaryHtml(doc,S,me){
   S=rvS(S,doc&&doc.day); me=me||S.me||null;
-  const d=doc.day, apps=(doc.apps||[]).filter(a=>a&&a.key), n=apps.length, fx=doc.fx, li=h=>"<li>"+h+"</li>";
+  const d=doc.day, apps=(doc.apps||[]).filter(a=>a&&a.key), n=apps.length, fx=fxCard(doc.fx,doc.day), li=h=>"<li>"+h+"</li>";
   const cnt={pend:0,ok:0,note:0,kal:0,flag:0}; apps.forEach(a=>cnt[rvStOf(S,a.key)]++);
   const done=n-cnt.pend, fsort=rvFlagSort(doc);
   const todayFlags=S.flags.filter(x=>x.day===d&&x.status!=="withdrawn");
@@ -24912,9 +25018,9 @@ function rvRenderToday(){ const tv=rvQ("#rv-v-today"), doc=RV.doc, S=RV.S; if(!t
     '<button type="button" class="rv-btn rv-ok" id="rv-all-ok" data-rvbulk="ok">'+rvEsc(RV_TXT.b_all)+'</button></div><div class="rv-gpanel" data-rvpanel="g:ok"></div><div class="rv-cards" id="rv-list-ok"></div></section>'+
     '<section class="rv-blk rv-grp" id="rv-grp-small" aria-labelledby="rv-h-small"><div class="rv-grph"><h2 id="rv-h-small">Small apps <span class="rv-sub" id="rv-small-sub"></span></h2>'+
     '<button type="button" class="rv-btn rv-ok" id="rv-all-small" data-rvbulk="small">'+rvEsc(RV_TXT.b_all)+'</button></div><div class="rv-gpanel" data-rvpanel="g:small"></div>'+
-    '<p class="rv-hint" style="margin:6px 0 0">Revenue + ad spend '+rvMSpan({usd:(doc.consts&&doc.consts.small_usd)||30,s:"/day",sign:0,p:0},doc.fx)+' se kam wale apps. Inke 🔴 bhi yahin dikhte hain, upar nahi aate.</p>'+
+    '<p class="rv-hint" style="margin:6px 0 0">Revenue + ad spend '+rvMSpan({usd:(doc.consts&&doc.consts.small_usd)||30,s:"/day",sign:0,p:0},fxCard(doc.fx,doc.day))+' se kam wale apps. Inke 🔴 bhi yahin dikhte hain, upar nahi aate.</p>'+
     '<div class="rv-cards" id="rv-list-small"></div></section>'+
-    '<details class="rv-how"><summary>Ye page kaise bana</summary><ol>'+(doc.how||[]).map(x=>"<li>"+rvRt(x,doc.fx)+"</li>").join("")+"</ol></details>";
+    '<details class="rv-how"><summary>Ye page kaise bana</summary><ol>'+(doc.how||[]).map(x=>"<li>"+rvRt(x,fxCard(doc.fx,doc.day))+"</li>").join("")+"</ol></details>";
   const put=(id,keys,top)=>{ const box=rvQ(id); box.innerHTML=keys.map((k,i)=>rvCardHtml(doc,S,k,"live",{rank:top?i+1:null,open:!!RV.exp[k],ro:!rvCanWrite()})).join(""); keys.forEach(k=>rvRestorePanels("t",k)); };
   put("#rv-list-top",L.top,true); put("#rv-list-ok",L.ok,false); put("#rv-list-small",L.small,false);
   ["g:ok","g:small"].forEach(id=>{ if(RV.pn[id]) rvPanelFill(id); });
@@ -24926,7 +25032,7 @@ function rvTodayChrome(L,nb){ const doc=RV.doc, S=RV.S; if(!doc||!rvQ("#rv-list-
     L.ok.length+"</b> all fine · <b>"+L.small.length+"</b> small apps. Har card: upar kal ki revenue vs usual, phir 10 dots me har feature.";
   rvQ("#rv-top-empty").hidden=!!L.top.length; rvQ("#rv-grp-ok").hidden=!L.ok.length; rvQ("#rv-grp-small").hidden=!L.small.length;
   const sbad=L.small.filter(k=>rvIsAttn(doc,S,k)).length, ssum=L.small.reduce((s,k)=>s+(Number(rvAppOf(doc,k).k7)||0),0);
-  rvQ("#rv-small-sub").innerHTML="— combined "+rvMSpan({usd:ssum,s:"/day",sign:0,p:0},doc.fx)+" · "+sbad+" with something worse";
+  rvQ("#rv-small-sub").innerHTML="— combined "+rvMSpan({usd:ssum,s:"/day",sign:0,p:0},fxCard(doc.fx,doc.day))+" · "+sbad+" with something worse";
   [["ok",L.ok],["small",L.small]].forEach(g=>{ const pend=g[1].filter(k=>rvStOf(S,k)==="pend").length, b=rvQ("#rv-all-"+g[0]); if(!b) return;
     b.disabled=!pend||!rvCanWrite(); b.textContent=pend?RV_TXT.b_all+" ("+pend+" pending)":"✅ All reviewed"; });
   const p=rvPendCount(); rvQ("#rv-donebar").hidden=!(p===0);
@@ -25326,7 +25432,7 @@ const esc=s=>rvEsc(s);
 const nf=new Intl.NumberFormat('en-US');
 const trim=s=>s.indexOf('.')>=0?s.replace(/0+$/,'').replace(/\.$/,''):s;
 const MI='−';
-const FXR=()=>Number((FILE&&FILE.meta&&FILE.meta.fx)||(DOC()&&DOC().fx))||null;
+const FXR=()=>fxCard(Number((FILE&&FILE.meta&&FILE.meta.fx)||(DOC()&&DOC().fx))||null,(FILE&&FILE.day)||(DOC()&&DOC().day)||'');   // (💱 the card day's month rate)
 const INR=()=>{ try{ return curView()==='INR'; }catch(e){ return false; } };
 // money: the older tab's own spans (rvMSpan) — ₹ / $ follows the dashboard's currency and rvPaint repaints them
 const mH=(usd,o)=>{ o=o||{}; if(usd==null||!isFinite(usd)) return '—'; return rvMSpan({usd:+usd,s:o.s||'',sign:o.sign?1:0,p:o.p?2:0},FXR(),o.tag); };

@@ -1,0 +1,153 @@
+// 💱 One $ → ₹ rate per month (DATA.fx_month) — the page side, run for real: the dashboard script (frontend/index.html's
+// largest <script>) in a node vm with stub browser globals, on SYNTHETIC data made up here (made-up names, ids, money and
+// rates — never a real one). Reports, for tests/test_fx_month_frontend.py:
+//   * the helpers fxM / kR / kS (nearest earlier month, before the table its first, bad entries ignored, no table → today's);
+//   * Overview in $ and ₹ on a 2-month table (rule A: revenue at each day's month rate, spend = the bill / month-dated $,
+//     conversion value at its month in $), and the same data without the table (as before);
+//   * 💰 Lifetime P/L by install month (rule B), the eCPM table row + tiles (rule C: one rate, % on USD);
+//   * the texts (Overview note, Marketing ROAS head + 💱 line + the account split, the ₹/$ chip);
+//   * Settings → 💱 $ rate · month wise: the table (admin / read-only / developer copy / no table), Edit, Save's payload
+//     through the config save (POST /api/config/save), the rate applied at once, a bad number, Reset to source.
+// Prints ONE JSON report.   usage: node fx_month_frontend.js <script.js>
+'use strict';
+const fs = require('fs'), vm = require('vm');
+const [scriptPath] = process.argv.slice(2);
+const errors = [];
+const any = new Proxy(function () {}, {
+  get: (t, k) => k === Symbol.toPrimitive ? (() => '') : (k === 'then' ? undefined : (k === 'length' ? 0 : any)),
+  apply: () => any, construct: () => any, set: () => true, has: () => true,
+});
+function mk(tag) {
+  const el = { tagName: String(tag || 'div').toUpperCase(), dataset: {}, style: {}, className: '', _h: '', children: [],
+    classList: { add() {}, remove() {}, contains: () => false, toggle() {} }, setAttribute() {}, getAttribute: () => null,
+    appendChild(c) { el.children.push(c); return c; }, addEventListener() {}, removeEventListener() {},
+    querySelector: () => null, querySelectorAll: () => [] };
+  Object.defineProperty(el, 'innerHTML', { get: () => el._h, set: v => { el._h = String(v); } });
+  return el;
+}
+const ELS = {};                                   // getElementById: the few elements a test hands the page
+const document = new Proxy({ createElement: mk, body: mk('body'), head: mk('head'), documentElement: mk('html'),
+  getElementById: id => ELS[id] || null, querySelector: () => null, querySelectorAll: () => [] },
+  { get: (t, k) => (k in t ? t[k] : any) });
+const store = () => { const b = {}; return { getItem: k => (k in b ? b[k] : null), setItem: (k, v) => { b[k] = String(v); }, removeItem: k => { delete b[k]; } }; };
+const ctx = {
+  console: { log() {}, info() {}, warn() {}, error: (...a) => errors.push('console.error ' + a.join(' ')) },
+  document, localStorage: store(), sessionStorage: store(), navigator: any, history: any,
+  location: { href: 'http://localhost/', search: '', hash: '', pathname: '/', origin: 'http://localhost', reload() {} },
+  fetch: () => new Promise(() => {}), setTimeout: () => 0, clearTimeout() {}, setInterval: () => 0, clearInterval() {},
+  requestAnimationFrame: () => 0, cancelAnimationFrame() {}, matchMedia: () => ({ matches: false, addEventListener() {}, addListener() {} }),
+  addEventListener() {}, removeEventListener() {}, DecompressionStream: any, Response: any, Blob: any, AbortController: any,
+  URLSearchParams, URL, TextDecoder, TextEncoder, Intl, Date, Math, JSON, Promise, Array, Object, Number, String, Boolean, RegExp,
+  Error, TypeError, Set, Map, WeakMap, Symbol, Float64Array, Uint8Array, isNaN, isFinite, parseInt, parseFloat, unescape, escape,
+  encodeURIComponent, decodeURIComponent, btoa, atob, performance: { now: () => 0 }, getComputedStyle: () => any, innerWidth: 375,
+  innerHeight: 812, scrollY: 0, scrollTo() {}, alert() {}, confirm: () => false, prompt: () => null,
+  IntersectionObserver: any, ResizeObserver: any, MutationObserver: any, Event: any, CustomEvent: any, HTMLElement: any, Node: any,
+};
+ctx.window = ctx; ctx.self = ctx;
+vm.createContext(ctx);
+ctx.__ELS = ELS;
+try { vm.runInContext(fs.readFileSync(scriptPath, 'utf8'), ctx, { filename: 'index.js' }); } catch (e) { errors.push('TOPLEVEL ' + e.message); }
+const run = code => vm.runInContext(code, ctx);
+const J = JSON.stringify;
+
+// ── the synthetic dashboard: 30 Jan – 2 Feb 2026 complete, 3 Feb = today (partial); today's rate $1 = ₹90; the month table
+// Dec ₹70 (sheet) · Jan ₹60 (manual) · Feb ₹150 (finance, this month: provisional); a bad month and a bad rate the page skips.
+// One app: $12 a day AdMob revenue, 10,000 impressions; ₹900 a day Google Ads (one rate: $10 = ₹900 ÷ 90; month dated:
+// $15 in Jan = ₹900 ÷ 60, $6 in Feb = ₹900 ÷ 150); conversion value ₹270 a day ($3), its D0 ₹180 a day ($2).
+const D = ['2026-01-30', '2026-01-31', '2026-02-01', '2026-02-02', '2026-02-03'];
+const APP = 'Demo Gallery', AID = 'ca-app-pub-0000000000000001~1000000001';
+const dated = d => (d < '2026-02' ? 15e6 : 6e6), obj = f => Object.fromEntries(D.map(d => [d, f(d)]));
+const FXM = { v: 1, r: { '2025-12': 70, '2026-01': 60, '2026-02': 150, '2026-13': 80, '2025-11': 999 },
+  src: { '2025-12': 'sheet', '2026-01': 'manual', '2026-02': 'finance' }, prov: '2026-02', fin_at: '2026-02-03T04:00:00Z',
+  cfg: { sheet: { '2025-12': 70 }, manual: { '2026-01': 60 } } };
+function dash(withTable) {
+  return { currency: 'USD', usd_inr: 90, today_date: D[4], latest_complete: D[3], generated_at: D[4] + 'T06:00:00Z',
+    apps_catalog: [{ app_id: AID, app_name: APP, rev: 48, account_id: 'pub-0000000000000001' }], app_icons: {}, app_store_ids: {},
+    accounts: [{ account_id: 'pub-0000000000000001', label: 'Demo account', token: 'ok', apps: [1], last_sync: 'today' }],
+    known_accounts: ['pub-0000000000000001'],
+    apps: [{ name: APP, account: 'pub-0000000000000001', placements: 1, revenue: 1, avg_health: 70, platform: 'Android', ecpm: 1,
+      change_pct: 0, at_risk: 0, declining: 0, health_dist: [1, 0, 0] }],
+    alerts: { counts: { critical: 0, warning: 0, improving: 0 }, items: [] }, movers: { increasing: [], decreasing: [] },
+    kpis: { apps: 1, accounts: 1, revenue: 0, ecpm: 0 },
+    placements: [{ id: 'ca-app-pub-0000000000000001/1111111111', name: 'splash_open', app: APP, format: 'Banner',
+      daily: D.map(d => [d, 12e6, 10000, 12000, 11000, 50]) }],
+    roas: { configured: true, currency_src: 'INR', spend_fx: withTable ? 'month' : 'dated', unmatched_apps: [], unmatched_spend_usd: 0,
+      by_app: { [APP]: { daily: obj(() => 10e6), daily_dated: obj(dated), installs_daily: obj(() => 10), convval_daily: obj(() => 3),
+        convval_day1_daily: obj(() => 2), store_id: 'com.example.demo',
+        campaigns: [{ id: 'c1', name: 'Demo one', status: 'ENABLED', cost_micros: 3600e6, account: '1110000001', account_name: 'Demo Ads' }] } } },
+    ...(withTable ? { fx_month: JSON.parse(J(FXM)) } : {}) };
+}
+ctx.__DASH = { table: dash(true), none: dash(false) };
+const set = (k, view) => `DATA=JSON.parse(JSON.stringify(__DASH[${J(k)}])); window.__ax=null; window.__DEV_VIEW__=false; RANGE='all';
+  RCUSTOM={from:'',to:''}; APP=''; CURVIEW=${J(view)}; FXED=''; CFGST={reach:true,server_save:true,admin:true};`;
+const out = { errors, helpers: {}, ov: {}, roas: {}, pl: {}, ec: {}, chip: {}, settings: {}, save: {} };
+const tryRun = (name, code, sink, key) => { try { sink[key || name] = run(code); } catch (e) { errors.push(name + ': ' + (e.stack || e.message).split('\n').slice(0, 3).join(' | ')); } };
+
+// ── the helpers ──
+tryRun('helpers', set('table', 'INR') + `JSON.stringify({on:fxOn(), m:['2026-01-15','2026-02-02','2025-12-31','2025-10-01','2026-03-05','2026-05-01','2026-01'].map(fxM),
+  kInr:[kR('2026-01-10'),kR('2026-02-10'),kR('2025-12-01')], kSInr:kS('2026-01-10'),
+  usd:(()=>{ CURVIEW='USD'; return {kR:kR('2026-01-10'), kS:[kS('2026-01-10'),kS('2026-02-10')], kNow:kNow()}; })(),
+  none:(()=>{ DATA=JSON.parse(JSON.stringify(__DASH.none)); CURVIEW='INR'; return {on:fxOn(), m:fxM('2026-01-15'), kR:kR('2026-01-15'), kS:(CURVIEW='USD',kS('2026-01-15'))}; })()})`, out, 'helpers');
+
+// ── Overview + Marketing ROAS in both views, with and without the table ──
+for (const k of ['table', 'none']) for (const view of ['USD', 'INR']) {
+  tryRun('ov ' + k + view, set(k, view) + 'renderOverview().innerHTML', out.ov, k + '|' + view);
+  tryRun('roas ' + k + view, set(k, view) + 'renderRoas().innerHTML', out.roas, k + '|' + view);
+}
+
+// ── 💰 Lifetime P/L by install month (rule B): one install day in Jan, one in Feb; $ spend = the month-dated $ ──
+const CO = J({ T: [0, 1, 3, 7, 14, 30, 60, 90, 180, 365], rows: [['2026-01-31', 100, 15, 900, 30], ['2026-02-01', 50, 6, 900, 12]], months: [] });
+for (const k of ['table', 'none']) for (const view of ['USD', 'INR'])
+  tryRun('pl ' + k + view, set(k, view) + `ROI._.set('CCY','INR'); ROI._.cohortPL(${CO})`, out.pl, k + '|' + view);
+// an app's lifetime totals (G9: the build adds its revenue in ₹ at each day's month rate as a 4th element, with a table):
+// $30 revenue, $15 spend = ₹900 billed, ₹1,800 at the month rates — All apps' "biggest loss" card prints revenue − spend
+const ALLF = J({ v: 1, ccy: 'INR', T: [0, 1, 3, 7, 14, 30, 60, 90, 180, 365], life: [], life_till: null,
+  apps: [{ app_id: AID, app: APP, ads: true, st: 'Normal', life: [30, 15, 900, 1800], r7: null, u7: null, r30: null }] });
+for (const k of ['table', 'none']) for (const view of ['USD', 'INR'])
+  tryRun('life ' + k + view, set(k, view) + `ROI._.setAll(${ALLF}); ROI._.hero('')`, out.pl, 'life|' + k + '|' + view);
+
+// ── the eCPM table row + tiles (rule C): 27–31 Jan $10 a day, 1–2 Feb $12 a day, 10,000 impressions each; 3 Feb today ──
+ctx.__EC = (() => { const d = dash(true); const days = ['2026-01-27', '2026-01-28', '2026-01-29', '2026-01-30', '2026-01-31', '2026-02-01', '2026-02-02', '2026-02-03'];
+  d.placements[0].daily = days.map((x, i) => [x, i === 7 ? 1e6 : (x < '2026-02' ? 10e6 : 12e6), i === 7 ? 1000 : 10000, 12000, 11000, 50]); return d; })();
+for (const view of ['USD', 'INR'])
+  tryRun('ec ' + view, `DATA=JSON.parse(JSON.stringify(__EC)); window.__ax=null; EC.cache=null; RANGE='all'; APP=''; CURVIEW=${J(view)};
+    (()=>{ const A=ecAgg(), W=ecWin(), r=ecRow(A.apps[${J(APP)}],W); return JSON.stringify({y:r.y,w7:r.w7,chg:r.chg,pct:r.pct,imp:r.imp,st:r.st,cfx:cfx(),kpis:ecKpis(A.pf,W,null)}); })()`, out.ec, view);
+
+// ── the ₹ / $ chip ──
+for (const k of ['table', 'none'])
+  tryRun('chip ' + k, set(k, 'INR') + `(()=>{ const e={'cur-lbl':{textContent:''},'fx-rate':{textContent:''},curtoggle:{title:'',classList:{toggle(){}}}};
+    Object.assign(__ELS,e); curSyncUI(); const o={rate:e['fx-rate'].textContent,title:e.curtoggle.title}; for(const x in e) delete __ELS[x]; return JSON.stringify(o); })()`, out.chip, k);
+
+// ── Settings → 💱 $ rate · month wise ──
+const ST = { admin: '{reach:true,server_save:true,admin:true}', team: '{reach:true,server_save:true,admin:false}', none: 'null' };
+for (const [s, st] of Object.entries(ST)) tryRun('settings ' + s, set('table', 'USD') + `CFGST=${st}; renderSettings().innerHTML`, out.settings, s);
+tryRun('settings dev', set('table', 'USD') + `window.__DEV_VIEW__=true; try{ renderSettings().innerHTML }finally{ window.__DEV_VIEW__=false; }`, out.settings, 'dev');
+tryRun('settings old', set('none', 'USD') + `renderSettings().innerHTML`, out.settings, 'old');
+tryRun('settings edit', set('table', 'USD') + `(()=>{ const b={innerHTML:''}; __ELS['fxm-body']=b; fxmEdit('2026-01'); const a=b.innerHTML;
+  fxmEdit(''); const c=b.innerHTML; delete __ELS['fxm-body']; FXED=''; return JSON.stringify({edit:a, back:c}); })()`, out.settings, 'edit');
+
+// the save: a scripted fetch (the Worker's /api/config/status + /api/config/save), the page's own config-save helper
+function resp(status, json) { return { status, ok: status >= 200 && status < 300, type: 'basic', json: async () => JSON.parse(J(json)) }; }
+async function save(name, setup, call, answer) {
+  try {
+    const calls = []; ctx.__toasts = []; ctx.__rr = 0;
+    ctx.fetch = async (url, opt = {}) => { calls.push({ url: String(url), method: opt.method || 'GET', body: opt.body ? JSON.parse(opt.body) : null });
+      if (url === '/api/config/status') return resp(200, { server_save: true, admin: true });
+      if (url === '/api/config/save') return resp(...(answer || [200, { ok: true, file: 'fx_month' }]));
+      throw new Error('unexpected fetch ' + url); };
+    const el = { value: '' }, msg = { textContent: '' }; ELS['fxm-in'] = el; ELS['fxm-msg'] = msg;
+    run(set('table', 'INR') + `CFGST=null; CFGST_P=null; bToast=m=>__toasts.push(String(m)); rerender=()=>{ __rr++; };` + (setup || ''));
+    el.value = (call.v == null ? '' : String(call.v));
+    await run(`fxmSave(${J(call.m)}${call.reset ? ',1' : ''})`);
+    out.save[name] = { calls, toasts: ctx.__toasts.slice(), rr: ctx.__rr, msg: msg.textContent,
+      fx: JSON.parse(run(`JSON.stringify({r:DATA.fx_month.r, src:DATA.fx_month.src, cfg:DATA.fx_month.cfg, k:kR('2026-01-20'), done:FXDONE})`)) };
+    run(`for(const k in FXDONE) delete FXDONE[k];`);
+  } catch (e) { errors.push('save ' + name + ': ' + (e.stack || e.message).split('\n').slice(0, 3).join(' | ')); }
+}
+(async () => {
+  await save('set', '', { m: '2026-01', v: '61.257' });
+  await save('bad', '', { m: '2026-01', v: '250' });
+  await save('reset', '', { m: '2026-01', reset: true });
+  await save('fail', '', { m: '2026-02', v: '140' }, [403, { error: 'admin_only', msg: 'Sirf admin settings badal sakta hai' }]);
+  process.stdout.write(J(out));
+})();
