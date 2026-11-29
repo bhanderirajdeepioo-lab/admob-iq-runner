@@ -15531,7 +15531,7 @@ function smpNaye(rows){ return rows.filter(smpIsNew).length; }   // new ALERTS (
 const SMP_PICKER='Yahan har section ki dates us section me likhi hain';
 // ---- Uninstall rows ----
 const SMP_IMPROW={returning_dau:['old users/day','n'],new_d1:['back next day','r'],new_d7:['back after 7 days','r'],new_d30:['back after 30 days','r'],
-  sessions:['sessions per user','x'],time:['time per user','t'],arpdau:['revenue per user','m'],uninstall_d0:['same day uninstall','r'],ver_sessions:['sessions per user','x'],ver_time:['time per user','t'],ver_ads:['ads per user','x']};
+  sessions:['sessions per user','x'],time:['time per user','t'],arpdau:['revenue per user','m'],uninstall_d0:['same day uninstall','r'],ver_sessions:['sessions per user','x'],ver_time:['time per user','t']};
 function smpImpVal(k,v){ const f=(SMP_IMPROW[k]||[])[1]; if(v==null||!isFinite(+v)) return '—';
   return f==='r'?smpPct(v):(f==='n'?'~'+smpCount(v):(f==='t'?uniDur(+v):(f==='m'?actMoney(+v):(+v).toFixed(Math.abs(+v)>=10?1:2)))); }
 function smpImpFact(x){ const R=x.rows||{}, k=(x.level==='win'?(R.better||[])[0]:(R.worse||[])[0])||(R.worse||[])[0]||(R.better||[])[0], lv=uniLvl(x.level), vd=UNI_VERD[lv]?UNI_VERD[lv][0]:'';
@@ -18771,7 +18771,7 @@ const UNI_IMP_ROWS=[
   ['uninstall_d0','Same day uninstall','Same day uninstall','Same day uninstall %','']];
 // the 30 / 60-day windows' extra row: new users back on day 30 (the late-effect row for new users)
 const UNI_IMP_D30=['new_d30','Back after 30 days','Back after 30 days','Update ke baad install karne walon me se kitne 30ve din app khole — update se pehle walon ke muqable',''];
-const UNI_IMP_VROWS=[['ver_sessions','Sessions per user','Sessions/user (this vs older versions)'],['ver_time','Time per user','Time/user (this vs older versions)'],['ver_ads','Ads per user','Ads/user (this vs older versions)']];
+const UNI_IMP_VROWS=[['ver_sessions','Sessions per user','Sessions/user (this vs older versions)'],['ver_time','Time per user','Time/user (this vs older versions)']];
 const UNI_IMP_UNIT={returning_dau:'users',new_d1:'pct',new_d7:'pct',new_d30:'pct',sessions:'num',time:'sec',arpdau:'usd1k',uninstall_d0:'pct'};
 function uniImpShort(k){ const r=UNI_IMP_ROWS.find(x=>x[0]===k)||(k==='new_d30'?UNI_IMP_D30:null)||UNI_IMP_VROWS.find(x=>x[0]===k); return r?r[2]:'Update'; }
 // a view's rows in the owner's order (+ D30 when the window has it — 30 / 60 days)
@@ -18947,7 +18947,7 @@ function uniImpVRow(spec,r,zmin,bias,nb,H,t){ const [k,label]=spec, dh=j=>H&&H[j
   const adj=!ok(R.adj)?'':(b==null||!nb?`<div class="s" title="${hAttr('Jaldi update karne wale users aam taur pe zyada active hote hain — pehle ke updates se ye aam farak abhi pata nahi, isliye upar wala farak seedha hai')}">usual early-updater gap not known yet</div>`
     :`<div class="s" title="${hAttr('Jaldi update karne wale users aam taur pe zyada active hote hain'+bt+(known?'':' (sirf '+nb+' pichhle update se — abhi pakka nahi)'))}">${uniChg(+R.adj)} after the usual early-updater gap${known?'':' (from '+nb+' '+(nb===1?'update':'updates')+')'}</div>`);
   const dTip=ok(R.n_days)?`${R.n_days} din, dono taraf kaafi users`:'';
-  return `<tr data-row="${k}"><td class="nm" title="${k==='ver_ads'?'Purane users (returning): AdMob ad impressions × GA4 ke hisaab se purane users ka hissa ÷ purane users; sirf jin dino GA4 aur AdMob ke impressions milte hain — same din, naye version wale vs purane version wale':'Sirf purane (old) users — same din, naye version wale vs purane version wale'}">${label}</td>`
+  return `<tr data-row="${k}"><td class="nm" title="Sirf purane (old) users — same din, naye version wale vs purane version wale">${label}</td>`
     +`<td class="uni-num"${dh(0)}>${o!=null?o:dash}</td><td class="uni-num"${dh(1)}>${n!=null?`<span${R.prov?' class="pv"':''}>${n}${pv}</span>`:dash}</td>`
     +`<td class="uni-num"${dh(2)}${dTip?` title="${hAttr(dTip)}"`:''}>${ok(R.diff)?`<span style="font-weight:700${col}">${uniChg(+R.diff)}</span>`:dash}${adj}</td><td class="st">${uniIStat(R,zmin)}</td></tr>`; }
 // adoption.last = the share on the After week's newest day with data — "now" only while the After week runs; after it,
@@ -19119,7 +19119,7 @@ function uniImpBlock(a,b,open,t,cx){
       :(b.kind==='update'?'':' · aam farak abhi pata nahi (pehle ke updates ka data nahi)'));
   ver=`<div class="uni-imp-sub">Same days: new version vs old versions</div><div class="faint" style="font-size:11.5px;margin-bottom:6px">${vsub}${vnote}</div>`
     +`<div class="uni-scroll"><table class="uni-imp-t uni-sticky"><thead><tr><th>Metric</th><th>Older versions</th><th>${hAttr(nl)}</th><th>Difference</th><th>Status</th></tr></thead>`
-    +`<tbody>${UNI_IMP_VROWS.map(s=>uniImpVRow(s,VR[s[0]],zmin,bias&&bias[{ver_time:'time',ver_ads:'ads'}[s[0]]||'sessions'],bias&&(s[0]==='ver_ads'?bias.ads_releases:bias.releases),['Older versions',nl,'Difference'],t)).join('')}</tbody></table></div>`; }
+    +`<tbody>${UNI_IMP_VROWS.map(s=>uniImpVRow(s,VR[s[0]],zmin,bias&&bias[s[0]==='ver_time'?'time':'sessions'],bias&&bias.releases,['Older versions',nl,'Difference'],t)).join('')}</tbody></table></div>`; }
   const why=run?uniImpRunTxt(Wv,true):(v.why?hAttr(smpInfoTxt(v.why)):(lv==='pending'?'Abhi faisle ke liye pakke din kam hain':'—'));
   const fin=(!run&&!v.final&&v.ready_on)?` <span class="faint">· Final when GA4 data reaches ${uniD(v.ready_on)}</span>`:'';
   return `<div class="uni-imp-b on" id="${P}imp-${idA}" data-key="${idA}" data-open="1">${head}${seg}${meta}${yg}${main}${uniImpNoteBlock(R,Wv.notes,sl)}${ver}<div class="uni-imp-why"><b>Why:</b> ${why}${fin}</div>${uniImpVerLnk(a,b)}</div>`; }

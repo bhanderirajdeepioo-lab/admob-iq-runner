@@ -1129,7 +1129,7 @@ def check_lateness(L):
 
 IMPACT_ROWS = ("returning_dau", "new_d1", "new_d7", "sessions", "time", "arpdau", "uninstall_d0")
 IMPACT_ROWS_LONG = IMPACT_ROWS + ("new_d30",)                    # the 30 / 60-day windows add D30
-IMPACT_VROWS = ("ver_sessions", "ver_time", "ver_ads")
+IMPACT_VROWS = ("ver_sessions", "ver_time")
 IMPACT_ROW_KEYS = ("before", "after", "expected", "after_prov", "change", "change_unit", "unit", "z", "status",
                    "raw_status", "streak", "prov", "est", "n_before", "n_after", "from_b", "to_b", "from_a", "to_a",
                    "reason", "ready_on", "extra", "basis", "noise", "need")
@@ -1330,7 +1330,7 @@ def check_window(W, b, N, data_till=None):
 
 
 def check_impact(imp, detail=None):
-    """One app's detail["impact"]: every update block with EXACTLY the owner's 7 rows + the 3 version rows + the verdict
+    """One app's detail["impact"]: every update block with EXACTLY the owner's 7 rows + the 2 version rows + the verdict
     (the verify gate: a missing row fails here), every key of the contract, statuses / notes / levels from their lists,
     the rounding, the windows, and "na" / "pending" / "low" rows always saying why. v 2: + each block's 14 / 30 / 60-day
     windows (by_window), default_window and late."""
@@ -1381,8 +1381,8 @@ def check_impact(imp, detail=None):
         vc = b["versions_cmp"]
         _keys(vc, ("new_label", "days", "adoption_mean", "split", "bias", "rows"), "versions_cmp")
         _keys(vc["days"], ("from", "to", "n"), "versions_cmp days")
-        _keys(vc["bias"], ("releases", "sessions", "time", "ads", "ads_releases"), "versions_cmp bias")
-        _keys(vc["rows"], IMPACT_VROWS, "version rows")                 # the 3 version rows: never dropped
+        _keys(vc["bias"], ("releases", "sessions", "time"), "versions_cmp bias")
+        _keys(vc["rows"], IMPACT_VROWS, "version rows")                 # the 2 version rows: never dropped
         for k, r in vc["rows"].items():
             _keys(r, IMPACT_VROW_KEYS, "version row " + k)
             assert r["status"] in IMPACT_STATUS and r["raw_status"] in IMPACT_STATUS
@@ -1390,8 +1390,7 @@ def check_impact(imp, detail=None):
                 assert r["reason"]
             if b["kind"] == "update":
                 assert r["status"] == "na" and r["reason"] == "Is update ka version number nahi"
-            if not vc["split"] or vc["bias"]["ads_releases" if k == "ver_ads" else "releases"] < 3:   # never worse /
-                # better without its gap (Ads per user: its own earlier updates with ads days)
+            if not vc["split"] or vc["bias"]["releases"] < 3:          # never worse / better without its gap
                 assert r["status"] not in ("worse", "better")
         v = b["verdict"]
         _keys(v, IMPACT_VERDICT_KEYS, "verdict")

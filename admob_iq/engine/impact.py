@@ -53,7 +53,6 @@ family "impact_late": one episode per app, after 2 daily evaluations, seeded on 
 """
 
 import math
-import sys
 from datetime import date, datetime, timedelta, timezone
 
 from .. import ga4_final
@@ -63,7 +62,7 @@ from . import uninstall as U
 
 # ── constants (each with its one-line why) ──
 IMPACT_V = 2              # impact data format (a store without it is backfilled; alerts never reset): 1 usage /
-#                           vuse, 2 + vads (GA4 ad impressions by version) — the card needs 1, the Ads per user row 2
+#                           vuse, 2 + vads (GA4 ad impressions by version, kept — no row reads it) — the card needs 1
 ACT_LATE_DAYS = ga4_final.lag(5) - 2   # activity/revenue days ≤ E − ACT_LATE_DAYS are final (E is today − 2 from
 #                           noon: final at age ≥ lag(5), GA4_FINAL_DAYS); == fetch.ga4_uninstall.ACT_LATE_DAYS (the
 #                           engine never imports that requests-based module; a test keeps the two equal)
@@ -90,8 +89,6 @@ MIN_DAU = 200             # mean returning DAU under 200: Low data (HLL noise on
 MIN_INSTALLS = 300        # D1/D7 sample (= uninstall MIN_RECENT_USERS …
 MIN_EVENTS = 10           # … / MIN_EVENTS)
 VER_MIN_USERS = 100       # returning users per side per day for the version table
-VADS_MIN_IMP = 1000       # Ads per user: AdMob impressions per side per day for the GA4-vs-AdMob guard …
-VADS_MATCH = 0.15         # … and GA4 / AdMob within ±15% on both sides (live: one app's GA4 logs every ad twice)
 INSTALL_SWING = 0.5       # installs ±50% between windows: D1/D7 may be campaign mix → secondary only
 NEWSHARE_SWING = 0.05     # new-user share of DAU moved >5 points: ARPDAU secondary only
 SIGMA_FLOOR = 0.01        # HLL user counts are ±1%: no day-level noise below it
@@ -161,9 +158,9 @@ CONSTS = {k.lower(): v for k, v in dict(
 
 ROWS = ("returning_dau", "new_d1", "new_d7", "sessions", "time", "arpdau", "uninstall_d0")
 ROWS_LONG = ROWS + ("new_d30",)              # the 30 / 60-day windows add D30 (secondary, its own group)
-VROWS = ("ver_sessions", "ver_time", "ver_ads")
+VROWS = ("ver_sessions", "ver_time")
 PRIMARY = ("returning_dau", "new_d1", "arpdau", "uninstall_d0")
-GROUPS = (("usage", ("sessions", "time")), ("d7", ("new_d7",)), ("version", ("ver_sessions", "ver_time", "ver_ads")),
+GROUPS = (("usage", ("sessions", "time")), ("d7", ("new_d7",)), ("version", ("ver_sessions", "ver_time")),
           ("d30", ("new_d30",)))
 APP_LEVEL = set(ROWS_LONG)                  # the version table is not diluted by adoption: the rest is
 LEVEL_RANK = {"continue": 0, "win": 0, "hold": 1, "halt": 2}
@@ -197,11 +194,6 @@ NA_NO_NEW = "GA4 me in install dino ke naye users ki ginti nahi — kitne % wapa
 NA_NO_USAGE = "GA4 usage data abhi aana baaki hai — agle fetch me"
 NA_NO_REV = "AdMob revenue nahi mila"
 NA_NO_VER = "Is update ka version number nahi"
-NA_VER_ADS = "App version ka AdMob data in dino ka nahi"
-NA_NO_VADS = "GA4 ad impressions (version-wise) abhi aa rahe hain"
-NA_VADS_OFF = "In dino GA4 aur AdMob ke ad impressions mel nahi khate"
-NA_VADS_NONE = "GA4 me is app ke ad impressions nahi aate (AdMob–Firebase link?)"
-NA_VADS_SMP = "In dino GA4 ne version-wise ad impressions sample se diye (pakke nahi)"
 WAIT_PERSIST = "pakka hone ke liye kal ka data bhi"
 RAW_WHY = ("Naye users ke wapas aane ka data nahi — seedha pichhle hafte se tulna (minimum 2×); installs ke badlaav ka "
            "asar alag nahi ho sakta, isliye sirf andaza")
@@ -337,44 +329,7 @@ def revenue_share(tz_ga4, tz_admob, admob_day):
     return out
 
 
-def _ver_fn(ver, tz_g):
-    """AdMob impressions by app version {tz, month: fn(YYYY-MM) → {AdMob day: {version: impressions}} (its stored days
-    only)} → fn(GA4 day) → [(share, {version: impressions}), …] of the AdMob days it overlaps (revenue_share: the
-    ARPDAU row's own day blend), None when one of them is not stored; None without the store. Each month read once."""
-    if not ver or not callable(ver.get("month")):
-        return None
-    tz_r, months, shares, memo = ver.get("tz") or "UTC", {}, {}, {}
-
-    def day(e):
-        m = e.isoformat()[:7]
-        if m not in months:
-            try:
-                months[m] = ver["month"](m) or {}
-            except Exception as ex:                   # an unreadable month: its days unknown (that row Low data) — the
-                months[m] = {}                        # page's red banner says so, never the build's error
-                print("version ads per user skipped: %s" % type(ex).__name__, file=sys.stderr)
-        return months[m].get(e.isoformat())
-
-    def f(d):
-        if d not in memo:
-            out = []
-            for j in range(-2, 3):
-                e = d + timedelta(days=j)
-                if e not in shares:
-                    shares[e] = revenue_share(tz_g, tz_r, e)
-                w = shares[e].get(d)
-                if w:
-                    v = day(e)
-                    if v is None:
-                        out = None
-                        break
-                    out.append((w, v))
-            memo[d] = out
-        return memo[d]
-    return f
-
-
-def _context(store, cd, whole, i0, revenue, E, late, ver=None):
+def _context(store, cd, whole, i0, revenue, E, late):
     daily = store.get("daily") or {}
     fi = (store.get("flags") or {}).get("impact") or {}
     rev, blend = _revenue_fn(revenue, store.get("time_zone") or "UTC") if revenue else (None, False)
@@ -384,12 +339,8 @@ def _context(store, cd, whole, i0, revenue, E, late, ver=None):
           "vers": store.get("versions") or {}, "cd": cd,
           "ret_from": _d(store["ret_from"]) if store.get("ret_from") else None,
           "split": fi.get("vuse_split") is not False,
-          "vads": store.get("vads") or {}, "vads_mark": store.get("vads_mark") or {},
-          "vads_split": fi.get("vads_split") is not False,
           "has_data": int(store.get("impact_v") or 0) >= 1,          # usage / vuse (impact_v 1): the card
-          "has_vads": int(store.get("impact_v") or 0) >= IMPACT_V,   # vads over the whole history: the Ads per user row
           "launch": whole["hs"] + timedelta(days=i0), "rev": rev, "tz_blend": blend,
-          "vimp": _ver_fn(ver, store.get("time_zone") or "UTC"),
           "currency": (revenue or {}).get("currency") or "USD",
           "thresholded": bool(fi.get("thresholded")) or bool((store.get("flags") or {}).get("thresholded")),
           "usage_from": min(usage) if usage else None}
@@ -1712,19 +1663,10 @@ def _vside(cx, d, keep):
 def ver_data(cx, blk):
     """The same-days comparison of a version block: per settled after-day with ≥ VER_MIN_USERS returning users on both
     sides, the new version (the chain's) vs the older ones (first ≥5% before the release, + "_rest") → {days, rows:
-    {sessions|time|ads: {r: [log ratios], new, old}}}. ads = the RETURNING users' ad impressions ÷ returning users
-    (new installs all land on the new version: all users would fake an effect), per side: AdMob's impressions of the
-    side's versions blended onto the GA4 day (the level) × GA4's returning share of them (vads [1] ÷ [0] + [1]) — a
-    version GA4 logs 14% high and another 10% low would fake +27% as GA4's own ratio; only on those days when the guard
-    passes: each side's GA4 impressions of all users within ±VADS_MATCH of AdMob's, AdMob ≥ VADS_MIN_IMP on both sides
-    — else counted: "miss" (an AdMob day not stored), "few" (under VADS_MIN_IMP), "off" (GA4 ≠ AdMob: a version that
-    logs twice); a sampled vads day ("vads_mark" "s"): "smp", never used; a day GA4 has no ad impressions for: "none".
-    A version vuse names that day goes to the side vuse put its users on (chain → new, old set → old, else out); one
-    vuse does not name (its "_rest") → old; "_x" / "" → out."""
+    {sessions|time: {r: [log ratios], new, old}}}."""
     chain, R = set(blk["versions"]), blk["R"]
     old = {v for v, d in cx["first5"].items() if d < R and v not in chain}
-    days, acc = [], {"sessions": [[], 0, 0, 0, 0], "time": [[], 0, 0, 0, 0], "ads": [[], 0, 0, 0, 0]}
-    vf, cnt = cx.get("vimp"), {"miss": 0, "few": 0, "off": 0, "smp": 0, "none": 0}
+    days, acc = [], {"sessions": [[], 0, 0, 0, 0], "time": [[], 0, 0, 0, 0]}
     for d in blk["win"]["settled"]:
         n = _vside(cx, d, lambda v: v in chain)
         o = _vside(cx, d, lambda v: v in old or v == "_rest")
@@ -1737,72 +1679,19 @@ def ver_data(cx, blk):
                 a = acc[key]
                 a[0].append(x)
                 a[1], a[2], a[3], a[4] = a[1] + n[j], a[2] + n[0], a[3] + o[j], a[4] + o[0]
-        k = d.isoformat()
-        if not cx.get("has_vads"):
-            continue
-        va = cx["vads"].get(k)
-        if not va:
-            cnt["none"] += 1
-            continue
-        if cx["vads_mark"].get(k) == "s":
-            cnt["smp"] += 1
-            continue
-        vu = cx["vuse"].get(k) or {}
-
-        def side(v):
-            if v in ("_x", ""):
-                return None
-            if v not in vu:
-                return "o"
-            return "n" if v in chain else "o" if v in old else None
-        g, m = {"n": [0, 0], "o": [0, 0]}, {"n": 0.0, "o": 0.0}     # GA4 [all users, returning], AdMob impressions
-        for v, x in va.items():
-            sd = side(v)
-            if sd:
-                g[sd][0] += x[0] + x[1]
-                g[sd][1] += x[1]
-        parts = vf(d) if vf else None
-        if parts is None:
-            cnt["miss"] += 1
-            continue
-        for w, by in parts:
-            for v, x in by.items():
-                sd = side(v)
-                if sd:
-                    m[sd] += w * x
-        if min(m.values()) < VADS_MIN_IMP:
-            cnt["few"] += 1
-            continue
-        if any(abs(g[sd][0] / m[sd] - 1) > VADS_MATCH for sd in m):
-            cnt["off"] += 1
-            continue
-        c = {sd: m[sd] * g[sd][1] / g[sd][0] for sd in m}          # returning impressions: AdMob × GA4's share
-        x = _log(c["n"] / n[0], c["o"] / o[0])
-        if x is not None:
-            a = acc["ads"]
-            a[0].append(x)
-            a[1], a[2], a[3], a[4] = a[1] + c["n"], a[2] + n[0], a[3] + c["o"], a[4] + o[0]
-    out = {"days": days, "rows": {k: {"r": a[0], "new": a[1] / a[2] if a[2] else None,
-                                      "old": a[3] / a[4] if a[4] else None} for k, a in acc.items()}}
-    out["rows"]["ads"].update(cnt)
-    return out
-
-
-VADS_WHY = (("none", NA_VADS_NONE), ("miss", NA_VER_ADS), ("off", NA_VADS_OFF), ("smp", NA_VADS_SMP),
-            ("few", "Naye / purane version pe roz %d se kam ad impressions (AdMob)" % VADS_MIN_IMP))
+    return {"days": days, "rows": {k: {"r": a[0], "new": a[1] / a[2] if a[2] else None,
+                                       "old": a[3] / a[4] if a[4] else None} for k, a in acc.items()}}
 
 
 def ver_rows(cx, blk, earlier):
     """New version vs old versions, same days, net of the usual early-updater gap β (the median of the latest ≤ BIAS_MAX
     earlier version updates' own gap, each with ≥3 valid days); at most "unsure" with fewer than BIAS_MIN of them or when
-    GA4 could not split new / returning users (§3.4h; Ads per user: vuse's or vads' split). Ads per user: its gap from
-    the earlier updates that have their own ads days (the guard needs AdMob's version data, which reaches back only so
-    far)."""
+    GA4 could not split new / returning users (§3.4h)."""
     out = {k: _vrow() for k in VROWS}
     win = blk["win"]
     cmp_ = {"new_label": blk["label"] if blk["kind"] == "version" else None, "days": {"from": None, "to": None, "n": 0},
             "adoption_mean": None if win["adopt_mean"] is None else round(win["adopt_mean"], 5), "split": cx["split"],
-            "bias": {"releases": 0, "sessions": None, "time": None, "ads": None, "ads_releases": 0}, "rows": out}
+            "bias": {"releases": 0, "sessions": None, "time": None}, "rows": out}
     if blk["kind"] != "version":
         for r in out.values():
             _na(r, NA_NO_VER)
@@ -1816,28 +1705,21 @@ def ver_rows(cx, blk, earlier):
     days = vd["days"]
     cmp_["days"] = {"from": _iso(days[0]) if days else None, "to": _iso(days[-1]) if days else None, "n": len(days)}
     prior = [e for e in earlier if e["kind"] == "version" and len((e.get("_vd") or {}).get("days") or []) >= 3][-BIAS_MAX:]
-    prior_ads = [e for e in earlier if e["kind"] == "version"
-                 and len((((e.get("_vd") or {}).get("rows") or {}).get("ads") or {}).get("r") or []) >= 3][-BIAS_MAX:]
-    cmp_["bias"]["releases"], cmp_["bias"]["ads_releases"] = len(prior), len(prior_ads)
-    for key, rk in (("sessions", "ver_sessions"), ("time", "ver_time"), ("ads", "ver_ads")):
+    cmp_["bias"]["releases"] = len(prior)
+    for key, rk in (("sessions", "ver_sessions"), ("time", "ver_time")):
         row, d = out[rk], vd["rows"][key]
-        pk = prior_ads if key == "ads" else prior
         row["n_days"] = len(d["r"])
         row["old"], row["new"] = d["old"], d["new"]
         if d["old"] and d["new"]:
             row["diff"] = d["new"] / d["old"] - 1
-        xs = [_mean(e["_vd"]["rows"][key]["r"]) for e in pk if e["_vd"]["rows"][key]["r"]]
+        xs = [_mean(e["_vd"]["rows"][key]["r"]) for e in prior if e["_vd"]["rows"][key]["r"]]
         beta = U.median(xs) if xs else 0.0
         if xs:
             cmp_["bias"][key] = round(math.exp(beta) - 1, 5)
             row["bias"] = math.exp(beta) - 1
         if len(d["r"]) < IMPACT_MIN_DAYS:
-            if key == "ads" and (not cx.get("has_vads") or cx.get("vimp") is None):
-                row.update(status="low", raw_status="low", reason=NA_VER_ADS if cx.get("has_vads") else NA_NO_VADS)
-            elif len(win["settled"]) < len(win["days_a"]):
+            if len(win["settled"]) < len(win["days_a"]):
                 row.update(status="pending", raw_status="pending")
-            elif key == "ads" and any(d[c] for c, _ in VADS_WHY):     # the guard's biggest cause
-                row.update(status="low", raw_status="low", reason=max(VADS_WHY, key=lambda c: d[c[0]])[1])
             else:
                 row.update(status="low", raw_status="low",
                            reason="Naye / purane version pe roz %d se kam old users" % VER_MIN_USERS)
@@ -1854,11 +1736,10 @@ def ver_rows(cx, blk, earlier):
         row["adj"], row["z"] = math.exp(m - beta) - 1, z
         st = _judge(row["adj"], VER_MIN_REL, z, _zlevel(win))
         why = None
-        if not cx["split"] or (key == "ads" and not cx.get("vads_split", True)):
+        if not cx["split"]:
             why = "GA4 is property me naye aur old users alag nahi deta — sab users ki tulna, sirf andaza"
-        elif len(pk) < BIAS_MIN:
-            why = ("Pehle ke kam se kam %d update chahiye — aam farak abhi pata nahi" if key != "ads" else
-                   "Pehle ke kam se kam %d update ke version-wise ad impressions chahiye — aam farak abhi pata nahi") % BIAS_MIN
+        elif len(prior) < BIAS_MIN:
+            why = "Pehle ke kam se kam %d update chahiye — aam farak abhi pata nahi" % BIAS_MIN
         if why and st in ("worse", "better"):
             st = "unsure"
         row["reason"] = why
@@ -1921,7 +1802,6 @@ def _money_pu(v1k, cur):
     return ("$" + t) if cur == "USD" else "%s %s" % (cur, t)
 
 
-VWHAT = {"ver_sessions": "sessions per user", "ver_time": "time per user", "ver_ads": "ads per user"}
 BACK_NAME = {"new_d1": "back next day", "new_d7": "back after 7 days", "new_d30": "back after 30 days",
              "uninstall_d0": "same day uninstall"}
 
@@ -1967,7 +1847,7 @@ def head_phrase(key, row, cx, n=None):
         return "revenue per user %s → %s (%s) — ads per user %s" % (
             _money_pu(row["before"], cx["currency"]), _money_pu(row["after"], cx["currency"]), U.fmt_rel(c),
             U.fmt_rel(imp) if imp is not None else "—")
-    what = VWHAT[key]
+    what = "sessions per user" if key == "ver_sessions" else "time per user"
     return "naye version pe %s purane se %s %s (aam farak hata ke)" % (what, _pct(row["adj"], 0),
                                                                      _dir(row["adj"], "zyada", "kam"))
 
@@ -1983,8 +1863,7 @@ def short_phrase(key, row):
         return "%s per user %s" % (key, U.fmt_rel(_eff(key, row)))
     if key == "arpdau":
         return "ads per user " + U.fmt_rel(_eff(key, row))
-    return "new version %s %s" % ({"ver_sessions": "sessions", "ver_time": "time"}.get(key, VWHAT[key]),
-                                  U.fmt_rel(row["adj"]))
+    return "new version %s %s" % ("sessions" if key == "ver_sessions" else "time", U.fmt_rel(row["adj"]))
 
 
 def why_phrase(key, row):
@@ -2003,7 +1882,7 @@ def why_phrase(key, row):
         e = _eff(key, row)
         return "ads per user %s %s (revenue per user %s)" % (_pct(e, 0), _dir(e, "zyada", "kam"),
                                                             U.fmt_rel(row["change"]))
-    what = VWHAT[key]
+    what = "sessions per user" if key == "ver_sessions" else "time per user"
     return "new version %s %s %s" % (what, _pct(row["adj"], 0), _dir(row["adj"], "zyada", "kam"))
 
 
@@ -2285,16 +2164,15 @@ def block_rows(cx, blk, blocks, j, done):
 
 
 def impact_app(store, ds, cd, whole, i0, rels, revenue, state, app_id, E, late, first, advanced, outdated, now,
-               windows_on=True, ver=None):
+               windows_on=True):
     """One app's update impact → (detail["impact"], summary["updates"], ready conditions for update_impact_episodes —
     and, family "impact_late", at most ONE for update_late_episodes). Keeps its per-row persistence in
     state["eval"][app_id]["impact"] (in place; the late condition's streak and LATE_V there too). `first` / `advanced`
     = the uninstall evaluation's (first ever / E moved on); a first evaluation WITH impact data, or an outdated store,
     seeds what it shows (never sent). windows_on (config IMPACT_WINDOWS): the 14 / 30 / 60-day windows (by_window), the
-    late family and every row's noise — off: exactly the v1 card (noise / need null). ver: the app's AdMob impressions
-    by version (_ver_fn; None: the "Ads per user" version row is Low data)."""
+    late family and every row's noise — off: exactly the v1 card (noise / need null)."""
     E = _d(E)
-    cx = _context(store, cd, whole, i0, revenue, E, late, ver)
+    cx = _context(store, cd, whole, i0, revenue, E, late)
     cx["_noise_all"] = bool(windows_on)
     blocks = make_blocks(rels, cx["launch"])
     ev = state.setdefault("eval", {}).setdefault(app_id, {})
@@ -2332,11 +2210,7 @@ def impact_app(store, ds, cd, whole, i0, rels, revenue, state, app_id, E, late, 
             head = {"row": hk, "change": _rd(ch, 2 if unit == "pp" else 4), "unit": unit}
         if level in ("halt", "hold", "win") and blk["R"] >= E - timedelta(days=IMPACT_ALERT_DAYS):
             keys = vd["better"] if level == "win" else vd["worse"]
-            # an update already final before this run (pblocks keeps only the unfinished ones) whose level the "Ads per
-            # user" row moved: its AdMob version days came late (the history fills newest first) — shown, never sent
-            # as news about an old update
-            sd = seed or (final_pre and blk["key"] not in pblocks and "ver_ads" in keys)
-            conds.append(_cond(app_id, blk, level, allr, keys, vd, sd, E, rows))
+            conds.append(_cond(app_id, blk, level, allr, keys, vd, seed, E, rows))
         _split_rows(cx, rows, WIN_DAYS)
         blk["_out"] = {"key": blk["key"], "rel_keys": blk["rel_keys"], "kind": blk["kind"], "versions": blk["versions"],
                        "label": blk["label"], "date": _iso(blk["R"]),

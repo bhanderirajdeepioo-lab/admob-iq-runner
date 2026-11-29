@@ -9,8 +9,10 @@ Data API reports per app, all pinned to the app's Android stream by Ga4App:
   * usage     date × newVsReturning → activeUsers, sessions, userEngagementDuration     (update impact: per user)
   * vuse      date × appVersion × newVsReturning → the same                              (update impact: new vs old
                                                                                           version, same days)
-  * vads      date × appVersion × newVsReturning → eventCount (eventName == ad_impression)  (update impact: ads per
-                                                                                          user, new vs old version)
+  * vads      date × appVersion × newVsReturning → eventCount (eventName == ad_impression)  (kept, read by no row:
+              the version table's "Ads per user" row was dropped 29 Nov 2026 — on real data the SAME version's
+              returning ads/user fell sharply once a newer one came out, sessions flat: new vs old measured "being the
+              newest version", not the update)
   * ret       cohortSpec DAILY by firstSessionDate, day 0..30 → cohortActiveUsers / cohortTotalUsers (update impact:
               new users back next day / after 7 days; see fetch_ret)
 

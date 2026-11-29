@@ -83,8 +83,6 @@ function rowsOf(t) {   // one table: every row id → {status, numbers in its va
   }
   return out;
 }
-// the version table's "Ads per user" row came after 56e9d02 (App version filter): every OTHER row is compared
-const noAds = r => { delete r.ver_ads; return r; };
 function cardOf(h) {
   const c = cut(h, 'id="uni-impact"', '<div class="card');
   if (!c) return null;
@@ -111,7 +109,7 @@ function cardOf(h) {
         rows: rowsOf(main), heads: (main.match(/<th>/g) || []).length, head_nums: nums(cut(main, '<thead>', '</thead>')),
         split_rows: [...b.matchAll(/<tr class="uni-imp-sp" data-sp="([a-z_0-9]+)">/g)].map(m => m[1]),
         notes: /class="split[^"]*uni-imp-notes/.test(b), vnote: /class="faint uni-imp-vnote"/.test(b),
-        ver_rows: ver ? noAds(rowsOf(ver)) : {}, ver_sub: nums(cut(b, 'class="uni-imp-sub"', '<div class="uni-scroll"')),
+        ver_rows: ver ? rowsOf(ver) : {}, ver_sub: nums(cut(b, 'class="uni-imp-sub"', '<div class="uni-scroll"')),
         why: nums(cut(b, 'class="uni-imp-why"', '</div>')), verlnk: /class="uni-imp-ver"/.test(b) });
       return o; }) };
 }

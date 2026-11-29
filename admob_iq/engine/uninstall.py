@@ -2181,7 +2181,7 @@ def old_changes(rows, recent_from, skip, ref, cd=None):
 
 
 def evaluate_app(store, app_id, app, state, now, stale=False, key=None, package=None, late=LATE_DAYS,
-                 outdated=False, revenue=None, windows=True, ver=None):
+                 outdated=False, revenue=None, windows=True):
     """Evaluate one app's store against its saved evaluation state → (detail, summary row). Updates
     state["eval"][app_id] and this app's episodes in place (pure otherwise). late = the provisional days
     (config GA4_LATE_DAYS). outdated = the store is an older format still waiting for its clean re-pull:
@@ -2196,9 +2196,7 @@ def evaluate_app(store, app_id, app, state, now, stale=False, key=None, package=
     UPDATE IMPACT (engine.impact): every app update's before / after card (detail["impact"], summary["updates"]); its
     HOLD / HALT / WIN episodes join the app's alerts. revenue = the app's AdMob revenue {tz, currency, till, days:
     {day: [earnings micros, impressions]}} (None: no ARPDAU row). windows (config IMPACT_WINDOWS): the card's 14 / 30 /
-    60-day windows and their late-effect alerts (family "impact_late", one per app). ver = the app's AdMob impressions
-    by app version {tz, month: fn(YYYY-MM) → {day: {version: impressions}}} (None: the version table's "Ads per user"
-    row is Low data)."""
+    60-day windows and their late-effect alerts (family "impact_late", one per app)."""
     store = fill_days(store)
     E = _d(store["window_end"])
     late = max(0, int(late or 0))
@@ -2289,7 +2287,7 @@ def evaluate_app(store, app_id, app, state, now, stale=False, key=None, package=
                {x["id"] for x in state["episodes"].values()}]
     from . import impact as imp                      # (lazy: impact imports this module)
     impact, updates, iconds = imp.impact_app(store, ds, cd, whole, i0, rels, revenue, state, app_id, E, late, first,
-                                             advanced, outdated, now, windows_on=windows, ver=ver)
+                                             advanced, outdated, now, windows_on=windows)
     lcond = next((c for c in iconds if c["family"] == "impact_late"), None)
     iconds = [c for c in iconds if c["family"] == "impact"]
     # (update_episodes returned every episode of the app in state, the late one too: listed once, from its own family)

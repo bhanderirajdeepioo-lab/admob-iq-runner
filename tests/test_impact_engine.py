@@ -341,7 +341,7 @@ def test_three_earlier_updates_that_agree_by_chance_are_not_proof_of_the_usual_g
     cx = {"split": True, "vuse": {"x": {}}}
 
     def vd(r):
-        return {"days": days[:len(r)], "rows": {k: {"r": list(r), "new": 2.4, "old": 2.2, "miss": 0} for k in ("sessions", "time", "ads")}}
+        return {"days": days[:len(r)], "rows": {k: {"r": list(r), "new": 2.4, "old": 2.2} for k in ("sessions", "time")}}
 
     def rows(k, cur):
         earlier = [{"kind": "version", "_vd": vd([0.10, 0.10, 0.10])} for _ in range(k)]
