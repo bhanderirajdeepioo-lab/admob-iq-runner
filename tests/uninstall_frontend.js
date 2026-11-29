@@ -318,6 +318,18 @@ try { impact.display.contra = JSON.parse(run(`(()=>{ ${RESET} UNIUPALL=true; con
   const s2={app:'Demo Nodata',app_id:a.app_id,updates:[{key:b.key,label:b.label,date:b.date,level:'continue',early:false,final:true,adoption:0.9,head:null,judged:0}]};
   const upd2=uniUpdatesCard([{s:s2,a:null}]);
   return JSON.stringify({mini:mini, arp_cell:cell('arpdau'), ses_cell:cell('sessions'), upd:itx(upd), upd_html:upd, nd_mini:itx(uniImpMini(n)), nd_upd:itx(upd2), nd_html:upd2}); })()`)); } catch (e) { errors.push('imp contra: ' + e.message); }
+// 🔢 the version table's "Ads per user" row (synthetic numbers on a copy of a version block): GA4 returning impressions ÷
+// users, 2 decimals, its own usual gap (bias.ads, from bias.ads_releases earlier updates); a Worse one in the folded line
+try { impact.display.ver_ads = JSON.parse(run(`(()=>{ ${RESET} UNIUPALL=true; const a0=UNI.apps.find(x=>uniImpBlocks(x).some(b=>b.kind==='version'&&b.versions_cmp&&b.versions_cmp.rows)), a=JSON.parse(JSON.stringify(a0)), b=uniImpBlocks(a).find(b=>b.kind==='version'&&b.versions_cmp&&b.versions_cmp.rows);
+  const itx=h=>h.replace(/<[^>]+>/g,' ').replace(/&amp;/g,'&').replace(/\\s+/g,' ').trim();
+  for (const r of Object.values(b.rows).concat(Object.values(b.versions_cmp.rows))) if(r.status==='worse'||r.status==='better'){ r.status=r.raw_status='same'; }
+  Object.assign(b.versions_cmp.bias,{releases:5,sessions:0.3,time:0.3,ads:0.1,ads_releases:2});
+  b.versions_cmp.rows.ver_ads={old:4.25,new:3.613,diff:-0.15,adj:-0.2273,bias:null,z:-5.2,status:'worse',raw_status:'worse',streak:2,n_days:7,reason:null,prov:false};
+  b.verdict=Object.assign({},b.verdict,{level:'continue',worse:['ver_ads'],better:[],early:false,final:true});
+  const open=uniImpBlock(a,b,true), tr=k=>(open.split('<tr data-row="'+k+'">')[1]||'').split('</tr>')[0];
+  const low=JSON.parse(JSON.stringify(b)); low.versions_cmp.rows.ver_ads={old:null,new:null,diff:null,adj:null,bias:null,z:null,status:'low',raw_status:'low',streak:0,n_days:0,reason:'App version ka AdMob data in dino ka nahi',prov:false};
+  const lo=uniImpBlock(a,low,true), trl=(lo.split('<tr data-row="ver_ads">')[1]||'').split('</tr>')[0];
+  return JSON.stringify({row:tr('ver_ads'), text:itx(tr('ver_ads')), low:trl, mini:uniImpMini(b), judged:uniImpJudgedN(b), n_rows:uniImpRowsOf(b).length, short:uniImpShort('ver_ads'), smp:smpImpVal('ver_ads',4.213)}); })()`)); } catch (e) { errors.push('imp ver_ads: ' + e.message); }
 // "Update detail →" (Alerts screen) / a Recent updates row with the header's App ALREADY that app: the page ends on the
 // block (it went back to the top: the jump was cancelled by uniOpen's scroll to the top)
 try { impact.jump_scroll = JSON.parse(run(`(()=>{ const keep={render, show, _navSave, doc:document, win:window}, calls=[];

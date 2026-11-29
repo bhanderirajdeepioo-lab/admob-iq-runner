@@ -832,7 +832,7 @@ def test_store_unchanged_by_iday(monkeypatch, tmp_path):
     assert not [k for k in a if "iday" in k]                                 # off: nothing of it written …
     assert "iday" not in json.loads(a[os.path.join("ga4_uninstall", "state.json")])["fetch"][A1]
     st = gu.load_state(str(on))
-    assert set(st["fetch"][A1]["tokens"]) == {"usage", "vuse", "ret", "iday"}
+    assert set(st["fetch"][A1]["tokens"]) == {"usage", "vuse", "vads", "ret", "iday"}
     assert st["fetch"][A1]["iday"]["v"] == gu.IDAY_V and st["fetch"][A1]["iday"]["calls"] > 0
     for aid in (A1, A2):
         ida = gu.load_iday(str(on), aid)

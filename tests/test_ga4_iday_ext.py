@@ -1191,7 +1191,7 @@ def test_refresh_all_counts_line_and_plan(monkeypatch, tmp_path):
     st = gu.load_state(str(tmp_path))["fetch"]
     a1 = sorted(st)[0]
     assert set(st[a1]["iday"]["x2"]) == {"done", "left", "calls", "tok", "why"}
-    assert set(st[a1]["tokens"]) == {"usage", "vuse", "ret", "iday", "iday_x"}       # its tokens apart from the legacy
+    assert set(st[a1]["tokens"]) == {"usage", "vuse", "vads", "ret", "iday", "iday_x"}       # its tokens apart from the legacy
     assert os.path.exists(gx.x_path(str(tmp_path), a1))
     # plan: an app whose extension still has days to do keeps its install-value-only fetches
     meta = {"v": gu.STORE_V, "history_start": "2026-01-01", "window_end": "2026-09-23", "next_rebuild": "2026-10-10",
@@ -1220,7 +1220,7 @@ def test_refresh_all_counts_line_and_plan(monkeypatch, tmp_path):
     out2 = w2.run(tmp_path / "off", cfg={"iday": True})
     assert "iday_x" not in out2 and gx.iday_x_log_line(out2) is None
     assert "x2" not in gu.load_state(str(tmp_path / "off"))["fetch"][a1]["iday"]
-    assert set(gu.load_state(str(tmp_path / "off"))["fetch"][a1]["tokens"]) == {"usage", "vuse", "ret", "iday"}
+    assert set(gu.load_state(str(tmp_path / "off"))["fetch"][a1]["tokens"]) == {"usage", "vuse", "vads", "ret", "iday"}
 
 
 def test_x_only_fetches_through_refresh_all_leave_the_legacy_as_without_it(monkeypatch, tmp_path):

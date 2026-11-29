@@ -86,11 +86,17 @@ def _uni(log):
     return [e for e in log if _dims(e[2]) not in IMPACT_DIMS]
 
 
+def _kind(b):
+    """An update-impact request's kind: "usage", "vuse", "vads" (vuse's dimensions, ad_impression eventCount), "ret"."""
+    d = _dims(b)
+    if d == ("date", "appVersion", "newVsReturning"):
+        return "vads" if [m["name"] for m in b["metrics"]] == ["eventCount"] else "vuse"
+    return {("date", "newVsReturning"): "usage", ("cohort", "cohortNthDay"): "ret"}.get(d)
+
+
 def _imp(log, kind=None):
-    """The update-impact requests of a log: "usage", "vuse", "ret" (cohorts) or all of them."""
-    k = {"usage": ("date", "newVsReturning"), "vuse": ("date", "appVersion", "newVsReturning"),
-         "ret": ("cohort", "cohortNthDay")}
-    return [e for e in log if _dims(e[2]) in IMPACT_DIMS and (kind is None or _dims(e[2]) == k[kind])]
+    """The update-impact requests of a log: "usage", "vuse", "vads", "ret" (cohorts) or all of them."""
+    return [e for e in log if _dims(e[2]) in IMPACT_DIMS and (kind is None or _kind(e[2]) == kind)]
 
 
 # ── full fetch ───────────────────────────────────────────────────────────────────────────────────
@@ -278,13 +284,13 @@ def test_every_request_is_pinned_to_the_stream_with_the_right_event_filter(world
         if ex:
             assert len(ex) == 1 and ex[0]["fieldName"] == "eventName"
             got = [ex[0]["stringFilter"]["value"]] if "stringFilter" in ex[0] else ex[0]["inListFilter"]["values"]
-        assert got == want[dims], dims
+        assert got == (["ad_impression"] if _kind(body) == "vads" else want[dims]), dims   # vads: vuse's dimensions
         if dims == ("cohort", "cohortNthDay"):                     # a cohort request: no dateRanges, no paging order
             assert "dateRanges" not in body and "orderBys" not in body and len(body["cohortSpec"]["cohorts"]) <= 14
         else:
             assert [o["dimension"]["dimensionName"] for o in body["orderBys"]][:1] == [dims[0]]
-        seen.add(dims)
-    assert seen == set(want)
+        seen.add(_kind(body) if _kind(body) == "vads" else dims)
+    assert seen == set(want) | {"vads"}
     assert set(world.tokens_used) == {(TOK_A, PID), (TOK_B, PID_B)}   # each property with its owner's token
 
 
@@ -299,7 +305,7 @@ def test_a_run_fetches_what_is_due_then_nothing_until_the_next_day(world, tmp_pa
     state = gu.load_state(str(tmp_path))
     assert state["fetch"][A1]["last_kind"] == "full" and state["tz"] == {PID: "Asia/Kolkata", PID_B: "Asia/Kolkata"}
     # no OAuth token anywhere — the only "tokens" are the private GA4 quota tokens the impact reads spent (counts)
-    assert all(set(f["tokens"]) == {"usage", "vuse", "ret"} and all(isinstance(v, int) for v in f["tokens"].values())
+    assert all(set(f["tokens"]) == {"usage", "vuse", "vads", "ret"} and all(isinstance(v, int) for v in f["tokens"].values())
                for f in state["fetch"].values())
     bare = dict(state, fetch={a: {k: v for k, v in f.items() if k != "tokens"} for a, f in state["fetch"].items()})
     assert "token" not in json.dumps(bare).lower() and RT_A not in json.dumps(state) and TOK_A not in json.dumps(state)
@@ -313,7 +319,8 @@ def test_a_run_fetches_what_is_due_then_nothing_until_the_next_day(world, tmp_pa
     assert gu.load_state(str(tmp_path))["fetch"][A1]["last_kind"] == "incr"
     incr = world.log[n:]
     assert len(_uni(incr)) == 3 * 4                                # 4 uninstall reports per app, one page each
-    assert len(_imp(incr, "usage")) == len(_imp(incr, "vuse")) == 3   # + usage / vuse, over the same window
+    assert len(_imp(incr, "usage")) == len(_imp(incr, "vuse")) == len(_imp(incr, "vads")) == 3   # + usage / vuse /
+    # vads, over the same window
     assert len(_imp(incr, "ret")) <= 3 * gu.COH_MAX_CALLS          # + the return cohorts (maturing + backfill)
     assert {b["dateRanges"][0]["startDate"] for _, _, b in incr if "dateRanges" in b} == {
         (END - timedelta(days=8)).isoformat()}
@@ -820,7 +827,8 @@ def _as_v2(t, end=END):
         mp.setattr(gu, "_probe", lambda *a, **k: (None, None))
         mp.setattr(gu, "_events_pass", lambda ga, p, start, end, place_from, cut, echunk, *a, **k: echunk)
         st = gu.fetch_full(_stub(t), end, 1300)
-    for k in ("cell_src", "users_ok_days", "events_chunk_days", "impact_v", "usage", "vuse", "ret", "ret_from", "ret_to"):
+    for k in ("cell_src", "users_ok_days", "events_chunk_days", "impact_v", "usage", "vuse", "vads", "vads_mark", "ret",
+              "ret_from", "ret_to"):
         del st[k]                                                  # (nor the update-impact data: that came later)
     del st["flags"]["users_k"], st["flags"]["impact"]
     st["v"] = 2
@@ -1015,13 +1023,14 @@ def test_launch_weeks_too_small_to_judge_still_lead_to_the_users_edge_at_a_bound
     log = []
     st = gu.fetch_full(_stub(t, log=log), END, 1300)
     assert st["users_ok_days"] == 70 and len(_uni(log)) <= 40 and _off(st, t) == [] and _silent(st, t) == []
-    assert len(_imp(log)) <= 2 + gu.COH_MAX_CALLS                  # usage + vuse + at most COH_MAX_CALLS cohort requests
+    assert len(_imp(log)) <= 2 + -(-1000 // gu.VADS_CHUNK_DAYS) + gu.COH_MAX_CALLS   # usage + vuse + vads (90-day
+    # pieces) + ≤ COH_MAX_CALLS cohort requests
     for edge in (None, 60):                                        # a store that learned 1-day slices, with no edge
         old = json.loads(json.dumps(st))                           # / one the property's longer data retention
         old.update(users_ok_days=edge, cells_chunk_days=1)         # has moved since: 1,014 calls before
         log = []
         new = gu.fetch_full(_stub(t, log=log), END, 1300, old_store=old)
-        assert new["users_ok_days"] == 70 and len(_uni(log)) <= 65 and len(_imp(log)) <= 2 + gu.COH_MAX_CALLS, edge
+        assert new["users_ok_days"] == 70 and len(_uni(log)) <= 65 and len(_imp(log)) <= 3 + gu.COH_MAX_CALLS, edge
     t = Truth(END - timedelta(days=299), END, 1000)                # no loss at all, but 1-day slices learned: the
     old = gu.fetch_full(_stub(t), END, 1300)                       # base slices, too, stay within the call cap —
     old["cells_chunk_days"] = 1                                    # the rest read in longer ones, every day read
@@ -1145,7 +1154,8 @@ def test_a_repair_that_keeps_failing_is_tried_once_a_day_and_the_incrementals_go
     for h in range(1, 52):                                         # every hour for two days
         n = len(world.log)
         world.run(tmp_path, now=NOW + timedelta(hours=h))
-        if any([m["name"] for m in b["metrics"]] == ["eventCount"] for _, _, b in world.log[n:]):
+        if any([m["name"] for m in b["metrics"]] == ["eventCount"] and _dims(b) == ("firstSessionDate", "date")
+               for _, _, b in world.log[n:]):
             tried.append(h)
     st = gu.load_store(gu.store_path(str(tmp_path), A1))
     assert tried == [1, 25, 49]                                    # the repair: once a day …
@@ -1176,17 +1186,18 @@ def test_ga4_calls_for_a_1000_day_big_app():
         log = []
         st = gu.fetch_full(_stub(t, log=log), END - timedelta(days=28), 1300)
         assert len(_uni(log)) <= first_max and _off(st, t) == [] and st["flags"]["incomplete_days"] == {}
-        assert len(_imp(log)) <= 2 + gu.COH_MAX_CALLS              # + usage, vuse and ≤ COH_MAX_CALLS cohort requests
+        assert len(_imp(log)) <= 2 + -(-1000 // gu.VADS_CHUNK_DAYS) + gu.COH_MAX_CALLS   # + usage, vuse, vads (90-day
+        # pieces), ≤ COH_MAX_CALLS cohort requests
         t.today = END
         log = []
         gu.fetch_incr(_stub(t, log=log), st, END - timedelta(days=27), 14)
         assert len(_uni(log)) <= 5                                 # daily, events, versions + users cells
-        assert len(_imp(log)) <= 2 + gu.COH_MAX_CALLS              # (the cohort backfill still walking back)
+        assert len(_imp(log)) <= 3 + gu.COH_MAX_CALLS              # (the cohort backfill still walking back)
         log = []
         new = gu.fetch_full(_stub(t, log=log), END, 1300, old_store=json.loads(json.dumps(st)))
         st, ok = gu.apply_rebuild(st, new)                         # (the old days it holds complete are not
         assert ok and len(_uni(log)) <= rebuild_max and _off(st, t) == [] and st["flags"]["incomplete_days"] == {}
-        assert len(_imp(log)) <= 2 + gu.COH_MAX_CALLS
+        assert len(_imp(log)) <= 3 + gu.COH_MAX_CALLS
         v2 = _as_v2(t)                                             #  asked again: a re-read ties at best) — and
         log = []                                                   # the v2 store of the same app, repaired
         gu.fetch_repair(_stub(t, log=log), v2)
@@ -1224,11 +1235,13 @@ def test_a_property_rejecting_new_vs_returning_by_version_is_asked_again_without
     log = []
     st = gu.fetch_full(_stub(t, log=log), END, 1300)
     assert st["flags"]["impact"]["vuse_split"] is False and st["impact_v"] == gu.IMPACT_V
+    assert st["flags"]["impact"]["vads_split"] is False
     asked = [tuple(x["name"] for x in b["dimensions"]) for _, _, b in log]
     assert ("date", "appVersion", "newVsReturning") in asked
-    assert sum(1 for a in asked if a == ("date", "appVersion") and True) == 2          # versions + vuse unsplit
+    assert sum(1 for a in asked if a == ("date", "appVersion") and True) == 3          # versions + vuse + vads unsplit
     v = st["vuse"][END.isoformat()]["1.0"]
     assert v[:3] == [0, 0, 0] and v[3] == t.a1[END]                                    # all in the returning slots
+    assert st["vads"][END.isoformat()]["1.0"] == [0, 4 * t.a1[END]]                    # (vads too)
 
 
 def test_rest_and_not_set_pooling_keeps_the_sums_exact():
@@ -1357,7 +1370,7 @@ def test_a_v3_store_from_before_the_impact_data_is_backfilled_at_its_next_fetch_
     world.run(tmp_path)
     path = gu.store_path(str(tmp_path), A1)
     st = gu.load_store(path)
-    for k in ("impact_v", "usage", "vuse", "ret", "ret_from", "ret_to"):
+    for k in ("impact_v", "usage", "vuse", "vads", "vads_mark", "ret", "ret_from", "ret_to"):
         st.pop(k)
     st["flags"].pop("impact")
     gu.save_store(path, st)
@@ -1386,6 +1399,186 @@ def test_a_v3_store_from_before_the_impact_data_is_backfilled_at_its_next_fetch_
     assert state["eval"][A1]["streak"] == {"cohort|up": 1} and "x" in state["episodes"]   # no alert reset
 
 
+def _vads_fail(body):
+    if [m["name"] for m in body["metrics"]] == ["eventCount"] and "appVersion" in _dims(body):
+        raise RuntimeError("HTTP 500: INTERNAL")
+
+
+def test_an_impact_v1_store_gets_only_vads_read_over_its_history_once_and_keeps_its_alerts(world, tmp_path):
+    one = gu.fetch_full(UniStub(world.truths[(PID, S1)], TOK_A, PID, S1, fail=_vads_fail), END, 1300)
+    assert one["impact_v"] == 1 and one["vads"] == {}     # a full fetch whose vads read failed: usage / vuse still whole
+    world.run(tmp_path)
+    path = gu.store_path(str(tmp_path), A1)
+    st = gu.load_store(path)
+    assert st["impact_v"] == gu.IMPACT_V == 2 and min(st["vads"]) == st["history_start"]   # a new store: all three
+    want = {k: v for k, v in st["vads"].items()}
+    usage0 = dict(st["usage"])
+    for k in ("vads", "vads_mark"):                                    # what the impact_v 1 code wrote
+        st.pop(k)
+    st["impact_v"] = 1
+    st["flags"]["impact"].pop("vads_split")
+    gu.save_store(path, st)
+    assert gu.backfill_due(gu.store_meta(st))
+    state = gu.load_state(str(tmp_path))
+    state["episodes"]["x"] = {"id": "x", "app_id": A1, "family": "cohort", "dir": "up", "notified_at": None, "last": {}}
+    gu.save_state(str(tmp_path), state)
+    world.fail = _vads_fail
+    n = len(world.log)
+    world.run(tmp_path, now=NOW + timedelta(hours=21))                 # the vads read fails: impact_v stays 1
+    st = gu.load_store(path)
+    assert st["impact_v"] == 1 and st.get("vads") == {} and gu.load_state(str(tmp_path))["fetch"][A1]["fail"] is None
+    world.fail = None
+    n = len(world.log)
+    world.run(tmp_path, now=NOW + timedelta(hours=45))                 # next day: ONLY vads over the history
+    log = [e for e in world.log[n:] if e[1] == S1]
+    assert len(_imp(log, "usage")) == len(_imp(log, "vuse")) == 1                      # (window only)
+    rng = [(date.fromisoformat(b["dateRanges"][0]["startDate"]), date.fromisoformat(b["dateRanges"][0]["endDate"]))
+           for _, _, b in _imp(log, "vads")]
+    win = max(rng, key=lambda r: r[1])                                 # the window's own read
+    chunks = [r for r in rng if r != win]                              # the history: ≤ VADS_CHUNK_DAYS a call, newest
+    hs = date.fromisoformat(st["history_start"])                       # first, end to end, nothing twice
+    assert (win[0] - hs).days > gu.VADS_CHUNK_DAYS                     # (a history long enough to need pieces)
+    assert chunks[0][1] == win[0] - timedelta(days=1) and chunks[-1][0] == hs
+    assert all((e - s).days + 1 <= gu.VADS_CHUNK_DAYS for s, e in chunks)
+    assert all(nxt[1] == cur[0] - timedelta(days=1) for cur, nxt in zip(chunks, chunks[1:]))
+    hist = [{"dateRanges": [{"endDate": chunks[0][1].isoformat()}]}]
+    st = gu.load_store(path)
+    assert st["impact_v"] == 2 and st["flags"]["impact"]["vads_split"] is True and st["vads_mark"] == {}
+    assert {k: v for k, v in st["vads"].items() if k in want} == want and min(st["vads"]) == st["history_start"]
+    assert {k: v for k, v in st["usage"].items() if k in usage0 and k < hist[0]["dateRanges"][0]["endDate"]} == {
+        k: v for k, v in usage0.items() if k < hist[0]["dateRanges"][0]["endDate"]}
+    t = world.truths[(PID, S1)]
+    k = END.isoformat()
+    assert st["vads"][k] == {"1.0": [4 * t.new[END], 4 * (t.a1[END] - t.new[END])]}     # [new, returning] impressions
+    assert "x" in gu.load_state(str(tmp_path))["episodes"]             # no alert reset
+    n = len(world.log)
+    world.run(tmp_path, now=NOW + timedelta(hours=69))                 # done: the window's read only, from now on
+    assert len(_imp([e for e in world.log[n:] if e[1] == S1], "vads")) == 1
+
+
+def _vads_ranges(log):
+    return [(date.fromisoformat(b["dateRanges"][0]["startDate"]), date.fromisoformat(b["dateRanges"][0]["endDate"]))
+            for _, _, b in _imp(log, "vads")]
+
+
+def test_a_full_fetch_over_more_than_90_days_reads_vads_in_pieces_newest_first_end_to_end():
+    # one event-filtered read of a busy app's whole history comes back sampled: a full fetch / rebuild / new app / a
+    # gap over VADS_CHUNK_DAYS reads it in pieces, like the migration backfill
+    t = _impact_truth(days=300)
+    log = []
+    st = gu.fetch_full(_stub(t, log=log), END, 1300)
+    rng, hs = _vads_ranges(log), date.fromisoformat(st["history_start"])
+    assert len(rng) == -(-300 // gu.VADS_CHUNK_DAYS) and rng[0][1] == END and rng[-1][0] == hs
+    assert all((e - s).days + 1 <= gu.VADS_CHUNK_DAYS for s, e in rng)
+    assert all(nxt[1] == cur[0] - timedelta(days=1) for cur, nxt in zip(rng, rng[1:]))     # end to end, nothing twice
+    assert st["impact_v"] == gu.IMPACT_V and min(st["vads"]) == st["history_start"] and max(st["vads"]) == END.isoformat()
+    assert len(st["vads"]) == 300 and st["vads"][END.isoformat()] == {"1.0": [4 * t.new[END], 4 * (t.a1[END] - t.new[END])]}
+
+
+def test_a_sampled_vads_read_is_marked_per_day_and_never_replaces_a_whole_one():
+    t = _impact_truth(days=60)
+    t.sampled = True
+    log = []
+    st = gu.fetch_full(_stub(t, log=log), END - timedelta(days=3), 1300)
+    assert len(_vads_ranges(log)) == 1                                 # (a history ≤ VADS_CHUNK_DAYS: one read)
+    assert st["impact_v"] == gu.IMPACT_V and set(st["vads_mark"]) == set(st["vads"]) and set(st["vads_mark"].values()) == {"s"}
+    t.sampled = False
+    gu.fetch_incr(_stub(t), st, END, 10)                               # a whole re-read replaces a sampled day
+    win = {(END - timedelta(days=i)).isoformat() for i in range(10)}
+    assert set(st["vads_mark"]) == set(st["vads"]) - win and win <= set(st["vads"])
+    held = {k: st["vads"][k] for k in win}
+    t.sampled, t.ipu = True, lambda d, v, isnew: 5.0                   # a sampled re-read, even a higher one: kept out
+    gu.fetch_incr(_stub(t), st, END, 10)
+    assert {k: st["vads"][k] for k in win} == held and not win & set(st["vads_mark"])
+    assert st["flags"]["impact"]["vads_kept"] == 10
+    t.thresholded = True                                               # thresholded beats sampled (as fetch.ga4_nvr)
+    held2 = {k: v for k, v in st["vads"].items() if k not in win}
+    p = gu._parse(END - timedelta(days=59), END - timedelta(days=10), "a28")
+    gu._merge_vads(p, gu.rep_vads(_stub(t), END - timedelta(days=59), END - timedelta(days=10)))
+    assert set(p["vads_mark"].values()) == {"s"}                       # (both flags: sampled wins)
+    t.sampled, t.ipu = False, lambda d, v, isnew: 3.0
+    p = gu._parse(END - timedelta(days=59), END - timedelta(days=10), "a28")
+    gu._merge_vads(p, gu.rep_vads(_stub(t), END - timedelta(days=59), END - timedelta(days=10)))
+    assert set(p["vads_mark"].values()) == {"t"} and gu.keep_best_days(st, p, "vads", min(held2), max(held2)) == 0
+    assert all(p["vads"][k]["1.0"][1] < held2[k]["1.0"][1] for k in held2)   # "t" over "s": taken though lower
+
+
+def _v1_store(days=300):
+    """A whole store over `days` with its vads taken out: what the impact_v 1 code wrote."""
+    t = _impact_truth(days=days)
+    st = gu.fetch_full(_stub(t), END, 1300)
+    want = dict(st["vads"])
+    for k in ("vads", "vads_mark"):
+        st.pop(k)
+    st["impact_v"] = 1
+    return t, st, want
+
+
+def test_the_vads_backfill_waits_for_the_run_budget_and_quota_and_saves_nothing_half_read(monkeypatch):
+    t, st, want = _v1_store()
+    start, p = END - timedelta(days=9), {"impact_failed": []}
+    snap = json.dumps(st, sort_keys=True)
+    log = []
+    gu.impact_backfill(_stub(t, log=log), st, start, p, stop=lambda: True)          # run budget spent: no read
+    assert log == [] and json.dumps(st, sort_keys=True) == snap
+    ga = _stub(t, log=log)
+    ga.quota = {"tokensPerDay": {"consumed": 199000, "remaining": 1000}}             # quota under 10%: no read
+    gu.impact_backfill(ga, st, start, p)
+    assert log == [] and json.dumps(st, sort_keys=True) == snap
+    gu.impact_backfill(_stub(t, log=log), st, start, p, stop=lambda: len(log) >= 1)  # spent after the first piece
+    assert len(_vads_ranges(log)) == 1 and json.dumps(st, sort_keys=True) == snap    # nothing of it saved
+    n = []
+
+    def second_fails(body):
+        if _kind(body) == "vads":
+            n.append(1)
+            if len(n) == 2:
+                raise RuntimeError("HTTP 500: INTERNAL")
+    log = []
+    gu.impact_backfill(UniStub(t, TOK_A, PID, S1, log=log, fail=second_fails), st, start, p)   # a piece fails mid-way
+    assert len(_vads_ranges(log)) == 2 and json.dumps(st, sort_keys=True) == snap
+    log = []
+    gu.impact_backfill(_stub(t, log=log), st, start, p)                              # the next fetch completes it
+    assert len(_vads_ranges(log)) == -(-290 // gu.VADS_CHUNK_DAYS) and st["impact_v"] == gu.IMPACT_V
+    assert st["vads"] == {k: v for k, v in want.items() if k < start.isoformat()}
+    got = []
+    monkeypatch.setattr(gu, "impact_backfill", lambda ga, store, start, p, stop=None: got.append(stop))
+    budget = lambda: False                                                           # noqa: E731
+    gu.fetch_incr(_stub(t), st, END, 10, stop=budget)                                # the caller hands its budget on
+    assert got == [budget]
+
+
+def test_a_rebuild_whose_vads_read_failed_keeps_a_whole_stores_impact_v():
+    t = _impact_truth(days=120)
+    old = gu.fetch_full(_stub(t), END, 1300)
+    assert old["impact_v"] == 2
+    for longer in (False, True):                                       # same history / the old one reaching further
+        o = json.loads(json.dumps(old))
+        if longer:
+            o["history_start"] = (date.fromisoformat(o["history_start"]) - timedelta(days=5)).isoformat()
+        new = gu.fetch_full(UniStub(t, TOK_A, PID, S1, fail=_vads_fail), END, 1300)
+        assert new["impact_v"] == 1 and new["vads"] == {}
+        st, ok = gu.apply_rebuild(o, new)
+        assert ok and st["impact_v"] == 2 and st["vads"] == old["vads"]          # the old vads days kept: still whole
+        moved, _ = gu.apply_rebuild(json.loads(json.dumps(o)), gu.fetch_full(
+            UniStub(t, TOK_A, PID, S1, fail=_vads_fail), END, 1300), check_ratio=False)
+        assert moved["impact_v"] == 1                                  # another stream's days are not kept: backfilled
+
+
+def test_vads_rows_keep_every_version_and_split_new_from_returning():
+    p = {"daily": {"2026-09-01": {"a1": 10000}}, "vads": {}, "vads_mark": {}, "vads_split": True, "bad_rows": 0}
+    rows = gu._Vads({"date": "20260901", "appVersion": v, "newVsReturning": n, "eventCount": c} for v, n, c in (
+        ("2.0", "returning", 9000), ("2.0", "new", 500), ("1.8", "returning", 3), ("(not set)", "returning", 7),
+        ("(other)", "new", 3), ("2.1", "(not set)", 150), ("2.0", "new", 1)))
+    gu._merge_vads(p, rows)
+    assert p["vads"]["2026-09-01"] == {"2.0": [501, 9000], "1.8": [0, 3], "_x": [3, 7], "2.1": [0, 150]}
+    assert p["vads_mark"] == {} and p["vads_split"] is True                       # (1.8: under 1%, still its own)
+    un = gu._Vads([{"date": "20260901", "appVersion": "2.0", "eventCount": 10}])
+    un.split, un.mark = False, "t"
+    gu._merge_vads(p, un)
+    assert p["vads"]["2026-09-01"]["2.0"] == [501, 9010] and p["vads_split"] is False and p["vads_mark"] == {"2026-09-01": "t"}
+
+
 def test_revisions_record_daily_active_users_too(world, tmp_path):
     for t in world.truths.values():
         t.asof = END + timedelta(days=2)
@@ -1399,7 +1592,7 @@ def test_revisions_record_daily_active_users_too(world, tmp_path):
         a == b for a, b in rec["a1"].values())
 
 
-def test_a_steady_daily_fetch_costs_at_most_5_more_calls(world, tmp_path):
+def test_a_steady_daily_fetch_costs_at_most_6_more_calls(world, tmp_path):
     for t in world.truths.values():
         t.ret = None
     world.run(tmp_path)
@@ -1413,9 +1606,9 @@ def test_a_steady_daily_fetch_costs_at_most_5_more_calls(world, tmp_path):
         per_app.setdefault(sid, []).append(b)
     for sid, bodies in per_app.items():
         uni = [b for b in bodies if tuple(x["name"] for x in b["dimensions"]) not in IMPACT_DIMS]
-        assert len(uni) == 4 and len(bodies) <= len(uni) + 5, (sid, len(bodies))   # + usage, vuse, 3 cohort requests
-    tok = gu.load_state(str(tmp_path))["fetch"][A1]["tokens"]
-    assert set(tok) == {"usage", "vuse", "ret"}
+        assert len(uni) == 4 and len(bodies) <= len(uni) + 6, (sid, len(bodies))   # + usage, vuse, vads, 3 cohort
+    tok = gu.load_state(str(tmp_path))["fetch"][A1]["tokens"]                       # requests
+    assert set(tok) == {"usage", "vuse", "vads", "ret"}
 
 
 def test_a_cohort_batch_ga4_refuses_is_halved_and_a_full_re_pull_sees_a_moved_edge():

@@ -120,7 +120,7 @@ def make_impact_store(days=120, end=END, new=2000, rho=None, old=30000, act=None
         e = noise_ar * arst.get(series, 0.0) + math.sqrt(1 - noise_ar * noise_ar) * rnd.gauss(0, noise)
         arst[series] = e
         return math.exp(e - noise * noise / 2)
-    ret, usage, vuse, vers, rev_days = {}, {}, {}, {}, {}
+    ret, usage, vuse, vads, vers, rev_days = {}, {}, {}, {}, {}, {}
     for c in dl:
         n = newf(c)
         m = min(30, (end - c).days)
@@ -134,7 +134,7 @@ def make_impact_store(days=120, end=END, new=2000, rho=None, old=30000, act=None
         per = {v: (int(round(n * x)), int(round(y * x + o * x * (act(d, v) if act else 1.0)))) for v, x in sh.items()}
         st["daily"][d.isoformat()]["a1"] = n + sum(b for _, b in per.values())
         u = {"n": [0, 0, 0], "r": [0, 0, 0], "o": [0, 0, 0]}
-        vu, imp = {}, 0.0
+        vu, va, imp = {}, {}, 0.0
         pz = nz("use")
         for v, (an, ar) in per.items():
             sn = int(round(an * (spu(d, v, True) if spu else 1.6)))
@@ -144,6 +144,7 @@ def make_impact_store(days=120, end=END, new=2000, rho=None, old=30000, act=None
             if not split:
                 an, sn, tn, ar, sr, tr = 0, 0, 0, an + ar, sn + sr, tn + tr
             vu[v] = [an, sn, tn, ar, sr, tr]
+            va[v] = [int(round(an * (ipu(d, v) if ipu else 4.0))), int(round(ar * (ipu(d, v) if ipu else 4.0)))]
             imp += (an + ar) * (ipu(d, v) if ipu else 4.0)
             for j, x in enumerate((an, sn, tn)):
                 u["n"][j] += x
@@ -153,13 +154,14 @@ def make_impact_store(days=120, end=END, new=2000, rho=None, old=30000, act=None
             nn = st["daily"][d.isoformat()]["new"]
             u["n"] = [nn, int(round(nn * 1.6)), int(round(nn * 150.0))]
             u["r"] = [u["r"][0] - nn, u["r"][1] - u["n"][1], u["r"][2] - u["n"][2]]
-        usage[d.isoformat()], vuse[d.isoformat()] = u, vu
+        usage[d.isoformat()], vuse[d.isoformat()], vads[d.isoformat()] = u, vu, va
         vers[d.isoformat()] = {v: a + b for v, (a, b) in per.items() if a + b}
         imp *= nz("imp")
         rev_days[d.isoformat()] = [int(round(imp * (ecpm(d) if ecpm else 2.0) / 1000 * 1e6)), int(round(imp))]
-    st.update(usage=usage, vuse=vuse, versions=vers, ret=ret, impact_v=1,
+    st.update(usage=usage, vuse=vuse, vads=vads, vads_mark={}, versions=vers, ret=ret, impact_v=2,
               ret_from=(ret_from or hs).isoformat(), ret_to=hs.isoformat())
-    st["flags"]["impact"] = {"vuse_split": split, "ret_k": 1.0, "usage_kept": 0, "vuse_kept": 0,
+    st["flags"]["impact"] = {"vuse_split": split, "vads_split": split, "vads_kept": 0, "ret_k": 1.0, "usage_kept": 0,
+                             "vuse_kept": 0,
                              "thresholded": False, "ret_short": {k: 1.0 for k, e in ret.items() if not e["ok"]}}
     rv = None
     if revenue:
@@ -206,7 +208,7 @@ def make_active_store(days=400, end=END, new=500, old=20000, noise=0.02, noise_a
         if st.get("ret_from"):
             st["ret_from"] = st["ret_to"] = st["history_start"]
     if not usage:
-        st["usage"], st["vuse"] = {}, {}
+        st["usage"], st["vuse"], st["vads"] = {}, {}, {}
     if not ret:
         st["ret"], st["ret_from"], st["ret_to"] = {}, None, None
     elif ret_edge == "searching":
@@ -232,7 +234,7 @@ def truncate_store(st, E):
     (a new dict; the store itself is not changed)."""
     e = iso(E)
     out = dict(st, window_end=e, covered=[[st["history_start"], e]])
-    for k in ("daily", "usage", "vuse", "versions"):
+    for k in ("daily", "usage", "vuse", "vads", "versions"):
         out[k] = {d: v for d, v in (st.get(k) or {}).items() if d <= e}
     out["ret"] = {d: dict(v, a=v["a"][:min(30, (E - date.fromisoformat(d)).days) + 1])
                   for d, v in (st.get("ret") or {}).items() if d <= e}
@@ -350,6 +352,8 @@ class Truth:
         self.ret, self.ret_day = ret, None    # ret(install day, N) → share back on day N; ret_day(age) → share of a
         self.spu, self.tpu = spu, tpu         # cohort GA4 still returns (user data lost by age); sessions / seconds
         self.thresholded = False              # per user: fn(day, version, is_new)
+        self.sampled = False                  # every answer says it came from a GA4 sample (samplingMetadatas)
+        self.ipu = None                       # ad_impression events per user: fn(day, version, is_new) (default 4)
         self.asof = self.late = self.late_new = self.short = self.other = self.users_day = self.events_day = None
         self.short_day = {}
         self.new, self.cells, self.old, self.upd, self.vers = {}, {}, {}, {}, {}
@@ -535,6 +539,14 @@ class Truth:
                 for v, u in sorted((self.vers.get(d) or {}).items()):
                     if u:
                         out.append(({"date": ymd(d), "appVersion": v}, {"activeUsers": u}))
+        elif mets == ["eventCount"] and events == ["ad_impression"]:
+            assert dims in (["date", "appVersion", "newVsReturning"], ["date", "appVersion"]), dims
+            for d in days:                    # the vads read: the users' ad impressions by version × new / returning
+                acc = {}
+                for v, nvr, a, _, _ in self.use_split(d):
+                    key = tuple({"date": ymd(d), "appVersion": v, "newVsReturning": nvr}[x] for x in dims)
+                    acc[key] = acc.get(key, 0) + int(round(a * (self.ipu(d, v, nvr == "new") if self.ipu else 4.0)))
+                out += [(dict(zip(dims, k)), {"eventCount": n}) for k, n in sorted(acc.items()) if n]
         elif dims in (["date", "newVsReturning"], ["date", "appVersion", "newVsReturning"], ["date", "appVersion"]):
             assert mets == ["activeUsers", "sessions", "userEngagementDuration"], mets
             for d in days:
@@ -621,7 +633,9 @@ class UniStub(ga4.Ga4App):
                 "rows": [{"dimensionValues": [{"value": dv[n]} for n in dims],
                           "metricValues": [{"value": str(mv[n])} for n in mets]} for dv, mv in page],
                 "rowCount": len(rows), "propertyQuota": q,
-                "metadata": {"subjectToThresholding": True} if self.truth.thresholded else {}}
+                "metadata": dict({"subjectToThresholding": True} if self.truth.thresholded else {},
+                                 **({"samplingMetadatas": [{"samplesReadCount": "1", "samplingSpaceSize": "10"}]}
+                                    if self.truth.sampled else {}))}
 
 
 class Resp:
@@ -1115,7 +1129,7 @@ def check_lateness(L):
 
 IMPACT_ROWS = ("returning_dau", "new_d1", "new_d7", "sessions", "time", "arpdau", "uninstall_d0")
 IMPACT_ROWS_LONG = IMPACT_ROWS + ("new_d30",)                    # the 30 / 60-day windows add D30
-IMPACT_VROWS = ("ver_sessions", "ver_time")
+IMPACT_VROWS = ("ver_sessions", "ver_time", "ver_ads")
 IMPACT_ROW_KEYS = ("before", "after", "expected", "after_prov", "change", "change_unit", "unit", "z", "status",
                    "raw_status", "streak", "prov", "est", "n_before", "n_after", "from_b", "to_b", "from_a", "to_a",
                    "reason", "ready_on", "extra", "basis", "noise", "need")
@@ -1316,7 +1330,7 @@ def check_window(W, b, N, data_till=None):
 
 
 def check_impact(imp, detail=None):
-    """One app's detail["impact"]: every update block with EXACTLY the owner's 7 rows + the 2 version rows + the verdict
+    """One app's detail["impact"]: every update block with EXACTLY the owner's 7 rows + the 3 version rows + the verdict
     (the verify gate: a missing row fails here), every key of the contract, statuses / notes / levels from their lists,
     the rounding, the windows, and "na" / "pending" / "low" rows always saying why. v 2: + each block's 14 / 30 / 60-day
     windows (by_window), default_window and late."""
@@ -1367,8 +1381,8 @@ def check_impact(imp, detail=None):
         vc = b["versions_cmp"]
         _keys(vc, ("new_label", "days", "adoption_mean", "split", "bias", "rows"), "versions_cmp")
         _keys(vc["days"], ("from", "to", "n"), "versions_cmp days")
-        _keys(vc["bias"], ("releases", "sessions", "time"), "versions_cmp bias")
-        _keys(vc["rows"], IMPACT_VROWS, "version rows")                 # the 2 version rows: never dropped
+        _keys(vc["bias"], ("releases", "sessions", "time", "ads", "ads_releases"), "versions_cmp bias")
+        _keys(vc["rows"], IMPACT_VROWS, "version rows")                 # the 3 version rows: never dropped
         for k, r in vc["rows"].items():
             _keys(r, IMPACT_VROW_KEYS, "version row " + k)
             assert r["status"] in IMPACT_STATUS and r["raw_status"] in IMPACT_STATUS
@@ -1376,7 +1390,8 @@ def check_impact(imp, detail=None):
                 assert r["reason"]
             if b["kind"] == "update":
                 assert r["status"] == "na" and r["reason"] == "Is update ka version number nahi"
-            if not vc["split"] or vc["bias"]["releases"] < 3:          # never worse / better without its gap
+            if not vc["split"] or vc["bias"]["ads_releases" if k == "ver_ads" else "releases"] < 3:   # never worse /
+                # better without its gap (Ads per user: its own earlier updates with ads days)
                 assert r["status"] not in ("worse", "better")
         v = b["verdict"]
         _keys(v, IMPACT_VERDICT_KEYS, "verdict")

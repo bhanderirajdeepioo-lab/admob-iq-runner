@@ -472,20 +472,20 @@ IMPACT_HEADER = re.compile(r"📦 (v\S+( → v\S+)?|App update) — \d{1,2} [A-Z
 
 def test_every_update_block_shows_the_four_must_haves_the_install_day_row_the_version_table_and_a_verdict(report, fixture):
     # the gate: each block of every app, rendered open, has EXACTLY the 7 rows (in the owner's order, English labels) +
-    # the 2 version rows + the verdict header + "Why:" — deleting any row from the page fails here
+    # the 3 version rows + the verdict header + "Why:" — deleting any row from the page fails here
     im = report["impact"]
     want = [(a["app"], b["key"], b) for a in fixture["asset"]["apps"] for b in (a.get("impact") or {}).get("updates", [])]
     assert len(want) >= 5 and [(b["app"], b["key"]) for b in im["blocks"]] == [(a, k) for a, k, _ in want]
     kinds = set()
     for blk, (_, _, b) in zip(im["blocks"], want):
         assert blk["n_open"] == 1 and blk["open_key"] == b["key"], blk["key"]
-        assert blk["rows"] == IMPACT_ROWS and blk["vrows"] == ["ver_sessions", "ver_time"], blk["key"]
-        assert blk["labels"] == IMPACT_LABELS + ["Sessions per user", "Time per user"], blk["key"]
+        assert blk["rows"] == IMPACT_ROWS and blk["vrows"] == ["ver_sessions", "ver_time", "ver_ads"], blk["key"]
+        assert blk["labels"] == IMPACT_LABELS + ["Sessions per user", "Time per user", "Ads per user"], blk["key"]
         assert IMPACT_HEADER.search(blk["header"]), blk["header"]
         assert blk["heads"][0] == "Metric" and blk["heads"][1] == "Before (7 days)" and blk["heads"][3:5] == ["Change", "Status"]
         assert re.match(r"^After \((7 days|\d of 7 days)\)$", blk["heads"][2]), blk["heads"]
         assert blk["heads"][5:] == ["Metric", "Older versions", b["versions_cmp"]["new_label"] or "This version", "Difference", "Status"]
-        assert blk["why"] and len(blk["statuses"]) == 9                # every row has its status pill
+        assert blk["why"] and len(blk["statuses"]) == 10               # every row has its status pill
         kinds.add((b["kind"], b["verdict"]["level"]))
     assert {lv for _, lv in kinds} == {"halt", "hold", "continue", "win", None} and ("update", "continue") in kinds
 
@@ -623,6 +623,23 @@ def test_a_worse_or_better_row_is_headlined_by_what_it_was_judged_on_never_a_num
     assert c["nd_mini"].startswith("⏳ Too early · Old users/day Low data · ") and "No clear change" not in c["nd_mini"]
     assert "⏳ Too early" in c["nd_upd"] and "No clear change" not in c["nd_upd"]
     assert 'title="Abhi koi number parkha nahi ja saka (kam data / data nahi)">⏳ Too early</span>' in c["nd_html"]
+
+
+def test_the_ads_per_user_version_row_shows_impressions_per_user_its_own_gap_and_status_on_the_table_and_the_phone(report):
+    # 🔢 synthetic row (uninstall_frontend.js): old 4.25 / new 3.613 impressions per user → "4.25" / "3.61", diff −15%,
+    # −22.73% net of the usual gap → "−23%", that gap (bias.ads +10%, never the sessions one) from bias.ads_releases = 2
+    # earlier updates (never bias.releases = 5): "(from 2 updates)"; the phone card = the same <td>s,
+    # each value cell carrying its column name (data-h); Low data says the engine's reason
+    v = report["impact"]["display"]["ver_ads"]
+    tds = re.findall(r"<td([^>]*)>", v["row"])
+    assert len(tds) == 5 and 'class="nm"' in tds[0] and 'class="st"' in tds[4]
+    assert all('data-h="' in t for t in tds[1:4]) and 'data-h="Older versions"' in tds[1] and 'data-h="Difference"' in tds[3]
+    assert v["text"].startswith("Ads per user 4.25 3.61 −15% −23% after the usual early-updater gap (from 2 updates) "), v["text"]
+    assert "aam farak +10% tha" in v["row"] and 'data-st="worse"' in v["row"] and "Purane users (returning): AdMob ad impressions × GA4 ke hisaab se purane users ka hissa ÷ purane users; sirf jin dino GA4 aur AdMob" in v["row"]
+    assert '<span class="down">Ads/user (this vs older versions) −23%</span>' in v["mini"], v["mini"]
+    assert v["n_rows"] == 10 and v["judged"] >= 1 and v["short"] == "Ads/user (this vs older versions)"
+    assert v["smp"] == "4.21"
+    assert 'data-st="low"' in v["low"] and "App version ka AdMob data in dino ka nahi" in v["low"]
 
 
 # ── 📦 Before / after windows: 7 / 14 / 30 / 60 days (SPEC_WINDOWS §5) ─────────────────────────────────────────────

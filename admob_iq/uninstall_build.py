@@ -217,6 +217,20 @@ def _account(app_id):
 _ACC_MEMO = {}
 
 
+def ver_feed(vstate, data_dir, revenue, a, apps, package=None):
+    """The update-impact card's AdMob impressions by app version (engine.impact._ver_fn's input) of one fetched app's
+    GA4 stream: its own + its same-package apps reporting in its timezone (shortcut: a same-package app of an account
+    in another timezone is left out of this row — upgrade when one shows up) → {tz, month} or None (no version store,
+    no AdMob revenue input for its timezone, or the store does not know the app)."""
+    if not vstate or not revenue:
+        return None
+    from .fetch import admob_version as av
+    tzs, base = revenue.get("tz_by_app") or {}, revenue.get("tz") or "UTC"
+    tz = tzs.get(a["app_id"]) or base
+    fn = av.impressions_reader(data_dir, vstate, [x for x in pkg_ids(a, apps, package) if (tzs.get(x) or base) == tz])
+    return {"tz": tz, "month": fn} if fn else None
+
+
 def _account_days(revenue):
     """{account: the AdMob days its network report has rows for (any of its apps)} — once per revenue input."""
     apps = revenue.get("apps") or {}
@@ -482,6 +496,14 @@ def run_uninstall(dashboard, data_dir, out_dir, s, now=None, clock=None, revenue
             iab.off(out_dir)
     except Exception as e:
         print("impact any skipped: %s" % type(e).__name__, file=sys.stderr)
+    vstate = None                                   # 🔢 AdMob by app version (the card's "Ads per user" row): a
+    try:                                            # missing store (feature off) costs that row only; an unreadable
+        from .fetch import admob_version as av      # one also prints its health line (the page's red banner)
+        if os.path.exists(av.state_path(data_dir)):
+            vstate = av.load_state(data_dir)
+    except Exception as e:
+        vstate = None
+        print("version ads per user skipped: %s" % type(e).__name__, file=sys.stderr)
     try:                                            # (a raise here unwinds the step: compare any date's queued
         for a in sorted(apps, key=lambda x: (x["app_name"].casefold(), x["app_id"])):
             aid, path = a["app_id"], gu.store_path(data_dir, a["app_id"])
@@ -504,9 +526,14 @@ def run_uninstall(dashboard, data_dir, out_dir, s, now=None, clock=None, revenue
                 # store waiting for its repair is checked data: evaluated as ever (its incomplete days still left out)
                 outdated = gu._store_v(store) < gu.CHECKED_V
                 rev = app_revenue(revenue, a, apps, store.get("package"), cover=act_on)
+                try:
+                    ver = ver_feed(vstate, data_dir, revenue, a, apps, store.get("package"))
+                except Exception as e:
+                    ver = None
+                    print("version ads per user skipped: %s" % type(e).__name__, file=sys.stderr)
                 detail, row = eng.evaluate_app(store, aid, a["app_name"], state, now_iso, stale=stale, key=key,
                                                package=a.get("package") or store.get("package"), late=cfg["late_days"],
-                                               outdated=outdated, revenue=rev, windows=cfg["impact_windows"])
+                                               outdated=outdated, revenue=rev, windows=cfg["impact_windows"], ver=ver)
             if act_on:                                      # Active users: the uninstall detail read, never changed; a
                 snap = None                                 # failure costs only this app's Active row (its state kept)
                 try:

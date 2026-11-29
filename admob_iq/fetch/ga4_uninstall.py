@@ -9,13 +9,17 @@ Data API reports per app, all pinned to the app's Android stream by Ga4App:
   * usage     date × newVsReturning → activeUsers, sessions, userEngagementDuration     (update impact: per user)
   * vuse      date × appVersion × newVsReturning → the same                              (update impact: new vs old
                                                                                           version, same days)
+  * vads      date × appVersion × newVsReturning → eventCount (eventName == ad_impression)  (update impact: ads per
+                                                                                          user, new vs old version)
   * ret       cohortSpec DAILY by firstSessionDate, day 0..30 → cohortActiveUsers / cohortTotalUsers (update impact:
               new users back next day / after 7 days; see fetch_ret)
 
-UPDATE IMPACT (engine.impact): usage and vuse are two more per-date REPORTS (sums only — ratios like sessionsPerUser
+UPDATE IMPACT (engine.impact): usage, vuse and vads are three more per-date REPORTS (sums only — ratios like sessionsPerUser
 are not additive; the engine divides the sums). A re-read replaces a day we hold only when it is not lower (late data
 only adds: keep_best_days). A v3 store from before them is backfilled at its next fetch (impact_v, no STORE_V bump, no
-alert reset); the new-user return cohorts are read newest → oldest, a few calls a fetch (fetch_ret), and GA4's
+alert reset; impact_v 1 = usage + vuse, 2 = + vads: a store at 1 gets only vads read over its history, within the run
+budget / quota); vads is read in VADS_CHUNK_DAYS pieces over any longer window (_read_vads); the new-user return
+cohorts are read newest → oldest, a few calls a fetch (fetch_ret), and GA4's
 user-data edge (retention was 2 months until Sep 2026) is found by self-check, never assumed. None of it ever fails the
 uninstall fetch: a failed impact read keeps what we hold and is tried again at the next fetch.
 
@@ -158,8 +162,8 @@ REPAIR_RETRY_HOURS = 24     # a repair that failed is tried again a day later �
 DIR = "ga4_uninstall"
 EVENTS = ["app_remove", "app_update"]
 # ── update impact (mirrored in engine.impact: the engine never imports this requests-based module) ──
-IMPACT_V = 1                # the impact data format: a store without it gets usage / vuse backfilled at its next fetch
-                            # (no STORE_V bump, its alert history stays)
+IMPACT_V = 2                # the impact data format: a store under it gets the reports it lacks (IMPACT_SINCE) backfilled
+                            # at its next fetch (no STORE_V bump, its alert history stays)
 COHORT_DAYS = 30            # new-user return cohorts are kept for day 0..30 after install
 ACT_LATE_DAYS = ga4_final.lag(5) - 2   # activity days ≤ E − ACT_LATE_DAYS are final (E is today − 2 from noon: a day
 #                             final at age ≥ lag(5), GA4_FINAL_DAYS): the maturing cohorts re-read every fetch reach back
@@ -173,7 +177,12 @@ COH_MAX_CALLS = 60          # cohort requests per fetch at most (3 for the matur
                             # backfill walks ~840 install days a fetch — a counts-only probe (ga4-d1d7-probe, 27 Sep
                             # 2026) found return data whole back to ~900 days on every app, at ~5 tokens a call
 COH_REPAIR_DAYS = 7         # a held short (or not yet mature) cohort is asked again at most once a week
-IMPACT_REPORTS = ("usage", "vuse")
+IMPACT_REPORTS = ("usage", "vuse", "vads")
+IMPACT_SINCE = {"usage": 1, "vuse": 1, "vads": 2}     # the impact_v each report came with
+VADS_EVENT = "ad_impression"                          # (as fetch.ga4_nvr reads it)
+VADS_CHUNK_DAYS = 90        # vads history read in 90-day pieces (as fetch.ga4_nvr's backfill): an event-filtered read of a
+#                             busy app's whole history in one call would come back sampled (every day then unusable)
+MARK_RANK = {None: 2, "t": 1, "s": 0}                 # a vads read's GA4 flag, better first: whole > thresholded > sampled
 NVR_SLOT = {"new": "n", "returning": "r"}
 
 
@@ -352,6 +361,72 @@ def rep_vuse(ga, start, end):
     return _Unsplit(ga.report_all(dict(body, dimensions=ga4._dim("date", "appVersion")), page_rows=UNI_PAGE_ROWS))
 
 
+class _Vads(list):
+    """rep_vads' rows + the read's GA4 flags: split (newVsReturning asked) and mark ("s" any page came from a GA4 sample,
+    else "t" subject to thresholding, else None — as fetch.ga4_nvr._mark reads them)."""
+    split, mark = True, None
+
+
+def rep_vads(ga, start, end):
+    """Ad impressions (ad_impression events) per day × app version × new / returning — the "Ads per user" row's
+    numerator (returning users only). A property that rejects newVsReturning with appVersion is asked again without it
+    (split False: every impression in the returning slot, vads_split False)."""
+    body = {"dateRanges": [_rng(start, end)], "metrics": ga4._dim("eventCount")}
+    try:
+        out = _Vads(ga.report_all(dict(body, dimensions=ga4._dim("date", "appVersion", "newVsReturning")),
+                                  event=VADS_EVENT, page_rows=UNI_PAGE_ROWS))
+    except RuntimeError as e:
+        if not _nvr_rejected(e):
+            raise
+        out = _Vads(ga.report_all(dict(body, dimensions=ga4._dim("date", "appVersion")), event=VADS_EVENT,
+                                  page_rows=UNI_PAGE_ROWS))
+        out.split = False
+    metas = getattr(ga, "last_metas", None) or [getattr(ga, "last_meta", None) or {}]
+    out.mark = ("s" if any((m or {}).get("samplingMetadatas") for m in metas) else
+                "t" if any((m or {}).get("subjectToThresholding") for m in metas) else None)
+    return out
+
+
+def _merge_vads(p, rows):
+    """→ p["vads"][day][version] = [impressions new, impressions returning] (anything else GA4 answers counts as
+    returning; unsplit rows all go there), NOT pooled (the engine maps each version to vuse's side that day); "",
+    "(not set)", "(other)", "(none)" → "_x". p["vads_mark"][day] = the read's flag ("s" / "t") for every day it gave."""
+    split = getattr(rows, "split", True)
+    if not split:
+        p["vads_split"] = False
+    mark = getattr(rows, "mark", None)
+    for r in rows:
+        d = ga4._d(r.get("date"))
+        if not _in(p, d):
+            p["bad_rows"] += 1
+            continue
+        k, v = d.isoformat(), str(r.get("appVersion") or "")
+        v = "_x" if v in ("", "(not set)", "(other)", "(none)") else v
+        acc = p["vads"].setdefault(k, {}).setdefault(v, [0, 0])
+        acc[0 if split and str(r.get("newVsReturning") or "") == "new" else 1] += int(r.get("eventCount") or 0)
+        if mark:
+            p["vads_mark"][k] = mark
+
+
+class _Halted(Exception):
+    """The run budget / quota said stop between two reads (impact_backfill: nothing of it is saved)."""
+
+
+def _read_vads(ga, p, a, b, halt=None, cut=None):
+    """vads over [a, b] merged into p, VADS_CHUNK_DAYS a call, newest first, end to end: one event-filtered read of a
+    busy app's longer span comes back sampled (as fetch.ga4_nvr's backfill). halt() True before a piece → _Halted;
+    `cut` collects "vads" when a piece came back capped."""
+    while b >= a:
+        if halt and halt():
+            raise _Halted()
+        s = max(a, b - timedelta(days=VADS_CHUNK_DAYS - 1))
+        rows = rep_vads(ga, s, b)
+        if cut is not None and ga.truncated(rows):
+            cut.add("vads")
+        _merge_vads(p, rows)
+        b = s - timedelta(days=1)
+
+
 def _use_vals(r):
     return [int(r.get("activeUsers") or 0), int(r.get("sessions") or 0),
             int(round(float(r.get("userEngagementDuration") or 0)))]
@@ -422,7 +497,8 @@ def _parse(start, end, den):
                                       "un_ev": 0, "upd": 0} for d in _days(start, end)},
             "cohorts": {}, "unplaced": {}, "versions": {}, "bad_rows": 0, "incomplete": {}, "alone": {},
             "cells_log": [], "cov": {}, "gone": set(), "cell_src": {}, "probes": 0,
-            "usage": {}, "vuse": {}, "vuse_split": True, "impact_failed": []}
+            "usage": {}, "vuse": {}, "vuse_split": True, "vads": {}, "vads_mark": {}, "vads_split": True,
+            "impact_failed": []}
 
 
 def _in(p, d):
@@ -490,7 +566,7 @@ def _merge_versions(p, rows):
 # _parse and merge_window) and every full / incremental fetch then carries it. The IMPACT_REPORTS never fail the
 # fetch (see _fetch_window).
 REPORTS = [("events", rep_events, _merge_events), ("versions", rep_versions, _merge_versions),
-           ("usage", rep_usage, _merge_usage), ("vuse", rep_vuse, _merge_vuse)]
+           ("usage", rep_usage, _merge_usage), ("vuse", rep_vuse, _merge_vuse), ("vads", rep_vads, _merge_vads)]
 
 
 def _spent(ga, q0):
@@ -1106,6 +1182,10 @@ def _fetch_window(ga, start, end, den, place_from, cut, daily=None, chunk=FULL_C
     for name, fn, merge in REPORTS:
         q0 = ga.quota
         try:
+            if name == "vads":                    # in pieces over a long window (a full fetch / rebuild / gap)
+                _read_vads(ga, p, start, end, cut=cut)
+                _tokens(ga, name, q0)
+                continue
             rows = fn(ga, start, end)
         except Exception:
             if name not in IMPACT_REPORTS:
@@ -1125,31 +1205,44 @@ def _fetch_window(ga, start, end, den, place_from, cut, daily=None, chunk=FULL_C
 # ── update impact: usage days kept at their best, new-user return cohorts ───────────────────────────
 
 def _use_sessions(v, key):
-    """Σ sessions of one day's usage ({"n"|"r"|"o": [a, s, t]}) or vuse ({version: [aN, sN, tN, aR, sR, tR]})."""
+    """Σ sessions of one day's usage ({"n"|"r"|"o": [a, s, t]}) or vuse ({version: [aN, sN, tN, aR, sR, tR]}); Σ
+    impressions of a vads day ({version: [iN, iR]})."""
+    if key == "vads":
+        return sum(int(x[0] or 0) + int(x[1] or 0) for x in (v or {}).values())
     if key == "usage":
         return sum(int((v.get(s) or [0, 0, 0])[1] or 0) for s in ("n", "r", "o"))
     return sum(int(x[1] or 0) + int(x[4] or 0) for x in (v or {}).values())
 
 
 def keep_best_days(held, fetched, key, a, b):
-    """Day by day over [a, b] ("usage" / "vuse"): a re-read replaces a day `held` holds only when its Σ sessions ≥ the
-    held Σ × (1 − GRADE_TIE) — late data only adds, so a LOWER re-read means GA4 answered degraded; a day missing from
-    the re-read keeps the held one too. Held days go back into `fetched` (in place) → how many were kept."""
+    """Day by day over [a, b] ("usage" / "vuse" / "vads"): a re-read replaces a day `held` holds only when its Σ
+    sessions (vads: impressions) ≥ the held Σ × (1 − GRADE_TIE) — late data only adds, so a LOWER re-read means GA4
+    answered degraded; a day missing from the re-read keeps the held one too. vads: a day's GA4 flag (vads_mark,
+    MARK_RANK) goes first — a whole read beats a sampled one whatever its Σ — and travels with the day. Held days go
+    back into `fetched` (in place) → how many were kept."""
     h, f = held.get(key) or {}, fetched.setdefault(key, {})
+    mk = key == "vads"
+    hm, fm = (held.get("vads_mark") or {}, fetched.setdefault("vads_mark", {})) if mk else ({}, {})
     kept = 0
     for x in _days(_d(a), _d(b)):
         k = x.isoformat()
         if k not in h:
             continue
-        if k not in f or _use_sessions(f[k], key) < _use_sessions(h[k], key) * (1 - GRADE_TIE):
+        rh, rf = MARK_RANK[hm.get(k)], MARK_RANK[fm.get(k)]
+        if k not in f or rf < rh or (rf == rh and _use_sessions(f[k], key) < _use_sessions(h[k], key) * (1 - GRADE_TIE)):
             f[k] = h[k]
+            if k in hm:
+                fm[k] = hm[k]
+            else:
+                fm.pop(k, None)
             kept += 1
     return kept
 
 
 def _impact_flags(store):
-    """store["flags"]["impact"] (in place, defaults filled): vuse_split (GA4 split vuse by new / returning), ret_k (the
-    cohort scale), ret_short {day: coverage} (cohorts read short: never used), usage_kept / vuse_kept (held days a lower
+    """store["flags"]["impact"] (in place, defaults filled): vuse_split / vads_split (GA4 split vuse / vads by new /
+    returning), ret_k (the
+    cohort scale), ret_short {day: coverage} (cohorts read short: never used), usage_kept / vuse_kept / vads_kept (held days a lower
     re-read did not replace, last merge), thresholded (a cohort answer was thresholded) — and, when they happen,
     truncated (a cohort answer was cut) and ret_run (the backfill's short batches so far, carried to the next fetch)."""
     fl = store.setdefault("flags", {})
@@ -1157,7 +1250,7 @@ def _impact_flags(store):
     if not isinstance(fi, dict):
         fi = fl["impact"] = {}
     for k, v in (("vuse_split", True), ("ret_k", 1.0), ("ret_short", {}), ("usage_kept", 0), ("vuse_kept", 0),
-                 ("thresholded", False)):
+                 ("thresholded", False), ("vads_split", True), ("vads_kept", 0)):
         fi.setdefault(k, v)
     return fi
 
@@ -1397,9 +1490,11 @@ def _age_days(a, b):
         return 10 ** 6
 
 
-def _impact_full(p):
-    """Did a fetch's usage AND vuse reads both come back (so its window's impact data is whole)?"""
-    return not any(n in (p.get("impact_failed") or []) for n in IMPACT_REPORTS)
+def _impact_v(p):
+    """The impact_v a fetch's reads make whole: the highest v whose reports (IMPACT_SINCE ≤ v) all came back (0: none)."""
+    bad = p.get("impact_failed") or []
+    return max([0] + [v for v in range(1, IMPACT_V + 1)
+                      if not any(n in bad for n, s in IMPACT_SINCE.items() if s <= v)])
 
 
 # ── full + incremental fetch ────────────────────────────────────────────────────────────────────
@@ -1438,7 +1533,7 @@ def fetch_full(ga, end, max_history_days, old_store=None, stop=None, held=True, 
            "cell_src": p["cell_src"], "users_ok_days": p["edge"], "events_chunk_days": p["echunk"],
            "cells_chunk_days": next_chunk(p["cells_log"], chunk, p["daily"], p["alone"]),
            "last_window": [hs.isoformat(), end.isoformat()],
-           "usage": p["usage"], "vuse": p["vuse"],
+           "usage": p["usage"], "vuse": p["vuse"], "vads": p["vads"], "vads_mark": p["vads_mark"],
            # the return cohorts this stream's store holds carry over (each keeps its best read); another stream's don't
            "ret": {d: dict(e) for d, e in ((mem or {}).get("ret") or {}).items()},
            "ret_from": (mem or {}).get("ret_from"), "ret_to": (mem or {}).get("ret_to"),
@@ -1447,9 +1542,10 @@ def fetch_full(ga, end, max_history_days, old_store=None, stop=None, held=True, 
                      "users_k": p.get("k"),
                      "impact": {"vuse_split": bool(p["vuse_split"]), "ret_k": fi_old.get("ret_k") or 1.0,
                                 "ret_short": {}, "usage_kept": 0, "vuse_kept": 0, "thresholded": False,
+                                "vads_split": bool(p["vads_split"]), "vads_kept": 0,
                                 "ret_run": list(fi_old.get("ret_run") or [])}}}
-    if _impact_full(p):
-        out["impact_v"] = IMPACT_V                      # usage + vuse over the whole history: the impact data is whole
+    if _impact_v(p):
+        out["impact_v"] = _impact_v(p)                  # its reports over the whole history: that impact data is whole
     try:
         fetch_ret(ga, out, end, stop, full=True, at=at or end.isoformat())
     except Exception:
@@ -1625,11 +1721,16 @@ def merge_window(store, fetched, start, end, held=True):
             else:
                 tgt.pop(k, None)
         store[key] = dict(sorted(tgt.items()))
-    if fi is not None:
-        split = fetched["vuse_split"] if "vuse_split" in fetched else \
-            ((fetched.get("flags") or {}).get("impact") or {}).get("vuse_split")
-        if split is not None and "vuse" not in (fetched.get("impact_failed") or []):
-            fi["vuse_split"] = bool(split)
+        if key == "vads":                           # its days' GA4 flags follow them
+            mt, got_m = store.setdefault("vads_mark", {}), fetched.get("vads_mark") or {}
+            for k in [k for k in mt if start <= _d(k) <= end]:
+                del mt[k]
+            mt.update({k: v for k, v in got_m.items() if k in store["vads"] and start <= _d(k) <= end})
+            store["vads_mark"] = dict(sorted(mt.items()))
+    for sk, rk in (("vuse_split", "vuse"), ("vads_split", "vads")) if fi is not None else ():
+        split = fetched[sk] if sk in fetched else ((fetched.get("flags") or {}).get("impact") or {}).get(sk)
+        if split is not None and rk in fetched and rk not in (fetched.get("impact_failed") or []):
+            fi[sk] = bool(split)
     cells = store.setdefault("cohorts", {})
     for f in list(cells):
         fd = _d(f)
@@ -1691,7 +1792,7 @@ def fetch_incr(ga, store, end, refetch_days, stop=None, at=None, iday=None):
     fl["users_k"] = p.get("k", fl.get("users_k"))
     if p["den"] == "dau":
         store["den"] = "dau"                    # one denominator for the whole series
-    impact_backfill(ga, store, start, p)
+    impact_backfill(ga, store, start, p, stop)
     try:
         fetch_ret(ga, store, end, stop, at=at or end.isoformat())
     except Exception:
@@ -1700,31 +1801,48 @@ def fetch_incr(ga, store, end, refetch_days, stop=None, at=None, iday=None):
     return store
 
 
-def impact_backfill(ga, store, start, p):
-    """A store from before the update-impact reports (impact_v < IMPACT_V): usage and vuse of its history before the
-    incremental window (`start`; the window itself came with `p`) — 1–2 calls, paged — each day kept at its best
-    (keep_best_days). impact_v is set only once both reads came back whole; on any failure it stays unset (asked again
-    at the next fetch) and the uninstall data is saved as ever. No STORE_V bump: the alert history stays."""
-    if int(store.get("impact_v") or 0) >= IMPACT_V:
+def impact_backfill(ga, store, start, p, stop=None):
+    """A store from before an update-impact report (impact_v < IMPACT_V): the reports it lacks (IMPACT_SINCE > its
+    impact_v: a store at 1 only vads, one without impact_v all three) over its history before the incremental window
+    (`start`; the window itself came with `p`) — one call each, paged; vads in VADS_CHUNK_DAYS pieces (_read_vads) —
+    each day kept at its best (keep_best_days). impact_v is set only once those reads (and the window's) came back
+    whole; on any failure, or the run budget (`stop`) / quota low before a read, nothing of it is saved and impact_v
+    stays as it was (asked again at the next fetch) — the uninstall data is saved as ever. No STORE_V bump: the alert
+    history stays."""
+    have = int(store.get("impact_v") or 0)
+    if have >= IMPACT_V:
         return
+    names = [n for n in IMPACT_REPORTS if IMPACT_SINCE[n] > have]
+
+    def halt():
+        return bool(stop and stop()) or _quota_low(ga.quota)
     try:
-        if not _impact_full(p):
+        if any(n in (p.get("impact_failed") or []) for n in names):
             return
         hs = _d(store["history_start"])
         if hs < start:
-            q = {"daily": store.get("daily") or {}, "usage": {}, "vuse": {}, "vuse_split": True, "bad_rows": 0,
-                 "impact_failed": []}
+            q = {"daily": store.get("daily") or {}, "usage": {}, "vuse": {}, "vuse_split": True, "vads": {},
+                 "vads_mark": {}, "vads_split": True, "bad_rows": 0, "impact_failed": []}
             for name, fn, merge in REPORTS:
-                if name in IMPACT_REPORTS:
+                if name in names:
+                    if halt():
+                        return
                     q0 = ga.quota
-                    merge(q, fn(ga, hs, start - timedelta(days=1)))
+                    if name == "vads":
+                        _read_vads(ga, q, hs, start - timedelta(days=1), halt)
+                    else:
+                        merge(q, fn(ga, hs, start - timedelta(days=1)))
                     _tokens(ga, name, q0)
             fi = _impact_flags(store)
-            for key in IMPACT_REPORTS:
+            for key in names:
                 fi[key + "_kept"] = keep_best_days(store, q, key, hs, start - timedelta(days=1))
                 store[key] = dict(sorted(dict(store.get(key) or {}, **q[key]).items()))
-            if not q["vuse_split"]:
-                fi["vuse_split"] = False
+                if key == "vads":                       # each re-read day's flag is the read's (or the kept day's)
+                    mt = {k: v for k, v in (store.get("vads_mark") or {}).items() if k not in q["vads"]}
+                    store["vads_mark"] = dict(sorted(dict(mt, **q["vads_mark"]).items()))
+            for sk, rk in (("vuse_split", "vuse"), ("vads_split", "vads")):
+                if rk in names and not q[sk]:
+                    fi[sk] = False
         store["impact_v"] = IMPACT_V
     except Exception:
         pass
@@ -1757,6 +1875,13 @@ def stored_coverage(store, a, b):
     return out
 
 
+def _keep_impact_v(have, store):
+    """A re-pull whose impact read failed (impact_v under the old store's `have`) kept the old days of that report
+    (keep_best_days): its data is as whole as before — the old impact_v stays, never back to a backfill."""
+    if int(have or 0) > int(store.get("impact_v") or 0):
+        store["impact_v"] = int(have)
+
+
 def apply_rebuild(old, new, check_ratio=True):
     """A full re-pull on top of what we hold → (store, ok). The new data replaces every overlapping date;
     days BEFORE its history_start (GA4 may have stopped returning them) are KEPT, never trimmed — and when
@@ -1780,9 +1905,10 @@ def apply_rebuild(old, new, check_ratio=True):
             keep_best(old, new, inc, nhs, new["window_end"])
             new.setdefault("flags", {})["incomplete_days"] = dict(sorted(inc.items()))
             fi = _impact_flags(new)
-            for key in IMPACT_REPORTS:                   # usage / vuse days: the better read (keep_best_days)
+            for key in IMPACT_REPORTS:                   # usage / vuse / vads days: the better read (keep_best_days)
                 fi[key + "_kept"] = keep_best_days(old, new, key, nhs, new["window_end"])
                 new[key] = dict(sorted((new.get(key) or {}).items()))
+            _keep_impact_v(old.get("impact_v"), new)
         return new, True
     unchecked = _store_v(old) < CHECKED_V
     merged = merge_window(old, new, nhs, _d(new["window_end"]), held=check_ratio)
@@ -1797,9 +1923,11 @@ def apply_rebuild(old, new, check_ratio=True):
                            incomplete_days=dict(sorted(inc.items())))
     for k in ("ret", "ret_from", "ret_to"):             # the return cohorts: fetch_full already kept the best of each
         merged[k] = new.get(k)
-    merged.pop("impact_v", None)
+    have = merged.pop("impact_v", None)                 # (merged is `old`, merged in place)
     if new.get("impact_v"):
         merged["impact_v"] = new["impact_v"]
+    if check_ratio:
+        _keep_impact_v(have, merged)
     fi = _impact_flags(merged)
     fi.update({k + "_kept": v for k, v in kept.items()})
     return merged, True
@@ -2010,7 +2138,7 @@ def plan(app_st, store, end, now, cfg):
 
 
 def backfill_due(store, app_st=None):
-    """A store (or its meta) whose update-impact data (usage / vuse, impact_v) or return-cohort history (ret_from: the
+    """A store (or its meta) whose update-impact data (usage / vuse / vads, impact_v) or return-cohort history (ret_from: the
     edge found or history_start reached) isn't whole yet. A meta from before these keys never says so. (`app_st` is
     not read: the install-value backfill has its own fetch kind — iday_due — that never moves last_ok.)"""
     if "impact_v" in store and int(store.get("impact_v") or 0) < IMPACT_V:
@@ -3360,7 +3488,7 @@ def refresh_all(cfg, data_dir, apps, now=None, clock=time.monotonic):
                           fail_detail=None, meta=store_meta(store))
                 tok = getattr(ga, "impact_tokens", None)
                 if tok:                                 # the impact reads' GA4 tokens (private: never printed)
-                    st["tokens"] = {k: int(tok.get(k, 0)) for k in ("usage", "vuse", "ret") + (("iday",) * iday_on)
+                    st["tokens"] = {k: int(tok.get(k, 0)) for k in ("usage", "vuse", "vads", "ret") + (("iday",) * iday_on)
                                     + (("iday_x",) * (xc is not None))}
                 if box is not None and box.get("ok"):   # the install-value file: only after a fetch that went through
                     _iday_save(data_dir, aid, box, tz, st, ic, xc)

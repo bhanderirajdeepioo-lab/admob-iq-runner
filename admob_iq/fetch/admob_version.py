@@ -120,6 +120,38 @@ def load_state(data_dir):
     return st
 
 
+def impressions_reader(data_dir, state, app_ids):
+    """The update-impact card's "Ads per user" row: fn(YYYY-MM) → {ISO day: {version: impressions}} — the apps' B rows
+    summed over ad units (and the apps: one GA4 stream), on each day of that month every one of their accounts stored B
+    for and not as possibly partial ("p"); a stored day without a row = {} (none shown). None when the store does not
+    know the first app. An app the store does not know (no row ever) adds nothing; a month the state lists for an app but
+    missing / unreadable on disk raises (the caller: those days unknown + its health line), never read as 0."""
+    known = [a for a in app_ids if (state["apps"].get(a) or {}).get("acct")]
+    if not app_ids or app_ids[0] not in known:
+        return None
+    ok = None
+    for acct in {state["apps"][a]["acct"] for a in known}:
+        st = state["accounts"].get(acct) or {}
+        d = _days(st.get("b")) - _days((st.get("p") or {}).get("b"))
+        ok = d if ok is None else ok & d
+
+    def month(m):
+        y, mo = int(m[:4]), int(m[5:7])
+        out = {_iso(o): {} for o in ok if date.fromordinal(o).year == y and date.fromordinal(o).month == mo}
+        for a in known:
+            p = month_path(data_dir, a, m)
+            if not out or m not in (state["apps"][a].get("m") or {}):
+                continue
+            body = read_gz(p)                         # a month the state lists but not on disk raises: its days unknown
+            vers = body["versions"]
+            for r in body["b"]:
+                by = out.get("%s-%02d" % (m, r[0]))
+                if by is not None:
+                    by[vers[r[2]]] = by.get(vers[r[2]], 0) + r[5]
+        return out
+    return month
+
+
 def _write(path, obj):
     """obj → path as deterministic gzip, only when its content changed → the content's hash (12 hex)."""
     raw = json.dumps(obj, ensure_ascii=False, separators=(",", ":"), sort_keys=True).encode("utf-8")
