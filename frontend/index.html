@@ -2015,7 +2015,8 @@ body.as-lock[data-screen="active"]{overflow:hidden}
 :is(#as-root,#as-layer) .as-mark{width:32px;height:32px;border-radius:9px;background:linear-gradient(135deg,#2f6bff,var(--cyan));display:grid;place-items:center;flex:none}
 :is(#as-root,#as-layer) .as-bn{font:700 17px/1.1 var(--as-num);letter-spacing:.01em}
 :is(#as-root,#as-layer) .as-demo{font-size:11px;color:var(--watch);font-weight:600;margin-top:2px}
-:is(#as-root,#as-layer) .as-ctrls{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+:is(#as-root,#as-layer) .as-ctrls{display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0}
+:is(#as-root,#as-layer) #as-rng{overflow-x:auto;scrollbar-width:none}   /* the period chips scroll inside their own row: never the page (it scrolled sideways below ~1100px) */
 :is(#as-root,#as-layer) .as-seg{display:inline-flex;background:var(--panel);border:1px solid var(--line2);border-radius:10px;padding:2px;gap:2px}
 :is(#as-root,#as-layer) .as-seg button{background:none;border:0;border-radius:8px;padding:5px 10px;font-weight:600;font-size:12.5px;color:var(--ink2);white-space:nowrap}
 :is(#as-root,#as-layer) .as-seg button:hover{background:var(--raise)}
@@ -3405,7 +3406,8 @@ body.vs-lock[data-screen="value"]{overflow:hidden}
 :is(#vs-root,#vs-layer) .vs-mark{width:32px;height:32px;border-radius:9px;background:linear-gradient(135deg,#2f6bff,var(--cyan));display:grid;place-items:center;flex:none}
 :is(#vs-root,#vs-layer) .vs-bn{font:700 17px/1.1 var(--vs-num);letter-spacing:.01em}
 :is(#vs-root,#vs-layer) .vs-demo{font-size:11px;color:var(--watch);font-weight:600;margin-top:2px}
-:is(#vs-root,#vs-layer) .vs-ctrls{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+:is(#vs-root,#vs-layer) .vs-ctrls{display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0}
+:is(#vs-root,#vs-layer) #vs-rng{overflow-x:auto;scrollbar-width:none}   /* the period chips scroll inside their own row: never the page (it scrolled sideways below ~1100px) */
 :is(#vs-root,#vs-layer) .vs-seg{display:inline-flex;background:var(--panel);border:1px solid var(--line2);border-radius:10px;padding:2px;gap:2px}
 :is(#vs-root,#vs-layer) .vs-seg button{background:none;border:0;border-radius:8px;padding:5px 10px;font-weight:600;font-size:12.5px;color:var(--ink2);white-space:nowrap}
 :is(#vs-root,#vs-layer) .vs-seg button:hover{background:var(--raise)}
@@ -3928,7 +3930,8 @@ body.us-lock[data-screen="uninstall"]{overflow:hidden}
 :is(#us-root,#us-layer) .us-mark{width:32px;height:32px;border-radius:9px;background:linear-gradient(135deg,#2f6bff,var(--cyan));display:grid;place-items:center;flex:none}
 :is(#us-root,#us-layer) .us-bn{font:700 17px/1.1 var(--us-num);letter-spacing:.01em}
 :is(#us-root,#us-layer) .us-demo{font-size:11px;color:var(--watch);font-weight:600;margin-top:2px}
-:is(#us-root,#us-layer) .us-ctrls{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+:is(#us-root,#us-layer) .us-ctrls{display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0}
+:is(#us-root,#us-layer) #us-rng{overflow-x:auto;scrollbar-width:none}   /* the period chips scroll inside their own row: never the page (it scrolled sideways below ~1100px) */
 :is(#us-root,#us-layer) .us-seg{display:inline-flex;background:var(--panel);border:1px solid var(--line2);border-radius:10px;padding:2px;gap:2px}
 :is(#us-root,#us-layer) .us-seg button{background:none;border:0;border-radius:8px;padding:5px 10px;font-weight:600;font-size:12.5px;color:var(--ink2);white-space:nowrap}
 :is(#us-root,#us-layer) .us-seg button:hover{background:var(--raise)}
@@ -16803,7 +16806,8 @@ function winHtml(){ const firstK=dAdd(M.settled,1);
 // renderTop on every change (a month step changes the mover's labels)
 function rngInner(){ const r0=String(rangeOf()); const rb=(v,l,k)=>`<button data-r="${v}" aria-pressed="${r0===v}">${l}${k?`<kbd>${k}</kbd>`:''}</button>`; const rd=(k,l,on,dis,ar)=>`<button data-r="${k}" aria-pressed="${r0===k}" title="${ar}"${dis?' disabled':''}>${l}</button>`;
   return `${rb('today','Today','')}${rb('yday','Yesterday','')}${rb('7','7 days','7')}${rb('14','14','1')}${rb('tm','This month','')}${rb('lm','Last month','')}${rb('30','30','3')}${rb('60','60','6')}${rb('90','90','9')}${rb('all','All time','')}${rb('c','Custom','')}`+monMover(KWIN,(typeof DATA!=='undefined'&&DATA&&DATA.today_date)||M.E,H0(),rd); }
-function topHtml(){ const r0=String(rangeOf()), c0=cmpOf(), cur=curView();
+function topHtml(){ const rg0=$('us-rng'), sl0=rg0?rg0.scrollLeft:0; if(sl0) Promise.resolve().then(()=>{ const g=$('us-rng'); if(g&&g!==rg0) g.scrollLeft=sl0; });   // a rebuild keeps the period row where it was swiped (the tapped chip stays put)
+  const r0=String(rangeOf()), c0=cmpOf(), cur=curView();
   const rb=(v,l,k)=>`<button data-r="${v}" aria-pressed="${r0===v}">${l}${k?`<kbd>${k}</kbd>`:''}</button>`;
   const iv=(id,v,lab)=>`<input type="date" id="${id}" aria-label="${lab}" value="${v}" min="${pickMin()}" max="${M.E}">`;
   return `<div class="us-top-in"><div class="us-brand"><span class="us-mark" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 18 18"><rect x="4" y="1.5" width="10" height="15" rx="2.2" fill="none" stroke="#fff" stroke-width="1.6"/><path d="M9 5.5v6m-2.6-2.4L9 11.7l2.6-2.6" fill="none" stroke="#fff" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></span>`
@@ -20341,7 +20345,8 @@ function winHtml(){ const pv=W.t>M.settled, firstK=dAdd(M.settled,1);
 // renderTop on every change (a month step changes the mover's labels)
 function rngInner(){ const r0=String(rangeOf()); const rb=(v,l,k)=>`<button data-r="${v}" aria-pressed="${r0===v}">${l}${k?`<kbd>${k}</kbd>`:''}</button>`; const rd=(k,l,on,dis,ar)=>`<button data-r="${k}" aria-pressed="${r0===k}" title="${ar}"${dis?' disabled':''}>${l}</button>`;
   return `${rb('today','Today','')}${rb('yday','Yesterday','')}${rb('7','7 days','7')}${rb('14','14','1')}${rb('tm','This month','')}${rb('lm','Last month','')}${rb('30','30','3')}${rb('60','60','6')}${rb('90','90','9')}${rb('all','All time','')}${rb('c','Custom','')}`+monMover(KWIN,(typeof DATA!=='undefined'&&DATA&&DATA.today_date)||M.E,H0(),rd); }
-function topHtml(){ const r0=String(rangeOf()), c0=cmpOf(), cur=curView();
+function topHtml(){ const rg0=$('as-rng'), sl0=rg0?rg0.scrollLeft:0; if(sl0) Promise.resolve().then(()=>{ const g=$('as-rng'); if(g&&g!==rg0) g.scrollLeft=sl0; });   // a rebuild keeps the period row where it was swiped (the tapped chip stays put)
+  const r0=String(rangeOf()), c0=cmpOf(), cur=curView();
   const rb=(v,l,k)=>`<button data-r="${v}" aria-pressed="${r0===v}">${l}${k?`<kbd>${k}</kbd>`:''}</button>`;
   const iv=(id,v,lab)=>`<input type="date" id="${id}" aria-label="${lab}" value="${v}" min="${pickMin()}" max="${M.E}">`;
   return `<div class="as-top-in"><div class="as-brand"><span class="as-mark" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 18 18"><circle cx="6.4" cy="6" r="2.6" fill="none" stroke="#fff" stroke-width="1.6"/><path d="M1.8 15.2c.5-2.7 2.3-4.3 4.6-4.3s4.1 1.6 4.6 4.3" fill="none" stroke="#fff" stroke-width="1.6" stroke-linecap="round"/><path d="M12.2 3.6a2.5 2.5 0 0 1 0 4.9M13.3 10.9c1.6.4 2.6 1.9 2.9 4.3" fill="none" stroke="#fff" stroke-width="1.6" stroke-linecap="round"/></svg></span>`
@@ -22707,7 +22712,8 @@ function winHtml(){ if(W.empty) return `<span>📦 <b>${kwLabel()}</b>: is perio
 // renderTop on every change (a month step changes the mover's labels)
 function rngInner(){ const r0=String(rangeOf()); const rb=(v,l,k,t)=>`<button data-r="${v}" aria-pressed="${r0===v}" title="${t}">${l}${k?`<kbd>${k}</kbd>`:''}</button>`; const rd=(k,l,on,dis,ar)=>`<button data-r="${k}" aria-pressed="${r0===k}" title="${ar}"${dis?' disabled':''}>${l}</button>`;
   return `${rb('today','Today','','Aaj ka install week')}${rb('yday','Yesterday','','Kal ka install week')}${rb('7','7 days','7','1 install week')}${rb('14','14','1','2 install weeks')}${rb('tm','This month','','Is mahine ke install weeks')}${rb('lm','Last month','','Pichhle mahine ke install weeks')}${rb('30','30','3','4 install weeks')}${rb('60','60','6','8 install weeks')}${rb('90','90','9','12 install weeks')}${rb('all','All time','','Har install week')}${rb('c','Custom','','Custom install weeks')}`+monMover(KWIN,(typeof DATA!=='undefined'&&DATA&&DATA.today_date)||M.E,pickMin(),rd); }
-function topHtml(){ const r0=rangeOf(), c0=cmpOf(), cur=curView();
+function topHtml(){ const rg0=$('vs-rng'), sl0=rg0?rg0.scrollLeft:0; if(sl0) Promise.resolve().then(()=>{ const g=$('vs-rng'); if(g&&g!==rg0) g.scrollLeft=sl0; });   // a rebuild keeps the period row where it was swiped (the tapped chip stays put)
+  const r0=rangeOf(), c0=cmpOf(), cur=curView();
   const rb=(v,l,k,t)=>`<button data-r="${v}" aria-pressed="${r0===v}" title="${t}">${l}${k?`<kbd>${k}</kbd>`:''}</button>`;
   const iv=(id,v,lab)=>`<input type="date" id="${id}" aria-label="${lab}" value="${v}" min="${pickMin()}" max="${wE(NW-1)}">`;
   return `<div class="vs-top-in"><div class="vs-brand"><span class="vs-mark" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 18 18"><rect x="4" y="1.5" width="10" height="15" rx="2.2" fill="none" stroke="#fff" stroke-width="1.6"/><path d="M9 5v8.2M11.2 6.6c-.4-.7-1.2-1.1-2.2-1.1-1.3 0-2.2.7-2.2 1.7 0 2.3 4.5 1.2 4.5 3.6 0 1-1 1.8-2.3 1.8-1.1 0-2-.5-2.4-1.3" fill="none" stroke="#fff" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg></span>`
