@@ -795,6 +795,21 @@ def test_a_worse_row_counts_on_a_non_final_block_only_the_second_day_hourly_runs
     assert [a["notify"] for a in d["alerts"] if a["family"] == "impact"] == [False]
 
 
+def test_a_store_still_at_impact_v_1_is_judged_and_alerts_exactly_like_a_v2_one():
+    # the card needs usage / vuse only (impact_v 1); 2 adds GA4's ad impressions by version (vads), which no row reads:
+    # a store whose vads history is not read yet is never only seeded (has_data = impact_v >= 1, never >= IMPACT_V)
+    R = date(2026, 9, 8)
+    st, rv = make_impact_store(120, end=date(2026, 9, 19), new=500, old=40000,
+                               versions=rollout("1.0", [(R, "1.1", 0.6)]), act=lambda d, v: 0.9 if v == "1.1" else 1.0)
+    out = {}
+    for v in (1, 2):
+        state = {}
+        for E in (date(2026, 9, 12), date(2026, 9, 14), date(2026, 9, 15)):
+            d, _, state = run(dict(st, impact_v=v), rv, E=E, state=state)
+        out[v] = (blk(d, R)["verdict"]["level"], [(a["level"], a["notify"]) for a in d["alerts"] if a["family"] == "impact"])
+    assert out[1] == out[2] == ("halt", [("halt", True)])
+
+
 def test_persistence_state_keeps_only_blocks_that_can_still_change():
     rels = [(date(2026, 7, 1), "1.1"), (date(2026, 9, 8), "1.2", 0.6)]
     st, rv = make_impact_store(120, versions=rollout("1.0", rels))

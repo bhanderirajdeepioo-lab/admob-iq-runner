@@ -17,7 +17,7 @@ Data API reports per app, all pinned to the app's Android stream by Ga4App:
               new users back next day / after 7 days; see fetch_ret)
 
 UPDATE IMPACT (engine.impact): usage, vuse and vads are three more per-date REPORTS (sums only — ratios like sessionsPerUser
-are not additive; the engine divides the sums). A re-read replaces a day we hold only when it is not lower (late data
+are not additive; the engine divides the sums of usage / vuse; vads is kept, read by no row). A re-read replaces a day we hold only when it is not lower (late data
 only adds: keep_best_days). A v3 store from before them is backfilled at its next fetch (impact_v, no STORE_V bump, no
 alert reset; impact_v 1 = usage + vuse, 2 = + vads: a store at 1 gets only vads read over its history, within the run
 budget / quota); vads is read in VADS_CHUNK_DAYS pieces over any longer window (_read_vads); the new-user return
@@ -370,8 +370,8 @@ class _Vads(list):
 
 
 def rep_vads(ga, start, end):
-    """Ad impressions (ad_impression events) per day × app version × new / returning — the "Ads per user" row's
-    numerator (returning users only). A property that rejects newVsReturning with appVersion is asked again without it
+    """Ad impressions (ad_impression events) per day × app version × new / returning (kept; no row reads it since the
+    version table's "Ads per user" row was dropped, 29 Nov 2026). A property that rejects newVsReturning with appVersion is asked again without it
     (split False: every impression in the returning slot, vads_split False)."""
     body = {"dateRanges": [_rng(start, end)], "metrics": ga4._dim("eventCount")}
     try:
