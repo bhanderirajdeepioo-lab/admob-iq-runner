@@ -73,7 +73,7 @@ def build_roas(spend, app_store_ids, apps_catalog, aliases=None, daily_dated=Non
     convval_dd_by_sid = spend.get("convval_d0day") or {}  # store_id -> {date: install-day ("Day") D0 (USD), taken once}
     d0_open = spend.get("d1_open") or {}                 # store_id -> {"days": D0 dates ≤ d1_fixed_till not fixed yet, "wait"}
     day_at = spend.get("d1_day_at") or {}                # store_id -> {"date", "at"}: its next install-day moment
-    by_app, unmatched, sids_of = {}, 0, {}
+    by_app, unmatched, unmatched_dated, sids_of = {}, 0, 0, {}
     unmatched_detail = {}                                # store_id -> {spend, campaigns} we couldn't attribute
     for sid, dd in (spend.get("daily") or {}).items():
         app = by_store_app.get(sid)
@@ -89,6 +89,7 @@ def build_roas(spend, app_store_ids, apps_catalog, aliases=None, daily_dated=Non
                                      "daily": dict(dd), "campaigns": camps_by_sid.get(sid, [])}
             if daily_dated is not None:
                 unmatched_detail[sid]["daily_dated"] = dict(daily_dated.get(sid) or {})
+                unmatched_dated += sum(unmatched_detail[sid]["daily_dated"].values())
             continue
         e = by_app.setdefault(app, {"store_id": sid, "daily": {}, "campaigns": [],
                                     "installs_daily": {}, "convval_daily": {}, "convval_day1_daily": {}})
@@ -123,6 +124,7 @@ def build_roas(spend, app_store_ids, apps_catalog, aliases=None, daily_dated=Non
            "unmatched_count": len(unmatched_detail)}
     if daily_dated is not None:
         out["spend_fx"] = spend_fx
+        out["unmatched_spend_dated"] = unmatched_dated     # the same total, each day at its month's rate (the $ view)
     # D0 (convval_day1) fixed once complete (google_ads.merge_spend): the last fixed date, when the next one is fixed
     # (and each date not fixed yet: fix_at), Google's reporting lag used, the measured late drift (all stores together),
     # incomplete (the latest read could fix nothing) — only the keys the cache has; none → no "d0" at all. Per app:

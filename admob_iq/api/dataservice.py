@@ -315,6 +315,13 @@ def _common_currency(rows):
     return codes.most_common(1)[0][0] if codes else "USD"
 
 
+def _rev_months(rm):
+    """{report month: earnings micros} → {YYYY-MM: USD} (rows without a valid date left out): a total's month split, so
+    the page's ₹ view takes each month at its own rate (💱 rule A) where only the total is shipped."""
+    return {m: round(metrics.micros_to_currency(v), 4) for m, v in sorted(rm.items())
+            if v and len(m) == 7 and m[4] == "-" and m[:4].isdigit() and m[5:].isdigit()}
+
+
 def _clean_id(x):
     """Human-ish fallback when AdMob gives us no display name."""
     return (x or "").split("~")[-1].split("/")[-1] or "—"
@@ -647,13 +654,18 @@ def build_from_db(repo, today=None):
         snap_by[(str(s["report_date"]), s["ad_unit_id"])].append(s)
 
     # per-placement country mix (geo drill) from the placement_country store — top geos per unit
-    _pc_raw = defaultdict(lambda: defaultdict(lambda: {"rev": 0, "impr": 0, "req": 0, "matched": 0}))
+    _pc_raw = defaultdict(lambda: defaultdict(lambda: {"rev": 0, "impr": 0, "req": 0, "matched": 0, "rm": defaultdict(int)}))
     for r in repo.fetch_placement_country():
         u = r.get("ad_unit_id")
         if not u:
             continue
         c = _pc_raw[u][r.get("country") or "All"]
         c["rev"] += r.get("estimated_earnings_micros", 0) or 0
+        if isinstance(r.get("rm"), dict) and c["rm"] is not None:       # 💱 its month split (fetcher.pc_rows)
+            for m, v in r["rm"].items():
+                c["rm"][m] += v or 0
+        elif r.get("estimated_earnings_micros"):
+            c["rm"] = None                                                # a row without one: no split for the pair
         c["impr"] += r.get("impressions", 0) or 0
         c["req"] += r.get("ad_requests", 0) or 0
         c["matched"] += r.get("matched_requests", 0) or 0
@@ -663,7 +675,9 @@ def build_from_db(repo, today=None):
         cr = [dict(country=name, revenue=round(metrics.micros_to_currency(v["rev"]), 2),
                    ecpm=round(metrics.ecpm(v["rev"], v["impr"]), 2),
                    match=round(metrics.match_rate(v["req"], v["matched"]), 3),
-                   share=round(v["rev"] / tot, 3)) for name, v in cc.items() if v["rev"] > 0]
+                   share=round(v["rev"] / tot, 3),
+                   **({"rm": _rev_months(v["rm"])} if v["rm"] and sum(v["rm"].values()) == v["rev"] else {}))
+              for name, v in cc.items() if v["rev"] > 0]
         cr.sort(key=lambda x: x["revenue"], reverse=True)
         pc_by_unit[u] = cr[:30]
 
@@ -969,12 +983,13 @@ def build_from_db(repo, today=None):
                         for r in ded_rows if r["flag"] == "ivt"), None)
 
     def _mediation_rows(rows):
-        msrc = defaultdict(lambda: dict(revenue=0, impr=0, matched=0, req=0, name=None))
+        msrc = defaultdict(lambda: dict(revenue=0, impr=0, matched=0, req=0, name=None, rm=defaultdict(int)))
         for r in rows:
             k = r.get("ad_source"); v = msrc[k]
             v["revenue"] += r["estimated_earnings_micros"]; v["impr"] += r["impressions"]
             v["matched"] += r["matched_requests"]; v["req"] += r["ad_requests"]
             v["name"] = v["name"] or r.get("source_name") or _clean_id(k)
+            v["rm"][str(r.get("report_date") or "")[:7]] += r["estimated_earnings_micros"]
         out = []
         for k, v in msrc.items():
             fill = round(metrics.match_rate(v["req"], v["matched"]), 2)
@@ -984,7 +999,8 @@ def build_from_db(repo, today=None):
                             ecpm=round(metrics.ecpm(v["revenue"], v["impr"]), 2),
                             revenue=round(metrics.micros_to_currency(v["revenue"]), 2),
                             latency_s=None, rev_share=0.0,
-                            status=("low fill" if v["req"] and fill < 0.5 else "ok")))
+                            status=("low fill" if v["req"] and fill < 0.5 else "ok"),
+                            rm=_rev_months(v["rm"])))
         out.sort(key=lambda r: r["revenue"], reverse=True)
         tot = sum(r["revenue"] for r in out) or 1
         for r in out:
@@ -1011,10 +1027,11 @@ def build_from_db(repo, today=None):
             "IN": 3, "ID": 3, "PK": 3, "BD": 3, "NG": 3, "PH": 3, "VN": 3, "EG": 3, "KE": 3}
 
     def _country_view(rows):
-        cg = defaultdict(lambda: {"rev": 0, "impr": 0, "req": 0, "matched": 0})
+        cg = defaultdict(lambda: {"rev": 0, "impr": 0, "req": 0, "matched": 0, "rm": defaultdict(int)})
         for r in rows:
             c = cg[r.get("country") or "All"]
             c["rev"] += r.get("estimated_earnings_micros", 0) or 0
+            c["rm"][str(r.get("report_date") or "")[:7]] += r.get("estimated_earnings_micros", 0) or 0
             c["impr"] += r.get("impressions", 0) or 0
             c["req"] += r.get("ad_requests", 0) or 0
             c["matched"] += r.get("matched_requests", 0) or 0
@@ -1031,7 +1048,8 @@ def build_from_db(repo, today=None):
                             share=round(c["rev"] / tot, 3),
                             why=f'{round(100 * c["rev"] / tot)}% of revenue',
                             suggested=("Low fill" if c["req"] and mrc < 0.7 else
-                                       "Premium geo" if TIER.get(name, 3) == 1 else "—"), uplift=0))
+                                       "Premium geo" if TIER.get(name, 3) == 1 else "—"), uplift=0,
+                            rm=_rev_months(c["rm"])))
         out.sort(key=lambda r: r["revenue"], reverse=True)
         return out
 

@@ -4759,6 +4759,11 @@ function fxM(d){ const T=fxT(); if(!T.on) return +((T.D&&T.D.usd_inr)||0)||83;
 function kR(d){ const u=+((typeof DATA!=='undefined'&&DATA&&DATA.usd_inr)||83); return u>0&&curView()==='INR'&&baseCur()==='USD'&&fxOn()?fxM(d)/u:1; }
 // Google Ads conversion value (₹ at heart, shipped as USD at today's rate) dated d, in the $ view: its ₹ ÷ R(month of d)
 function kS(d){ const u=+((typeof DATA!=='undefined'&&DATA&&DATA.usd_inr)||0); return u>0&&curView()==='USD'&&fxOn()&&roasFxDated()?u/fxM(d):1; }
+// a USD total the build also ships in ₹ (each day / month at its own rate: `inr`) → "today's-rate USD" like kR's (× cfx() it
+// prints that ₹); no companion / the $ view / no table: the USD as it is
+function kI(usd,inr){ const u=+((typeof DATA!=='undefined'&&DATA&&DATA.usd_inr)||83); return inr!=null&&isFinite(+inr)&&u>0&&curView()==='INR'&&baseCur()==='USD'&&fxOn()?+inr/u:usd; }
+// a USD total with its month split rm {YYYY-MM: USD} → the factor that puts it at each month's rate (Σ rm·kR ÷ Σ rm; 1 without)
+function kRm(rm){ let a=0,b=0; for(const m in rm||{}){ const v=+rm[m]||0; a+=v*kR(m); b+=v; } return b>0?a/b:1; }
 // "now" money (an engine's per-day estimate, a this-vs-before pair): ONE rate, the newest complete day's month (rule C)
 function kNow(){ return kR((typeof DATA!=='undefined'&&DATA&&(DATA.latest_complete||DATA.today_date))||''); }
 // a Review card's own rate (its file's fx): with a month table, R(month of the card's day)
@@ -5890,7 +5895,7 @@ function renderOverview(){
   const SHOWSP=roasOn(), SPA=spendByApp(winSet), INST=installsByApp(winSet), CVAL=convvalByApp(winSet), CVAL1=convvalDay1ByApp(winSet), CV1R=convvalDay1ByApp(winSet,true);   // (CV1R: D0 at one rate, for D0 ROAS)
   const spendTot=appsShown.reduce((t,x)=>t+(SPA[x.name]||0),0);
   const blended=spendTot>0?k.revenue/spendTot:null;
-  const unmatched=SHOWSP?((DATA.roas.unmatched_spend_usd||0)/1e6):0;
+  const unmatched=SHOWSP?unmatchedSpend():0;
   // daily spend over the SAME dates the revenue sparkline uses, so the two bars line up visually
   const spendSeries=SHOWSP?trendDates.map(d=>{ let v=0; const by=DATA.roas.by_app||{};
     appsShown.forEach(x=>{ const dd=roasDaily(by[x.name]); if(dd[d])v+=dd[d]; });
@@ -10683,6 +10688,8 @@ const MS=(usd,src,sign)=>MV(SV(usd,src),sign);
 // an app's lifetime revenue (its "life" totals [$, spend $, spend as billed, ₹]) in the view currency: with the build's month
 // table, ₹ = its 4th element (each day at its month's rate, roi_build); else / in $ the $ at the view's rate
 const LR=l=>curView()==='INR'&&fxOn()&&ok(+(l||[])[3])?+l[3]:RV((l||[])[0]||0);
+// a revenue the build also ships in ₹ (inr: its install weeks / days each at their month's rate) in the view currency
+const RVI=(usd,inr)=>curView()==='INR'&&fxOn()&&inr!=null&&ok(+inr)?+inr:RV(usd);
 const P=v=>ok(v)?Math.round(v*100)+'%':'—';
 const N=v=>ok(v)?Math.round(v).toLocaleString('en-US'):'—';
 const fd=s=>{ try{ return fmtD(s)+' '+String(s).slice(2,4); }catch(e){ return s; } };
@@ -10741,7 +10748,7 @@ function heroAll(){ const A=ALL, apps=A.apps.filter(x=>uniVis(x.app_id)&&x.ads!=
   const drop=apps.filter(x=>ok(x.r7)&&ok(x.u7)&&x.u7>0).sort((a,b)=>a.r7/a.u7-b.r7/b.u7)[0];
   const gps=apps.filter(x=>!f4Off(x)).map(x=>{ const by=(x.f4&&x.f4.by)||{}, k=['30','7'].find(a=>f4Big(by[a],f4C(null))); return k?[x,by[k],k]:null; }).filter(Boolean).sort((a,b)=>b[1].gap[1]-a[1].gap[1]), gp=gps[0];   // apps buying now only (a paused app's window can be months old): D30 when flagged, else D7
   const dn={up:0,mixed:0,down:0,off:0}; apps.forEach(x=>{ const v=x.f4&&f4V(x.f4.dec); if(v in dn) dn[v]++; });
-  let cutN=0, save=0; apps.forEach(x=>{ const c=x.cut_save||{}; if(!c.n) return; cutN+=c.n; const wk=c.weeks||4; save+=((SV(c.spend,c.spend_src)||0)-(RV(c.rev90)||0))/wk; });
+  let cutN=0, save=0; apps.forEach(x=>{ const c=x.cut_save||{}; if(!c.n) return; cutN+=c.n; const wk=c.weeks||4; save+=((SV(c.spend,c.spend_src)||0)-(RVI(c.rev90,c.rev90_inr)||0))/wk; });
   const card=(x,lab,val,sub)=>x?`<button type="button" class="roi-hc" data-roi-app="${E(x.app_id)}"><span class="roi-hl">${lab}</span><span class="roi-hc-a">${appIconId(x.app_id,x.app,18)}<span>${E(x.app)}</span></span><span class="roi-hv">${val}</span><span class="roi-hs">${sub}</span></button>`:'';
   return `<div class="roi-hero st-${lt.p>=0?'behtar':'bigda'}"><div class="roi-ht"><div class="roi-hh">${lt.s?`Saare apps: ads ${lt.p>=0?'profit':'loss'} me — lifetime ${MC(lt.p,true)}`:'Saare apps ka ROI'}</div>`
     +`<div class="roi-he">Revenue ${MC(lt.r)} · Google Ads spend ${MC(lt.s)}${lt.s?` · ROAS <b>${P(lt.r/lt.s)}</b>`:''} · ${A.life.length?E(fdy(A.life[0][0]))+' se':''}</div></div>`
@@ -11550,7 +11557,7 @@ function ctyOld(d){ const c=d.cty||{}, rows=(c.rows||[]).slice(), cdc=cdOf(d); i
   const cnt=k=>rows.filter(x=>x.dec===k).length, order=['Scale','Keep','Watch','Cut','Too early','Too little data','Better','Normal','Worse'];
   const chips=`<div class="roi-chips">${order.filter(k=>cnt(k)).map(k=>`<span class="roi-cc">${dchip(k)} <b>${cnt(k)}</b></span>`).join('')}</div>`;
   const w=c.win||{}, wk=w.weeks||w.size||4, cut=c.cut||{};
-  const cs=SV(cut.spend,cut.spend_src), cr=RV(cut.rev90);
+  const cs=SV(cut.spend,cut.spend_src), cr=RVI(cut.rev90,cut.rev90_inr);
   const bud=cut.n?`<div class="roi-why roi-cut"><span>✂️ <b>${cut.n}</b> ${cut.n===1?'country':'countries'} Cut layak: pichhle ${wk} hafte me inpe <b>${MV(cs)}</b> kharch (kul spend ka ${P(cut.spend_all?cut.spend/cut.spend_all:null)}), aur inke installs 90 din me ~<b>${MV(cr)}</b> kamate hain. Hatane se har hafte ~<b>${MV((cs-cr)/wk)}</b> bachega.</span></div>`
     :`<div class="roi-why"><span>✅ Koi country Cut layak nahi — ${wk} hafte ke installs dekhe (payback target ${c.H||90} din).</span></div>`;
   const key=x=>CSORT.k==='dec'?(DEC_RANK[x.dec]??9)*1e12-(x.spend||0):CSORT.k==='spend'?-(x.spend||0):CSORT.k==='r30'?-((x.back||{})['30']||-1):CSORT.k==='pay'?((x.pay||{}).p??1e9):CSORT.k==='n'?-(x.n||0):0;
@@ -11644,7 +11651,7 @@ function cpNow(c,cdc){ const rows=c.rows||[]; if(!rows.length) return '';
   const cnt=k=>{ const n=by(k).length; return n?`<span>${dchip(k)} <b>${n}</b></span>`:''; };
   const parts=[list('Cut'),list('Scale'),list('Keep'),cnt('Watch'),cnt('Too early'),cnt('Too little data'),cnt('Worse'),cnt('Better'),cnt('Normal')].filter(Boolean).join('');
   const gp=rows.some(x=>x.gap), un=gp?cpUnp(cdc):'';
-  const cut=c.cut||{}, wk=w.weeks||w.size||4, cs=SV(cut.spend,cut.spend_src), cr=RV(cut.rev90);
+  const cut=c.cut||{}, wk=w.weeks||w.size||4, cs=SV(cut.spend,cut.spend_src), cr=RVI(cut.rev90,cut.rev90_inr);
   const bud=cut.n?`<div class="roi-why roi-cut"><span>✂️ <b>${cut.n}</b> ${cut.n===1?'country':'countries'} Cut layak: pichhle ${wk} hafte me inpe <b>${MV(cs)}</b> kharch (kul spend ka ${P(cut.spend_all?cut.spend/cut.spend_all:null)}), aur inke installs 90 din me ~<b>${MV(cr)}</b> kamate hain. Hatane se har hafte ~<b>${MV((cs-cr)/wk)}</b> bachega.</span></div>`:'';
   return `<div class="roi-card roi-now"><div class="roi-ct"><h3>🎯 Aaj ka faisla</h3><span class="roi-note">aaj ke CPI pe (${E(fd(w.from||''))}–${E(fd(w.to||''))} ke installs) · kamai sabse naye pake installs se · target ${H} din</span></div>`
     +`<div class="roi-nowl">${parts}</div>`
@@ -12597,7 +12604,7 @@ return {ptr, appPtr, block, repaint, cardLine, _:{devView, devRange, devList, DV
 // groups' GA4 total revenue (USD) and sessions; source_<key>.json.gz: the GA4 channels themselves. Everything under
 // #src-root, classes src-* (+ the ROI card / table look).
 const SRC=(()=>{
-const kR=globalThis.kR||(()=>1), fxOn=globalThis.fxOn||(()=>false);   // 💱 the page's month-rate helpers (this module tested alone: every rate 1, as before)
+const kR=globalThis.kR||(()=>1), fxOn=globalThis.fxOn||(()=>false), kI=globalThis.kI||(u=>u);   // 💱 the page's month-rate helpers (this module tested alone: every rate 1, as before)
 let ALL=null, ALLV='', ALLBUSY=false, ALLERR=false, PER='30', PF='', PTO='', SHOWD=31, WIRED=false;
 const AF={}, ABUSY={}, AERR={};
 const G=[['Paid','c4'],['Notification','c3'],['Organic','c2'],['Other','c1']];
@@ -12766,7 +12773,7 @@ function xHead(t,sub){ return `<div class="roi-ct"><h3>${t}</h3><span class="roi
 function cusX(mn,mx){ let f=XPF||mn, t=XPTO||mx; if(f>t) [f,t]=[t,f]; return [f,t]; }
 // the days file's sums over [lo, hi] → {c: {country: [the five]}, miss: days of it not read yet}
 function xSumDays(D,lo,hi){ const at=s=>Math.round((t0(s)-t0(D.d0))/DAY), i0=at(lo), i1=at(hi), c={};
-  for(const cc in D.c){ const t=[0,0,0,0,0]; let any=false; for(const r of D.c[cc]){ if(r[0]<i0||r[0]>i1) continue; any=true; for(let j=0;j<5;j++) t[j]+=+r[j+1]||0; } if(any) c[cc]=t; }
+  for(const cc in D.c){ const t=[0,0,0,0,0]; let any=false; for(const r of D.c[cc]){ if(r[0]<i0||r[0]>i1) continue; any=true; const k=kR(iso(t0(D.d0)+r[0]*DAY)); for(let j=0;j<5;j++) t[j]+=(+r[j+1]||0)*(j<4?k:1); } if(any) c[cc]=t; }   // (💱 revenue: the day's month rate)
   let rd=0; for(const [a,b] of D.rd||[]) rd+=Math.max(0,Math.min(b,i1)-Math.max(a,i0)+1);
   return {c, miss:Math.max(0,i1-i0+1-rd)}; }
 // rows → the table: All first, named biggest first (top XTOP unless all), GA4's unknown rows last
@@ -12780,7 +12787,8 @@ function xTable(rows,lab,unk,all,allAttr){ const T=[0,0,0,0], tt=()=>T[0]+T[1]+T
       +`<tr class="src-tot"><td class="roi-nm"><b>${allAttr}</b></td>${tcell(tot)}${T.map(v=>cell(v,tot,1)).join('')}</tr>`
       +show.map(o=>tr(o)).join('')+un.map(o=>tr(o,'roi-un')).join('')+`</tbody></table></div>`
       +(named.length>XTOP?`<p class="roi-note"><button type="button" class="roi-lnk" data-srcx-all="1">${all?`Sirf top ${XTOP} dikhao`:`Sab ${named.length} dikhao`}</button></p>`:'')}; }
-const xRows=c=>Object.keys(c||{}).map(k=>{ const v=c[k]; const s=[+v[0]||0,+v[1]||0,+v[2]||0,+v[3]||0]; return {k, s, t:s[0]+s[1]+s[2]+s[3], ses:+v[4]||0}; }).filter(o=>o.t>0||o.ses>0);
+// (a period row's 5 … 8: its four revenues in ₹, each day at its month's rate — the build's; 💱 kI)
+const xRows=c=>Object.keys(c||{}).map(k=>{ const v=c[k]; const s=[0,1,2,3].map(g=>kI(+v[g]||0,v.length>8?v[5+g]:null)); return {k, s, t:s[0]+s[1]+s[2]+s[3], ses:+v[4]||0}; }).filter(o=>o.t>0||o.ses>0);
 const X_OFF='<p class="roi-note">💰 Source data abhi nahi bana (is build me Revenue by source band hai ya bana nahi).</p>';
 function xCtyIn(aid){
   if(!ptr()) return X_OFF; ensureAll(repaint);
@@ -12820,9 +12828,13 @@ function xDevIn(aid){
   const nm=m=>{ const n=(D.names||{})[m]||[], b=n[0]&&n[0]!=='(not set)'?n[0]:'', k=n[1]&&n[1]!=='(not set)'?n[1]:''; return b&&k?b+' '+k:b?b+' '+m:k||m; };
   const unk=k=>k==='(other)'||k==='(not set)';
   const lab=o=>o.k==='(other)'?'📱 GA4 ne phone nahi bataya':o.k==='(not set)'?'❔ Phone pata nahi':`${E(nm(o.k))}${nm(o.k)!==o.k?` <small>${E(o.k)}</small>`:''}`;
-  const c={}; (w.rows||[]).forEach(r=>{ c[r[0]]=r.slice(1); });
+  // 💱 a row read by month carries the build's ₹ (6 … 9: each month at its rate → xRows' kI); one without (a one-month
+  // window: exact; GA4's folded row past one month: rule C) at ONE rate, the window's last day's month
+  const kw=kR(w.hi||''), c={}; let one=false;
+  (w.rows||[]).forEach(r=>{ if(r.length>9){ c[r[0]]=r.slice(1); return; } if(r[1]||r[2]||r[3]||r[4]) one=true; c[r[0]]=r.slice(1).map((v,j)=>j<4?(+v||0)*kw:v); });
   const tb=xTable(xRows(c),lab,unk,XDALL,'📱 All phones');
-  return xHead('💰 Revenue by source · phones',w.lo===w.hi?fdy(w.lo):fdy(w.lo)+' – '+fdy(w.hi))+ctl
+  const kwl=one&&kw!==1&&String(w.lo||'').slice(0,7)!==String(w.hi||'').slice(0,7)?` · ₹ ${E(fmtMon(w.hi))} ke rate pe`:'';
+  return xHead('💰 Revenue by source · phones',(w.lo===w.hi?fdy(w.lo):fdy(w.lo)+' – '+fdy(w.hi))+kwl)+ctl
     +(tb.tot>0?tb.html:`<p class="roi-note">Is period me revenue nahi.</p>`)
     +(tb.tot>0&&tb.oth/tb.tot>=0.005?`<p class="roi-note">⚠️ Is period ki <b>${P(tb.oth,tb.tot)}</b> kamai GA4 ne "(other)" / bina phone ke di — wo upar ke phones me nahi, apni alag row me hai (GA4 ki limit; bade app pe hoti hai).</p>`:'')
     +`<p class="roi-note">Har phone ki <b>us period me hui</b> GA4 kamai (Total revenue), session ke channel ke hisaab se. Sirf pichhla mahina / 30 din / 60 din / 90 din / All time: chhote period (Today, 7 din, Custom) pe GA4 bade app ke phones ka bada hissa "(other)" me daal deta hai, isliye wo yahan nahi.</p>`; }
@@ -13101,10 +13113,14 @@ function fmtCount(ps){const b={};ps.forEach(p=>b[p.format]=(b[p.format]||0)+1);r
 function renderPlacements(){
   const s=screenDiv('placements');
   const apps=APP?DATA.apps.filter(a=>a.name===APP):DATA.apps;
-  const cards=apps.map(ap=>{const g=ap.avg_health;const hd=ap.health_dist||[0,0,0];const tot=(hd[0]+hd[1]+hd[2])||1;
+  // 💱 an app card's revenue = its ad units' latest complete day each (the build's sum): each at that day's month rate,
+  // its eCPM the newest complete day's (rule A; $: as shipped — the factor is exactly 1)
+  const lc=DATA.latest_complete||'', kA=ap=>{ let a=0,b=0; (DATA.placements||[]).forEach(p=>{ if(p.app!==ap.name) return;
+    let d=''; (p.daily||[]).forEach(r=>{ if(r[0]<=lc&&r[0]>d) d=r[0]; }); const v=+p.revenue||0; a+=v*kR(d||lc); b+=v; }); return b>0?a/b:kR(lc); };
+  const cards=apps.map(ap=>{const g=ap.avg_health, kap=kA(ap);const hd=ap.health_dist||[0,0,0];const tot=(hd[0]+hd[1]+hd[2])||1;
     const dist=[Math.round(hd[0]/tot*100),Math.round(hd[1]/tot*100),Math.round(hd[2]/tot*100)];
     return `<div class="card appcard" onclick="openApp('${ap.name.replace(/'/g,'')}')"><div style="display:flex;justify-content:space-between"><div><div class="appname">${appIcon(ap.name,22,'ail')}${ap.name}</div><div class="muted" style="font-size:12px">${ap.platform||''}</div></div><span class="pill ${(ap.change_pct||0)>=0?'p-g':'p-y'}">${signed(ap.change_pct||0)} WoW</span></div>
-      <div class="appstat" style="margin-top:10px"><div><div class="n">${money(ap.revenue)}</div><div class="t">Revenue</div></div><div><div class="n">${ap.ecpm!=null?cm(ap.ecpm):'—'}</div><div class="t">eCPM</div></div><div><div class="n" style="color:${g>=75?'var(--good)':g>=50?'var(--watch)':'var(--bad)'}">${ap.avg_health}</div><div class="t">Avg health</div></div></div>
+      <div class="appstat" style="margin-top:10px"><div><div class="n">${money(ap.revenue*kap)}</div><div class="t">Revenue</div></div><div><div class="n">${ap.ecpm!=null?cm(ap.ecpm*kR(lc)):'—'}</div><div class="t">eCPM</div></div><div><div class="n" style="color:${g>=75?'var(--good)':g>=50?'var(--watch)':'var(--bad)'}">${ap.avg_health}</div><div class="t">Avg health</div></div></div>
       <div class="hbar"><i style="width:${dist[0]}%;background:var(--good)"></i><i style="width:${dist[1]}%;background:var(--watch)"></i><i style="width:${dist[2]}%;background:var(--bad)"></i></div>
       <div style="display:flex;justify-content:space-between;align-items:center"><span class="muted" style="font-size:12px">🟢 ${hd[0]} good · 🟡 ${hd[1]} watch · 🔴 ${hd[2]} risk</span><span class="lnk">Open ${ap.placements} placements →</span></div></div>`;}).join('');
   s.innerHTML=`<h2 class="sc">Placements${APP?' · '+appIcon(APP,20,'ail')+APP:''}</h2><p class="scd">App card pe click karke uske placements format-wise dekho. Har row → Report Card.</p>
@@ -13646,7 +13662,7 @@ function goPlacement(id){
         <div style="margin-top:10px;padding:9px 11px;background:var(--panel2);border-radius:8px;font-size:12.5px"><b style="color:var(--cyan)">Root cause:</b> ${p.cause_text||'no dominant signal'}</div></div>
     </div>
     ${geoNote?`<div class="card" style="margin-bottom:14px;border-color:#2b466f;background:linear-gradient(160deg,#12213a,var(--panel))"><div class="ct"><h3>🌍 Drop kahan hua? <span class="muted" style="font-weight:500;font-size:12px">· is app me (app-level)</span></h3></div><div style="font-size:14px;color:var(--ink2)">${geoNote}</div>${(dc&&dc.rows.filter(r=>r.drop>0).length)?`<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">${dc.rows.filter(r=>r.drop>0).slice(0,5).map(r=>`<span class="tag">${cName(r.country)} <span class="down">−${csym()}${Math.round(r.drop*cfx())}</span></span>`).join('')}</div>`:''}<div class="faint" style="font-size:11.5px;margin-top:8px">Ye is placement ke <b>app</b> ka country comparison hai (is window vs pichhla equal window). Exact per-placement geo mix neeche hai.</div></div>`:''}
-    <div class="card pad0"><div class="ct" style="padding:16px 17px 0"><h3>Performance by country ${geo.windowed?`<span class="pill p-g" style="font-size:10px;vertical-align:middle">${pRangeLabel(RANGE)}</span>`:`<span class="pill p-y" style="font-size:10px;vertical-align:middle">lifetime</span>`}</h3><span class="muted" style="font-size:12px">is placement ka geo mix · ${geo.windowed?`<b style="color:var(--ink2)">${winLbl}</b> ka`:(ACDLOADING?'⏳ period-wise load ho raha hai…':'<b>all-time</b> — is window ka granular data current mahine tak hi')}</span></div>
+    <div class="card pad0"><div class="ct" style="padding:16px 17px 0"><h3>Performance by country ${geo.windowed?`<span class="pill p-g" style="font-size:10px;vertical-align:middle">${pRangeLabel(RANGE)}</span>`:`<span class="pill p-y" style="font-size:10px;vertical-align:middle">lifetime</span>`}</h3><span class="muted" style="font-size:12px">is placement ka geo mix · ${geo.windowed?`<b style="color:var(--ink2)">${winLbl}</b> ka`:(ACDLOADING?'⏳ period-wise load ho raha hai…':'<b>all-time</b> — is window ka granular data current mahine tak hi')}${geo.kc?` · ₹ ${fmtMon(DATA.latest_complete||DATA.today_date||'')} ke rate pe`:''}</span></div>
       ${(geo.rows&&geo.rows.length)?`<table style="margin-top:10px"><thead><tr><th>Country</th><th>Revenue</th><th>eCPM</th><th>Match</th><th>Share</th></tr></thead><tbody>${geo.rows.map(c=>`<tr><td class="nm">${cName(c.country)} <span class="faint" style="font-size:10px">${c.country}</span></td><td style="font-weight:700">${c.revenue>=10?money(c.revenue):cm(+c.revenue)}</td><td>${cm(+c.ecpm)}</td><td class="${c.match<0.7?'down':''}">${pct(c.match)}</td><td><div class="meter g" style="display:inline-block;width:60px;vertical-align:middle"><i style="width:${Math.round((c.share||0)*100)}%"></i></div> ${Math.round((c.share||0)*100)}%</td></tr>`).join('')}</tbody></table>`:`<div class="muted" style="font-size:13px;padding:14px 17px">${ACDLOADING?'⏳ country data load ho raha hai…':'Is window me is placement ka country data nahi — Period badal ke (jaise This month) dekho.'}</div>`}
     </div>`;
   show('reportcard');
@@ -13926,7 +13942,8 @@ function renderCountries(){
     ctyTotal=trueE/1e6;                            // true portfolio/app total (matches Overview)
     winLbl=curWinLabel();
   }else{                                           // fallback (demo/stale payload): fixed-window view, partial cols
-    cs=(APP?((DATA.countries_by_app||{})[APP]||[]):(DATA.countries||[]));
+    cs=(APP?((DATA.countries_by_app||{})[APP]||[]):(DATA.countries||[]))
+      .map(c=>{ const f=kRm(c.rm); return f===1?c:Object.assign({},c,{revenue:(c.revenue||0)*f,ecpm:(c.ecpm||0)*f}); });   // 💱 each month at its rate (rm: the row's month split)
     ctyTotal=cs.reduce((a,b)=>a+(b.revenue||0),0);
     const cw=DATA.country_window||{};winLbl=(cw.from&&cw.to)?`${fmtRange(cw.from,cw.to)} · ${cw.days}d`:'';
   }
@@ -14257,8 +14274,11 @@ function renderMediation(){
     m={rows:mainRows, summary:_medSummary(mainRows), suggestions:sug};
   } else {
     m=(APP&&m0.by_app&&m0.by_app[APP])?Object.assign({suggestions:[]},m0.by_app[APP]):m0;
-    m={rows:m.rows||[], summary:m.summary||{networks:0,blended_fill:0,best_ecpm:null}, suggestions:m.suggestions||[]};
-    byApp=m0.by_app||{};
+    // 💱 the lifetime rows' revenue / eCPM at each month's rate (rule A, from each row's month split rm; $: as shipped)
+    const kx=r=>{ const f=kRm(r&&r.rm); return f===1?r:Object.assign({},r,{revenue:(r.revenue||0)*f,ecpm:(r.ecpm||0)*f}); };
+    const rws=(m.rows||[]).map(kx), sm=m.summary||{networks:0,blended_fill:0,best_ecpm:null}, be=sm.best_ecpm&&rws.find(r=>r.ad_source===sm.best_ecpm.ad_source);
+    m={rows:rws, summary:be?Object.assign({},sm,{best_ecpm:Object.assign({},sm.best_ecpm,{ecpm:sm.best_ecpm.ecpm*kRm(be.rm)})}):sm, suggestions:m.suggestions||[]};
+    byApp={}; Object.keys(m0.by_app||{}).forEach(an=>{ const x=m0.by_app[an]; byApp[an]=Object.assign({},x,{rows:((x&&x.rows)||[]).map(kx)}); });
   }
   const rows=m.rows.length?m.rows.map(r=>`<tr><td class="nm">${r.ad_source}</td><td class="${r.fill<0.5?'down':''}">${pct(r.fill)}</td><td>${cm(r.ecpm||0)}</td><td style="font-weight:700">${money(r.revenue)}</td><td>${pct(r.rev_share)}</td><td><span class="pill ${r.status==='low fill'?'p-y':'p-g'}">${r.status==='low fill'?'Low fill':'OK'}</span></td></tr>`).join('')
     :`<tr><td colspan="6" class="muted" style="padding:16px">Is period me${APP?' is app ka':''} mediation data nahi — Period badal ke dekho.</td></tr>`;
@@ -14354,7 +14374,7 @@ function bApprAll(btn,uid){ const panel=btn.closest('.bapprwrap')||btn.closest('
 // decode a compact geo array → {country,range,latest,status,rev_total,low_sample}
 const BMET=['ctr','match','show','ecpm'], BSTD=['in','above','below'], MN={ctr:'CTR',match:'Match',show:'Show',ecpm:'eCPM'};
 /*CNAMES*/const CN={"AD":"Andorra","AE":"UAE","AF":"Afghanistan","AG":"Antigua & Barbuda","AI":"Anguilla","AL":"Albania","AM":"Armenia","AO":"Angola","AQ":"Antarctica","AR":"Argentina","AS":"American Samoa","AT":"Austria","AU":"Australia","AW":"Aruba","AX":"\u00c5land Islands","AZ":"Azerbaijan","BA":"Bosnia and Herzegovina","BB":"Barbados","BD":"Bangladesh","BE":"Belgium","BF":"Burkina Faso","BG":"Bulgaria","BH":"Bahrain","BI":"Burundi","BJ":"Benin","BL":"Saint Barth\u00e9lemy","BM":"Bermuda","BN":"Brunei","BO":"Bolivia","BQ":"Bonaire","BR":"Brazil","BS":"Bahamas","BT":"Bhutan","BV":"Bouvet Island","BW":"Botswana","BY":"Belarus","BZ":"Belize","CA":"Canada","CC":"Cocos Islands","CD":"DR Congo","CF":"Central African Rep.","CG":"Congo","CH":"Switzerland","CI":"Cote d'Ivoire","CK":"Cook Islands","CL":"Chile","CM":"Cameroon","CN":"China","CO":"Colombia","CR":"Costa Rica","CU":"Cuba","CV":"Cape Verde","CW":"Curacao","CX":"Christmas Island","CY":"Cyprus","CZ":"Czechia","DE":"Germany","DJ":"Djibouti","DK":"Denmark","DM":"Dominica","DO":"Dominican Republic","DZ":"Algeria","EC":"Ecuador","EE":"Estonia","EG":"Egypt","EH":"Western Sahara","ER":"Eritrea","ES":"Spain","ET":"Ethiopia","FI":"Finland","FJ":"Fiji","FK":"Falkland Islands","FM":"Micronesia","FO":"Faroe Islands","FR":"France","GA":"Gabon","GB":"United Kingdom","GD":"Grenada","GE":"Georgia","GF":"French Guiana","GG":"Guernsey","GH":"Ghana","GI":"Gibraltar","GL":"Greenland","GM":"Gambia","GN":"Guinea","GP":"Guadeloupe","GQ":"Equatorial Guinea","GR":"Greece","GS":"South Georgia","GT":"Guatemala","GU":"Guam","GW":"Guinea-Bissau","GY":"Guyana","HK":"Hong Kong","HM":"Heard Island and McDonald Islands","HN":"Honduras","HR":"Croatia","HT":"Haiti","HU":"Hungary","ID":"Indonesia","IE":"Ireland","IL":"Israel","IM":"Isle of Man","IN":"India","IO":"British Indian Ocean Territory","IQ":"Iraq","IR":"Iran","IS":"Iceland","IT":"Italy","JE":"Jersey","JM":"Jamaica","JO":"Jordan","JP":"Japan","KE":"Kenya","KG":"Kyrgyzstan","KH":"Cambodia","KI":"Kiribati","KM":"Comoros","KN":"St. Kitts & Nevis","KP":"North Korea","KR":"South Korea","KW":"Kuwait","KY":"Cayman Islands","KZ":"Kazakhstan","LA":"Laos","LB":"Lebanon","LC":"Saint Lucia","LI":"Liechtenstein","LK":"Sri Lanka","LR":"Liberia","LS":"Lesotho","LT":"Lithuania","LU":"Luxembourg","LV":"Latvia","LY":"Libya","MA":"Morocco","MC":"Monaco","MD":"Moldova","ME":"Montenegro","MF":"Saint Martin (French part)","MG":"Madagascar","MH":"Marshall Islands","MK":"North Macedonia","ML":"Mali","MM":"Myanmar","MN":"Mongolia","MO":"Macau","MP":"Northern Mariana Islands","MQ":"Martinique","MR":"Mauritania","MS":"Montserrat","MT":"Malta","MU":"Mauritius","MV":"Maldives","MW":"Malawi","MX":"Mexico","MY":"Malaysia","MZ":"Mozambique","NA":"Namibia","NC":"New Caledonia","NE":"Niger","NF":"Norfolk Island","NG":"Nigeria","NI":"Nicaragua","NL":"Netherlands","NO":"Norway","NP":"Nepal","NR":"Nauru","NU":"Niue","NZ":"New Zealand","OM":"Oman","PA":"Panama","PE":"Peru","PF":"French Polynesia","PG":"Papua New Guinea","PH":"Philippines","PK":"Pakistan","PL":"Poland","PM":"Saint Pierre & Miquelon","PN":"Pitcairn","PR":"Puerto Rico","PS":"Palestine","PT":"Portugal","PW":"Palau","PY":"Paraguay","QA":"Qatar","RE":"R\u00e9union","RO":"Romania","RS":"Serbia","RU":"Russia","RW":"Rwanda","SA":"Saudi Arabia","SB":"Solomon Islands","SC":"Seychelles","SD":"Sudan","SE":"Sweden","SG":"Singapore","SH":"Saint Helena","SI":"Slovenia","SJ":"Svalbard and Jan Mayen","SK":"Slovakia","SL":"Sierra Leone","SM":"San Marino","SN":"Senegal","SO":"Somalia","SR":"Suriname","SS":"South Sudan","ST":"Sao Tome & Principe","SV":"El Salvador","SX":"Sint Maarten","SY":"Syria","SZ":"Eswatini","TC":"Turks & Caicos","TD":"Chad","TF":"French Southern Territories","TG":"Togo","TH":"Thailand","TJ":"Tajikistan","TK":"Tokelau","TL":"Timor-Leste","TM":"Turkmenistan","TN":"Tunisia","TO":"Tonga","TR":"T\u00fcrkiye","TT":"Trinidad and Tobago","TV":"Tuvalu","TW":"Taiwan","TZ":"Tanzania","UA":"Ukraine","UG":"Uganda","UM":"United States Minor Outlying Islands","US":"United States","UY":"Uruguay","UZ":"Uzbekistan","VA":"Holy See (Vatican City State)","VC":"St. Vincent","VE":"Venezuela","VG":"British Virgin Islands","VI":"US Virgin Islands","VN":"Vietnam","VU":"Vanuatu","WF":"Wallis & Futuna","WS":"Samoa","XK":"Kosovo","YE":"Yemen","YT":"Mayotte","ZA":"South Africa","ZM":"Zambia","ZW":"Zimbabwe","ZZ":"Other / Unknown"};function cName(c){return (c&&CN[c])||c||'\u2014';}/*/CNAMES*/
-function geoDecode(a){ const o={country:a[0],months_n:a[1],rev_total:a[2],low_sample:!!a[3],range:{},latest:{},status:{}}; let i=4;
+function geoDecode(a){ const o={country:a[0],months_n:a[1],rev_total:a[2],rev_inr:a[22],low_sample:!!a[3],range:{},latest:{},status:{}}; let i=4;
   for(const k of BMET){ o.range[k]=(a[i]==null?null:[a[i],a[i+1]]); o.latest[k]=a[i+2]; o.status[k]=BSTD[a[i+3]]||'in'; i+=4; } o.series=a[20]||null;
   o.yday=a[21]?{ctr:a[21][0],match:a[21][1],show:a[21][2],ecpm:a[21][3],rev:a[21][4]}:null; return o; }
 // Fetch a possibly-GZIPPED JSON asset. The big lazy files (baseline_geo, adunit_country_daily) are
@@ -14419,7 +14439,11 @@ function placementGeo(p){
       return {rows:out, windowed:true};
     }
   }
-  return {rows:(p.by_country||[]).slice(), windowed:false};       // fallback: lifetime geo mix
+  // fallback: the placement × country report's window (no days): each month at its rate (rm, its month split — 💱 rule
+  // A); a row the build had no split for at ONE rate, the newest complete day's month (rule C; kc: the card says which)
+  const k=kNow(); let kc=false;
+  const rows=(p.by_country||[]).map(c=>{ const f=c.rm?kRm(c.rm):k; if(!c.rm&&k!==1) kc=true; return f===1?c:Object.assign({},c,{revenue:(+c.revenue||0)*f,ecpm:(+c.ecpm||0)*f}); });
+  return {rows, windowed:false, kc};
 }
 const BDCFG=[{k:'ecpm',lab:'eCPM',col:'#3dd0f0'},{k:'rev',lab:'Revenue',col:'#4ade80'},{k:'ctr',lab:'CTR',col:'#f0a63d'},
              {k:'match',lab:'Match rate',col:'#a78bfa'},{k:'show',lab:'Show rate',col:'#f472b6'},{k:'req',lab:'Requests',col:'#94a3b8'}];
@@ -14576,6 +14600,9 @@ function roasOn(){ const R=(typeof DATA!=='undefined'&&DATA)?DATA.roas:null; ret
 function roasFxDated(){ const R=(typeof DATA!=='undefined'&&DATA)?DATA.roas:null;
   return !!(R&&(R.spend_fx==='dated'||R.spend_fx==='month')&&R.currency_src==='INR'&&baseCur()==='USD'); }
 function roasFxMonth(){ return roasFxDated()&&DATA.roas.spend_fx==='month'; }
+// the unmatched Google Ads spend total (USD; lifetime): the $ view at each day's month rate like roasDaily, else the one-rate
+// total (× usd_inr = the ₹ billed)
+function unmatchedSpend(){ const R=DATA.roas||{}, d=R.unmatched_spend_dated; return ((roasFxDated()&&curView()==='USD'&&d!=null?d:R.unmatched_spend_usd)||0)/1e6; }
 function roasDaily(e){ return (e&&((roasFxDated()&&curView()==='USD'&&e.daily_dated)||e.daily))||{}; }
 // the rule in words — the SAME text in ₹ and in $ (same height: the ₹ ⇄ $ toggle never moves what is under it)
 function roasFxRule(){ if(roasFxMonth()) return ` <b>₹ / $:</b> har mahine ka apna rate (finance) — spend ₹ me wahi jo Google Ads ne bill kiya, $ me us mahine ke rate se${fxOn()?'; AdMob revenue ₹ me bhi us mahine ke rate se — ek mahine ka ROAS ₹ aur $ me same':''}.`;
@@ -14853,6 +14880,9 @@ function bApplyMet(row,k,entry){ const sug=(row.range||{})[k], lv=(row.latest||{
     const d=(lastC&&at&&lastC>at)?bDirn(sug,entry.range):'same';   // update only after a NEWER month closes
     row.appr_dir[k]=d; return d!=='same'?'update':'approved'; }
   if(row.status[k]==null)row.status[k]=bMov(lv,sug); row.appr_dir[k]='same'; return 'pending'; }
+// 💱 an app's complete-months revenue (the build's ₹ companion: each month at its rate) + its current month's MTD (that month's rate)
+function bAm(b,a){ const am=((b&&b.apps_meta)||{})[a]||{}, cm=((b&&b.data_range)||{}).current_month||(b&&b.current_month)||'';
+  return {am, rev:am.rev==null?null:kI(am.rev,am.rev_inr), cur:(am.cur||0)*kR(cm)}; }
 function bLastMonth(){ const b=BASELINE||DATA.baseline||{}; return (b.data_range&&b.data_range.last)||b.current_month||''; }
 function bRollup(by){ const v=Object.values(by); const p=v.filter(x=>x==='pending').length,u=v.filter(x=>x==='update').length; if(p===BMET.length)return'pending'; if(u)return'update'; if(p)return'partial'; return'approved'; }
 function bApplyRow(row,mets){ row.approved={}; const by={}; for(const k of BMET)by[k]=bApplyMet(row,k,(mets||{})[k]); row.appr_by_metric=by; row.appr_status=bRollup(by); return by; }
@@ -14981,15 +15011,15 @@ function bWinStats(series,win){
     range[k]=pv.length?[Math.min(...pv),Math.max(...pv)]:null; latest[k]=series[k][li];
     status[k]=bMov(latest[k],range[k]); trend[k]=idx.map(i=>series[k][i]); }
   return {range,latest,status,trend,months_n:idx.length,latest_month:series.mo[li],
-    months:idx.map(i=>series.mo[i]), rev_total:idx.reduce((s,i)=>s+(series.rev[i]||0),0)}; }
+    months:idx.map(i=>series.mo[i]), rev_total:idx.reduce((s,i)=>s+(series.rev[i]||0)*kR(series.mo[i]),0)}; }   // (💱 each month at its rate)
 // snapshot the prebuilt all-time fields once so 'All time' restores EXACTLY (geo series is capped)
 function bSnap(row){ if(!row._base)row._base={range:row.range,latest:row.latest,status:row.status,rev_total:row.rev_total,months_n:row.months_n}; }
-function _bRestore(row){ const b=row._base; row.range=b.range; row.latest=b.latest; row.status=b.status; row.rev_total=b.rev_total; row.months_n=b.months_n; }
+function _bRestore(row){ const b=row._base; row.range=b.range; row.latest=b.latest; row.status=b.status; row.rev_total=kI(b.rev_total,row.rev_inr); row.months_n=b.months_n; }   // (💱 rev_inr: the build's ₹, each month at its rate)
 function bReframe(rows){ (rows||[]).forEach(row=>{ bSnap(row);
   if(BMONTH){ _bRestore(row);            // keep all-time standard range; set "now" = the chosen month
     const s=row.series, idx=(s&&s.mo)?s.mo.indexOf(BMONTH):-1, lat={}, st={};
     for(const k of BMET){ const v=(idx>=0)?s[k][idx]:null; lat[k]=v; st[k]=(v==null)?'na':bMov(v,(row.range||{})[k]); }
-    row.latest=lat; row.status=st; row.rev_total=(idx>=0)?(s.rev[idx]||0):0; row.months_n=(idx>=0)?1:0; return; }
+    row.latest=lat; row.status=st; row.rev_total=(idx>=0)?(s.rev[idx]||0)*kR(BMONTH):0; row.months_n=(idx>=0)?1:0; return; }
   if(BPERIOD==='all'||!row.series){ _bRestore(row); return; }
   const ws=bWinStats(row.series,BWIN[BPERIOD]||0);
   if(ws){ row.range=ws.range; row.latest=ws.latest; row.status=ws.status; row.rev_total=ws.rev_total; row.months_n=ws.months_n; } else _bRestore(row); }); }
@@ -15090,7 +15120,7 @@ function bCulpritCard(u, rows){
     const total=cul.length; const shown=BCEXPAND?cul:cul.slice(0,6);
     const hdr=`<div style="font-weight:700;color:#fff;font-size:13px;margin:2px 0 7px">${MN[k]} ${down?'▼ below':'▲ above'} — ${total} ${total===1?'country':'countries'} (${isY?ydLbl:moLbl})${(total>6&&!BCEXPAND)?' · top 6':''}</div>`;
     if(!shown.length) return `<div style="margin-bottom:10px">${hdr}<div class="faint" style="font-size:11.5px;padding:4px 0">${isY?('Yesterday ('+ydLbl+') is metric me koi country band se bahar nahi — "Month" pe switch karke dekho.'):'Is metric ka country-level breakdown recent months me nahi mila.'}</div></div>`;
-    const valOf=c=>isY?c.yday[k]:c.latest[k], revOf=c=>isY?(c.yday.rev||0):(c.rev_total||0);
+    const valOf=c=>isY?c.yday[k]:c.latest[k], revOf=c=>isY?(c.yday.rev||0)*kR(yd):(c.rev_total||0);
     const trs=shown.map((c,i)=>{ const exp=bandOf(c); const val=valOf(c); const rev=revOf(c);
       return `<tr style="border-top:1px solid var(--line)">
         <td class="nm" style="padding:6px 8px"><span class="faint" style="font-size:10px;margin-right:6px">${i+1}</span>${cName(c.country)} <span class="faint" style="font-size:10px">${c.country}</span></td>
@@ -15180,8 +15210,8 @@ function renderBaseline(){
     const mk=b.market, le=mk.ecpm[mk.ecpm.length-1]||0;
     const byApp={}; b.units.filter(u=>appVisibleByName(u.app)).forEach(u=>{(byApp[u.app||'—']=byApp[u.app||'—']||[]).push(u);});
     const apps=Object.keys(byApp).sort((a,c)=>byApp[c].reduce((s,u)=>s+u.rev_total,0)-byApp[a].reduce((s,u)=>s+u.rev_total,0));
-    const cards=apps.map(an=>{ const us=byApp[an]; const am=(b.apps_meta||{})[an]||{}; const isAll=!BMONTH&&BPERIOD==='all';
-      const rev=(isAll&&am.rev!=null)?am.rev:us.reduce((s,u)=>s+u.rev_total,0); const cur=am.cur||0;
+    const cards=apps.map(an=>{ const us=byApp[an]; const A=bAm(b,an), am=A.am; const isAll=!BMONTH&&BPERIOD==='all';
+      const rev=(isAll&&A.rev!=null)?A.rev:us.reduce((s,u)=>s+u.rev_total,0); const cur=A.cur;
       const mv=us.filter(u=>Object.values(u.status||{}).some(v=>v==='above'||v==='below')).length;
       const amk=(b.market_by_app||{})[an]||{ecpm:[],months:[]}; const _ai=BMONTH?(amk.months||[]).indexOf(BMONTH):(amk.ecpm.length-1); const ae=amk.ecpm[_ai]||0, ap=amk.ecpm[_ai-1]||0, amom=ap?((ae-ap)/ap*100):0;
       return `<div class="card" style="cursor:pointer;border-color:${mv?'#5a3a3a':'var(--line2)'}" data-app="${(an||'').replace(/"/g,'&quot;')}" onclick="bDrill(this.dataset.app)">
@@ -15207,11 +15237,11 @@ function renderBaseline(){
   const le=mk.ecpm[_mi]||0, pe=mk.ecpm[_mi-1]||0, mom=pe?((le-pe)/pe*100):0, eLbl=BMONTH?bMon(BMONTH):(mk.months[mk.months.length-1]||'');
   const units=b.units.filter(u=>u.app===sel).sort((a,c)=>c.rev_total-a.rev_total);
   const moved=units.filter(u=>Object.values(u.status||{}).some(v=>v==='above'||v==='below'));
-  const _am=(b.apps_meta||{})[sel]||{}; const _unitRev=units.reduce((s,u)=>s+(u.rev_total||0),0);
-  const revVal=BMONTH?_unitRev:(BPERIOD==='all'?((_am.rev||_unitRev)+(_am.cur||0)):_unitRev);
+  const _A=bAm(b,sel); const _unitRev=units.reduce((s,u)=>s+(u.rev_total||0),0);
+  const revVal=BMONTH?_unitRev:(BPERIOD==='all'?((_A.rev||_unitRev)+_A.cur):_unitRev);
   const revSub=BMONTH?bMon(BMONTH):(BPERIOD==='all'?('incl. '+((b.data_range||{}).current_month||'')+' MTD'):('last '+BWIN[BPERIOD]+' mo'));
   const rows=units.map(u=>baseUnitRow(u,b.units.indexOf(u))).join('');
-  const appCountries=(b.apps&&b.apps[sel]&&b.apps[sel].by_country)||[];
+  const appCountries=((b.apps&&b.apps[sel]&&b.apps[sel].by_country)||[]).map(c=>Object.assign({},c,{rev_total:kI(c.rev_total,c.rev_inr)}));   // (all-time: 💱 the build's ₹)
   const unitsView=`<div style="display:flex;align-items:center;gap:12px;margin-bottom:10px;flex-wrap:wrap">
       <input id="bsearch" placeholder="🔍 Placement search…" oninput="baseFilter()" style="flex:1;max-width:280px;background:var(--panel);border:1px solid var(--line2);color:var(--ink);border-radius:9px;padding:8px 12px;font:inherit;outline:none">
       <label class="muted" style="font-size:12.5px;display:flex;align-items:center;gap:6px;cursor:pointer"><input type="checkbox" id="bmoved" onchange="baseFilter()"> only out of range</label>
@@ -15225,7 +15255,7 @@ function renderBaseline(){
     ${bRangeNote(sel)}
     ${bAlertBanner(units)}
     ${bUpdateBanner(units)}
-    ${!BMONTH?(()=>{const am=(b.apps_meta||{})[sel]||{};if(am.rev==null)return'';const cur=am.cur||0;const cm=(b.data_range||{}).current_month||'';return `<div class="al good" style="margin:0 0 12px"><span>💰</span><span><b>${money(am.rev)}</b> revenue (through ${am.last}, complete months)${cur?` + <b>${money(cur)}</b> ${cm} MTD = <b>${money(am.rev+cur)}</b> — AdMob ke lifetime se match ✓`:''}</span></div>`;})():''}
+    ${!BMONTH?(()=>{const A=bAm(b,sel), am=A.am;if(A.rev==null)return'';const cur=A.cur;const cm=(b.data_range||{}).current_month||'';return `<div class="al good" style="margin:0 0 12px"><span>💰</span><span><b>${money(A.rev)}</b> revenue (through ${am.last}, complete months)${cur?` + <b>${money(cur)}</b> ${cm} MTD = <b>${money(A.rev+cur)}</b> — AdMob ke lifetime se match ✓`:''}</span></div>`;})():''}
     <div class="row c5" style="margin-bottom:14px">
       ${kpi('Revenue',money(revVal),revSub,'muted')}
       ${kpi(BMONTH?'Market eCPM':'Market eCPM (latest)',cm(le),eLbl,mom>=0?'up':'down')}
@@ -15283,7 +15313,7 @@ function renderRoas(){
     totRev+=rev; totSpend+=spend; totOne+=one/1e6; totD+=dt/1e6;
   });
   rows.sort((a,b)=>b.spend-a.spend);
-  const blended=totSpend>0?totRev/totSpend:null, net=totRev-totSpend, unmatched=(R.unmatched_spend_usd||0)/1e6;
+  const blended=totSpend>0?totRev/totSpend:null, net=totRev-totSpend;
   const roasPill=(v)=>v==null?'<span class="faint">organic</span>':`<span class="pill ${v>=1?'p-g':'p-r'}">${v.toFixed(2)}×</span>`;
   // group an app's campaigns by Google Ads (adwords) account — user's rule: 1 account = 1 app, so we
   // total ALL of an account's campaigns together; >1 account on one app = a campaign pointing at the

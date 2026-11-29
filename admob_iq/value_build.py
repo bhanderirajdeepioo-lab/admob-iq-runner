@@ -22,6 +22,7 @@ step (one store in memory at a time; SPEC_AB_FINAL §3.4).
 PRIVACY: nothing here prints except the error-type line; the counts line is build_static's (log_line).
 """
 
+import bisect
 import hashlib
 import json
 import os
@@ -867,6 +868,21 @@ def fx_month_table(data_dir, first=None, today=None):
     at = fraw.get("at")
     return {"v": 1, "r": r, "src": srcs, "prov": hi, "fin_at": at if fin and isinstance(at, str) else None,
             "cfg": {"sheet": sheet, "manual": manual}}, bad, odd
+
+
+def fx_month_rate(tab):
+    """dashboard["fx_month"] → fn(a day or month 'YYYY-MM…') → its month's ₹ per $ (the page's fxM: that month, else the
+    nearest earlier one, before the table its first), or None without a table — the ₹ companions of amounts the page
+    gets only as totals (their days / months known here, not there)."""
+    r = (tab or {}).get("r") if isinstance(tab, dict) else None
+    ks = sorted(m for m, v in (r or {}).items() if FX_MONTH_RE.match(str(m)) and _fx_rate_ok(v))
+    if not ks:
+        return None
+
+    def rate(d):
+        i = bisect.bisect_right(ks, str(d)[:7]) - 1
+        return float(r[ks[max(i, 0)]])
+    return rate
 
 
 def fetch_fx_finance(data_dir, env=None, post=None, now=None):

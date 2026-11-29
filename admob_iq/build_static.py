@@ -2353,6 +2353,12 @@ def build(out_dir="site", data_dir="data", today=None, mode=None):
                         pass
         except Exception as e:
             print(f"daily series skipped: {e}", file=sys.stderr)
+        try:                                            # 💱 ₹ companions of the revenue totals (each month at its rate)
+            from .engine.baseline_report import add_inr
+            from .value_build import fx_month_rate
+            add_inr(baseline_payload, fx_month_rate(dashboard.get("fx_month")))
+        except Exception as e:
+            print(f"baseline fx skipped: {type(e).__name__}", file=sys.stderr)
         geo = compact_geo(baseline_payload.pop("unit_geo", {}))
         with open(os.path.join(out_dir, "baseline.json"), "w", encoding="utf-8") as f:
             json.dump(baseline_payload, f, ensure_ascii=False, separators=(",", ":"))

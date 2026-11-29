@@ -10,11 +10,12 @@ newest days; never before the app's history start):
   "30"  [F − 29, F]    "lm"  the last calendar month whose last day ≤ F    "60"  [F − 59, F]    "90"  [F − 89, F]
   "all"  [history start, F]   (60 days: owner, 3 Nov 2026 — his standard picker on every section; whole windows only)
 ONE read shape a window: runReport mobileDeviceModel × sessionDefaultChannelGroup → sessions, totalRevenue (USD), pinned to
-the app's Android stream (ga4.Ga4App), every row paged (nothing cut).
+the app's Android stream (ga4.Ga4App), every row paged (nothing cut); a window over 2+ calendar months also by yearMonth
+(💱 its ₹ at each month's rate; no extra call — more rows only).
 
 Store: data/ga4_source_dev/<key>.json.gz (private repo)
     {"v", "app_id", "package", "property_id", "stream_id", "time_zone",
-     "w": {window: {"lo", "hi", "at", "rows": {model: {channel: [sessions, revenue]}}}}}
+     "w": {window: {"lo", "hi", "at", "rows": {model: {channel: [sessions, revenue(, {YYYY-MM: revenue})]}}}}}
 A window is read again when its days moved (once a day; "lm" once a month), at most MAX_CALLS calls an app a run.
 Switched by GA4_SOURCE_DEV. Never raises; never prints (log_line: counts only).
 """
@@ -36,6 +37,7 @@ from . import ga4_uninstall as gu
 DIR = "ga4_source_dev"
 STORE_V = 1
 MODEL = "mobileDeviceModel"
+YM = "yearMonth"                    # "YYYYMM": a multi-month window's month split (body)
 METS = ("sessions", "totalRevenue")
 WINDOWS = ("30", "lm", "60", "90", "all")
 MONTHS_MAX = 12                     # the month mover's whole calendar months (newest first; each read once — final)
@@ -71,19 +73,35 @@ def windows(today, hs):
 
 
 def body(a, b):
-    return {"dateRanges": [gu._rng(a, b)], "dimensions": ga4._dim(MODEL, gs.DIM), "metrics": ga4._dim(*METS),
+    """A window over more than one calendar month also by yearMonth (💱 each month's revenue at its own $→₹ rate): the
+    same one call, a row per month a phone × channel had sessions in; a one-month window as before."""
+    dims = (MODEL, gs.DIM) + ((YM,) if (a.year, a.month) != (b.year, b.month) else ())
+    return {"dateRanges": [gu._rng(a, b)], "dimensions": ga4._dim(*dims), "metrics": ga4._dim(*METS),
             "currencyCode": "USD", "keepEmptyRows": False}
 
 
 def read(ga, a, b):
-    """[a, b] as one → {model: {channel: [sessions, revenue]}} (GA4's "(other)" / "(not set)" rows kept as named)."""
-    out = {}
+    """[a, b] as one → {model: {channel: [sessions, revenue]}} (GA4's "(other)" / "(not set)" rows kept as named); by
+    yearMonth (body) each entry also carries {YYYY-MM: revenue} as a 3rd element — none when a revenue row came with
+    no real month (GA4's folded "(other)"): that phone × channel then has no split (the page takes one rate)."""
+    out, bad = {}, set()
     for r in ga.report_all(body(a, b), page_rows=PAGE_ROWS):
         md = str(r.get(MODEL) or "") or "(not set)"
         ch = str(r.get(gs.DIM) or "") or "(not set)"
         cur = out.setdefault(md, {}).setdefault(ch, [0, 0])
         for i, m in enumerate(METS):
             cur[i] = gs._r4(cur[i] + float(r.get(m) or 0))
+        if YM in r:
+            ym, rv = str(r.get(YM) or ""), float(r.get("totalRevenue") or 0)
+            if len(ym) == 6 and ym.isdigit():
+                if len(cur) < 3:
+                    cur.append({})
+                k = ym[:4] + "-" + ym[4:]
+                cur[2][k] = gs._r4(cur[2].get(k, 0) + rv)
+            elif rv:
+                bad.add((md, ch))
+    for md, ch in bad:
+        del out[md][ch][2:]
     return out
 
 

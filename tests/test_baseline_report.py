@@ -1,5 +1,7 @@
 """QA for the baseline report engine (Step 3)."""
 
+import json
+
 from admob_iq.db import nest_monthly, nest_daily
 from admob_iq.engine.baseline_report import (build_baseline, build_daily_series, build_country_yday,
                                               split_daily_series)
@@ -197,3 +199,24 @@ def test_country_yday_uses_last_complete_day():
     inn = ymap["U1"]["IN"]
     assert inn["show"] is None and inn["ctr"] is None and inn["ecpm"] is None  # 0 impressions ⇒ blank
     assert inn["match"] == 0.0                                          # ad_requests present ⇒ real 0
+
+
+def test_baseline_rupee_companions_each_month_at_its_rate():
+    """💱 add_inr: every revenue total the page gets only as a total (all time, a geo row without a series, the app-level
+    country view, apps_meta) also in ₹ with each complete month at its own rate — SYNTHETIC rates Jan ₹60, Feb ₹150:
+    Jan $20 + Feb $16 = $36 → 20 × 60 + 16 × 150 = ₹3,600 (one rate ₹90 would say ₹3,240). The months kept aside for it
+    ("_rm") never reach the shipped files; no table → no companion."""
+    from admob_iq.engine.baseline_report import add_inr, compact_geo
+    from admob_iq.value_build import fx_month_rate
+    cells = [_cell("U1", "AA", "2026-01", 31, 10000, 9000, 8000, 80, 20_000_000, 0.008, 0.012, 2.0, 3.0),
+             _cell("U1", "AA", "2026-02", 28, 10000, 9000, 8000, 80, 16_000_000, 0.008, 0.012, 1.5, 2.5)]
+    rate = fx_month_rate({"r": {"2026-01": 60, "2026-02": 150}})
+    rep = add_inr(build_baseline(nest_monthly({"units": {}, "data": {}}, cells), nest_daily([]), active_since="2026-01"), rate)
+    u, g, a, m = rep["units"][0], rep["unit_geo"]["U1"][0], rep["apps"]["App"]["by_country"][0], rep["apps_meta"]["App"]
+    assert u["rev_total"] == 36 and m["rev"] == 36
+    assert u["rev_inr"] == g["rev_inr"] == a["rev_inr"] == m["rev_inr"] == 3600
+    assert "_rm" not in json.dumps(rep)
+    assert compact_geo(rep["unit_geo"])["U1"][0][22] == 3600            # the geo file's index 22
+    bare = add_inr(build_baseline(nest_monthly({"units": {}, "data": {}}, cells), nest_daily([]), active_since="2026-01"))
+    assert "rev_inr" not in json.dumps(bare) and "_rm" not in json.dumps(bare)
+    assert len(compact_geo(bare["unit_geo"])["U1"][0]) == 22             # no companion: the row as before

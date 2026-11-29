@@ -77,6 +77,32 @@ def build_pc_row(raw: Dict) -> Dict:
             "currency_code": raw.get("currency_code", "USD")}
 
 
+_PC_SUM = ("ad_requests", "matched_requests", "impressions", "clicks", "estimated_earnings_micros")
+
+
+def pc_rows(raws):
+    """The placement × country report's rows (one per pair per MONTH, or per date half after a split) → ONE stored row a
+    (app, ad unit, country): the window's sums + "rm" {YYYY-MM: earnings micros} (💱 each month at its own rate; left
+    out when a row came without a month — the page then takes one rate). The store's key has no month, so summing here
+    keeps one row a pair (a second upsert would overwrite the first)."""
+    out, bad = {}, set()
+    for raw in raws:
+        r = build_pc_row(raw)
+        k = (r["app_id"], r["ad_unit_id"], r["country"])
+        cur = out.get(k)
+        if cur is None:
+            cur = out[k] = dict(r, **{f: 0 for f in _PC_SUM}, rm={})
+        for f in _PC_SUM:
+            cur[f] += r.get(f) or 0
+        if raw.get("month"):
+            cur["rm"][raw["month"]] = cur["rm"].get(raw["month"], 0) + (r["estimated_earnings_micros"] or 0)
+        elif r["estimated_earnings_micros"]:
+            bad.add(k)
+    for k in bad:
+        out[k].pop("rm")
+    return list(out.values())
+
+
 def build_ac_row(raw: Dict) -> Dict:
     """Raw (date, app, ad_unit, country) daily row for the baseline rollup — counts only
     (metrics are derived per-day inside the rollup, so nothing to precompute here)."""
@@ -443,8 +469,8 @@ def run_once(accounts: List[Dict], repo, *, today: date, mode="mock",
             try:
                 pc_start = max(start, end - timedelta(days=7))
                 with _sc.stage("admob_placement_country"):
-                    for raw in client.placement_country_report(pc_start, end):
-                        repo.upsert_placement_country(build_pc_row(raw))
+                    for row in pc_rows(client.placement_country_report(pc_start, end)):
+                        repo.upsert_placement_country(row)
                         totals["pc"] = totals.get("pc", 0) + 1
             except Exception as e:
                 import sys

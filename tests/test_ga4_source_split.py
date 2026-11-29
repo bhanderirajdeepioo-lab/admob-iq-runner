@@ -47,8 +47,9 @@ class FakeGA:
         dims = [x["name"] for x in body["dimensions"]]
         a = date.fromisoformat(body["dateRanges"][0]["startDate"])
         b = date.fromisoformat(body["dateRanges"][0]["endDate"])
-        if dims == ["mobileDeviceModel", "sessionDefaultChannelGroup"]:
-            return [{"mobileDeviceModel": m, "sessionDefaultChannelGroup": ch, "sessions": s, "totalRevenue": r}
+        if dims[:2] == ["mobileDeviceModel", "sessionDefaultChannelGroup"]:
+            ym = {"yearMonth": b.strftime("%Y%m")} if dims[2:] == ["yearMonth"] else {}   # (all in the window's last month)
+            return [{"mobileDeviceModel": m, "sessionDefaultChannelGroup": ch, "sessions": s, "totalRevenue": r, **ym}
                     for m, chs in PHONES.items() for ch, (s, r) in chs.items()]
         assert dims == ["date", "countryId", "sessionDefaultChannelGroup"], dims
         rows, d = [], a
@@ -148,9 +149,14 @@ def test_phone_windows_read_whole_and_again_when_they_move():
     # 5 windows + 9 whole months (Jan–Sep); September = Last month's days: copied, no second call
     assert gsd.step_app(ga, store, TODAY, date(2026, 1, 1), NOW) == "fetched" and ga.calls == 13
     assert store["w"]["mon:2026-09"]["rows"] == store["w"]["lm"]["rows"]
-    assert [x["name"] for x in ga.asked[0]["dimensions"]] == ["mobileDeviceModel", "sessionDefaultChannelGroup"]
+    # 💱 a window over 2+ months also by yearMonth (the same call); a one-month window ("lm", every "mon:") as before
+    dims = {(a["dateRanges"][0]["startDate"], a["dateRanges"][0]["endDate"]): [x["name"] for x in a["dimensions"]]
+            for a in ga.asked}
+    assert dims[("2026-09-29", "2026-10-28")] == ["mobileDeviceModel", "sessionDefaultChannelGroup", "yearMonth"]
+    assert dims[("2026-09-01", "2026-09-30")] == ["mobileDeviceModel", "sessionDefaultChannelGroup"]
     assert store["w"]["lm"]["lo"] == "2026-09-01" and store["w"]["all"]["lo"] == "2026-01-01"
-    assert store["w"]["30"]["rows"]["XP-1"]["Mobile Push Notifications"] == [10, 1.0]
+    assert store["w"]["30"]["rows"]["XP-1"]["Mobile Push Notifications"] == [10, 1.0, {"2026-10": 1.0}]
+    assert store["w"]["lm"]["rows"]["XP-1"]["Mobile Push Notifications"] == [10, 1.0]
     ga2 = FakeGA()
     assert gsd.step_app(ga2, store, TODAY, date(2026, 1, 1), NOW) == "fresh" and ga2.calls == 0
     assert gsd.step_app(ga2, store, TODAY + timedelta(days=1), date(2026, 1, 1), NOW) == "fetched"
@@ -193,6 +199,27 @@ def test_country_files_periods_and_days(tmp_path):
     assert D["c"]["XA"][0] == [0, 1, 0.5, 0.25, 0, 19] and len(D["c"]["XA"]) == 61
 
 
+def test_country_periods_carry_rupees_at_each_month_rate(tmp_path):
+    """💱 With the build's month table (SYNTHETIC: Sep ₹60, Oct ₹150) every period row also carries its four revenues in ₹,
+    each day at its month's rate (indexes 5 … 8): All time = 1 Sep … 31 Oct, XA paid $1 a day → 30 × 60 + 31 × 150 =
+    ₹6,450 (one rate ₹90: ₹5,490); notification $0.5 a day → ₹3,225; organic $0.25 → ₹1,612.5. No table: as before."""
+    from admob_iq.value_build import fx_month_rate
+    data, out = str(tmp_path / "data"), tmp_path / "site"
+    out.mkdir()
+    _country_store(data)
+    p = sb.cc_files(data, str(out), AID, NOW, fx_month_rate({"r": {"2026-09": 60, "2026-10": 150}}))
+    with gzip.open(out / p["file"], "rt", encoding="utf-8") as f:
+        P = json.load(f)
+    assert P["P"]["all"]["c"]["XA"] == [61, 30.5, 15.25, 0, 1159, 6450, 3225, 1612.5, 0]
+    assert P["P"]["30"]["c"]["XA"] == [30, 15, 7.5, 0, 570, 4500, 2250, 1125, 0]     # all October
+    assert sb.cc_files(data, str(out), AID, NOW, None) and len(_gz_p(out, p)["P"]["all"]["c"]["XA"]) == 5
+
+
+def _gz_p(out, p):
+    with gzip.open(out / p["file"], "rt", encoding="utf-8") as f:
+        return json.load(f)
+
+
 def test_phone_file_rows_biggest_first_with_names(tmp_path):
     data, out = tmp_path / "data", tmp_path / "site"
     out.mkdir()
@@ -207,6 +234,48 @@ def test_phone_file_rows_biggest_first_with_names(tmp_path):
     assert set(D["w"]) == {"30", "lm", "60", "90", "all"} | {"mon:2026-%02d" % m for m in range(1, 10)}
     assert D["w"]["30"]["rows"] == [["XP-1", 4.0, 1.0, 0, 0, 50], ["XP-2", 0, 0, 2.0, 0, 30], ["(other)", 0, 0, 0, 0.5, 5]]
     assert D["names"] == {"XP-1": ["XBrand", "Phone One"]}
+
+
+class MonthGA(FakeGA):
+    """A 2-month phone window by yearMonth (SYNTHETIC): XP-1 paid $2 in Sep + $2 in Oct, push $1 in Oct; XP-2 organic $1
+    in Oct + $0.5 with no real month; GA4's folded "(other)" row with no real month ($0.5)."""
+
+    def report_all(self, body, **kw):
+        self.calls += 1
+        self.asked.append(body)
+        return [{"mobileDeviceModel": "XP-1", "sessionDefaultChannelGroup": "Cross-network", "yearMonth": "202609",
+                 "sessions": 20, "totalRevenue": 2.0},
+                {"mobileDeviceModel": "XP-1", "sessionDefaultChannelGroup": "Cross-network", "yearMonth": "202610",
+                 "sessions": 20, "totalRevenue": 2.0},
+                {"mobileDeviceModel": "XP-1", "sessionDefaultChannelGroup": "Mobile Push Notifications",
+                 "yearMonth": "202610", "sessions": 10, "totalRevenue": 1.0},
+                {"mobileDeviceModel": "XP-2", "sessionDefaultChannelGroup": "Direct", "yearMonth": "202610",
+                 "sessions": 3, "totalRevenue": 1.0},
+                {"mobileDeviceModel": "XP-2", "sessionDefaultChannelGroup": "Direct", "yearMonth": "(other)",
+                 "sessions": 1, "totalRevenue": 0.5},
+                {"mobileDeviceModel": "(other)", "sessionDefaultChannelGroup": "(other)", "yearMonth": "(other)",
+                 "sessions": 5, "totalRevenue": 0.5}]
+
+
+def test_phone_rows_carry_rupees_at_each_month_rate(tmp_path):
+    """💱 A phone window over Sep + Oct read by month → each row's four revenues also in ₹, each month at its rate
+    (SYNTHETIC: Sep ₹60, Oct ₹150): XP-1 paid 2 × 60 + 2 × 150 = ₹420 (one rate ₹150: ₹600), push 1 × 150 = ₹150. The
+    folded "(other)" row and XP-2 (a part with no month) → no ₹ (the page takes one rate); no table → every row as
+    before."""
+    from admob_iq.value_build import fx_month_rate
+    rows = gsd.read(MonthGA(), date(2026, 9, 29), date(2026, 10, 28))
+    assert rows["XP-1"]["Cross-network"] == [40, 4.0, {"2026-09": 2.0, "2026-10": 2.0}]
+    assert rows["(other)"]["(other)"] == [5, 0.5] and rows["XP-2"]["Direct"] == [4, 1.5]   # a part with no month: no split
+    data, out = tmp_path / "data", tmp_path / "site"
+    out.mkdir()
+    _dump(gsd.store_path(str(data), AID), {"v": gsd.STORE_V, "w": {"30": {"lo": "2026-09-29", "hi": "2026-10-28",
+                                                                          "at": "x", "rows": rows}}})
+    p = sb.dv_file(str(data), str(out), AID, fx_month_rate({"r": {"2026-09": 60, "2026-10": 150}}))
+    assert _gz_p(out, p)["w"]["30"]["rows"] == [["XP-1", 4.0, 1.0, 0, 0, 50, 420, 150, 0, 0], ["XP-2", 0, 0, 1.5, 0, 4],
+                                                  ["(other)", 0, 0, 0, 0.5, 5]]
+    p = sb.dv_file(str(data), str(out), AID)
+    assert _gz_p(out, p)["w"]["30"]["rows"] == [["XP-1", 4.0, 1.0, 0, 0, 50], ["XP-2", 0, 0, 1.5, 0, 4],
+                                                ["(other)", 0, 0, 0, 0.5, 5]]
 
 
 def test_run_points_at_both_views_and_keeps_their_files(tmp_path):

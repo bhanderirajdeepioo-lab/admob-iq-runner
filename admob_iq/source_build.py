@@ -188,8 +188,11 @@ def _cc_ranges(d0, today):
     return {k: (max(a, d0), b) for k, (a, b) in rng.items() if b >= d0}
 
 
-def cc_files(data_dir, out_dir, aid, now):
-    """The app's 🌍 Source files (fetch.ga4_source_cty's days) → its entry's "cc" pointer, or None (no store / no day)."""
+def cc_files(data_dir, out_dir, aid, now, rate=None):
+    """The app's 🌍 Source files (fetch.ga4_source_cty's days) → its entry's "cc" pointer, or None (no store / no day).
+    rate: fn(day) → ₹ per $ of its month (value_build.fx_month_rate) → each period row also carries its four revenues
+    in ₹, each day at its month's rate (💱 rule A: the ₹ view of a period that spans months; the days file needs none —
+    the page converts its days itself)."""
     from .fetch import ga4_source_cty as gsc
     meta = gsc.load_store(gsc.store_path(data_dir, aid))
     if not meta:
@@ -216,12 +219,15 @@ def cc_files(data_dir, out_dir, aid, now):
         i0, i1 = (a - d0).days, (b - d0).days
         c = {}
         for cc, by in rows.items():
-            t = [0.0, 0.0, 0.0, 0.0, 0]
+            t, ti = [0.0, 0.0, 0.0, 0.0, 0], [0.0] * 4
             for i, f in by.items():
                 if i0 <= i <= i1:
                     t = [x + y for x, y in zip(t, f)]
+                    if rate:
+                        q = rate((d0 + timedelta(days=i)).isoformat())
+                        ti = [x + y * q for x, y in zip(ti, f[:4])]
             if any(t):
-                c[cc] = [_r2(x) for x in t[:4]] + [int(t[4])]
+                c[cc] = [_r2(x) for x in t[:4]] + [int(t[4])] + ([_r2(x) for x in ti] if rate else [])
         P[k] = {"lo": a.isoformat(), "hi": b.isoformat(), "miss": sum(1 for i in range(i0, i1 + 1) if i not in read),
                 "c": c}
     runs, cur = [], None
@@ -249,9 +255,24 @@ def cc_files(data_dir, out_dir, aid, now):
     return {"file": names["cc"][0], "v": names["cc"][1], "days": names["ccd"][0], "dv": names["ccd"][1], "bf": bool(bf)}
 
 
-def dv_file(data_dir, out_dir, aid):
+def _five_inr(by_ch, rate):
+    """{channel: [sessions, revenue, {month: revenue}]} → the four group revenues in ₹, each month at its rate (💱), or
+    None when a channel with revenue has no month split (a one-month window, GA4's folded row: the page's one rate)."""
+    out = [0.0] * 4
+    for ch, v in (by_ch or {}).items():
+        rm = v[2] if len(v) > 2 and isinstance(v[2], dict) else None
+        if rm is None:
+            if float(v[1] or 0):
+                return None
+            continue
+        out[group_of(ch)] += sum(float(x or 0) * rate(m) for m, x in rm.items())
+    return out
+
+
+def dv_file(data_dir, out_dir, aid, rate=None):
     """The app's 📱 Source file (fetch.ga4_source_dev's windows + fetch.ga4_device's model names) → its entry's "dv"
-    pointer, or None (no store / no window)."""
+    pointer, or None (no store / no window). rate: fn(month) → ₹ per $ (value_build.fx_month_rate) → a row of a window
+    read by month also carries its four revenues in ₹ (indexes 6 … 9; 💱 rule A — the page's kI)."""
     from .fetch import ga4_device as gd
     from .fetch import ga4_source_dev as gsd
     st = gsd.load_store(gsd.store_path(data_dir, aid))
@@ -267,7 +288,8 @@ def dv_file(data_dir, out_dir, aid):
         for md, by_ch in (x.get("rows") or {}).items():
             f = _five(by_ch)
             if any(f):
-                rows.append([md] + [_r2(v) for v in f[:4]] + [int(f[4])])
+                fi = _five_inr(by_ch, rate) if rate else None
+                rows.append([md] + [_r2(v) for v in f[:4]] + [int(f[4])] + ([_r2(v) for v in fi] if fi else []))
                 used.add(md)
         rows.sort(key=lambda r: (-(r[1] + r[2] + r[3] + r[4]), -r[5], r[0]))
         w[k] = {"lo": x.get("lo"), "hi": x.get("hi"), "at": x.get("at"), "rows": rows}
@@ -345,6 +367,8 @@ def run(dashboard, data_dir, out_dir, s=None, now=None):
         now = now or datetime.now(timezone.utc)
         names = _names(dashboard)
         apps, ptr_apps, keep, big, days_n = [], {}, set(), 0, 0
+        from .value_build import fx_month_rate
+        rate = fx_month_rate(dashboard.get("fx_month"))     # 💱 the country periods' ₹ (None: no table)
         for st in _stores(data_dir):
             aid = str(st["app_id"])
             got = build_app(st, aid, names.get(aid) or st.get("package") or aid, now)
@@ -361,8 +385,8 @@ def run(dashboard, data_dir, out_dir, s=None, now=None):
             os.makedirs(out_dir, exist_ok=True)
             write_json_gz_stable(os.path.join(out_dir, entry["file"]), body)
             keep.add(entry["file"])
-            for fld, fn in (("cc", lambda: cc_files(data_dir, out_dir, aid, now)),
-                            ("dv", lambda: dv_file(data_dir, out_dir, aid))):
+            for fld, fn in (("cc", lambda: cc_files(data_dir, out_dir, aid, now, rate)),
+                            ("dv", lambda: dv_file(data_dir, out_dir, aid, rate))):
                 try:
                     got_x = fn()
                 except Exception as e:                  # a bad store costs that view only

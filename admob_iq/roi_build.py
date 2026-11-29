@@ -1475,6 +1475,37 @@ def _countries(detail, H):
     return out
 
 
+def _cut_inr(cty, ida, month):
+    """💱 The ✂️ cut box's 90-day earning in ₹ (rule B: each install week at its month's rate) → cty["cut"]["rev90_inr"],
+    in place: per cut country its rpi90 × installs, those installs taken at the rate of the week they were installed in
+    (ida's weekly installs of that country over the board's window — a week is its Monday's month, as Install value's
+    weeks). month: {YYYY-MM: USD per ₹} (the build's table); none, or a week of a month it has not → no companion (the
+    page converts as before)."""
+    cut, win = (cty or {}).get("cut") or {}, (cty or {}).get("win") or {}
+    rows = [x for x in (cty or {}).get("rows") or [] if x["dec"] == "Cut" and x["spend"]]
+    if not month or not cut.get("n") or not rows or not win.get("from") or not win.get("to"):
+        return
+    cset, wk = (ida or {}).get("cset") or [], (ida or {}).get("c") or {}
+    tot = 0.0
+    try:
+        for x in rows:
+            n = inr = 0.0
+            for W, slots in wk.items():
+                if not (win["from"] <= W <= win["to"]):
+                    continue
+                for sk, cell in (slots or {}).items():
+                    if sk != "gap" and isinstance(cell, dict) and cset[int(sk)] == x["cc"]:
+                        v = float(cell.get("n") or 0)
+                        n += v
+                        inr += v / month[W[:7]]
+            if n <= 0:
+                return
+            tot += ((x["rpi"].get("90") or 0) * (x["n"] or 0)) * inr / n
+    except (KeyError, ValueError, IndexError, TypeError):
+        return
+    cut["rev90_inr"] = _r(tot, 2)
+
+
 def _cty_months(P, ida, pre, sids, fxf):
     """Every named country by install month: [month, installs (GA4), Google Ads cost, Google Ads downloads, ROAS at
     7 / 30 / 90 days, weeks, weeks complete at 7 / 30 / 90] — a ROAS is (AdMob-matched revenue ÷ cost) over the weeks
@@ -2965,6 +2996,7 @@ def app_step(acc, store, a, key, rev, pre, cfg, out_dir, data_dir, now=None, ids
         if any(e.get("src") == "ga4" for e in f4["by"].values()):
             acc.f4m += 1
         cty = _countries(detail, H)
+        _cut_inr(cty, ida, (pre.get("fx") or {}).get("month"))
         sids = ()
         try:
             sids = vb.app_sids(pre, a, store, (pre.get("spend") or {}).get("daily") or {}) if pre.get("spend") else ()

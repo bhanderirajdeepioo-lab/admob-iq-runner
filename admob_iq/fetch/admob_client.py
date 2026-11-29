@@ -47,8 +47,10 @@ COUNTRY_METRICS = ["AD_REQUESTS", "MATCHED_REQUESTS", "IMPRESSIONS", "CLICKS",
                    "ESTIMATED_EARNINGS"]
 
 # Per-placement × country: NO date dimension (aggregate over the window) keeps volume light
-# (~units × active-countries), so we can see each placement's geo mix / where a drop concentrates.
-PLACEMENT_COUNTRY_DIMENSIONS = ["APP", "AD_UNIT", "COUNTRY"]
+# (~units × active-countries), so we can see each placement's geo mix / where a drop concentrates. MONTH (💱): the
+# window's revenue split by calendar month, each at its own $→₹ rate — a second row only for a pair whose window
+# crosses a month end (its first 8 days of a month), the same single report call.
+PLACEMENT_COUNTRY_DIMENSIONS = ["APP", "AD_UNIT", "COUNTRY", "MONTH"]
 PLACEMENT_COUNTRY_METRICS = ["AD_REQUESTS", "MATCHED_REQUESTS", "IMPRESSIONS", "CLICKS",
                              "ESTIMATED_EARNINGS"]
 
@@ -601,6 +603,9 @@ class AdMobClient:
                 "observed_ecpm_micros": m("OBSERVED_ECPM")}
         if "APP_VERSION_NAME" in dv:               # the version reports only: every other report's rows as before
             out["app_version"] = dv["APP_VERSION_NAME"] or ""
+        mo = str(dv.get("MONTH") or "")            # MONTH "YYYYMM" (the placement × country report only)
+        if len(mo) == 6 and mo.isdigit():
+            out["month"] = mo[:4] + "-" + mo[4:]
         return out
 
     def network_report(self, start: date, end: date,

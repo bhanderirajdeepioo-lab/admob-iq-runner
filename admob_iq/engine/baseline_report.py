@@ -35,6 +35,8 @@ def compact_geo(unit_geo):
             row.append(c.get("series"))            # index 20: monthly series for period recompute
             yd = c.get("yday")                     # index 21: yesterday snapshot [ctr,match,show,ecpm,rev] or None
             row.append([yd.get("ctr"), yd.get("match"), yd.get("show"), yd.get("ecpm"), yd.get("rev")] if yd else None)
+            if c.get("rev_inr") is not None:       # index 22: rev in ₹, each month at its own rate (add_inr; else absent)
+                row.append(c["rev_inr"])
             arr.append(row)
         out[uid] = arr
     return out
@@ -95,6 +97,7 @@ def _series_stats(by_month):
             "latest": {"month": months[-1], **latest["avg"]},
             "impr_total": sum(by_month[m]["impr"] for m in months),
             "rev_total": round(sum(by_month[m]["rev"] for m in months), 2),
+            "rev_m": {m: by_month[m]["rev"] for m in months},
             "months_n": len(months)}
 
 
@@ -256,6 +259,25 @@ def build_country_yday(acd):
     return yday, out
 
 
+def add_inr(payload, rate=None):
+    """💱 The ₹ companions of the baseline's revenue totals (rule A: each complete month at its own rate) → payload, in
+    place: "rev_inr" on every unit (from its monthly series), every country row (unit_geo + the app-level view) and
+    every apps_meta entry, from the months build_baseline kept aside ("_rm", always removed here — never shipped).
+    rate: fn(month) → ₹ per $ (value_build.fx_month_rate), None → no companion (the page converts as before)."""
+    def put(o, rm):
+        if rate and rm:
+            o["rev_inr"] = round(sum(v * rate(m) for m, v in rm.items() if v), 2)
+    for u in payload.get("units") or []:
+        s = u.get("series") or {}
+        put(u, dict(zip(s.get("mo") or [], s.get("rev") or [])))
+    rows = [c for cs in (payload.get("unit_geo") or {}).values() for c in cs]
+    rows += [c for a in (payload.get("apps") or {}).values() for c in (a.get("by_country") or [])]
+    rows += list((payload.get("apps_meta") or {}).values())
+    for c in rows:
+        put(c, c.pop("_rm", None))
+    return payload
+
+
 def _status(latest_val, rng):
     """Where the latest month sits vs the standard range: below / in / above (with a small
     tolerance so a value right at the edge isn't flagged)."""
@@ -289,10 +311,12 @@ def build_baseline(acm, acd, *, active_since=None, top_countries=12):
             cur_app[ap] = cur_app.get(ap, 0) + tot
     # complete-months revenue + month coverage per app across ALL units (retired included → accurate
     # app total), plus the global data range for the "which months" label.
-    app_rev_full, app_months, all_months = {}, {}, set()
+    app_rev_full, app_months, all_months, app_rev_m = {}, {}, set(), {}
     for r in rows:
         ap = r.get("app_name") or "—"
         app_rev_full[ap] = app_rev_full.get(ap, 0) + (r.get("estimated_earnings_micros", 0) or 0)
+        am = app_rev_m.setdefault(ap, {})
+        am[r["month"]] = am.get(r["month"], 0) + (r.get("estimated_earnings_micros", 0) or 0)
         app_months.setdefault(ap, set()).add(r["month"])
         all_months.add(r["month"])
     by_unit = {}
@@ -304,7 +328,7 @@ def build_baseline(acm, acd, *, active_since=None, top_countries=12):
     def _country_row(c, cst):
         """Slim country baseline row: only what the UI table shows (range → now + status)."""
         return {"country": c, "months_n": cst["months_n"], "range": cst["range"],
-                "latest": cst["latest"], "rev_total": cst["rev_total"],
+                "latest": cst["latest"], "rev_total": cst["rev_total"], "_rm": cst["rev_m"],
                 "low_sample": (cst["impr_total"] / max(1, cst["months_n"])) < LOW_SAMPLE_IMPR,
                 "status": {k: _status(cst["latest"].get(k), cst["range"].get(k)) for k in _METS}}
 
@@ -392,7 +416,8 @@ def build_baseline(acm, acd, *, active_since=None, top_countries=12):
                      "cur": round(metrics.micros_to_currency(cur_app.get(a, 0)), 2),
                      "first": (min(app_months[a]) if app_months.get(a) else ""),
                      "last": (max(app_months[a]) if app_months.get(a) else ""),
-                     "n": len(app_months.get(a, ()))}
+                     "n": len(app_months.get(a, ())),
+                     "_rm": {m: metrics.micros_to_currency(v) for m, v in app_rev_m.get(a, {}).items()}}
                  for a in active_apps}
     data_range = {"first": (min(all_months) if all_months else ""),
                   "last": (max(all_months) if all_months else ""),

@@ -104,13 +104,14 @@ def test_build_roas_dated_rides_the_same_join(tmp_path):
     dated = _spend_daily_dated(SPEND, _data_dir(tmp_path))
     one, r = build_roas(usd, IDS, CATALOG), build_roas(usd, IDS, CATALOG, daily_dated=dated)
     assert r["spend_fx"] == "dated"
-    strip = lambda p: {**{k: v for k, v in p.items() if k != "spend_fx"},
+    strip = lambda p: {**{k: v for k, v in p.items() if k not in ("spend_fx", "unmatched_spend_dated")},
                        "by_app": {a: {k: v for k, v in e.items() if k != "daily_dated"} for a, e in p["by_app"].items()},
                        "unmatched_apps": [{k: v for k, v in u.items() if k != "daily_dated"} for u in p["unmatched_apps"]]}
     assert json.dumps(strip(r), sort_keys=True) == json.dumps(one, sort_keys=True)   # every other key: unchanged
     assert r["by_app"]["Demo Gallery"]["daily_dated"] == dated[DEMO]
     assert r["by_app"]["Puzzle Quest"]["daily_dated"] == dated[PUZ]
     assert [u["store_id"] for u in r["unmatched_apps"]] == [OTHER] and r["unmatched_apps"][0]["daily_dated"] == dated[OTHER]
+    assert r["unmatched_spend_dated"] == sum(dated[OTHER].values())          # the unmatched total, each day dated too
 
 
 def test_two_store_ids_of_one_app_add_up(tmp_path):
