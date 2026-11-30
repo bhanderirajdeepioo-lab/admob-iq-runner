@@ -372,13 +372,13 @@
   .bqc-ro{font-size:12.5px;color:var(--muted);margin-top:10px;min-height:19px;font-variant-numeric:tabular-nums}.bqc-ro b{color:var(--ink)}
   .bqc-t{display:flex;align-items:center;gap:7px;font-size:12px;font-weight:650;color:var(--ink2);margin:10px 0 2px}
   .bqc-t i{width:10px;height:10px;border-radius:2px}.bqc-t i.a{background:var(--cyan)}.bqc-t i.m{background:var(--purple)}
-  .bqc svg{display:block;width:100%;height:auto;overflow:visible;touch-action:pan-y}.bqc svg text{fill:var(--faint);font-size:11px}
+  .bqc svg{display:block;width:100%;max-width:920px;height:auto;overflow:visible;touch-action:pan-y}.bqc svg text{fill:var(--faint);font-size:11px}
   .bqc .g{stroke:var(--line);stroke-width:1}.bqc .x{stroke:var(--line2);stroke-width:1}.bqc .hit{fill:transparent;cursor:crosshair}
   .bqc .ln{fill:none;stroke-width:2;stroke-linejoin:round;stroke-linecap:round}.bqc .ar{opacity:.12}.bqc .pk{stroke:var(--panel);stroke-width:2}
   .bqc svg .lv{font-weight:800;fill:var(--ink2);paint-order:stroke;stroke:var(--panel);stroke-width:4px;stroke-linejoin:round}   /* a halo: readable over the line */
   .bqc svg.a .ln{stroke:var(--cyan)}.bqc svg.a .ar,.bqc svg.a .pt{fill:var(--cyan)}.bqc svg.m .ln{stroke:var(--purple)}.bqc svg.m .ar,.bqc svg.m .pt{fill:var(--purple)}
-  .bqc-none{display:flex;align-items:center;justify-content:center;text-align:center;padding:0 12px;font-size:12.5px;color:var(--muted);border:1px dashed var(--line2);border-radius:10px;box-sizing:border-box;width:100%}
-  .bq-full tr.on td{background:#15294a}.bq-full tr.on td.nm{box-shadow:inset 3px 0 0 var(--cyan)}
+  .bqc-none{display:flex;align-items:center;justify-content:center;text-align:center;padding:0 12px;font-size:12.5px;color:var(--muted);border:1px dashed var(--line2);border-radius:10px;box-sizing:border-box;width:100%;max-width:920px}
+  .card.pad0.bq-full tr.on td{background:#15294a}.bq-full tr.on td.nm{box-shadow:inset 3px 0 0 var(--cyan)}   /* beats the phone's sticky first column and the row hover */
   body[data-screen="ecpm"] #rangectl,body[data-screen="ecpm"] #rangecustom{display:none!important}   /* the view has its own range */
   #ec-root{min-width:0}
   .ec-nav{display:flex;align-items:center;gap:2px 16px;flex-wrap:wrap;margin:-4px 0 8px}
@@ -14229,12 +14229,12 @@ function bquCard(W){ if(!W.ok||!(DATA&&DATA.bqu&&DATA.bqu[APP])) return '';
   M.sort((p,q)=>p.n<q.n?-1:p.n>q.n?1:0);
   const fmtF=f=>String(f||'').replace(/_/g,' ').toLowerCase(), n=U.filter(r=>r.o.length).length;
   const ch=!dv&&(VD||+(st.d||{}).v>=2);   // 📈 the graph: money, so never in the developer copy; a v 1 file has no earnings
-  let sel=BQSEL[APP]||''; if(sel&&!U.some(r=>r.u===sel)) sel=BQSEL[APP]='';   // a unit with no request in the Period: All ad units again
+  const sel=U.some(r=>r.u===BQSEL[APP])?BQSEL[APP]:'';   // a unit with no request in the Period: All ad units (its pick kept for a Period that has it)
   const gd=ch?bqcDays(win):null, gw=ch&&VD?bqcVerMonths(APP,gd):null;          // the graph's days; a version's months not in yet
   const body=U.concat(M).map(r=>`<tr${ch&&!r.miss?` class="clk${r.u===sel?' on':''}" data-u="${hAttr(r.u)}" title="Tap = is ad unit ka graph" onclick="bqcPick(this.dataset.u)"`:''}><td class="nm">${hAttr(r.n)} <small>${hAttr(fmtF(r.f))}</small></td><td>${r.miss?'—':r.o.length?'✅ '+hAttr(r.o.join(' + ')):'⏳ Baaki'}</td>`
     +(dv?'':r.usd.map(v=>`<td>${v==null?'—':bqM2(v)}</td>`).join(''))+'</tr>').join('');
   return head+`<div class="bqu-sum"><span>✅ Mediation ho gaya: <b>${n}</b> · ⏳ Baaki: <b>${U.length-n}</b></span>${M.length?`<span>— Is version me nahi: <b>${M.length}</b></span>`:''}</div>`
-    +(ch?bqcHtml(gw?null:VD?verBqu(APP,vv,verCov(APP,gd)):st.d,gd,U,sel,fmtF,gw):'')
+    +(ch?bqcHtml(gw?null:VD?verBqu(APP,vv,verCov(APP,gd)):st.d,gd,U,sel,fmtF,gw,!VD&&MED&&st.b===MEDB?MED.dates:null):'')
     +`<div style="overflow-x:auto"><table><thead><tr><th>Ad unit</th><th>Mediation</th>${dv?'':'<th>AdMob revenue</th><th>Meta revenue</th>'}</tr></thead><tbody>${body}</tbody></table></div>`
     +`<div class="bqu-note">✅ = is ad unit pe AdMob ke alawa koi network chala · ⏳ Baaki = sirf AdMob${dv?'':' · AdMob revenue = AdMob Network + Waterfall · Meta revenue = Meta (bidding)'}${VD?' · — = is version me is ad unit ki request nahi':''}</div></div>`; }
 // 📈 the card's daily graph (owner, 30 Nov 2026: "graph add karo meta/admob — usme all ad unit ka bhi hoga and jo ad unit
@@ -14248,8 +14248,10 @@ const BQSEL={};                                  // app name → the picked unit
 let BQCH=null;                                   // the graph on the page: {days, a, m, W, ml, mr} (the readout reads it)
 function bqcDays(win){ if(win.length>=28) return win; const last=win[win.length-1]; return last?gAxis().filter(d=>d<=last).slice(-28):[]; }
 // unit u ('' = every unit) of a bqu-shaped file d over days → {days, a, m, meta}: USD at the month rate, null = a day d
-// lacks; the days before the first AdMob / Meta row dropped; meta = a Meta row on some day ($0 counts: it ran)
-function bqcSeries(d,days,u){ const nm=d.names||{}, dates=d.dates||[], at=new Map(days.map((x,j)=>[x,j])), have=new Set(dates);
+// lacks (more: days known to be in the data although d has no row on them — the units file lists only the days its app
+// had a row, so a day the app earned nothing is the mediation report's: $0, never a gap); the days before the first AdMob
+// / Meta row dropped; meta = a Meta row on some day ($0 counts: it ran)
+function bqcSeries(d,days,u,more){ const nm=d.names||{}, dates=d.dates||[], at=new Map(days.map((x,j)=>[x,j])), have=new Set(more?dates.concat(more):dates);
   const a=days.map(x=>have.has(x)?0:null), m=a.slice(), row=days.map(()=>false); let meta=false;
   const kind=k=>{ const n=String(nm[k]==null?'':nm[k]).trim(); return BQ_ADM.test(n)||BQ_ADMWF.test(n)?0:BQ_META.test(n)?1:2; };
   Object.entries(d.units||{}).forEach(([k0,x])=>{ if(u&&k0!==u) return;
@@ -14269,19 +14271,21 @@ function bqcSvg(days,v,cls,C){ const n=days.length, {W,H,ml,mr,mt,mb}=C, X=j=>ml
   const vs=v.filter(x=>x!=null), lo=Math.min(0,...vs), top=bqcTop(Math.max(0,...vs)*cfx()*1.08)/cfx(), Y=y=>mt+(H-mt-mb)*(1-(y-lo)/((top-lo)||1));
   let s='';
   [lo,(lo+top)/2,top].forEach(t=>{ const y=Y(t).toFixed(1); s+=`<line class="g" x1="${ml}" x2="${W-mr}" y1="${y}" y2="${y}"/><text x="${ml-6}" y="${(+y+4).toFixed(1)}" text-anchor="end">${bqcK(t)}</text>`; });
-  const step=Math.max(1,Math.ceil(n/(W<720?4:7)));
-  days.forEach((d,j)=>{ if((n-1-j)%step) return;
-    s+=`<text x="${X(j).toFixed(1)}" y="${H-6}" text-anchor="${n>1&&j===0?'start':n>1&&j===n-1?'end':'middle'}">${hAttr(relDay(d)==='Today'?'Today':fmtDY(d))}</text>`; });
+  const step=Math.max(1,Math.ceil(n/(W<720?4:7)));   // every step-th day from the last; one that would touch its right neighbour is left out (a date with its year on a phone)
+  for(let j=n-1, edge=Infinity;j>=0;j-=step){ const t=relDay(days[j])==='Today'?'Today':fmtDY(days[j]), w=t.length*6.2, an=n>1&&j===n-1?'end':n>1&&j===0?'start':'middle';
+    const x=X(j), x0=an==='end'?x-w:an==='start'?x:x-w/2; if(x0+w+6>edge) continue; edge=x0;
+    s+=`<text x="${x.toFixed(1)}" y="${H-6}" text-anchor="${an}">${hAttr(t)}</text>`; }
   const base=Y(Math.max(lo,0)).toFixed(1); let seg=[];
   const flush=()=>{ if(!seg.length) return; const p=seg.map((q,i)=>(i?'L':'M')+q[0]+' '+q[1]).join(' ');
     s+=`<path class="ar" d="${p} L${seg[seg.length-1][0]} ${base} L${seg[0][0]} ${base} Z"/><path class="ln" d="${p}"/>`; seg=[]; };
   v.forEach((y,j)=>{ if(y==null) flush(); else seg.push([X(j).toFixed(1),Y(y).toFixed(1)]); }); flush();
   if(n<=45) v.forEach((y,j)=>{ if(y!=null) s+=`<circle class="pt" cx="${X(j).toFixed(1)}" cy="${Y(y).toFixed(1)}" r="2.3"/>`; });
   let L=-1, B=-1; v.forEach((y,j)=>{ if(y==null) return; L=j; if(B<0||y>v[B]) B=j; });
-  const lab=j=>{ const x=X(j), y=Y(v[j]), an=x>W-mr-46?'end':x<ml+46?'start':'middle';
-    return `<circle class="pt pk" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="3.6"/><text class="lv" x="${x.toFixed(1)}" y="${(y-8).toFixed(1)}" text-anchor="${an}">${bqcM(v[j])}</text>`; };
-  if(L>=0) s+=lab(L);
-  if(B>=0&&v[B]>v[L]&&Math.abs(X(B)-X(L))>(W<720?70:90)) s+=lab(B);   // the biggest day, when above the last and clear of it
+  const at=j=>{ const t=bqcM(v[j]), w=t.length*6.9, x=X(j), y=Y(v[j]), an=x+w/2>W-mr?'end':x-w/2<ml?'start':'middle', x0=an==='end'?x-w:an==='start'?x:x-w/2;
+    return {t, x, y, an, b:[x0, x0+w, y-19, y-6]}; };   // a value label: its text and box (≈ 6.9 units a character, bold 11 px)
+  const lab=o=>`<circle class="pt pk" cx="${o.x.toFixed(1)}" cy="${o.y.toFixed(1)}" r="3.6"/><text class="lv" x="${o.x.toFixed(1)}" y="${(o.y-8).toFixed(1)}" text-anchor="${o.an}">${o.t}</text>`;
+  if(L>=0){ const l=at(L); s+=lab(l);
+    if(B>=0&&v[B]>v[L]){ const g=at(B); if(g.b[1]+4<l.b[0]||g.b[0]>l.b[1]+4||g.b[3]+2<l.b[2]||g.b[2]>l.b[3]+2) s+=lab(g); } }   // the biggest day: above the last, its box clear
   s+=`<line class="x" x1="0" x2="0" y1="${mt}" y2="${H-mb}" visibility="hidden"/>`
     +`<rect class="hit" x="${ml}" y="0" width="${W-ml-mr}" height="${H-mb}" onpointermove="bqcHov(event)" onpointerleave="bqcHov()" onclick="bqcHov(event)"/>`;
   return `<svg class="${cls}" viewBox="0 0 ${W} ${H}" role="img" aria-label="${cls==='a'?'AdMob':'Meta'} revenue per day">${s}</svg>`; }
@@ -14289,10 +14293,10 @@ function bqcSvg(days,v,cls,C){ const n=days.length, {W,H,ml,mr,mt,mb}=C, X=j=>ml
 function bqcVerMonths(app,days){ const x=VERX[app], I=verIx(app), e=verOn(app)&&DATA.ver.apps[app]; if(!x||!I||!e) return 'err';
   const ms=new Set(verCov(app,days).map(d=>d.slice(0,7))), miss=(I.months||[]).filter(m=>ms.has(m)&&!(x.mo[m]&&x.mo[m].st==='ok'));
   if(!miss.length) return null; if(miss.some(m=>x.mo[m]&&x.mo[m].st==='err')) return 'err';
-  if(!x.gp) x.gp=Promise.all(miss.map(m=>verMonth(app,x,e,m))).then(()=>{ x.gp=null; if(VERX[app]===x) verRepaint(app); });
+  if(!x.gp&&bqScr()==='bidreq') x.gp=Promise.all(miss.map(m=>verMonth(app,x,e,m))).then(()=>{ x.gp=null; if(VERX[app]===x&&bqScr()==='bidreq') verRepaint(app); });   // (a hidden screen's render: none — show('bidreq') draws it)
   return 'load'; }
 // the graph block (w: a version's months 'load' / 'err' — the same size, its boxes say so)
-function bqcHtml(d,days,U,sel,fmtF,w){ const S=w?{days:[],a:[],m:[],meta:false}:bqcSeries(d,days,sel), n=S.days.length, ph=(window.innerWidth||1280)<640;
+function bqcHtml(d,days,U,sel,fmtF,w,more){ const S=w?{days:[],a:[],m:[],meta:false}:bqcSeries(d,days,sel,more), n=S.days.length, ph=(window.innerWidth||1280)<640;
   const C={W:ph?380:720, H:ph?140:150, ml:ph?46:54, mr:10, mt:20, mb:22};   // a phone: a narrower drawing, so its text stays readable
   BQCH=Object.assign({days:S.days, a:S.a, m:S.meta?S.m:null}, C);
   const opt=(v,l)=>`<option value="${hAttr(v)}"${v===sel?' selected':''}>${hAttr(l)}</option>`, who=sel?'is ad unit':'is app';

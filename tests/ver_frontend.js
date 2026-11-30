@@ -172,6 +172,10 @@ const custom = (from, to) => run(`RANGE='custom'; RCUSTOM={from:${JSON.stringify
       await tick(); FETCH.mode = 'ok';
       return { urls0, first, urls1: FETCH.urls.map(u => u.split('?')[0]), after: LIST._h, ser: J('BQCH&&[BQCH.days, BQCH.a, BQCH.m]') }; };
     o.v20 = await go('2.0'); o.v19 = await go('1.9'); o.failed = await go('2.0', 'fail');
+    // another screen in front (a render of the hidden card): no month fetched for the graph; the card shown: fetched
+    reset('dash', APPN, 'yesterday'); pick(APPN, '2.0'); await loaded(APPN); SCREEN.id = 'mediation';
+    const u0 = FETCH.urls.length; run('bqHtml()'); await tick(); o.hidden = { urls: FETCH.urls.slice(u0).map(u => u.split('?')[0]) };
+    SCREEN.id = 'bidreq'; run('bqHtml()'); await tick(); o.hidden.shown = FETCH.urls.slice(u0).map(u => u.split('?')[0]);
     return o;
   });
   // ── Part 2: the App Report ──

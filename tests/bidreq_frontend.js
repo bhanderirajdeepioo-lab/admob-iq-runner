@@ -315,7 +315,21 @@ const units = (fx) => run(`DATA.bqu={'Demo Gallery':'bqu_x.json.gz'}; BQU={'Demo
     o.html = run('bqHtml()');                                          // Yesterday, All ad units
     for (const [k, u] of [['u02', 'u02'], ['noMeta', 'u03'], ['nothing', 'u10']]) { run(`BQSEL['Demo Gallery']=${JSON.stringify(u)}`); o[k] = run('bqHtml()'); }
     run(`BQSEL['Demo Gallery']='u05'`); o.gone = { html: run('bqHtml()'), sel: J(`BQSEL['Demo Gallery']`) };   // no request Yesterday: All again
-    run(`BQSEL['Demo Gallery']=''`);
+    run(`RANGE='all'; window.__ax=null; 1`); o.back = run('bqHtml()');   // a Period with its requests again: its graph again
+    run(`RANGE='yesterday'; window.__ax=null; BQSEL['Demo Gallery']=''; 1`);
+    // the units file lists only the days its app had a row: 8 and 9 Jan cut from it (the app earned nothing), the mediation
+    // file (the same build) has them → $0 those days, never a gap; a units file of another build: a gap
+    run(`BQU['Demo Gallery'].d=(d=>{ d.dates=d.dates.slice(0,6); Object.values(d.units).forEach(x=>Object.keys(x.s).forEach(k=>{ x.s[k]=x.s[k].filter(c=>c[0]<6); })); return d; })(JSON.parse(JSON.stringify(__FX.bqu))); RANGE='7d'; window.__ax=null; 1`);
+    o.more = { html: run('bqHtml()'), ser: J('[BQCH.days, BQCH.a, BQCH.m]') };
+    run(`BQU['Demo Gallery'].b='an older build'; 1`); o.moreStale = J('(bqHtml(), [BQCH.days, BQCH.a, BQCH.m])');
+    units(); run(`RANGE='yesterday'; window.__ax=null; 1`);
+    // a longer axis: the last 28 of its days up to the Period's end
+    o.days40 = J(`(()=>{ window.__ax=Array.from({length:40},(_,i)=>new Date(Date.UTC(2025,10,1)+i*864e5).toISOString().slice(0,10)); const ax=__ax, r=[ax, bqcDays([ax[39]]), bqcDays([ax[20]]), bqcDays(ax.slice(5,9))]; window.__ax=null; return r; })()`);
+    // labels never overlap: dates with their year on a phone; the biggest day's value next to the last day's
+    const C1 = '{W:380,H:140,ml:46,mr:10,mt:20,mb:22}', d28 = JSON.stringify(Array.from({ length: 28 }, (_, i) => '2026-01-' + String(i + 1).padStart(2, '0')));
+    o.xPhone = run(`bqcSvg(${JSON.stringify(Array.from({ length: 8 }, (_, i) => '2025-01-0' + (i + 1)))}, [1,2,3,4,5,6,7,8], 'a', ${C1})`);
+    o.vNear = run(`bqcSvg(${d28}, Array(25).fill(10).concat([100,99,98.5]), 'a', ${C1})`);
+    o.vFar = run(`bqcSvg(${d28}, [100].concat(Array(26).fill(10), [98.5]), 'a', ${C1})`);
     run(`DATA.fx_month={v:1,r:{'2026-01':99},src:{'2026-01':'finance'},prov:'2026-01'}; CURVIEW='INR'`);
     o.inr = { ser: ser('u03', `['2026-01-09']`), html: run('bqHtml()') };
     run(`CURVIEW=null; delete DATA.fx_month`);

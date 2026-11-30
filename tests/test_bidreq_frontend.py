@@ -703,8 +703,10 @@ def test_a_picked_unit_gets_its_own_graph_its_row_marked(rep):
     z = c["nothing"]                                                   # no AdMob / Meta row at all: two boxes, no readout
     assert "<svg" not in z.split('id="bqc"')[1].split("</table>")[0] and z.count("In dino is ad unit ka AdMob / Meta data nahi") == 2
     assert _ro(z) == "" and 'aspect-ratio:720/150' in z
-    g = c["gone"]                                                      # a unit with no request in the Period: All again
-    assert g["sel"] == "" and '<option value="" selected>All ad units</option>' in g["html"] and "clk on" not in g["html"]
+    g = c["gone"]                                                      # a unit with no request in the Period: All ad units …
+    assert '<option value="" selected>All ad units</option>' in g["html"] and "clk on" not in g["html"]
+    assert g["sel"] == "u05"                                           # … its pick kept (a render of the hidden screen never wipes it)
+    assert '<option value="u05" selected>' in c["back"] and '<tr class="clk on" data-u="u05"' in c["back"]   # all: Old Unit again
 
 
 def test_a_pick_redraws_the_screen_in_place_and_all_ad_units_comes_back(rep):
@@ -725,3 +727,30 @@ def test_no_graph_without_earnings_or_in_the_developer_copy(rep):
     for k in ("dev", "v1"):
         h = rep["chart"][k]
         assert 'id="bqc"' not in h and "data-u=" not in h and "bqcPick" not in h, k
+
+
+
+def test_a_day_the_app_earned_nothing_is_zero_never_a_gap(rep):
+    c = rep["chart"]
+    # 8 and 9 Jan are not in the units file (no row of the app), but in the mediation file of the same build: $0
+    assert c["more"]["ser"] == [D8, [33, 32, 32, 32, 32, 32, 0, 0], [9, 9, 7, 7, 7, 7, 0, 0]]
+    assert _ro(c["more"]["html"]) == "Yesterday · 9 Jan · AdMob $0.00 · Meta $0.00"
+    assert c["moreStale"] == [D8, [33, 32, 32, 32, 32, 32, None, None], [9, 9, 7, 7, 7, 7, None, None]]   # another build's: unknown
+
+
+def test_on_a_longer_axis_the_graph_takes_its_last_28_days_up_to_the_period(rep):
+    ax, last, mid, four = rep["chart"]["days40"]
+    assert last == ax[12:] and mid == ax[:21] and four == ax[:9]
+
+
+def _xl(svg):
+    return re.findall(r'<text x="[\d.]+" y="134" text-anchor="(?:start|middle|end)">([^<]*)</text>', svg)
+
+
+def test_labels_never_overlap_on_a_phone(rep):
+    c = rep["chart"]
+    # 8 days of a past year: every 2nd day from the last would put "6 Jan 2025" into "8 Jan 2025" (62 units wide, 46 apart)
+    assert _xl(c["xPhone"]) == ["8 Jan 2025", "4 Jan 2025", "2 Jan 2025"]
+    lv = lambda h: re.findall(r'<text class="lv"[^>]*>([^<]*)</text>', h)
+    assert lv(c["vNear"]) == ["$98.50"]                  # the biggest day 2 days before the last: its label would cover it
+    assert lv(c["vFar"]) == ["$98.50", "$100"]           # far apart: both

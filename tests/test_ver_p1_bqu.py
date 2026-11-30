@@ -173,3 +173,9 @@ def test_a_month_the_graph_could_not_load_says_so_and_the_table_stays():
     f = report()["chart"]["failed"]["after"]
     assert f.count("Graph ke din load nahi hue — page refresh karo.") == 2 and "<svg" not in f.split('id="bqc"')[1].split("<table")[0]
     assert "App version 2.0" in f and table(f)
+
+
+
+def test_a_hidden_card_fetches_no_month_and_the_shown_one_does():
+    h = report()["chart"]["hidden"]
+    assert h["urls"] == [] and h["shown"] == ["ver_aaaaaaaaaaaa_2025-12.json.gz"]
