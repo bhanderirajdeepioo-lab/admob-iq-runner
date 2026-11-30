@@ -754,3 +754,43 @@ def test_labels_never_overlap_on_a_phone(rep):
     lv = lambda h: re.findall(r'<text class="lv"[^>]*>([^<]*)</text>', h)
     assert lv(c["vNear"]) == ["$98.50"]                  # the biggest day 2 days before the last: its label would cover it
     assert lv(c["vFar"]) == ["$98.50", "$100"]           # far apart: both
+
+
+
+def test_the_pointers_day_shows_its_value_next_to_its_dot(rep):
+    # owner, 30 Nov 2026: "arrow ghume to sath me number bhi ho". Desktop drawing 720 × 150, plot 54 … 710 × 20 … 128;
+    # by hand: 1 Jan $33 → y = 20 + 108 × (1 − 33/40) = 38.9; 9 Jan $36 → 30.8; Meta 9 Jan $8 of 10 → 41.6
+    h = rep["chart"]["hv"]
+    r = lambda p: {k: round(v, 1) if isinstance(v, float) else v for k, v in p.items()}
+    assert r(h["a0"]) == {"x": 54, "y": 38.9, "t": "1 Jan · $33.00", "an": "start", "ty": 27.9}    # at the left edge: from it
+    assert r(h["a7"]) == {"x": 710, "y": 30.8, "t": "9 Jan · $36.00", "an": "end", "ty": 19.8}     # at the right edge: up to it
+    assert r(h["m7"]) == {"x": 710, "y": 41.6, "t": "9 Jan · $8.00", "an": "end", "ty": 30.6}
+    assert r(h["atTop"]) == {"x": 335.1, "y": 20, "t": "5 Jan · $40.00", "an": "middle", "ty": 41}   # at the top: below the dot
+    assert h["gap"] is None and h["days"] == ["Today", "9 Jan"]                                    # a day with no value: nothing
+    g = rep["chart"]["html"]                                                                       # each graph carries its scale
+    assert '<svg class="a" data-lo="0" data-top="40" ' in g and '<svg class="m" data-lo="0" data-top="10" ' in g
+    assert g.count('<g class="hv" visibility="hidden"><circle class="hp" r="4.4"/><text class="hl"></text></g>') == 2
+
+
+
+def _line_pts(h, cls):
+    d = re.search(r'<svg class="%s"[^>]*>.*?<path class="ln" d="([^"]*)"' % cls, h, re.S).group(1)
+    return [tuple(float(v) for v in p.split()) for p in re.findall(r"[ML]([\d.]+ [\d.]+)", d)]
+
+
+def test_the_pointer_wiring_puts_the_dot_on_the_line_and_marks_a_day_without_data(rep):
+    w, h = rep["chart"]["wire"], rep["chart"]["html"]
+    pa, pm = _line_pts(h, "a"), _line_pts(h, "m")
+    last = w["last"]                                                   # the last day: dot = the line's last point, both graphs
+    assert (float(last["a"]["c"]["cx"]), float(last["a"]["c"]["cy"])) == pa[7] and (float(last["m"]["c"]["cx"]), float(last["m"]["c"]["cy"])) == pm[7]
+    assert last["a"]["t"] == "9 Jan · $36.00" and last["m"]["t"] == "9 Jan · $8.00" and last["a"]["g"] == last["m"]["g"] == "visible"
+    assert last["a"]["line"] == {"x1": "710.0", "x2": "710.0", "visibility": "visible"} and last["box"] == ["hov"]
+    assert "AdMob <b>$36.00</b> · Meta <b>$8.00</b>" in last["ro"]                       # the readout says the same
+    y = w["yaxis"]                                                     # the pointer over the y axis: the first day
+    assert (float(y["a"]["c"]["cx"]), float(y["a"]["c"]["cy"])) == pa[0] and y["a"]["t"] == "1 Jan · $33.00"
+    g = w["gap"]                                                       # a day without data: the cross line marks it, no dot, nothing dimmed
+    assert g["a"]["line"]["x1"] == "335.1" and g["a"]["line"]["visibility"] == g["m"]["line"]["visibility"] == "visible"
+    assert g["a"]["g"] == g["m"]["g"] == "hidden" and g["box"] == [] and "data nahi" in g["ro"]
+    l = w["leave"]                                                     # the pointer gone: all hidden, the last day in the readout
+    assert l["a"]["line"]["visibility"] == l["m"]["line"]["visibility"] == "hidden" and l["a"]["g"] == "hidden" and l["box"] == []
+    assert "9 Jan" in l["ro"]

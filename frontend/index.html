@@ -375,7 +375,9 @@
   .bqc svg{display:block;width:100%;max-width:920px;height:auto;overflow:visible;touch-action:pan-y}.bqc svg text{fill:var(--faint);font-size:11px}
   .bqc .g{stroke:var(--line);stroke-width:1}.bqc .x{stroke:var(--line2);stroke-width:1}.bqc .hit{fill:transparent;cursor:crosshair}
   .bqc .ln{fill:none;stroke-width:2;stroke-linejoin:round;stroke-linecap:round}.bqc .ar{opacity:.12}.bqc .pk{stroke:var(--panel);stroke-width:2}
-  .bqc svg .lv{font-weight:800;fill:var(--ink2);paint-order:stroke;stroke:var(--panel);stroke-width:4px;stroke-linejoin:round}   /* a halo: readable over the line */
+  .bqc svg .lv{font-weight:800;fill:var(--ink2);paint-order:stroke;stroke:var(--panel);stroke-width:4px;stroke-linejoin:round}
+  .bqc svg .hl{font-weight:800;font-size:12px;fill:var(--ink);paint-order:stroke;stroke:var(--panel);stroke-width:5px;stroke-linejoin:round}   /* the pointer's day: its value next to the dot */
+  .bqc .hp{stroke:var(--panel);stroke-width:2}.bqc svg.a .hp{fill:var(--cyan)}.bqc svg.m .hp{fill:var(--purple)}.bqc.hov svg .lv,.bqc.hov svg .pk{opacity:.15}   /* a halo: readable over the line */
   .bqc svg.a .ln{stroke:var(--cyan)}.bqc svg.a .ar,.bqc svg.a .pt{fill:var(--cyan)}.bqc svg.m .ln{stroke:var(--purple)}.bqc svg.m .ar,.bqc svg.m .pt{fill:var(--purple)}
   .bqc-none{display:flex;align-items:center;justify-content:center;text-align:center;padding:0 12px;font-size:12.5px;color:var(--muted);border:1px dashed var(--line2);border-radius:10px;box-sizing:border-box;width:100%;max-width:920px}
   .card.pad0.bq-full tr.on td{background:#15294a}.bq-full tr.on td.nm{box-shadow:inset 3px 0 0 var(--cyan)}   /* beats the phone's sticky first column and the row hover */
@@ -14265,14 +14267,16 @@ function bqcK(v){ const x=v*cfx(), a=Math.abs(x), s=csym(), t=y=>+y.toFixed(Math
   return a>=1e6?s+t(x/1e6)+'M':a>=1e3?s+t(x/1e3)+'K':s+t(x); }
 function bqcTop(v){ if(!(v>0)) return 1; const p=Math.pow(10,Math.floor(Math.log10(v)));   // a round top for the scale
   for(const k of [1,1.2,1.5,2,2.5,3,4,5,6,8,10]) if(k*p>=v) return k*p; return 10*p; }
+const bqcDay=d=>relDay(d)==='Today'?'Today':fmtDY(d);   // a day on the graph: its date, or "Today"
 // one graph: grid at 0 / half / a round top (in the shown currency), the line (a gap where the data lacks a day), the last
-// day's and the biggest day's values printed, a cross line + the readout under the pointer or a tap
+// day's and the biggest day's values printed; under the pointer or a tap: a cross line, the day's dot and its value next to
+// it (owner, 30 Nov 2026: "arrow ghume to sath me number bhi ho") and the readout line
 function bqcSvg(days,v,cls,C){ const n=days.length, {W,H,ml,mr,mt,mb}=C, X=j=>ml+(W-ml-mr)*(n<=1?0.5:j/(n-1));
   const vs=v.filter(x=>x!=null), lo=Math.min(0,...vs), top=bqcTop(Math.max(0,...vs)*cfx()*1.08)/cfx(), Y=y=>mt+(H-mt-mb)*(1-(y-lo)/((top-lo)||1));
   let s='';
   [lo,(lo+top)/2,top].forEach(t=>{ const y=Y(t).toFixed(1); s+=`<line class="g" x1="${ml}" x2="${W-mr}" y1="${y}" y2="${y}"/><text x="${ml-6}" y="${(+y+4).toFixed(1)}" text-anchor="end">${bqcK(t)}</text>`; });
   const step=Math.max(1,Math.ceil(n/(W<720?4:7)));   // every step-th day from the last; one that would touch its right neighbour is left out (a date with its year on a phone)
-  for(let j=n-1, edge=Infinity;j>=0;j-=step){ const t=relDay(days[j])==='Today'?'Today':fmtDY(days[j]), w=t.length*6.2, an=n>1&&j===n-1?'end':n>1&&j===0?'start':'middle';
+  for(let j=n-1, edge=Infinity;j>=0;j-=step){ const t=bqcDay(days[j]), w=t.length*6.2, an=n>1&&j===n-1?'end':n>1&&j===0?'start':'middle';
     const x=X(j), x0=an==='end'?x-w:an==='start'?x:x-w/2; if(x0+w+6>edge) continue; edge=x0;
     s+=`<text x="${x.toFixed(1)}" y="${H-6}" text-anchor="${an}">${hAttr(t)}</text>`; }
   const base=Y(Math.max(lo,0)).toFixed(1); let seg=[];
@@ -14286,9 +14290,9 @@ function bqcSvg(days,v,cls,C){ const n=days.length, {W,H,ml,mr,mt,mb}=C, X=j=>ml
   const lab=o=>`<circle class="pt pk" cx="${o.x.toFixed(1)}" cy="${o.y.toFixed(1)}" r="3.6"/><text class="lv" x="${o.x.toFixed(1)}" y="${(o.y-8).toFixed(1)}" text-anchor="${o.an}">${o.t}</text>`;
   if(L>=0){ const l=at(L); s+=lab(l);
     if(B>=0&&v[B]>v[L]){ const g=at(B); if(g.b[1]+4<l.b[0]||g.b[0]>l.b[1]+4||g.b[3]+2<l.b[2]||g.b[2]>l.b[3]+2) s+=lab(g); } }   // the biggest day: above the last, its box clear
-  s+=`<line class="x" x1="0" x2="0" y1="${mt}" y2="${H-mb}" visibility="hidden"/>`
-    +`<rect class="hit" x="${ml}" y="0" width="${W-ml-mr}" height="${H-mb}" onpointermove="bqcHov(event)" onpointerleave="bqcHov()" onclick="bqcHov(event)"/>`;
-  return `<svg class="${cls}" viewBox="0 0 ${W} ${H}" role="img" aria-label="${cls==='a'?'AdMob':'Meta'} revenue per day">${s}</svg>`; }
+  s+=`<line class="x" x1="0" x2="0" y1="${mt}" y2="${H-mb}" visibility="hidden"/><g class="hv" visibility="hidden"><circle class="hp" r="4.4"/><text class="hl"></text></g>`
+    +`<rect class="hit" x="0" y="0" width="${W}" height="${H}" onpointermove="bqcHov(event)" onpointerleave="bqcHov()" onclick="bqcHov(event)"/>`;   // the whole drawing: the first / last day are easy to reach
+  return `<svg class="${cls}" data-lo="${lo}" data-top="${top}" viewBox="0 0 ${W} ${H}" role="img" aria-label="${cls==='a'?'AdMob':'Meta'} revenue per day">${s}</svg>`; }
 // a version picked: its months the graph's days need → null (all in) · 'load' (fetching; the card drawn again once in) · 'err'
 function bqcVerMonths(app,days){ const x=VERX[app], I=verIx(app), e=verOn(app)&&DATA.ver.apps[app]; if(!x||!I||!e) return 'err';
   const ms=new Set(verCov(app,days).map(d=>d.slice(0,7))), miss=(I.months||[]).filter(m=>ms.has(m)&&!(x.mo[m]&&x.mo[m].st==='ok'));
@@ -14310,12 +14314,24 @@ function bqcHtml(d,days,U,sel,fmtF,w,more){ const S=w?{days:[],a:[],m:[],meta:fa
 // the readout: a day of the graph (the last one by default) → its AdMob and Meta revenue
 function bqcRead(j){ const C=BQCH; if(!C||!C.days.length) return ''; const d=C.days[j], r=relDay(d), lab=r==='Today'?'Today · live':(r?r+' · ':'')+fmtDY(d);
   return `<b>${hAttr(lab)}</b> · `+(C.a[j]==null?'data nahi':`AdMob <b>${bqcM(C.a[j])}</b> · Meta <b>${C.m?bqcM(C.m[j]):'—'}</b>`); }
-function bqcHov(ev){ const C=BQCH, n=C?C.days.length:0; if(!n) return; let j=n-1, x=null;
+// the pointer's day j on one graph (its scale lo … top) → its dot and the value label next to it: above the dot, below it
+// near the top; anchored so it stays inside the drawing (≈ 7.4 units a character, bold 12 px) — null when the day has no value
+function bqcHvAt(C,v,j,lo,top){ const n=C.days.length, y0=v&&v[j]; if(y0==null||!(j>=0&&j<n)) return null;
+  const x=C.ml+(C.W-C.ml-C.mr)*(n<=1?0.5:j/(n-1)), y=C.mt+(C.H-C.mt-C.mb)*(1-(y0-lo)/((top-lo)||1)), t=bqcDay(C.days[j])+' · '+bqcM(y0), w=t.length*7.4;
+  return {x, y, t, an:x+w/2>C.W-C.mr?'end':x-w/2<C.ml?'start':'middle', ty:y-11<13?y+21:y-11}; }
+function bqcHov(ev){ const C=BQCH, n=C?C.days.length:0; if(!n) return; let j=n-1, on=false;
   const svg=ev&&ev.currentTarget&&ev.currentTarget.ownerSVGElement, r=svg&&svg.getBoundingClientRect();
-  if(r&&r.width){ const w=C.W-C.ml-C.mr, px=(ev.clientX-r.left)*C.W/r.width; j=n<=1?0:Math.max(0,Math.min(n-1,Math.round((px-C.ml)/w*(n-1)))); x=C.ml+w*(n<=1?0.5:j/(n-1)); }
+  if(r&&r.width){ const w=C.W-C.ml-C.mr, px=(ev.clientX-r.left)*C.W/r.width; j=n<=1?0:Math.max(0,Math.min(n-1,Math.round((px-C.ml)/w*(n-1)))); on=true; }
   const ro=document.getElementById('bqc-ro'); if(ro) ro.innerHTML=bqcRead(j);
-  document.querySelectorAll('#bqc line.x').forEach(l=>{ if(x==null){ l.setAttribute('visibility','hidden'); return; }
-    l.setAttribute('x1',x.toFixed(1)); l.setAttribute('x2',x.toFixed(1)); l.setAttribute('visibility','visible'); }); }
+  const X=on?(C.ml+(C.W-C.ml-C.mr)*(n<=1?0.5:j/(n-1))).toFixed(1):null, has=on&&C.a[j]!=null;   // (a and m lack the same days)
+  const box=document.getElementById('bqc'); if(box&&box.classList) box.classList.toggle('hov',has);   // the fixed labels step back while a day's values show
+  document.querySelectorAll('#bqc svg').forEach(g=>{ const l=g.querySelector('line.x'), h=g.querySelector('g.hv'); if(!l||!h) return;
+    if(X==null) l.setAttribute('visibility','hidden'); else { l.setAttribute('x1',X); l.setAttribute('x2',X); l.setAttribute('visibility','visible'); }   // a day without data: the cross line still marks it
+    const P=has?bqcHvAt(C,g.classList.contains('m')?C.m:C.a,j,+g.getAttribute('data-lo'),+g.getAttribute('data-top')):null;
+    if(!P){ h.setAttribute('visibility','hidden'); return; }
+    const c=h.querySelector('circle'), t=h.querySelector('text');
+    c.setAttribute('cx',X); c.setAttribute('cy',P.y.toFixed(1)); t.setAttribute('x',X); t.setAttribute('y',P.ty.toFixed(1)); t.setAttribute('text-anchor',P.an); t.textContent=P.t;
+    h.setAttribute('visibility','visible'); }); }
 // a unit picked (the dropdown, or a tap on its row): the card drawn again, the page where it was
 function bqcPick(u){ if(!APP) return; BQSEL[APP]=String(u==null?'':u); const y=window.scrollY||0;
   SP.keep++; try{ bqListPaint(); }finally{ SP.keep--; } SP.keepY(y); }

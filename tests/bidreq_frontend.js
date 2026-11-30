@@ -335,6 +335,27 @@ const units = (fx) => run(`DATA.bqu={'Demo Gallery':'bqu_x.json.gz'}; BQU={'Demo
     run(`CURVIEW=null; delete DATA.fx_month`);
     // the readout: the first day and the last (its default)
     run('bqHtml()'); o.read = J(`[bqcRead(0), bqcRead(BQCH.days.length-1)]`);
+    // 👆 the pointer's day: its dot and value next to it on each graph (AdMob scale 0 … $40, Meta 0 … $10 here)
+    o.wire = (() => {
+      const rec = () => ({ at: {}, setAttribute(a, v) { this.at[a] = String(v); }, getAttribute(a) { return a in this.at ? this.at[a] : null; }, textContent: '' });
+      const fake = (k, lo, top) => { const line = rec(), g = rec(), c = rec(), t = rec(); g.querySelector = s => (s === 'circle' ? c : s === 'text' ? t : null);
+        return { line, g, c, t, svg: { classList: { contains: x => x === k }, getAttribute: a => (a === 'data-lo' ? String(lo) : a === 'data-top' ? String(top) : null),
+          querySelector: s => (s === 'line.x' ? line : s === 'g.hv' ? g : null), getBoundingClientRect: () => ({ left: 0, width: 720 }) } }; };
+      const A = fake('a', 0, 40), M = fake('m', 0, 10), BOX = { cls: new Set(), classList: { toggle(c, on) { if (on) BOX.cls.add(c); else BOX.cls.delete(c); } } }, RO = { innerHTML: '' };
+      const gid0 = document.getElementById; document.getElementById = id => (id === 'bqc' ? BOX : id === 'bqc-ro' ? RO : gid0(id)); QSA['#bqc svg'] = [A.svg, M.svg];
+      const snap = () => ({ box: [...BOX.cls], ro: RO.innerHTML, a: { line: { ...A.line.at }, g: A.g.at.visibility, c: { ...A.c.at }, t: A.t.textContent, ta: { ...A.t.at } },
+        m: { line: { ...M.line.at }, g: M.g.at.visibility, c: { ...M.c.at }, t: M.t.textContent } });
+      const ev = j => ({ currentTarget: { ownerSVGElement: A.svg }, clientX: 54 + 656 * j / 7 });
+      const out = {};
+      try {
+        run('bqHtml()'); ctx.__ev = ev(7); run('bqcHov(__ev)'); out.last = snap();
+        ctx.__ev = { currentTarget: { ownerSVGElement: A.svg }, clientX: 2 }; run('bqcHov(__ev)'); out.yaxis = snap();   // over the y axis: the first day
+        run('BQCH.a[3]=null; BQCH.m[3]=null'); ctx.__ev = ev(3); run('bqcHov(__ev)'); out.gap = snap();   // a day without data
+        run('bqcHov()'); out.leave = snap();
+      } finally { document.getElementById = gid0; delete QSA['#bqc svg']; delete ctx.__ev; }
+      return out; })();
+    o.hv = J(`(()=>{ const C=BQCH; return { a0: bqcHvAt(C,C.a,0,0,40), a7: bqcHvAt(C,C.a,7,0,40), m7: bqcHvAt(C,C.m,7,0,10),
+      atTop: bqcHvAt(C,C.a.map(()=>40),3,0,40), gap: bqcHvAt(C,[1,null,1,1,1,1,1,1],1,0,40), days: [bqcDay('2026-01-10'), bqcDay('2026-01-09')] }; })()`);
     // a pick: the card drawn again on the screen, the page kept where it was
     SCREEN.id = 'bidreq'; LIST._h = '';
     run(`window.__keep=[]; const _p=bqListPaint; bqListPaint=()=>{ __keep.push(SP.keep); _p(); }; bqcPick('u01'); bqListPaint=_p; 1`);
