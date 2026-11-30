@@ -300,6 +300,38 @@ const units = (fx) => run(`DATA.bqu={'Demo Gallery':'bqu_x.json.gz'}; BQU={'Demo
     SCREEN.id = prev; run(`show=__show0; render=__render0; HUB.on=false; HUB.inHub=false; APP=''; 1`);
     return { onBid, elsewhere, goRev, goOv };
   });
+  // ── 📈 the card's daily graph: its days, its series (All ad units / a unit), the card with it, a pick ──
+  await step('chart', () => {
+    const o = {}, D = JSON.stringify(['2026-01-03', '2026-01-04', '2026-01-05']);   // 4 Jan: a day the file lacks
+    reset('dash', 'Demo Gallery', 'yesterday'); loadFile(); units(); run(`for(const k in BQSEL) delete BQSEL[k]; 1`);
+    o.days = J('bqcDays(curWinArr())');
+    o.days7 = J(`bqcDays(${JSON.stringify(FX.windows.w7)})`);
+    o.days30 = J(`bqcDays(Array.from({length:30},(_,i)=>'d'+i))`);
+    o.ticks = J(`[0, 0.25, 12.5, 125, 1250, 12500, 2500000, 25000000].map(bqcK)`);   // a half-way tick is never rounded off
+    const ser = (u, days) => J(`bqcSeries(BQU['Demo Gallery'].d, ${days || 'bqcDays(curWinArr())'}, ${JSON.stringify(u)})`);
+    o.ser = {};
+    for (const u of ['', 'u02', 'u03', 'u05', 'u09', 'u10', 'u12', 'u13', 'u14']) o.ser[u || 'all'] = ser(u);
+    o.gap = ser('', D);
+    o.html = run('bqHtml()');                                          // Yesterday, All ad units
+    for (const [k, u] of [['u02', 'u02'], ['noMeta', 'u03'], ['nothing', 'u10']]) { run(`BQSEL['Demo Gallery']=${JSON.stringify(u)}`); o[k] = run('bqHtml()'); }
+    run(`BQSEL['Demo Gallery']='u05'`); o.gone = { html: run('bqHtml()'), sel: J(`BQSEL['Demo Gallery']`) };   // no request Yesterday: All again
+    run(`BQSEL['Demo Gallery']=''`);
+    run(`DATA.fx_month={v:1,r:{'2026-01':99},src:{'2026-01':'finance'},prov:'2026-01'}; CURVIEW='INR'`);
+    o.inr = { ser: ser('u03', `['2026-01-09']`), html: run('bqHtml()') };
+    run(`CURVIEW=null; delete DATA.fx_month`);
+    // the readout: the first day and the last (its default)
+    run('bqHtml()'); o.read = J(`[bqcRead(0), bqcRead(BQCH.days.length-1)]`);
+    // a pick: the card drawn again on the screen, the page kept where it was
+    SCREEN.id = 'bidreq'; LIST._h = '';
+    run(`window.__keep=[]; const _p=bqListPaint; bqListPaint=()=>{ __keep.push(SP.keep); _p(); }; bqcPick('u01'); bqListPaint=_p; 1`);
+    o.pick = { sel: J(`BQSEL['Demo Gallery']`), html: LIST._h, keep: J('__keep') };
+    run(`bqcPick('')`); o.unpick = { sel: J(`BQSEL['Demo Gallery']`), html: LIST._h };
+    SCREEN.id = 'overview';
+    run('window.__DEV_VIEW__=true'); o.dev = run('bqHtml()'); run('window.__DEV_VIEW__=false');
+    units('bqu1'); o.v1 = run('bqHtml()');
+    run(`for(const k in BQSEL) delete BQSEL[k]; 1`);
+    return o;
+  });
   await step('bquNames', () => J(`['Meta Audience Network (bidding)','Meta Audience Network','AdMob Network Waterfall','AdMob Network','AppLovin (bidding)','AppLovin'].map(bquName)`));
   process.stdout.write(JSON.stringify({ errors, rep }));
 })().catch(e => { errors.push('MAIN ' + (e.stack || e.message)); process.stdout.write(JSON.stringify({ errors, rep })); });

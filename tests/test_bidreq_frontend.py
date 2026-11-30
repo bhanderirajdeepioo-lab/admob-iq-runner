@@ -454,7 +454,7 @@ def _card(h):
     """The ad units card → {rows: [[unit, format, mediation, cells …]], sum, note} (the app's own row is above it)."""
     c = h.split('class="bqu-h"')[1]
     rows = []
-    for tr in re.findall(r"<tr>(.*?)</tr>", c.split("<tbody>")[1], re.S):
+    for tr in re.findall(r"<tr[^>]*>(.*?)</tr>", c.split("<tbody>")[1], re.S):
         nm = re.match(r'<td class="nm">([^<]*) <small>([^<]*)</small></td>', tr)
         rows.append([H.unescape(nm.group(1)), nm.group(2)] + [TAG.sub("", t).strip() for t in re.findall(r"<td>(.*?)</td>", tr, re.S)])
     return {"rows": rows, "sum": TAG.sub("", re.search(r'<div class="bqu-sum">(.*?)</div>', c, re.S).group(1)),
@@ -529,7 +529,7 @@ def test_the_ad_units_card_states_and_the_tap_into_an_app(rep):
     assert "Is period me kisi ad unit ki request nahi." in u["nothing"]
     assert '<b>Ad units · mediation</b><span class="muted">' in u["yesterday"]
     assert "bqu-h" not in u["allApps"] and 'class="clk" title="Tap = is app ke ad units" onclick="setApp(&quot;Demo Gallery&quot;)"' in u["allApps"]
-    assert 'class="clk"' not in u["yesterday"]                       # an app's own row is no button
+    assert 'class="clk' not in u["yesterday"].split('class="bqu-h"')[0]   # an app's own row is no button (its units' rows are: 📈)
     for k in ("yesterday", "7d", "all", "inr", "v1", "dev"):         # the old bid request marks are gone
         assert not re.search(r"bqu-(gap|dead|chip)|0 impr|% of AdMob|Mediation nahi|Request farak", u[k]), k
 
@@ -616,3 +616,112 @@ def test_with_a_month_table_the_list_and_the_card_take_each_days_month_rate(rep)
                                            ["Echo Radio", "—", "₹3,564", "1/1 units"], ["All apps", "₹52,965", "₹14,256", "12/18 units"]]
     c = _card(rep["units"]["inrFx"])
     assert c["rows"] == [[n, f, m, _cur(a, "₹", 99), _cur(me, "₹", 99)] for n, f, m, a, me in CARD["7d"]]
+
+
+# ── 📈 the ad units card's daily graph (owner, 30 Nov 2026: AdMob and Meta revenue, All ad units or the unit picked) ──
+# by hand from UNITS (USD a day): every day AdMob 32 (u01 4 · u02 6 · u03 7 · u04 0 · u06 5 · u07 1 · u08 2 · u09 1 · u11 1 ·
+# u12 2 · u14 3), +1 on 1 Jan (u05), +4 on 8 and 9 Jan (u13); Meta 7 (u01 2 · u02 5 · u12 0), +2 on 1 and 2 Jan (u14), +1 on
+# 9 Jan (u13). Yesterday (9 Jan) is one day: the graph takes the page's days up to it, at least 28 — the fixture has 8.
+D8 = ["2026-01-01", "2026-01-02", "2026-01-03", "2026-01-05", "2026-01-06", "2026-01-07", "2026-01-08", "2026-01-09"]
+SER = {
+    "all": (D8, [33, 32, 32, 32, 32, 32, 36, 36], [9, 9, 7, 7, 7, 7, 7, 8], True),
+    "u02": (D8, [6] * 8, [5] * 8, True),
+    "u03": (D8, [7] * 8, [0] * 8, False),                             # AdMob only
+    "u05": (D8, [1, 0, 0, 0, 0, 0, 0, 0], [0] * 8, False),            # 1 Jan only: 0 after (its rows stopped), never a gap
+    "u09": (D8, [1] * 8, [0] * 8, False),                             # Meta's waterfall line is not Meta revenue
+    "u10": ([], [], [], False),                                       # no AdMob / Meta row at all
+    "u12": (D8, [2] * 8, [0] * 8, True),                              # a Meta row at $0: Meta ran
+    "u13": (D8[-2:], [4, 4], [0, 1], True),                           # from its first row (8 Jan)
+    "u14": (D8, [3] * 8, [2, 2, 0, 0, 0, 0, 0, 0], True),
+}
+
+
+def _ser(s):
+    return (s["days"], s["a"], s["m"], s["meta"])
+
+
+def _svg(h, cls):
+    """one graph of the card → {ticks, labels (the printed values), x labels}"""
+    g = re.search(r'<svg class="%s"[^>]*>(.*?)</svg>' % cls, h, re.S).group(1)
+    return {"ticks": re.findall(r'<text x="48" y="[\d.]+" text-anchor="end">([^<]*)</text>', g),   # at the left edge (54 − 6)
+            "labels": re.findall(r'<text class="lv"[^>]*>([^<]*)</text>', g)}
+
+
+def _ro(h):
+    return TAG.sub("", re.search(r'<div class="bqc-ro" id="bqc-ro">(.*?)</div>', h, re.S).group(1))
+
+
+def test_the_graphs_days_are_the_period_or_at_least_28_ending_on_its_last_day(rep):
+    c = rep["chart"]
+    assert c["days"] == D8 and c["days7"] == D8                      # 1 / 7 days → the page's days up to the last (8 here)
+    assert c["days30"] == ["d%d" % i for i in range(30)]               # 28 or more: the Period itself
+
+
+def test_axis_ticks_keep_a_half_way_value(rep):
+    assert rep["chart"]["ticks"] == ["$0", "$0.25", "$12.5", "$125", "$1.25K", "$12.5K", "$2.5M", "$25M"]
+
+
+def test_the_graphs_series_by_unit_are_admob_and_meta_bidding_a_day(rep):
+    s = rep["chart"]["ser"]
+    for k, exp in SER.items():
+        assert _ser(s[k]) == exp, k
+    g = rep["chart"]["gap"]                                            # a day the file lacks: a gap, never 0
+    assert _ser(g) == (["2026-01-03", "2026-01-04", "2026-01-05"], [32, None, 32], [7, None, 7], True)
+    inr = rep["chart"]["inr"]["ser"]                                   # 💱 at the month's rate (₹99 a $, the dashboard's 90)
+    assert inr["days"] == ["2026-01-09"] and inr["a"][0] == pytest.approx(7 * 99 / 90) and inr["m"] == [0]
+
+
+def test_the_card_draws_all_ad_units_with_values_printed(rep):
+    h = rep["chart"]["html"]
+    card = h.split('class="bqu-h"')[1]
+    assert card.index('class="bqu-sum"') < card.index('id="bqc"') < card.index("<table")      # under the counts, above the table
+    assert "<b>Daily revenue</b><span class=\"muted\">1 Jan – 9 Jan · 8d</span>" in h
+    order = ["u03", "u02", "u06", "u01", "u13", "u14", "u12", "u08", "u07", "u09", "u04", "u10"]   # the table's order
+    names = {u: (n, f.replace("_", " ").lower()) for u, (n, f, _s) in UNITS.items()}
+    assert re.findall(r'<option value="([^"]*)"[^>]*>([^<]*)</option>', h.split('aria-label="Ad unit"')[1].split("</select>")[0]) == \
+        [("", "All ad units")] + [(u, "%s · %s" % names[u]) for u in order]
+    assert '<option value="" selected>All ad units</option>' in h
+    assert _ro(h) == "Yesterday · 9 Jan · AdMob $36.00 · Meta $8.00"                # the last day, by default
+    assert _svg(h, "a") == {"ticks": ["$0", "$20", "$40"], "labels": ["$36.00"]}    # 36 is also the top: printed once
+    assert _svg(h, "m") == {"ticks": ["$0", "$5", "$10"], "labels": ["$8.00", "$9.00"]}   # the last day, then the biggest
+    rows = re.findall(r'<tr class="clk( on)?" data-u="([^"]*)" title="Tap = is ad unit ka graph" onclick="bqcPick\(this.dataset.u\)">',
+                      card.split("<tbody>")[1])
+    assert [u for _, u in rows] == order and not any(on for on, _ in rows)
+    assert rep["chart"]["read"] == ["<b>1 Jan</b> · AdMob <b>$33.00</b> · Meta <b>$9.00</b>",
+                                    "<b>Yesterday · 9 Jan</b> · AdMob <b>$36.00</b> · Meta <b>$8.00</b>"]
+
+
+def test_a_picked_unit_gets_its_own_graph_its_row_marked(rep):
+    c = rep["chart"]
+    h = c["u02"]
+    assert '<option value="u02" selected>' in h and '<tr class="clk on" data-u="u02"' in h and h.count("clk on") == 1
+    assert _ro(h) == "Yesterday · 9 Jan · AdMob $6.00 · Meta $5.00"
+    assert _svg(h, "a")["labels"] == ["$6.00"] and _svg(h, "m")["labels"] == ["$5.00"]
+    n = c["noMeta"]                                                    # no Meta row: a box the graph's size says so
+    assert '<svg class="a"' in n and '<svg class="m"' not in n and "In dino is ad unit pe Meta nahi chala" in n
+    assert _ro(n) == "Yesterday · 9 Jan · AdMob $7.00 · Meta —"
+    z = c["nothing"]                                                   # no AdMob / Meta row at all: two boxes, no readout
+    assert "<svg" not in z.split('id="bqc"')[1].split("</table>")[0] and z.count("In dino is ad unit ka AdMob / Meta data nahi") == 2
+    assert _ro(z) == "" and 'aspect-ratio:720/150' in z
+    g = c["gone"]                                                      # a unit with no request in the Period: All again
+    assert g["sel"] == "" and '<option value="" selected>All ad units</option>' in g["html"] and "clk on" not in g["html"]
+
+
+def test_a_pick_redraws_the_screen_in_place_and_all_ad_units_comes_back(rep):
+    p = rep["chart"]["pick"]
+    assert p["sel"] == "u01" and p["keep"] and p["keep"][0] >= 1      # drawn inside a same-view rebuild (SP.keep)
+    assert '<option value="u01" selected>' in p["html"] and '<tr class="clk on" data-u="u01"' in p["html"]
+    u = rep["chart"]["unpick"]
+    assert u["sel"] == "" and '<option value="" selected>All ad units</option>' in u["html"] and "clk on" not in u["html"]
+
+
+def test_the_graph_in_inr_takes_each_days_month_rate(rep):
+    h = rep["chart"]["inr"]["html"]                                    # 9 Jan: AdMob 36 × 99 = ₹3,564 · Meta 8 × 99 = ₹792
+    assert _ro(h) == "Yesterday · 9 Jan · AdMob ₹3,564 · Meta ₹792"
+    assert _svg(h, "a") == {"ticks": ["₹0", "₹2K", "₹4K"], "labels": ["₹3,564"]}
+
+
+def test_no_graph_without_earnings_or_in_the_developer_copy(rep):
+    for k in ("dev", "v1"):
+        h = rep["chart"][k]
+        assert 'id="bqc"' not in h and "data-u=" not in h and "bqcPick" not in h, k

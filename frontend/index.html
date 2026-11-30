@@ -368,6 +368,17 @@
   .bqu-sum{font-size:12.5px;padding:6px 12px 10px;display:flex;flex-wrap:wrap;gap:4px 14px}
   .bq-full td small{color:var(--faint);font-size:10.5px}
   .bqu-note{font-size:12px;line-height:1.55;padding:10px 12px 12px;color:var(--muted)}
+  .bqc{padding:2px 12px 12px}.bqc-h{display:flex;flex-wrap:wrap;gap:2px 10px;align-items:baseline;font-size:13px;margin:2px 0 8px}
+  .bqc-ro{font-size:12.5px;color:var(--muted);margin-top:10px;min-height:19px;font-variant-numeric:tabular-nums}.bqc-ro b{color:var(--ink)}
+  .bqc-t{display:flex;align-items:center;gap:7px;font-size:12px;font-weight:650;color:var(--ink2);margin:10px 0 2px}
+  .bqc-t i{width:10px;height:10px;border-radius:2px}.bqc-t i.a{background:var(--cyan)}.bqc-t i.m{background:var(--purple)}
+  .bqc svg{display:block;width:100%;height:auto;overflow:visible;touch-action:pan-y}.bqc svg text{fill:var(--faint);font-size:11px}
+  .bqc .g{stroke:var(--line);stroke-width:1}.bqc .x{stroke:var(--line2);stroke-width:1}.bqc .hit{fill:transparent;cursor:crosshair}
+  .bqc .ln{fill:none;stroke-width:2;stroke-linejoin:round;stroke-linecap:round}.bqc .ar{opacity:.12}.bqc .pk{stroke:var(--panel);stroke-width:2}
+  .bqc svg .lv{font-weight:800;fill:var(--ink2);paint-order:stroke;stroke:var(--panel);stroke-width:4px;stroke-linejoin:round}   /* a halo: readable over the line */
+  .bqc svg.a .ln{stroke:var(--cyan)}.bqc svg.a .ar,.bqc svg.a .pt{fill:var(--cyan)}.bqc svg.m .ln{stroke:var(--purple)}.bqc svg.m .ar,.bqc svg.m .pt{fill:var(--purple)}
+  .bqc-none{display:flex;align-items:center;justify-content:center;text-align:center;padding:0 12px;font-size:12.5px;color:var(--muted);border:1px dashed var(--line2);border-radius:10px;box-sizing:border-box;width:100%}
+  .bq-full tr.on td{background:#15294a}.bq-full tr.on td.nm{box-shadow:inset 3px 0 0 var(--cyan)}
   body[data-screen="ecpm"] #rangectl,body[data-screen="ecpm"] #rangecustom{display:none!important}   /* the view has its own range */
   #ec-root{min-width:0}
   .ec-nav{display:flex;align-items:center;gap:2px 16px;flex-wrap:wrap;margin:-4px 0 8px}
@@ -479,6 +490,7 @@
     .card.pad0.bq-full table{min-width:0}   /* 4 short columns fit a phone: no sideways scroll */
     .bq-full th,.bq-full td{padding:9px 8px}
     .card.pad0.bqu th,.card.pad0.bqu td{padding:8px 5px}.card.pad0.bqu table th:first-child,.card.pad0.bqu table td:first-child{min-width:126px}   /* the units card's 4 columns fit 375 px (8 px sides ran 19 px over; beats .card.pad0 td) */
+    .bqc-ro{min-height:38px}   /* 📈 a long readout takes 2 lines on a phone: kept, so a move over the graph never shifts it */
     .bq-full th:not(:first-child){white-space:normal}   /* "AdMob / revenue" on two lines: the 4 columns fit, numbers stay one line */
     .ec-kpis.row.c4,.ec-kpis.row.c5{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
     .ec-kpis .kpi{padding:13px 12px}.ec-kpis .kpi .d{font-size:11.5px}
@@ -14216,11 +14228,93 @@ function bquCard(W){ if(!W.ok||!(DATA&&DATA.bqu&&DATA.bqu[APP])) return '';
   U.sort((p,q)=>(dv?0:(q.usd[0]||0)-(p.usd[0]||0))||(p.n<q.n?-1:p.n>q.n?1:0));   // most AdMob revenue first (the developer copy: by name)
   M.sort((p,q)=>p.n<q.n?-1:p.n>q.n?1:0);
   const fmtF=f=>String(f||'').replace(/_/g,' ').toLowerCase(), n=U.filter(r=>r.o.length).length;
-  const body=U.concat(M).map(r=>`<tr><td class="nm">${hAttr(r.n)} <small>${hAttr(fmtF(r.f))}</small></td><td>${r.miss?'—':r.o.length?'✅ '+hAttr(r.o.join(' + ')):'⏳ Baaki'}</td>`
+  const ch=!dv&&(VD||+(st.d||{}).v>=2);   // 📈 the graph: money, so never in the developer copy; a v 1 file has no earnings
+  let sel=BQSEL[APP]||''; if(sel&&!U.some(r=>r.u===sel)) sel=BQSEL[APP]='';   // a unit with no request in the Period: All ad units again
+  const gd=ch?bqcDays(win):null, gw=ch&&VD?bqcVerMonths(APP,gd):null;          // the graph's days; a version's months not in yet
+  const body=U.concat(M).map(r=>`<tr${ch&&!r.miss?` class="clk${r.u===sel?' on':''}" data-u="${hAttr(r.u)}" title="Tap = is ad unit ka graph" onclick="bqcPick(this.dataset.u)"`:''}><td class="nm">${hAttr(r.n)} <small>${hAttr(fmtF(r.f))}</small></td><td>${r.miss?'—':r.o.length?'✅ '+hAttr(r.o.join(' + ')):'⏳ Baaki'}</td>`
     +(dv?'':r.usd.map(v=>`<td>${v==null?'—':bqM2(v)}</td>`).join(''))+'</tr>').join('');
   return head+`<div class="bqu-sum"><span>✅ Mediation ho gaya: <b>${n}</b> · ⏳ Baaki: <b>${U.length-n}</b></span>${M.length?`<span>— Is version me nahi: <b>${M.length}</b></span>`:''}</div>`
+    +(ch?bqcHtml(gw?null:VD?verBqu(APP,vv,verCov(APP,gd)):st.d,gd,U,sel,fmtF,gw):'')
     +`<div style="overflow-x:auto"><table><thead><tr><th>Ad unit</th><th>Mediation</th>${dv?'':'<th>AdMob revenue</th><th>Meta revenue</th>'}</tr></thead><tbody>${body}</tbody></table></div>`
     +`<div class="bqu-note">✅ = is ad unit pe AdMob ke alawa koi network chala · ⏳ Baaki = sirf AdMob${dv?'':' · AdMob revenue = AdMob Network + Waterfall · Meta revenue = Meta (bidding)'}${VD?' · — = is version me is ad unit ki request nahi':''}</div></div>`; }
+// 📈 the card's daily graph (owner, 30 Nov 2026: "graph add karo meta/admob — usme all ad unit ka bhi hoga and jo ad unit
+// selected hoga uska graph hoga"; his yes to the mock: two graphs, AdMob above, Meta below, each on its own scale — Meta is a
+// few % of AdMob, one shared scale flattened its line). All ad units, or the unit picked (its dropdown, or a tap on its row).
+// Days: the header's Period, at least 28 days ending on its last day (one day is no line — the page's other day graphs do
+// the same), from the first day the pick has an AdMob / Meta row; a day the data lacks is a gap, never 0. AdMob / Meta by
+// the table's rules, each day at its month's rate; an app version picked: its rows (verBqu) — a month the Period's view did
+// not load (verWant: the Period's months) is fetched for the graph alone (bqcVerMonths), the table never waits for it.
+const BQSEL={};                                  // app name → the picked unit's key ('' / none: All ad units)
+let BQCH=null;                                   // the graph on the page: {days, a, m, W, ml, mr} (the readout reads it)
+function bqcDays(win){ if(win.length>=28) return win; const last=win[win.length-1]; return last?gAxis().filter(d=>d<=last).slice(-28):[]; }
+// unit u ('' = every unit) of a bqu-shaped file d over days → {days, a, m, meta}: USD at the month rate, null = a day d
+// lacks; the days before the first AdMob / Meta row dropped; meta = a Meta row on some day ($0 counts: it ran)
+function bqcSeries(d,days,u){ const nm=d.names||{}, dates=d.dates||[], at=new Map(days.map((x,j)=>[x,j])), have=new Set(dates);
+  const a=days.map(x=>have.has(x)?0:null), m=a.slice(), row=days.map(()=>false); let meta=false;
+  const kind=k=>{ const n=String(nm[k]==null?'':nm[k]).trim(); return BQ_ADM.test(n)||BQ_ADMWF.test(n)?0:BQ_META.test(n)?1:2; };
+  Object.entries(d.units||{}).forEach(([k0,x])=>{ if(u&&k0!==u) return;
+    Object.entries(x.s||{}).forEach(([k,cs])=>{ const t=kind(k); if(t>1) return;
+      (cs||[]).forEach(c=>{ const day=dates[c[0]], j=at.get(day); if(j===undefined) return;
+        const v=(+c[3]||0)*kR(day)/1e6; row[j]=true; if(t){ meta=true; m[j]+=v; } else a[j]+=v; }); }); });
+  const f=row.indexOf(true); if(f<0) return {days:[], a:[], m:[], meta:false};
+  return {days:days.slice(f), a:a.slice(f), m:m.slice(f), meta}; }
+const bqcM=v=>Math.abs(v*cfx())>=100?money(v):bqM2(v);   // a printed value: whole from 100 up, cents below (a small unit)
+function bqcK(v){ const x=v*cfx(), a=Math.abs(x), s=csym(), t=y=>+y.toFixed(Math.abs(y)>=100?0:Math.abs(y)>=10?1:2);   // an axis tick: 12.5K, never a rounded 13K
+  return a>=1e6?s+t(x/1e6)+'M':a>=1e3?s+t(x/1e3)+'K':s+t(x); }
+function bqcTop(v){ if(!(v>0)) return 1; const p=Math.pow(10,Math.floor(Math.log10(v)));   // a round top for the scale
+  for(const k of [1,1.2,1.5,2,2.5,3,4,5,6,8,10]) if(k*p>=v) return k*p; return 10*p; }
+// one graph: grid at 0 / half / a round top (in the shown currency), the line (a gap where the data lacks a day), the last
+// day's and the biggest day's values printed, a cross line + the readout under the pointer or a tap
+function bqcSvg(days,v,cls,C){ const n=days.length, {W,H,ml,mr,mt,mb}=C, X=j=>ml+(W-ml-mr)*(n<=1?0.5:j/(n-1));
+  const vs=v.filter(x=>x!=null), lo=Math.min(0,...vs), top=bqcTop(Math.max(0,...vs)*cfx()*1.08)/cfx(), Y=y=>mt+(H-mt-mb)*(1-(y-lo)/((top-lo)||1));
+  let s='';
+  [lo,(lo+top)/2,top].forEach(t=>{ const y=Y(t).toFixed(1); s+=`<line class="g" x1="${ml}" x2="${W-mr}" y1="${y}" y2="${y}"/><text x="${ml-6}" y="${(+y+4).toFixed(1)}" text-anchor="end">${bqcK(t)}</text>`; });
+  const step=Math.max(1,Math.ceil(n/(W<720?4:7)));
+  days.forEach((d,j)=>{ if((n-1-j)%step) return;
+    s+=`<text x="${X(j).toFixed(1)}" y="${H-6}" text-anchor="${n>1&&j===0?'start':n>1&&j===n-1?'end':'middle'}">${hAttr(relDay(d)==='Today'?'Today':fmtDY(d))}</text>`; });
+  const base=Y(Math.max(lo,0)).toFixed(1); let seg=[];
+  const flush=()=>{ if(!seg.length) return; const p=seg.map((q,i)=>(i?'L':'M')+q[0]+' '+q[1]).join(' ');
+    s+=`<path class="ar" d="${p} L${seg[seg.length-1][0]} ${base} L${seg[0][0]} ${base} Z"/><path class="ln" d="${p}"/>`; seg=[]; };
+  v.forEach((y,j)=>{ if(y==null) flush(); else seg.push([X(j).toFixed(1),Y(y).toFixed(1)]); }); flush();
+  if(n<=45) v.forEach((y,j)=>{ if(y!=null) s+=`<circle class="pt" cx="${X(j).toFixed(1)}" cy="${Y(y).toFixed(1)}" r="2.3"/>`; });
+  let L=-1, B=-1; v.forEach((y,j)=>{ if(y==null) return; L=j; if(B<0||y>v[B]) B=j; });
+  const lab=j=>{ const x=X(j), y=Y(v[j]), an=x>W-mr-46?'end':x<ml+46?'start':'middle';
+    return `<circle class="pt pk" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="3.6"/><text class="lv" x="${x.toFixed(1)}" y="${(y-8).toFixed(1)}" text-anchor="${an}">${bqcM(v[j])}</text>`; };
+  if(L>=0) s+=lab(L);
+  if(B>=0&&v[B]>v[L]&&Math.abs(X(B)-X(L))>(W<720?70:90)) s+=lab(B);   // the biggest day, when above the last and clear of it
+  s+=`<line class="x" x1="0" x2="0" y1="${mt}" y2="${H-mb}" visibility="hidden"/>`
+    +`<rect class="hit" x="${ml}" y="0" width="${W-ml-mr}" height="${H-mb}" onpointermove="bqcHov(event)" onpointerleave="bqcHov()" onclick="bqcHov(event)"/>`;
+  return `<svg class="${cls}" viewBox="0 0 ${W} ${H}" role="img" aria-label="${cls==='a'?'AdMob':'Meta'} revenue per day">${s}</svg>`; }
+// a version picked: its months the graph's days need → null (all in) · 'load' (fetching; the card drawn again once in) · 'err'
+function bqcVerMonths(app,days){ const x=VERX[app], I=verIx(app), e=verOn(app)&&DATA.ver.apps[app]; if(!x||!I||!e) return 'err';
+  const ms=new Set(verCov(app,days).map(d=>d.slice(0,7))), miss=(I.months||[]).filter(m=>ms.has(m)&&!(x.mo[m]&&x.mo[m].st==='ok'));
+  if(!miss.length) return null; if(miss.some(m=>x.mo[m]&&x.mo[m].st==='err')) return 'err';
+  if(!x.gp) x.gp=Promise.all(miss.map(m=>verMonth(app,x,e,m))).then(()=>{ x.gp=null; if(VERX[app]===x) verRepaint(app); });
+  return 'load'; }
+// the graph block (w: a version's months 'load' / 'err' — the same size, its boxes say so)
+function bqcHtml(d,days,U,sel,fmtF,w){ const S=w?{days:[],a:[],m:[],meta:false}:bqcSeries(d,days,sel), n=S.days.length, ph=(window.innerWidth||1280)<640;
+  const C={W:ph?380:720, H:ph?140:150, ml:ph?46:54, mr:10, mt:20, mb:22};   // a phone: a narrower drawing, so its text stays readable
+  BQCH=Object.assign({days:S.days, a:S.a, m:S.meta?S.m:null}, C);
+  const opt=(v,l)=>`<option value="${hAttr(v)}"${v===sel?' selected':''}>${hAttr(l)}</option>`, who=sel?'is ad unit':'is app';
+  const box=t=>`<div class="bqc-none" style="aspect-ratio:${C.W}/${C.H}">${t}</div>`;   // the graph's own size: nothing below moves
+  const g=(cls,lab,v,ok,why)=>`<div class="bqc-t"><i class="${cls}"></i>${lab}</div>`+(ok?bqcSvg(S.days,v,cls,C):box(why));
+  const none=w==='load'?'⏳ Graph ke din load ho rahe hain…':w?'Graph ke din load nahi hue — page refresh karo.':'In dino '+who+' ka AdMob / Meta data nahi';
+  return `<div class="bqc" id="bqc"><div class="bqc-h"><b>Daily revenue</b>${n?`<span class="muted">${hAttr(fmtRange(S.days[0],S.days[n-1],' – '))} · ${n}d</span>`:''}</div>`
+    +`<label class="verpk"><span>Ad unit</span><select aria-label="Ad unit" onchange="bqcPick(this.value)">${opt('','All ad units')}${U.map(r=>opt(r.u,r.n+(r.f?' · '+fmtF(r.f):''))).join('')}</select></label>`
+    +`<div class="bqc-ro" id="bqc-ro">${n?bqcRead(n-1):''}</div>`
+    +g('a','AdMob revenue',S.a,n>0,none)+g('m','Meta revenue',S.m,n>0&&S.meta,n?'In dino '+who+' pe Meta nahi chala':none)+'</div>'; }
+// the readout: a day of the graph (the last one by default) → its AdMob and Meta revenue
+function bqcRead(j){ const C=BQCH; if(!C||!C.days.length) return ''; const d=C.days[j], r=relDay(d), lab=r==='Today'?'Today · live':(r?r+' · ':'')+fmtDY(d);
+  return `<b>${hAttr(lab)}</b> · `+(C.a[j]==null?'data nahi':`AdMob <b>${bqcM(C.a[j])}</b> · Meta <b>${C.m?bqcM(C.m[j]):'—'}</b>`); }
+function bqcHov(ev){ const C=BQCH, n=C?C.days.length:0; if(!n) return; let j=n-1, x=null;
+  const svg=ev&&ev.currentTarget&&ev.currentTarget.ownerSVGElement, r=svg&&svg.getBoundingClientRect();
+  if(r&&r.width){ const w=C.W-C.ml-C.mr, px=(ev.clientX-r.left)*C.W/r.width; j=n<=1?0:Math.max(0,Math.min(n-1,Math.round((px-C.ml)/w*(n-1)))); x=C.ml+w*(n<=1?0.5:j/(n-1)); }
+  const ro=document.getElementById('bqc-ro'); if(ro) ro.innerHTML=bqcRead(j);
+  document.querySelectorAll('#bqc line.x').forEach(l=>{ if(x==null){ l.setAttribute('visibility','hidden'); return; }
+    l.setAttribute('x1',x.toFixed(1)); l.setAttribute('x2',x.toFixed(1)); l.setAttribute('visibility','visible'); }); }
+// a unit picked (the dropdown, or a tap on its row): the card drawn again, the page where it was
+function bqcPick(u){ if(!APP) return; BQSEL[APP]=String(u==null?'':u); const y=window.scrollY||0;
+  SP.keep++; try{ bqListPaint(); }finally{ SP.keep--; } SP.keepY(y); }
 function bqListPaint(){ const el=document.querySelector('.screen[data-screen=bidreq]'); if(el) el.innerHTML=bqHtml(); }
 function bqPaint(){ if(!(MED&&MEDB===medBuild())) bqListPaint(); loadMED(bqListPaint); if(APP){ bquLoad(APP,bqListPaint); verEnsure(APP,()=>verRepaint(APP)); } }   // shown: now, and again once each file is in
 function bqOpen(){ hbOv('bidreq',true,bqUndo); show('bidreq'); }   // a tile's tap: phone Back → Overview (in the ✨ hub too)

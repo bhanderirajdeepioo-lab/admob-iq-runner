@@ -163,6 +163,17 @@ const custom = (from, to) => run(`RANGE='custom'; RCUSTOM={from:${JSON.stringify
     run(`verSet(${A},'')`); o.reset = { picked: J(`VERSEL[${A}]`), html: LIST._h }; SCREEN.id = 'bidreq';
     return o;
   });
+  // ── 📈 the card's graph with a version picked: its 28 days reach a month the Period's view never loaded ──
+  await step('chart', async () => {
+    const o = {};
+    const go = async (v, mode) => { reset('dash', APPN, 'yesterday'); pick(APPN, v); await loaded(APPN); SCREEN.id = 'bidreq'; LIST._h = '';
+      if (mode) FETCH.mode = mode; const urls0 = FETCH.urls.map(u => u.split('?')[0]);
+      const first = run('bqHtml()'); run('bqHtml()');                       // drawn twice while December is on its way: one fetch
+      await tick(); FETCH.mode = 'ok';
+      return { urls0, first, urls1: FETCH.urls.map(u => u.split('?')[0]), after: LIST._h, ser: J('BQCH&&[BQCH.days, BQCH.a, BQCH.m]') }; };
+    o.v20 = await go('2.0'); o.v19 = await go('1.9'); o.failed = await go('2.0', 'fail');
+    return o;
+  });
   // ── Part 2: the App Report ──
   await step('p2', async () => {
     const o = {}, A = JSON.stringify(APPN);

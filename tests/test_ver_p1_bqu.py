@@ -144,3 +144,32 @@ def test_only_the_current_apps_files_are_held_and_verEach_reads_only_the_periods
     assert r["heldBefore"] == ["Demo Gallery"] and r["heldAfter"] == ["Plain App"] and r["kept"] == "2.0"
     # 5 Jan alone: 1.9 (3 units) + 2.0 (2 units) = 5 rows; the December file is never opened. With 31 Dec too: +3 (1.9) +1 (unnamed) rows, December read once
     assert r["each"] == {"rows": 5, "read": {"2026-01": 1}, "rows2": 9, "read2": {"2025-12": 1, "2026-01": 1}}
+
+
+# ── 📈 the card's graph with a version picked (Yesterday = 7 Jan: its 28 days are the page's 29 Dec … 7 Jan; the version files
+# cover 31 Dec … 7 Jan; the Period's view loaded January only). By hand: 2.0 (4 … 7 Jan) AdMob u1 $7 + u2 $1 = $8 a day, Meta
+# u2's row at $0 (Pangle never counts); 1.9 (31 Dec … 7 Jan) AdMob u1 $3 + u2 $3 + u3 $0.50 = $6.50, Meta u1 $1.
+MON = ["ver_aaaaaaaaaaaa.json.gz", "ver_aaaaaaaaaaaa_2026-01.json.gz"]
+
+
+def _ro(h):
+    return text(re.search(r'<div class="bqc-ro" id="bqc-ro">(.*?)</div>', h, re.S).group(1))
+
+
+def test_a_picked_versions_graph_fetches_the_month_its_days_reach_and_the_table_never_waits():
+    c = report()["chart"]["v20"]
+    assert c["urls0"] == MON                                          # the Period's view: the index and January
+    assert "App version 2.0" in c["first"] and table(c["first"])     # the table at once …
+    assert c["first"].count("⏳ Graph ke din load ho rahe hain…") == 2   # … the graph's two boxes, the graph's size
+    assert c["urls1"] == MON + ["ver_aaaaaaaaaaaa_2025-12.json.gz"]   # December fetched once, for the graph
+    assert c["ser"] == [["2026-01-04", "2026-01-05", "2026-01-06", "2026-01-07"], [8, 8, 8, 8], [0, 0, 0, 0]]   # from its first row
+    assert _ro(c["after"]) == "Yesterday · 7 Jan · AdMob $8.00 · Meta $0.00" and "4 Jan – 7 Jan · 4d" in c["after"]
+    v = report()["chart"]["v19"]
+    assert v["ser"] == [["2025-12-31"] + ["2026-01-0%d" % d for d in range(1, 8)], [6.5] * 8, [1] * 8]   # December's day too
+    assert _ro(v["after"]) == "Yesterday · 7 Jan · AdMob $6.50 · Meta $1.00" and "31 Dec 2025 – 7 Jan 2026 · 8d" in v["after"]
+
+
+def test_a_month_the_graph_could_not_load_says_so_and_the_table_stays():
+    f = report()["chart"]["failed"]["after"]
+    assert f.count("Graph ke din load nahi hue — page refresh karo.") == 2 and "<svg" not in f.split('id="bqc"')[1].split("<table")[0]
+    assert "App version 2.0" in f and table(f)
