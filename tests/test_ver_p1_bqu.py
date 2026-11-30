@@ -71,8 +71,9 @@ def test_with_a_version_picked_the_card_is_that_versions():
     assert table(p["v19"]) == [["Banner Home banner", "✅ Meta", "$3.00", "$1.00"],
                                ["Inter Exit interstitial", "⏳ Baaki", "$3.00", "—"],
                                ["Rewarded rewarded", "⏳ Baaki", "$0.50", "—"]]
-    assert "✅ Mediation ho gaya: <b>2</b> · ⏳ Baaki: <b>0</b></span><span>— Is version me nahi: <b>1</b>" in p["v20"]
-    assert "App version 2.0" in p["v20"] and "App version 1.9" in p["v19"] and "App version" not in text(p["all"]).split("Ad units · mediation")[1].split("All versions")[0]
+    assert "✅ Mediation ho gaya: <b>2</b> · ⏳ Baaki: <b>0</b> · Is version me nahi: <b>1</b></span>" in p["v20"]
+    assert "App version 2.0" in p["v20"] and "App version 1.9" in p["v19"]
+    assert "App version" not in re.search(r'class="bqu-h">(.*?)</div>', p["all"]).group(1)      # All versions: the title line names none
 
 
 def test_a_period_before_the_coverage_counts_only_the_covered_days():
@@ -163,10 +164,10 @@ def test_a_picked_versions_graph_fetches_the_month_its_days_reach_and_the_table_
     assert c["first"].count("⏳ Graph ke din load ho rahe hain…") == 2   # … the graph's two boxes, the graph's size
     assert c["urls1"] == MON + ["ver_aaaaaaaaaaaa_2025-12.json.gz"]   # December fetched once, for the graph
     assert c["ser"] == [["2026-01-04", "2026-01-05", "2026-01-06", "2026-01-07"], [8, 8, 8, 8], [0, 0, 0, 0]]   # from its first row
-    assert _ro(c["after"]) == "Yesterday · 7 Jan · AdMob $8.00 · Meta $0.00" and "4 Jan – 7 Jan · 4d" in c["after"]
+    assert _ro(c["after"]) == "Yesterday · 7 Jan AdMob $8.00 Meta $0.00" and "4 Jan – 7 Jan · 4d" in c["after"]
     v = report()["chart"]["v19"]
     assert v["ser"] == [["2025-12-31"] + ["2026-01-0%d" % d for d in range(1, 8)], [6.5] * 8, [1] * 8]   # December's day too
-    assert _ro(v["after"]) == "Yesterday · 7 Jan · AdMob $6.50 · Meta $1.00" and "31 Dec 2025 – 7 Jan 2026 · 8d" in v["after"]
+    assert _ro(v["after"]) == "Yesterday · 7 Jan AdMob $6.50 Meta $1.00" and "31 Dec 2025 – 7 Jan 2026 · 8d" in v["after"]
 
 
 def test_a_month_the_graph_could_not_load_says_so_and_the_table_stays():
@@ -179,3 +180,14 @@ def test_a_month_the_graph_could_not_load_says_so_and_the_table_stays():
 def test_a_hidden_card_fetches_no_month_and_the_shown_one_does():
     h = report()["chart"]["hidden"]
     assert h["urls"] == [] and h["shown"] == ["ver_aaaaaaaaaaaa_2025-12.json.gz"]
+
+
+
+def test_the_card_has_one_filter_bar_the_version_then_the_ad_unit_with_the_version_days_under_it():
+    # owner, 30 Nov 2026: "design thik kro"
+    h = report()["chart"]["v20"]["after"].split('class="bqu-h"')[1]   # the card (the app's own row and table are above it)
+    bar = re.search(r'<div class="bqu-bar">(.*?)</div>', h, re.S).group(1)
+    assert bar.index('id="ver-sel"') < bar.index('aria-label="Ad unit"')            # both filters, one row, version first
+    assert '<div class="verln bqu-cov">App version data: ' in h and h.index('class="bqu-bar"') < h.index('bqu-cov') < h.index('id="bqc"')
+    assert 'class="verbox"' not in h                                   # (the other views keep the dropdown's own box)
+    assert h.index('id="bqc"') < h.index('class="bqu-sum"') < h.index("<table")      # the graph, then the counts with their table

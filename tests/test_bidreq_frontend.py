@@ -648,7 +648,7 @@ def _svg(h, cls):
 
 
 def _ro(h):
-    return TAG.sub("", re.search(r'<div class="bqc-ro" id="bqc-ro">(.*?)</div>', h, re.S).group(1))
+    return re.sub(r"\s+", " ", TAG.sub(" ", re.search(r'<div class="bqc-ro" id="bqc-ro">(.*?)</div>', h, re.S).group(1))).strip()
 
 
 def test_the_graphs_days_are_the_period_or_at_least_28_ending_on_its_last_day(rep):
@@ -674,32 +674,33 @@ def test_the_graphs_series_by_unit_are_admob_and_meta_bidding_a_day(rep):
 def test_the_card_draws_all_ad_units_with_values_printed(rep):
     h = rep["chart"]["html"]
     card = h.split('class="bqu-h"')[1]
-    assert card.index('class="bqu-sum"') < card.index('id="bqc"') < card.index("<table")      # under the counts, above the table
+    assert card.index('class="bqu-bar"') < card.index('id="bqc"') < card.index('class="bqu-sum"') < card.index("<table")   # filters · graph · counts + table
     assert "<b>Daily revenue</b><span class=\"muted\">1 Jan – 9 Jan · 8d</span>" in h
     order = ["u03", "u02", "u06", "u01", "u13", "u14", "u12", "u08", "u07", "u09", "u04", "u10"]   # the table's order
     names = {u: (n, f.replace("_", " ").lower()) for u, (n, f, _s) in UNITS.items()}
     assert re.findall(r'<option value="([^"]*)"[^>]*>([^<]*)</option>', h.split('aria-label="Ad unit"')[1].split("</select>")[0]) == \
         [("", "All ad units")] + [(u, "%s · %s" % names[u]) for u in order]
     assert '<option value="" selected>All ad units</option>' in h
-    assert _ro(h) == "Yesterday · 9 Jan · AdMob $36.00 · Meta $8.00"                # the last day, by default
+    assert _ro(h) == "Yesterday · 9 Jan AdMob $36.00 Meta $8.00"                # the last day, by default
     assert _svg(h, "a") == {"ticks": ["$0", "$20", "$40"], "labels": ["$36.00"]}    # 36 is also the top: printed once
     assert _svg(h, "m") == {"ticks": ["$0", "$5", "$10"], "labels": ["$8.00", "$9.00"]}   # the last day, then the biggest
     rows = re.findall(r'<tr class="clk( on)?" data-u="([^"]*)" title="Tap = is ad unit ka graph" onclick="bqcPick\(this.dataset.u\)">',
                       card.split("<tbody>")[1])
     assert [u for _, u in rows] == order and not any(on for on, _ in rows)
-    assert rep["chart"]["read"] == ["<b>1 Jan</b> · AdMob <b>$33.00</b> · Meta <b>$9.00</b>",
-                                    "<b>Yesterday · 9 Jan</b> · AdMob <b>$36.00</b> · Meta <b>$8.00</b>"]
+    k = '<span class="bqc-k">%s <b>%s</b></span>'
+    assert rep["chart"]["read"] == ["<b>1 Jan</b>" + k % ("AdMob", "$33.00") + k % ("Meta", "$9.00"),
+                                    "<b>Yesterday · 9 Jan</b>" + k % ("AdMob", "$36.00") + k % ("Meta", "$8.00")]
 
 
 def test_a_picked_unit_gets_its_own_graph_its_row_marked(rep):
     c = rep["chart"]
     h = c["u02"]
     assert '<option value="u02" selected>' in h and '<tr class="clk on" data-u="u02"' in h and h.count("clk on") == 1
-    assert _ro(h) == "Yesterday · 9 Jan · AdMob $6.00 · Meta $5.00"
+    assert _ro(h) == "Yesterday · 9 Jan AdMob $6.00 Meta $5.00"
     assert _svg(h, "a")["labels"] == ["$6.00"] and _svg(h, "m")["labels"] == ["$5.00"]
     n = c["noMeta"]                                                    # no Meta row: a box the graph's size says so
     assert '<svg class="a"' in n and '<svg class="m"' not in n and "In dino is ad unit pe Meta nahi chala" in n
-    assert _ro(n) == "Yesterday · 9 Jan · AdMob $7.00 · Meta —"
+    assert _ro(n) == "Yesterday · 9 Jan AdMob $7.00 Meta —"
     z = c["nothing"]                                                   # no AdMob / Meta row at all: two boxes, no readout
     assert "<svg" not in z.split('id="bqc"')[1].split("</table>")[0] and z.count("In dino is ad unit ka AdMob / Meta data nahi") == 2
     assert _ro(z) == "" and 'aspect-ratio:720/150' in z
@@ -719,7 +720,7 @@ def test_a_pick_redraws_the_screen_in_place_and_all_ad_units_comes_back(rep):
 
 def test_the_graph_in_inr_takes_each_days_month_rate(rep):
     h = rep["chart"]["inr"]["html"]                                    # 9 Jan: AdMob 36 × 99 = ₹3,564 · Meta 8 × 99 = ₹792
-    assert _ro(h) == "Yesterday · 9 Jan · AdMob ₹3,564 · Meta ₹792"
+    assert _ro(h) == "Yesterday · 9 Jan AdMob ₹3,564 Meta ₹792"
     assert _svg(h, "a") == {"ticks": ["₹0", "₹2K", "₹4K"], "labels": ["₹3,564"]}
 
 
@@ -734,7 +735,7 @@ def test_a_day_the_app_earned_nothing_is_zero_never_a_gap(rep):
     c = rep["chart"]
     # 8 and 9 Jan are not in the units file (no row of the app), but in the mediation file of the same build: $0
     assert c["more"]["ser"] == [D8, [33, 32, 32, 32, 32, 32, 0, 0], [9, 9, 7, 7, 7, 7, 0, 0]]
-    assert _ro(c["more"]["html"]) == "Yesterday · 9 Jan · AdMob $0.00 · Meta $0.00"
+    assert _ro(c["more"]["html"]) == "Yesterday · 9 Jan AdMob $0.00 Meta $0.00"
     assert c["moreStale"] == [D8, [33, 32, 32, 32, 32, 32, None, None], [9, 9, 7, 7, 7, 7, None, None]]   # another build's: unknown
 
 
@@ -753,6 +754,7 @@ def test_labels_never_overlap_on_a_phone(rep):
     assert _xl(c["xPhone"]) == ["8 Jan 2025", "4 Jan 2025", "2 Jan 2025"]
     lv = lambda h: re.findall(r'<text class="lv"[^>]*>([^<]*)</text>', h)
     assert lv(c["vNear"]) == ["$98.50"]                  # the biggest day 2 days before the last: its label would cover it
+    assert lv(c["vNearFall"]) == ["$98.50", "$100"]      # … unless the last one went under its dot (the line falls into it)
     assert lv(c["vFar"]) == ["$98.50", "$100"]           # far apart: both
 
 
@@ -785,7 +787,7 @@ def test_the_pointer_wiring_puts_the_dot_on_the_line_and_marks_a_day_without_dat
     assert (float(last["a"]["c"]["cx"]), float(last["a"]["c"]["cy"])) == pa[7] and (float(last["m"]["c"]["cx"]), float(last["m"]["c"]["cy"])) == pm[7]
     assert last["a"]["t"] == "9 Jan · $36.00" and last["m"]["t"] == "9 Jan · $8.00" and last["a"]["g"] == last["m"]["g"] == "visible"
     assert last["a"]["line"] == {"x1": "710.0", "x2": "710.0", "visibility": "visible"} and last["box"] == ["hov"]
-    assert "AdMob <b>$36.00</b> · Meta <b>$8.00</b>" in last["ro"]                       # the readout says the same
+    assert re.sub(r"\s+", " ", TAG.sub(" ", last["ro"])).strip() == "Yesterday · 9 Jan AdMob $36.00 Meta $8.00"   # the readout says the same
     y = w["yaxis"]                                                     # the pointer over the y axis: the first day
     assert (float(y["a"]["c"]["cx"]), float(y["a"]["c"]["cy"])) == pa[0] and y["a"]["t"] == "1 Jan · $33.00"
     g = w["gap"]                                                       # a day without data: the cross line marks it, no dot, nothing dimmed
@@ -794,3 +796,18 @@ def test_the_pointer_wiring_puts_the_dot_on_the_line_and_marks_a_day_without_dat
     l = w["leave"]                                                     # the pointer gone: all hidden, the last day in the readout
     assert l["a"]["line"]["visibility"] == l["m"]["line"]["visibility"] == "hidden" and l["a"]["g"] == "hidden" and l["box"] == []
     assert "9 Jan" in l["ro"]
+
+
+
+def test_a_label_the_line_falls_into_goes_under_its_dot(rep):
+    # Today (a partial day) nearly always drops: its label under the dot, clear of the falling line. By hand (desktop
+    # 720 × 150, top $120): the last day $40 → y = 20 + 108 × (1 − 40/120) = 92, its label at 92 + 17 = 109; the biggest
+    # day $100 the day before → y 38, its label at 30 (above), the two boxes clear of each other
+    lv = re.findall(r'<text class="lv" x="([\d.]+)" y="([\d.]+)" text-anchor="(\w+)">([^<]*)</text>', rep["chart"]["fall"])
+    assert lv == [("710.0", "109.0", "end", "$40.00"), ("685.7", "30.0", "middle", "$100")]
+    h = rep["chart"]["hv"]["fall"]                                     # the pointer on 2 Jan ($32 after $33): under the dot
+    assert {k: round(v, 1) if isinstance(v, float) else v for k, v in h.items()} == {"x": 147.7, "y": 41.6, "t": "2 Jan · $32.00", "an": "middle", "ty": 62.6}
+
+
+def test_unit_names_break_at_their_underscores(rep):
+    assert '<td class="nm">inter_<wbr>exit_<wbr>2 <small>interstitial</small></td>' in rep["chart"]["wbr"]

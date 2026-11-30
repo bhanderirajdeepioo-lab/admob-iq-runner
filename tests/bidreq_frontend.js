@@ -328,7 +328,8 @@ const units = (fx) => run(`DATA.bqu={'Demo Gallery':'bqu_x.json.gz'}; BQU={'Demo
     // labels never overlap: dates with their year on a phone; the biggest day's value next to the last day's
     const C1 = '{W:380,H:140,ml:46,mr:10,mt:20,mb:22}', d28 = JSON.stringify(Array.from({ length: 28 }, (_, i) => '2026-01-' + String(i + 1).padStart(2, '0')));
     o.xPhone = run(`bqcSvg(${JSON.stringify(Array.from({ length: 8 }, (_, i) => '2025-01-0' + (i + 1)))}, [1,2,3,4,5,6,7,8], 'a', ${C1})`);
-    o.vNear = run(`bqcSvg(${d28}, Array(25).fill(10).concat([100,99,98.5]), 'a', ${C1})`);
+    o.vNear = run(`bqcSvg(${d28}, Array(25).fill(10).concat([100,98,98.5]), 'a', ${C1})`);   // rising into the last day: both labels above
+    o.vNearFall = run(`bqcSvg(${d28}, Array(25).fill(10).concat([100,99,98.5]), 'a', ${C1})`);   // falling into it: the last one under its dot
     o.vFar = run(`bqcSvg(${d28}, [100].concat(Array(26).fill(10), [98.5]), 'a', ${C1})`);
     run(`DATA.fx_month={v:1,r:{'2026-01':99},src:{'2026-01':'finance'},prov:'2026-01'}; CURVIEW='INR'`);
     o.inr = { ser: ser('u03', `['2026-01-09']`), html: run('bqHtml()') };
@@ -355,7 +356,11 @@ const units = (fx) => run(`DATA.bqu={'Demo Gallery':'bqu_x.json.gz'}; BQU={'Demo
       } finally { document.getElementById = gid0; delete QSA['#bqc svg']; delete ctx.__ev; }
       return out; })();
     o.hv = J(`(()=>{ const C=BQCH; return { a0: bqcHvAt(C,C.a,0,0,40), a7: bqcHvAt(C,C.a,7,0,40), m7: bqcHvAt(C,C.m,7,0,10),
-      atTop: bqcHvAt(C,C.a.map(()=>40),3,0,40), gap: bqcHvAt(C,[1,null,1,1,1,1,1,1],1,0,40), days: [bqcDay('2026-01-10'), bqcDay('2026-01-09')] }; })()`);
+      atTop: bqcHvAt(C,C.a.map(()=>40),3,0,40), gap: bqcHvAt(C,[1,null,1,1,1,1,1,1],1,0,40), days: [bqcDay('2026-01-10'), bqcDay('2026-01-09')],
+      fall: bqcHvAt(C,C.a,1,0,40) }; })()`);
+    o.fall = run(`bqcSvg(${JSON.stringify(Array.from({ length: 28 }, (_, i) => '2026-01-' + String(i + 1).padStart(2, '0')))}, Array(26).fill(50).concat([100,40]), 'a', {W:720,H:150,ml:54,mr:10,mt:20,mb:22})`);
+    o.wbr = (run(`BQU['Demo Gallery'].d.units.u02.n='inter_exit_2'; 1`), run('bqHtml()'));
+    units();
     // a pick: the card drawn again on the screen, the page kept where it was
     SCREEN.id = 'bidreq'; LIST._h = '';
     run(`window.__keep=[]; const _p=bqListPaint; bqListPaint=()=>{ __keep.push(SP.keep); _p(); }; bqcPick('u01'); bqListPaint=_p; 1`);
