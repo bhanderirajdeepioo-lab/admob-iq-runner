@@ -401,7 +401,7 @@ def test_accounts_side_by_side_with_a_failing_chunk(monkeypatch):
     _same_output(outs[0], outs[1])
     full = InMemoryRepo()
     _run(World(ACCOUNTS), full, today, monkeypatch)
-    assert json.dumps(full.acd, default=str) != json.dumps(outs[0][0].acd, default=str)   # (rows were really lost)
+    assert json.dumps(full.acd, default=str) != json.dumps(outs[0][0].acd, default=str)   # (the cut accounts kept their stored rows, not a fresh pull's)
 
 
 def test_the_mock_client_accepts_the_plan_and_ignores_it(monkeypatch):

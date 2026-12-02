@@ -306,6 +306,9 @@ class MockAdMobClient:
                                "country": country, "currency_code": "USD", **raw}
 
 
+_RETRIES = 3          # googleapiclient retries a 5xx / 429 with backoff: one AdMob hiccup must not cut a pull
+
+
 class AdMobClient:
     """Live client — imports google libs lazily so the module loads without them."""
 
@@ -367,7 +370,7 @@ class AdMobClient:
         the admob.report scope the refresh token already has."""
         if self._meta is None:
             acct = self._service().accounts().get(
-                name=f"accounts/{self.account_id}").execute()
+                name=f"accounts/{self.account_id}").execute(num_retries=_RETRIES)
             self._meta = {
                 "reporting_tz": acct.get("reportingTimeZone") or "America/Los_Angeles",
                 "currency": acct.get("currencyCode") or "USD",
@@ -384,7 +387,7 @@ class AdMobClient:
                 kw = {"parent": f"accounts/{self.account_id}", "pageSize": 1000}
                 if token:
                     kw["pageToken"] = token
-                resp = self._service().accounts().apps().list(**kw).execute()
+                resp = self._service().accounts().apps().list(**kw).execute(num_retries=_RETRIES)
                 for app in (resp.get("apps") or []):
                     li = app.get("linkedAppInfo") or {}
                     out.append({"app_id": app.get("appId"), "platform": app.get("platform"),
@@ -405,7 +408,7 @@ class AdMobClient:
         parent = f"accounts/{self.account_id}"
         self.calls += 1
         stream = getattr(self._service().accounts(), method)().generate(
-            parent=parent, body=spec).execute()
+            parent=parent, body=spec).execute(num_retries=_RETRIES)
         rows, mrc = [], 0
         for msg in stream:
             row = msg.get("row")

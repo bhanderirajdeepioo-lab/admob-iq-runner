@@ -23,7 +23,7 @@ import {
   _resetSchemaForTests, validateMark, validateDeleteAny, listMarks, addMark, deleteMark,
   isCompareBody, validateCompare, listCompares, addCompare, deleteCompare,
 } from "./db.js";
-import { CFG_MSG, CONFIG_MAX_BYTES, serverSaveReady, githubConfig, validateSave, commitConfig, commitFxMonth, auditSave } from "./config.js";
+import { CFG_MSG, CONFIG_MAX_BYTES, serverSaveReady, githubConfig, validateSave, commitSave, auditSave } from "./config.js";
 import { levelsList, levelsAct, auditLevel, _resetLevelsForTests } from "./levels.js";
 
 export { ApiError };
@@ -37,7 +37,7 @@ const MARKS_ROUTES = { "": ["GET", "POST"], "/delete": ["POST"] };   // /api/mar
 const LEVELS_PATH = "/api/levels";
 const LEVELS_ROUTES = { "": "GET", "/act": "POST" };                    // /api/levels · /api/levels/act
 const MAX_BODY = 8192;
-const CONFIG_MAX_BODY = CONFIG_MAX_BYTES + 8192;   // {file, content}: the file (≤ 256 KiB as written) + the envelope
+const CONFIG_MAX_BODY = CONFIG_MAX_BYTES + 8192;   // {file, content}: the change (one Approve all ≈ 100 KiB) + the envelope
 const NOTE_MAX = 600;
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
 const KEY_RE = /^[0-9a-f]{12}$/;
@@ -442,8 +442,8 @@ async function hConfigStatus(c) {
   return json(200, { server_save: serverSaveReady(c.env), admin: c.admin });
 }
 
-/** Admin → strict validation → D1 audit table ready → GitHub commit (sha refetch + retry; fx_month: its one change applied
- *  to the repo's file as it is now) → audit row → {ok, sha}. */
+/** Admin → strict validation → D1 audit table ready → GitHub commit (the change applied to the repo's file as it is now;
+ *  re-read + retry on a conflict) → audit row → {ok, sha}. */
 async function hConfigSave(c) {
   if (!c.admin) throw new ApiError(403, "admin_only", { msg: CFG_MSG.admin_only });
   const v = validateSave(c.body);
@@ -455,20 +455,20 @@ async function hConfigSave(c) {
     console.error("config-api: schema", errType(e));
     throw new ApiError(503, "db_unavailable");
   }
-  const row = { who: c.email, at: c.now, file: v.file, bytes: v.bytes, result: "ok", commit_sha: null };
+  const row = { who: c.email, at: c.now, file: v.file, bytes: 0, result: "ok", commit_sha: null };
   const audit = () => auditSave(db, row, (e) => console.error("config-api: audit", errType(e)));
   let r;
   try {
     const cfg = githubConfig(c.env);
     const msg = `${v.file} — saved by ${c.email} via dashboard`;
-    r = v.op ? await commitFxMonth(cfg, v.op, msg) : await commitConfig(cfg, v.file, v.text, msg);
+    r = await commitSave(cfg, v, msg);
   } catch (e) {
     row.result = e instanceof ApiError ? e.error : "server_error";
     await audit();
     throw e;
   }
   row.commit_sha = r.sha;
-  if (v.op) row.bytes = r.bytes;
+  row.bytes = r.bytes;
   await audit();
   const out = { ok: true, file: v.file, sha: r.sha };
   if (r.commit_url) out.commit_url = r.commit_url;

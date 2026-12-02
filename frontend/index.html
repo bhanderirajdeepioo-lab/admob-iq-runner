@@ -4624,7 +4624,7 @@ let BASELINE = null, BLOADING = false;   // baseline report — lazy-loaded from
 let BSEL = null;                         // baseline: which app is drilled into (null = app list)
 let BUNIT = null;                        // baseline: which ad-unit is opened as its own full page (null = none)
 let BVIEW = 'units';                     // app detail view: 'units' (B) or 'countries' (A)
-let BGEO = null, BGLOADING = false;      // per-ad-unit ALL-country geo — lazy-loaded from baseline_geo.json
+let BGEO = null, BGLOADING = false, BGWAIT = [];   // per-ad-unit ALL-country geo — lazy-loaded from baseline_geo.json (BGWAIT: callbacks for the load in flight)
 let BDAILY = null, BDLOADING = false;    // per-ad-unit DAILY series — lazy-loaded from baseline_daily.json
 let BDOLDPTR = null, BDOLD = false, BDOLDLOADING = false;  // pre-span days (baseline_daily_old.json): the
                                           // filename (or null), whether merged in yet, whether fetching now
@@ -12459,8 +12459,8 @@ function fcStart(d){ const fc=d.fc, set=fc.start_set;
     +`<div class="roi-fc-st"><span>Abhi: <b>${E(fdy(fc.start))}</b> ${set?'<span class="hub-st st-dhyan">aapka</span>':'<span class="hub-st st-normal">auto</span>'} · auto: ${E(fdy(fc.start_auto||''))}</span>`
     +`<input type="date" id="roi-fc-sd" value="${E(fc.start)}" aria-label="Start date"><button type="button" class="roi-btn" data-roi-fcsave="${E(d.app_id)}">Save</button>${set?`<button type="button" class="roi-btn" data-roi-fcauto="${E(d.app_id)}">Auto pe wapas</button>`:''}</div>`
     +`<p class="roi-note">Save ke baad agle robot run (~1 ghanta) me model naye start se dobara seekhega. Sirf admin badal sakta hai.</p></div>`; }
-function fcSaveStart(aid,day){ const cur=Object.assign({},(DATA.roi&&DATA.roi.starts)||{}); if(day) cur[aid]=day; else delete cur[aid];
-  ghCommitFile('config/forecast_starts.json',cur,day?('forecast start → '+day):'forecast start → auto',day?'✅ Start date save — agle robot run me forecast naye start se banega':'✅ Auto start — agle robot run me'); }
+function fcSaveStart(aid,day){ return ghCommitFile('config/forecast_starts.json',{v:1,ops:[{path:[aid],value:day||null}]},
+    day?'✅ Start date save — agle robot run me forecast naye start se banega':'✅ Auto start — agle robot run me'); }
 function fcAll(){ const A=ALL, apps=A.apps.filter(x=>uniVis(x.app_id)&&x.fc);
   if(!apps.length) return `<div class="roi-card"><p class="roi-note">🔮 Forecast abhi ban raha hai — robot roz ek baar har app ka model chalata hai.</p></div>`;
   const rv=x=>RV(x), rd=x=>k=>x.fc.ready&&x.fc.ready[k];
@@ -14497,12 +14497,18 @@ function bApprPanel(btnEl,uid){
     <div style="margin-top:8px"><button onclick="this.closest('tr').remove()" style="border:1px solid var(--line2);background:var(--panel);color:var(--ink2);font:inherit;font-size:12.5px;padding:7px 13px;border-radius:9px;cursor:pointer">Band karo</button></div></td>`;
   row.after(tr);
 }
-function bReadMet(scope,k){ const ins=scope.querySelectorAll('.ai[data-k="'+k+'"]'); if(ins.length<2)return null; const mul=k==='ecpm'?1:100; const lo=parseFloat(ins[0].value),hi=parseFloat(ins[1].value); return [isNaN(lo)?null:lo/mul,isNaN(hi)?null:hi/mul]; }
-function bApprMetricBtn(btn,uid,k){ bApprMetricSave(uid,k,bReadMet(btn.closest('.amet'),k)); }
+// a range the build can use: two numbers, low ≤ high (an empty box saved as null stopped every range alert)
+const bRngOk=r=>Array.isArray(r)&&r.length===2&&r.every(Number.isFinite)&&r[0]<=r[1], B_BADRNG='❌ Range galat — low aur high dono number chahiye, low ≤ high (kuch save nahi hua)';
+// the two boxes → [lo, hi] · null: no boxes here (the suggested range is used) · false: not a range (toast, nothing saved)
+function bReadMet(scope,k,q){ const ins=scope.querySelectorAll((q||'.ai')+'[data-k="'+k+'"]'); if(ins.length<2)return null; const mul=k==='ecpm'?1:100;
+  const r=[parseFloat(ins[0].value)/mul,parseFloat(ins[1].value)/mul]; if(bRngOk(r)) return r; bToast(B_BADRNG); return false; }
+function bApprMetricBtn(btn,uid,k){ const r=bReadMet(btn.closest('.amet'),k); if(r!==false) bApprMetricSave(uid,k,r); }
 function bApprAll(btn,uid){ const panel=btn.closest('.bapprwrap')||btn.closest('td'); const b=(BASELINE||DATA.baseline); const u=(b.units||[]).find(x=>x.id===uid); if(!u)return;
-  const vals={}; BMET.forEach(k=>{ if(((u.appr_by_metric||{})[k]||'pending')==='approved')return; const sc=panel.querySelector('.amet[data-mk="'+k+'"]'); if(sc)vals[k]=bReadMet(sc,k); });
-  if(!Object.keys(vals).length){ bToast('Sab already approved hain'); return; }
-  const run=()=>{ Object.keys(vals).forEach(k=>bSetMetric(uid,k,vals[k])); bRerender(); ghCommit('approve '+(u.name||uid)+' · all pending'); }; if(BGEO)run(); else loadBaselineGeo(run); }
+  const vals={}, skip=[]; BMET.forEach(k=>{ if(((u.appr_by_metric||{})[k]||'pending')==='approved')return; const sc=panel.querySelector('.amet[data-mk="'+k+'"]'); if(!sc)return;
+    const r=bReadMet(sc,k); if(r===false) skip.push(MN[k]||k); else vals[k]=r; });   // no range to approve: skipped, said
+  const note=skip.length?' · skip: '+skip.join(', ')+' (range nahi / galat)':'';
+  if(!Object.keys(vals).length){ bToast(skip.length?'❌ Kuch approve nahi hua'+note:'Sab already approved hain'); return; }
+  const run=()=>bTry(uid,()=>{ const ops=[]; Object.keys(vals).forEach(k=>ops.push(...(bSetMetric(uid,k,vals[k])||[]))); return ops; },note); if(BGEO)run(); else loadBaselineGeo(run); }
 // decode a compact geo array → {country,range,latest,status,rev_total,low_sample}
 const BMET=['ctr','match','show','ecpm'], BSTD=['in','above','below'], MN={ctr:'CTR',match:'Match',show:'Show',ecpm:'eCPM'};
 /*CNAMES*/const CN={"AD":"Andorra","AE":"UAE","AF":"Afghanistan","AG":"Antigua & Barbuda","AI":"Anguilla","AL":"Albania","AM":"Armenia","AO":"Angola","AQ":"Antarctica","AR":"Argentina","AS":"American Samoa","AT":"Austria","AU":"Australia","AW":"Aruba","AX":"\u00c5land Islands","AZ":"Azerbaijan","BA":"Bosnia and Herzegovina","BB":"Barbados","BD":"Bangladesh","BE":"Belgium","BF":"Burkina Faso","BG":"Bulgaria","BH":"Bahrain","BI":"Burundi","BJ":"Benin","BL":"Saint Barth\u00e9lemy","BM":"Bermuda","BN":"Brunei","BO":"Bolivia","BQ":"Bonaire","BR":"Brazil","BS":"Bahamas","BT":"Bhutan","BV":"Bouvet Island","BW":"Botswana","BY":"Belarus","BZ":"Belize","CA":"Canada","CC":"Cocos Islands","CD":"DR Congo","CF":"Central African Rep.","CG":"Congo","CH":"Switzerland","CI":"Cote d'Ivoire","CK":"Cook Islands","CL":"Chile","CM":"Cameroon","CN":"China","CO":"Colombia","CR":"Costa Rica","CU":"Cuba","CV":"Cape Verde","CW":"Curacao","CX":"Christmas Island","CY":"Cyprus","CZ":"Czechia","DE":"Germany","DJ":"Djibouti","DK":"Denmark","DM":"Dominica","DO":"Dominican Republic","DZ":"Algeria","EC":"Ecuador","EE":"Estonia","EG":"Egypt","EH":"Western Sahara","ER":"Eritrea","ES":"Spain","ET":"Ethiopia","FI":"Finland","FJ":"Fiji","FK":"Falkland Islands","FM":"Micronesia","FO":"Faroe Islands","FR":"France","GA":"Gabon","GB":"United Kingdom","GD":"Grenada","GE":"Georgia","GF":"French Guiana","GG":"Guernsey","GH":"Ghana","GI":"Gibraltar","GL":"Greenland","GM":"Gambia","GN":"Guinea","GP":"Guadeloupe","GQ":"Equatorial Guinea","GR":"Greece","GS":"South Georgia","GT":"Guatemala","GU":"Guam","GW":"Guinea-Bissau","GY":"Guyana","HK":"Hong Kong","HM":"Heard Island and McDonald Islands","HN":"Honduras","HR":"Croatia","HT":"Haiti","HU":"Hungary","ID":"Indonesia","IE":"Ireland","IL":"Israel","IM":"Isle of Man","IN":"India","IO":"British Indian Ocean Territory","IQ":"Iraq","IR":"Iran","IS":"Iceland","IT":"Italy","JE":"Jersey","JM":"Jamaica","JO":"Jordan","JP":"Japan","KE":"Kenya","KG":"Kyrgyzstan","KH":"Cambodia","KI":"Kiribati","KM":"Comoros","KN":"St. Kitts & Nevis","KP":"North Korea","KR":"South Korea","KW":"Kuwait","KY":"Cayman Islands","KZ":"Kazakhstan","LA":"Laos","LB":"Lebanon","LC":"Saint Lucia","LI":"Liechtenstein","LK":"Sri Lanka","LR":"Liberia","LS":"Lesotho","LT":"Lithuania","LU":"Luxembourg","LV":"Latvia","LY":"Libya","MA":"Morocco","MC":"Monaco","MD":"Moldova","ME":"Montenegro","MF":"Saint Martin (French part)","MG":"Madagascar","MH":"Marshall Islands","MK":"North Macedonia","ML":"Mali","MM":"Myanmar","MN":"Mongolia","MO":"Macau","MP":"Northern Mariana Islands","MQ":"Martinique","MR":"Mauritania","MS":"Montserrat","MT":"Malta","MU":"Mauritius","MV":"Maldives","MW":"Malawi","MX":"Mexico","MY":"Malaysia","MZ":"Mozambique","NA":"Namibia","NC":"New Caledonia","NE":"Niger","NF":"Norfolk Island","NG":"Nigeria","NI":"Nicaragua","NL":"Netherlands","NO":"Norway","NP":"Nepal","NR":"Nauru","NU":"Niue","NZ":"New Zealand","OM":"Oman","PA":"Panama","PE":"Peru","PF":"French Polynesia","PG":"Papua New Guinea","PH":"Philippines","PK":"Pakistan","PL":"Poland","PM":"Saint Pierre & Miquelon","PN":"Pitcairn","PR":"Puerto Rico","PS":"Palestine","PT":"Portugal","PW":"Palau","PY":"Paraguay","QA":"Qatar","RE":"R\u00e9union","RO":"Romania","RS":"Serbia","RU":"Russia","RW":"Rwanda","SA":"Saudi Arabia","SB":"Solomon Islands","SC":"Seychelles","SD":"Sudan","SE":"Sweden","SG":"Singapore","SH":"Saint Helena","SI":"Slovenia","SJ":"Svalbard and Jan Mayen","SK":"Slovakia","SL":"Sierra Leone","SM":"San Marino","SN":"Senegal","SO":"Somalia","SR":"Suriname","SS":"South Sudan","ST":"Sao Tome & Principe","SV":"El Salvador","SX":"Sint Maarten","SY":"Syria","SZ":"Eswatini","TC":"Turks & Caicos","TD":"Chad","TF":"French Southern Territories","TG":"Togo","TH":"Thailand","TJ":"Tajikistan","TK":"Tokelau","TL":"Timor-Leste","TM":"Turkmenistan","TN":"Tunisia","TO":"Tonga","TR":"T\u00fcrkiye","TT":"Trinidad and Tobago","TV":"Tuvalu","TW":"Taiwan","TZ":"Tanzania","UA":"Ukraine","UG":"Uganda","UM":"United States Minor Outlying Islands","US":"United States","UY":"Uruguay","UZ":"Uzbekistan","VA":"Holy See (Vatican City State)","VC":"St. Vincent","VE":"Venezuela","VG":"British Virgin Islands","VI":"US Virgin Islands","VN":"Vietnam","VU":"Vanuatu","WF":"Wallis & Futuna","WS":"Samoa","XK":"Kosovo","YE":"Yemen","YT":"Mayotte","ZA":"South Africa","ZM":"Zambia","ZW":"Zimbabwe","ZZ":"Other / Unknown"};function cName(c){return (c&&CN[c])||c||'\u2014';}/*/CNAMES*/
@@ -14532,8 +14538,10 @@ async function loadDashboardData(){
   try{ return await fetchGzJson("dashboard.json.gz"+bust); }
   catch(_){ return await fetchGzJson("dashboard.json"+bust); }
 }
-function loadBaselineGeo(cb){ if(BGEO){cb&&cb();return;} if(BGLOADING)return; BGLOADING=true;
-  fetchGzJson('baseline_geo.json.gz?t='+Date.now()).then(j=>{BGEO=j||{};BGLOADING=false;cb&&cb();}).catch(()=>{BGLOADING=false;}); }
+// every caller waits for the ONE load (an Approve clicked while the ad-unit page loads it must still save)
+function loadBaselineGeo(cb){ if(BGEO){cb&&cb();return;} if(cb)BGWAIT.push(cb); if(BGLOADING)return; BGLOADING=true;
+  fetchGzJson('baseline_geo.json.gz?t='+Date.now()).then(j=>{ BGEO=j||{}; BGLOADING=false; const w=BGWAIT; BGWAIT=[]; w.forEach(f=>{ try{ f(); }catch(e){ bToast('❌ Save nahi hua — dobara try karo'); } }); },
+    ()=>{ BGLOADING=false; BGWAIT=[]; bToast('❌ Countries load nahi hue — kuch save nahi hua, dobara try karo'); }); }
 
 // ===== PLACEMENT DAILY CHART (lazy baseline_daily.json — day-by-day per metric) =====
 // From the reports already fetched hourly (revenue: mediation, every source; requests / matched: the ad unit's own
@@ -14652,8 +14660,9 @@ function bDailyPanel(u){
 
 // ===== APPROVAL LAYER (client-side overlay + GitHub commit) =====
 let APPR={placements:{}};                // working copy of approved_ranges.json (edited locally, committed to git)
-const GH_REPO='bhanderirajdeepioo-lab/admob-iq', GH_PATH='config/approved_ranges.json';
-function loadApprovals(){ fetch('approved_ranges.json?t='+Date.now()).then(r=>r.ok?r.json():{placements:{}}).then(j=>{APPR=j&&j.placements?j:{placements:{}}; bRerender&&bRerender();}).catch(()=>{}); }
+const GH_PATH='config/approved_ranges.json';
+let APPROK=false;                        // approved_ranges.json loaded: only then can an Approve save (an empty copy would re-snapshot every country)
+function loadApprovals(){ fetch('approved_ranges.json?t='+Date.now()).then(r=>r.ok?r.json():null).then(j=>{APPROK=!!(j&&j.placements); APPR=APPROK?j:{placements:{}}; bRerender&&bRerender();}).catch(()=>{}); }
 // ===== APP SELECTION (which apps to keep) — working copy of selected_apps.json =====
 let APPSEL={accounts:{}};
 // ── Friendly account names (config/account_names.json) ────────────────────────
@@ -14666,11 +14675,13 @@ function loadAccNames(){ fetch('account_names.json?t='+Date.now()).then(r=>r.ok?
   .then(j=>{ ACCNAMES=(j&&typeof j==='object')?j:{}; rerenderSettings(); SMPAPPS=null;
     try{ const on=document.querySelector('.screen.on'), cur=on?on.dataset.screen:'';   // app names carry their account (SPEC_SIMPLIFY §1.6)
       if(['uninstall','active','value','alerts'].includes(cur)) rerender(); }catch(e){} }).catch(()=>{}); }
-function accNameSet(acc,val){ ACCNAMES[acc]=String(val||'').trim(); }
-function accNameSave(){
-  const clean={}; Object.keys(ACCNAMES).forEach(k=>{ if(ACCNAMES[k]) clean[k]=ACCNAMES[k]; });
-  ghCommitFile('config/account_names.json', clean, 'account names',
-    '✅ Account naam save — robot agle refresh me apply karega');
+let ACCDIRTY={};                         // the accounts typed in since the last save: only these are sent
+function accNameSet(acc,val){ ACCNAMES[acc]=String(val||'').trim(); ACCDIRTY[acc]=1; }
+async function accNameSave(){ const ks=Object.keys(ACCDIRTY); if(!ks.length){ bToast('Koi naam nahi badla'); return; }
+  const sent={}; ks.forEach(k=>{ sent[k]=ACCNAMES[k]||null; });
+  if(await ghCommitFile('config/account_names.json',{v:1,ops:ks.map(k=>({path:[k],value:sent[k]}))},
+    '✅ Account naam save — robot agle refresh me apply karega')){ ks.forEach(k=>{ if((ACCNAMES[k]||null)===sent[k]) delete ACCDIRTY[k]; });   // typed again during the save: still dirty
+    if(Object.keys(ACCDIRTY).length) bToast(CFG_TXT.more); }
 }
 // ── Custom app names (config/app_names.json) ─────────────────────────────────
 // The ✏️ next to the app title on the App Report screen writes here. Keyed by app_id (never by
@@ -14692,10 +14703,9 @@ function appNameSave(){
   const id=appIdOf(ADAPP);
   if(!id){ bToast('Is app ka id saaf nahi mila — rename skip kiya (galat app ka naam badalne se accha)'); return; }
   const v=String(i.value||'').trim().slice(0,80);
-  const next={}; Object.keys(APPNAMES).forEach(k=>{ if(APPNAMES[k]&&k!==id) next[k]=APPNAMES[k]; });
-  if(v) next[id]=v;                                  // khaali = override hata do (AdMob wala naam wapas)
-  APPNAMES=next; appNameEdit(false);
-  ghCommitFile('config/app_names.json', next, v?('rename app → '+v):'reset app name',
+  if(v) APPNAMES[id]=v; else delete APPNAMES[id];    // khaali = override hata do (AdMob wala naam wapas)
+  appNameEdit(false);
+  ghCommitFile('config/app_names.json',{v:1,ops:[{path:[id],value:v||null}]},
     v?('✅ "'+v+'" save — agle refresh (~30 min) me poore dashboard me dikhega')
      :'✅ Reset — agle refresh me AdMob wala naam wapas aa jayega');
 }
@@ -14704,17 +14714,21 @@ function appNameReset(){ const i=document.getElementById('ad-nameinput'); if(i)i
 // of truth. localStorage only bridges the short window between a "Save" and the robot applying it:
 // we keep a local entry ONLY while it still differs from served (genuinely pending), and drop it the
 // moment served catches up — so stale local edits can never hide freshly-detected apps/accounts.
-const APPSEL_VER=2;   // bump to invalidate older local copies whose semantics changed
-function appSelStore(){ try{ localStorage.setItem('app_sel', JSON.stringify(APPSEL)); localStorage.setItem('app_sel_v', String(APPSEL_VER)); }catch(e){} }
+const APPSEL_VER=3;   // bump to invalidate older local copies whose semantics changed (3: only this device's accounts, not all of APPSEL)
+let APPSELDIRTY={}, APPSELMINE={}, APPSELOK=false;   // changed since the last save (only these are sent) · changed on this device · served file loaded
+// only the accounts this device changed: an account another device saved since must never come back from here
+function appSelStore(){ try{ const m={}; for(const a in APPSELMINE) if(APPSEL.accounts[a]) m[a]=APPSEL.accounts[a];
+  localStorage.setItem('app_sel', JSON.stringify({accounts:m, dirty:Object.keys(APPSELDIRTY)})); localStorage.setItem('app_sel_v', String(APPSEL_VER)); }catch(e){} }
 function appSelLocal(){ try{ if(localStorage.getItem('app_sel_v')!==String(APPSEL_VER)){ localStorage.removeItem('app_sel'); return null; } const s=localStorage.getItem('app_sel'); const o=s?JSON.parse(s):null; return (o&&o.accounts)?o:null; }catch(e){ return null; } }
-function loadAppSel(){ fetch('selected_apps.json?t='+Date.now()).then(r=>r.ok?r.json():{accounts:{}}).then(j=>{
-    const served=(j&&j.accounts)?j:{accounts:{}}; const local=appSelLocal();
+function loadAppSel(){ APPSELOK=false; fetch('selected_apps.json?t='+Date.now()).then(r=>r.ok?r.json():null).then(j=>{
+    APPSELOK=!!(j&&j.accounts); const served=APPSELOK?j:{accounts:{}}; const local=appSelLocal();
     const acc={...(served.accounts||{})}; const pending={};
     if(local&&local.accounts){ for(const a in local.accounts){
       if(JSON.stringify(local.accounts[a])!==JSON.stringify((served.accounts||{})[a]||null)){ acc[a]=local.accounts[a]; pending[a]=local.accounts[a]; } } }
     APPSEL={accounts:acc};                              // served base + still-pending local overlay
-    try{ if(Object.keys(pending).length) localStorage.setItem('app_sel',JSON.stringify({accounts:pending})); else localStorage.removeItem('app_sel'); }catch(e){}
-    if(typeof DATA!=='undefined'&&DATA)rerender(); }).catch(()=>{ const local=appSelLocal(); if(local){APPSEL=local; if(typeof DATA!=='undefined'&&DATA)rerender();} }); }
+    const unsaved=(local&&local.dirty)||[]; Object.keys(pending).forEach(a=>{ APPSELMINE[a]=1; if(unsaved.includes(a)) APPSELDIRTY[a]=1; });   // never saved: sent on the next save
+    if(Object.keys(pending).length) appSelStore(); else try{ localStorage.removeItem('app_sel'); }catch(e){}
+    if(typeof DATA!=='undefined'&&DATA)rerender(); }).catch(()=>{ const local=appSelLocal(); if(local){APPSEL={accounts:local.accounts}; if(typeof DATA!=='undefined'&&DATA)rerender();} }); }
 function appSelVisible(account_id,app_id){ const a=(APPSEL.accounts||{})[account_id]; if(a&&a.decided) return (a.selected||[]).includes(app_id);
   // undecided: grandfathered (known) accounts stay visible; a brand-NEW account is hidden until you pick its apps (opt-in)
   const kn=(typeof DATA!=='undefined'&&DATA&&DATA.known_accounts); if(!kn) return true; return kn.includes(account_id); }
@@ -14918,21 +14932,35 @@ function d0Tip(st){ if(!st) return '';
   return t; }
 function appVisibleByName(name){ const c=((typeof DATA!=='undefined'&&DATA&&DATA.apps_catalog)||[]).find(x=>x.app_name===name); return c?appSelVisible(c.account_id,c.app_id):true; }
 function appCatByAccount(){ const m={}; ((DATA&&DATA.apps_catalog)||[]).forEach(x=>{(m[x.account_id]=m[x.account_id]||[]).push(x);}); return m; }
-function appPickToggle(acc,pid){ APPSEL.accounts=APPSEL.accounts||{};
+// selected_apps.json did not load: the picker shows a guess (every app of a known account) — nothing may be built on it,
+// kept for a reload or saved
+function appSelUnloaded(){ if(APPSELOK) return false; bToast('❌ Selection load nahi hua — page reload karo, phir save karo'); return true; }
+function appPickToggle(acc,pid){ if(appSelUnloaded()){ rerenderSettings(); return; }   // (the redraw puts back the tick the browser flipped)
+  APPSEL.accounts=APPSEL.accounts||{};
   let a=APPSEL.accounts[acc]; if(!a||!a.decided){ a=APPSEL.accounts[acc]={decided:true, selected:((DATA.apps_catalog||[]).filter(x=>x.account_id===acc).map(x=>x.app_id))}; }
-  const i=(a.selected||[]).indexOf(pid); if(i>=0)a.selected.splice(i,1); else (a.selected=a.selected||[]).push(pid); appSelStore(); rerenderSettings(); }
-function appPickAll(acc,on){ APPSEL.accounts=APPSEL.accounts||{}; const ids=(DATA.apps_catalog||[]).filter(x=>x.account_id===acc).map(x=>x.app_id); APPSEL.accounts[acc]={decided:true, selected:on?ids.slice():[]}; appSelStore(); rerenderSettings(); }
-function appPickSave(){ appSelStore(); ghCommitFile('config/selected_apps.json', APPSEL, 'select apps'); if(typeof DATA!=='undefined'&&DATA)rerender(); }
+  const i=(a.selected||[]).indexOf(pid); if(i>=0)a.selected.splice(i,1); else (a.selected=a.selected||[]).push(pid); APPSELDIRTY[acc]=APPSELMINE[acc]=1; appSelStore(); rerenderSettings(); }
+function appPickAll(acc,on){ if(appSelUnloaded()) return; APPSEL.accounts=APPSEL.accounts||{}; const ids=(DATA.apps_catalog||[]).filter(x=>x.account_id===acc).map(x=>x.app_id); APPSEL.accounts[acc]={decided:true, selected:on?ids.slice():[]}; APPSELDIRTY[acc]=APPSELMINE[acc]=1; appSelStore(); rerenderSettings(); }
+async function appPickSave(){ appSelStore(); if(typeof DATA!=='undefined'&&DATA)rerender(); const ks=Object.keys(APPSELDIRTY);
+  if(!ks.length){ bToast('Selection me kuch nahi badla'); return; }
+  if(appSelUnloaded()) return;   // the picker shows a guess, not the saved choice
+  const sent={}; ks.forEach(a=>{ sent[a]=JSON.stringify(APPSEL.accounts[a]??null); });   // a snapshot: a tick during the save must not ride along unrecorded
+  if(await ghCommitFile('config/selected_apps.json',{v:1,ops:ks.map(a=>({path:['accounts',a],value:JSON.parse(sent[a])}))})){
+    ks.forEach(a=>{ if(JSON.stringify(APPSEL.accounts[a]??null)===sent[a]) delete APPSELDIRTY[a]; }); appSelStore();   // changed during the save: still dirty
+    if(Object.keys(APPSELDIRTY).length) bToast(CFG_TXT.more); } }
 function rerenderSettings(){ const old=document.querySelector('.screen[data-screen=settings]'); if(old){const f=renderSettings(); if(old.classList.contains('on'))f.classList.add('on'); old.replaceWith(f);} }
 // ── Settings saves (config/<file>.json in the private repo) ──────────────────────────────────────
-// First choice: the dashboard Worker (POST /api/config/save). It checks the Access login (admins only) and commits
-// with its own GitHub token (a Cloudflare Secret), so nobody needs a token in the browser. The old browser-token path
-// below is ONLY the fallback for when that API is not reachable (404 on /api/config/status, or a network error).
+// Only through the dashboard Worker (POST /api/config/save): it checks the Access login (admins only) and commits with
+// its own GitHub token. The page sends only its CHANGE ({v:1, ops:[{path, value|null}]}; fx_month {v:1, op}) and the
+// Worker applies it to the file as it is now — this page's copy is from the last build, so a whole file would undo
+// every save made since.
+try{ localStorage.removeItem('gh_tok'); }catch(e){}   // the browser-token save path is gone: drop a GitHub token it left in this browser
 const CFG_TXT={server:'Save dashboard ke server se hota hai (aapke login se) — GitHub token ki zaroorat nahi',
-  admin_only:'Sirf admin settings badal sakta hai',no_token:'Pehle 🔑 GitHub token daalo (Settings → Accounts & Apps)',
-  ok:'✅ Save ho gaya — robot agle run me poora apply karega (hide + fetch band)',net:'❌ Save fail (network/token)',
+  no_srv:'Server se save abhi band hai — admin ko batao',admin_only:'Sirf admin settings badal sakta hai',
+  ok:'✅ Save ho gaya — robot agle run me poora apply karega (hide + fetch band)',net:'❌ Save fail (network) — dobara try karo',
+  more:'✅ Save ho gaya — beech me kiya badlav abhi baaki hai, Save dobara dabao',   // a change typed while its own save was on the way
   fx_srv:'❌ Save fail — $ rate sirf dashboard ke server se save hota hai, abhi jud nahi paaye — thodi der baad try karo'};
 let CFGST=null, CFGST_P=null;      // /api/config/status → null (not asked yet) · {reach:false} · {reach:true,server_save,admin}
+function cfgNote(){ return CFGST&&CFGST.reach&&CFGST.server_save===false&&!CFGST.status?CFG_TXT.no_srv:CFG_TXT.server; }   // (status: 401 / 5xx, not "off")
 function cfgFileKey(path){ const m=/^config\/(account_names|app_names|selected_apps|approved_ranges|forecast_starts|fx_month)\.json$/.exec(String(path||'')); return m?m[1]:null; }
 // GET /api/config/status answer → CFGST. 404, a network error, or a page that is not the API's JSON = API not reachable.
 function cfgStatusOf(r){ if(!r||!r.status||r.status===404) return {reach:false};
@@ -14943,12 +14971,6 @@ function cfgStatusOf(r){ if(!r||!r.status||r.status===404) return {reach:false};
 function cfgApiErrMsg(status,j){ const m=(j&&typeof j.msg==='string'&&j.msg)?j.msg.replace(/[.]+$/,''):(status===401?'Login zaroori — page reload karo':'Server me dikkat — thodi der baad try karo');
   const g=(j&&typeof j.gh_status==='number'&&j.gh_status>0)?' · GitHub '+j.gh_status:'';
   return '❌ Save fail — '+m+' (HTTP '+status+g+')'; }
-// fallback path only (browser token → GitHub directly): a GitHub error status → toast text
-function ghErrMsg(status){
-  if(status===401) return '❌ Save fail — GitHub token expire/galat (HTTP 401). Naya token daalo.';
-  if(status===403||status===404) return '❌ Save fail — is token ko admob-iq repo me likhne ki permission nahi (HTTP '+status+')';
-  if(status===409||status===422) return '❌ Save fail — kisi aur ne abhi save kiya, dobara try karo';
-  return '❌ Save fail — GitHub se dikkat (HTTP '+(status||0)+'), dobara try karo'; }
 async function cfgFetch(method,name,body,ms){ let ctl=null, tm=null;
   try{ if(ms&&typeof AbortController!=='undefined'){ ctl=new AbortController(); tm=setTimeout(()=>ctl.abort(),ms); }
     const r=await fetch('/api/config/'+name,{method,credentials:'same-origin',redirect:'manual',cache:'no-store',
@@ -14962,34 +14984,20 @@ function cfgRerender(){ try{ rerenderSettings(); }catch(e){} try{ bRerender(); }
 function cfgStatus(force){ if(CFGST&&!force) return Promise.resolve(CFGST);
   if(!CFGST_P) CFGST_P=cfgFetch('GET','status',null,10000).then(r=>{ CFGST=cfgStatusOf(r); CFGST_P=null; cfgRerender(); return CFGST; });
   return CFGST_P; }
-function ghCommitFile(path,obj,msg,okMsg,noTokMsg){
-  return cfgSave(path,obj,msg,okMsg||CFG_TXT.ok,noTokMsg||CFG_TXT.no_token).catch(()=>{ bToast(CFG_TXT.net); return false; }); }
-async function cfgSave(path,obj,msg,okMsg,noTokMsg){ const file=cfgFileKey(path);
-  if(file){ bToast('⏳ Saving…'); const st=await cfgStatus(!!(CFGST&&!CFGST.reach));   // unreachable before → ask again
-    if(st.reach){ const r=await cfgFetch('POST','save',{file,content:obj},0);
-      if(r.status===200&&r.data&&r.data.ok===true){ bToast(okMsg); return true; }
-      if(r.status!==0&&r.status!==404){ bToast(cfgApiErrMsg(r.status,r.data)); return false; }
-      CFGST={reach:false}; cfgRerender(); } }                               // the API went away → browser-token path
-  if(file==='fx_month'){ bToast(CFG_TXT.fx_srv); return false; }   // 💱 a change, not a file: only the Worker applies it to the file as it is now
-  return ghCommitDirect(path,obj,msg,okMsg,noTokMsg); }
-// fallback: the browser's own GitHub token (Settings → 🔑). GET the sha → PUT; 409/422 → one retry with a fresh sha.
-async function ghCommitDirect(path,obj,msg,okMsg,noTokMsg){ const tok=ghToken(); if(!tok){ bToast(noTokMsg||CFG_TXT.no_token); return false; }
-  const url=`https://api.github.com/repos/${GH_REPO}/contents/${path}`, hdr={Authorization:'Bearer '+tok,'Accept':'application/vnd.github+json'};
-  const content=btoa(unescape(encodeURIComponent(JSON.stringify(obj,null,1))));
-  bToast('⏳ Saving to GitHub…');
-  try{ for(let i=0;i<2;i++){
-      const g=await fetch(url,{headers:hdr,cache:'no-store'});                // no-store: a cached GET would hand back an old sha
-      if(!g.ok&&g.status!==404){ bToast(ghErrMsg(g.status)); return false; }
-      const cur=g.ok?await g.json():{};                                      // 404 = a new file (or no access: the PUT says)
-      const p=await fetch(url,{method:'PUT',headers:{...hdr,'Content-Type':'application/json'},body:JSON.stringify({message:msg,content,sha:cur.sha})});
-      if(p.ok){ bToast(okMsg); return true; }
-      if((p.status===409||p.status===422)&&i===0) continue;
-      bToast(ghErrMsg(p.status)); return false; } }
-  catch(e){ bToast(CFG_TXT.net); return false; }
-  return false; }
-function ghToken(){ try{return localStorage.getItem('gh_tok')||''}catch(e){return''} }
-function ghSetToken(t){ try{localStorage.setItem('gh_tok',t)}catch(e){} }
-function ghForget(){ try{localStorage.removeItem('gh_tok')}catch(e){} bToast('Token bhula diya'); bRerender(); }
+// → true when saved. Not reachable (a network error, or no API behind this host): 'dobara try karo', nothing else.
+// One file's saves go one after another (CFGQ[path]: its last save, never rejects), so they land in click order — two in
+// flight could land reversed. Other files do not wait.
+const CFGQ={};
+function ghCommitFile(path,change,okMsg){
+  return CFGQ[path]=(CFGQ[path]||Promise.resolve()).then(()=>cfgSave(path,change,okMsg||CFG_TXT.ok))
+    .catch(()=>{ bToast(CFG_TXT.net); return false; }); }
+async function cfgSave(path,change,okMsg){ const file=cfgFileKey(path); if(!file) return false;
+  bToast('⏳ Saving…'); const st=await cfgStatus(!!(CFGST&&!CFGST.reach));   // unreachable before → ask again
+  if(st.reach){ const r=await cfgFetch('POST','save',{file,content:change},0);
+    if(r.status===200&&r.data&&r.data.ok===true){ bToast(okMsg); return true; }
+    if(r.status!==0&&r.status!==404){ bToast(cfgApiErrMsg(r.status,r.data)); return false; }
+    CFGST={reach:false}; cfgRerender(); }
+  bToast(file==='fx_month'?CFG_TXT.fx_srv:CFG_TXT.net); return false; }
 // the toast: its look and place live in CSS (#btoast — above the phone tab bar); pointer-events:none so a tap on the page
 // under it still lands (only a button / link inside it takes taps)
 function bToast(msg){ let t=document.getElementById('btoast'); if(!t){t=document.createElement('div');t.id='btoast';t.setAttribute('role','status');t.style.cssText='pointer-events:none';document.body.appendChild(t);} t.textContent=msg; t.style.opacity='1'; clearTimeout(t._h); t._h=setTimeout(()=>{t.style.transition='opacity .5s';t.style.opacity='0';},2600); }
@@ -15023,23 +15031,36 @@ function bApplyGeoRows(uid,rows){ const pl=_normPlace(APPR.placements[uid]||{});
 function bApprBadge(st){ return st==='approved'?'<span class="pill p-g" style="font-size:9px">✔ approved</span>':st==='update'?'<span class="pill p-b" style="font-size:9px">↑ update</span>':st==='partial'?'<span class="pill p-y" style="font-size:9px">◐ part</span>':'<span class="pill p-y" style="font-size:9px">● pending</span>'; }
 // tiny per-metric status dot for a table cell (green=approved, blue=update, amber=pending)
 function bMDot(st){ const c=st==='approved'?'#34d99a':st==='update'?'#6ea8ff':'#e6b84e'; const t=st==='approved'?'approved':st==='update'?'update available':'pending'; return `<span title="${t}" style="display:inline-block;width:7px;height:7px;border-radius:50%;background:${c};margin-left:5px;vertical-align:middle"></span>`; }
-// ensure APPR.placements[uid] is in per-metric form (so every commit writes the NEW shape)
-function bEnsure(uid){ const p=_normPlace(APPR.placements[uid]||{}); APPR.placements[uid]=p; return p; }
-// set ONE metric's approved range + auto-snapshot that metric across countries (NO commit/rerender here)
-function bSetMetric(uid,k,rng){ const b=(BASELINE||DATA.baseline); const u=(b.units||[]).find(x=>x.id===uid); if(!u)return; const p=bEnsure(uid); const at=bLastMonth();
-  p.metrics[k]={range:rng||u.range[k]||null,approved_at:at};
+// APPR.placements[uid] in per-metric form; an old flat entry goes into `ops` whole first (an op on "metrics" alone
+// would hide its flat ranges from approvals.py). Only real flat data: an entry a country edit made has no "metrics"
+// either, and sending it whole would undo saves made since this page loaded.
+function bEnsure(uid,ops){ const o=APPR.placements[uid], p=_normPlace(o||{}); APPR.placements[uid]=p;
+  if(o&&ops&&('range' in o||Object.values(o.countries||{}).some(c=>!(c&&'metrics' in c)))) ops.push({path:['placements',uid],value:p});
+  return p; }
+// set ONE metric's approved range + auto-snapshot that metric across countries → the ops to save (null: no range to approve)
+function bSetMetric(uid,k,rng){ const b=(BASELINE||DATA.baseline); const u=(b.units||[]).find(x=>x.id===uid); if(!u)return null;
+  rng=rng||u.range[k]; if(!bRngOk(rng)) return null;
+  const ops=[], p=bEnsure(uid,ops), at=bLastMonth(), P=['placements',uid];
+  ops.push({path:[...P,'metrics',k],value:p.metrics[k]={range:rng,approved_at:at}});
   const g=(BGEO||{})[uid]; if(g){ g.map(geoDecode).forEach(c=>{ p.countries[c.country]=p.countries[c.country]||{metrics:{}}; p.countries[c.country].metrics=p.countries[c.country].metrics||{};
-    if(!p.countries[c.country].metrics[k]&&c.range[k]) p.countries[c.country].metrics[k]={range:c.range[k],approved_at:at}; }); } }
+    if(!p.countries[c.country].metrics[k]&&bRngOk(c.range[k])) ops.push({path:[...P,'countries',c.country,'metrics',k],value:p.countries[c.country].metrics[k]={range:c.range[k],approved_at:at},keep:true}); }); }
+  return ops; }
 // approve ONE metric (single commit) — loads geo first so country auto-snapshot is included
-function bApprMetricSave(uid,k,rng){ const run=()=>{ bSetMetric(uid,k,rng); const nm=((BASELINE||DATA.baseline).units.find(x=>x.id===uid)||{}).name||uid; bRerender(); ghCommit('approve '+nm+' · '+(MN[k]||k)); }; if(BGEO)run(); else loadBaselineGeo(run); }
+function bApprMetricSave(uid,k,rng){ const run=()=>bTry(uid,()=>{ const ops=bSetMetric(uid,k,rng); if(!ops) bToast(B_BADRNG); return ops; }); if(BGEO)run(); else loadBaselineGeo(run); }
 // manual-edit ONE metric of ONE country → save it AND re-pend the SAME metric on the placement
-function bSaveCountryMetric(uid,country,k,rng){ const b=(BASELINE||DATA.baseline); const p=bEnsure(uid);
+function bSaveCountryMetric(uid,country,k,rng){ if(!bRngOk(rng)){ if(rng!==false) bToast(B_BADRNG); return; }
+  bTry(uid,()=>{ const ops=[], p=bEnsure(uid,ops), P=['placements',uid];
   p.countries[country]=p.countries[country]||{metrics:{}}; p.countries[country].metrics=p.countries[country].metrics||{};
-  p.countries[country].metrics[k]={range:rng,approved_at:bLastMonth()};
-  if(p.metrics[k])delete p.metrics[k];                 // country override → this metric re-pends at placement level
-  bRerender(); ghCommit('edit '+country+' '+(MN[k]||k)+' → re-pend'); }
-// approvals = config/approved_ranges.json: same save path as Settings (server first, browser token only as fallback)
-function ghCommit(msg){ return ghCommitFile(GH_PATH, APPR, 'approvals: '+msg, '✅ Saved to GitHub (robot agle run me apply karega)', 'Pehle 🔑 GitHub token daalo (upar)'); }
+  ops.push({path:[...P,'countries',country,'metrics',k],value:p.countries[country].metrics[k]={range:rng,approved_at:bLastMonth()}});
+  delete p.metrics[k]; ops.push({path:[...P,'metrics',k],value:null});   // country override → this metric re-pends at placement level
+  return ops; }); }
+// one approval click: fn changes APPR.placements[uid] and returns its ops (null: nothing to save). A failed save puts the
+// page's copy back, so the screen shows what is saved and a retry sends the same ops (only this click's ops go).
+function bTry(uid,fn,note){ if(!APPROK){ bToast('❌ Approvals load nahi hue — page reload karo, phir save karo'); return; }
+  const old=JSON.stringify(APPR.placements[uid]), ops=fn(); if(!ops) return; bRerender();
+  return ghCommit(ops,note).then(ok=>{ if(!ok){ if(old===undefined) delete APPR.placements[uid]; else APPR.placements[uid]=JSON.parse(old); bRerender(); } return ok; }); }
+// approvals = config/approved_ranges.json: the same save as Settings, only the keys this click changes
+function ghCommit(ops,note){ return ghCommitFile(GH_PATH,{v:1,ops},'✅ Saved to GitHub (robot agle run me apply karega)'+(note||'')); }
 // a country-baseline table (shared: ad-unit drill B→country AND app-level A). `cs` = decoded rows.
 // `uid` set → editable (ad-unit drill: per-metric approve state + ✎ edit). uid null → read-only (app-level A view).
 function bGeoTable(cs,label,uid){
@@ -15082,7 +15103,7 @@ function bCountryPanel(btnEl,uid,country){
   row.after(tr);
 }
 function bSaveCountryBtn(btn,uid,country,k){ bSaveCountryMetric(uid,country,k,bReadMet2(btn.closest('.cmet'),k)); }
-function bReadMet2(scope,k){ const ins=scope.querySelectorAll('.ci[data-k="'+k+'"]'); if(ins.length<2)return null; const mul=k==='ecpm'?1:100; const lo=parseFloat(ins[0].value),hi=parseFloat(ins[1].value); return [isNaN(lo)?null:lo/mul,isNaN(hi)?null:hi/mul]; }
+function bReadMet2(scope,k){ return bReadMet(scope,k,'.ci'); }
 function toggleBase(rowEl,i){
   const nxt=rowEl.nextElementSibling;
   if(nxt&&nxt.classList.contains('bdetail')){ nxt.remove(); return; }
@@ -15208,7 +15229,8 @@ function bUpdateBanner(units){
     <div class="ct"><h3>🔄 ${up.length} range update${cm?(' · '+bMon(cm)):''} — review karo</h3><span class="faint" style="font-size:11.5px">naye data se range badli · approve = nayi lock, keep = purani rahegi</span></div>
     ${rows}${up.length>10?`<div class="faint" style="font-size:11px;padding-top:6px">+${up.length-10} more…</div>`:''}</div>`;
 }
-function bKeepMetric(uid,k){ const b=BASELINE||DATA.baseline||{}; const cm=(b.data_range&&b.data_range.current_month)||b.current_month||''; const p=bEnsure(uid); if(p.metrics&&p.metrics[k]){ p.metrics[k].kept_at=cm; bRerender(); ghCommit('keep '+(MN[k]||k)+' (old range) · '+uid); } }
+function bKeepMetric(uid,k){ const b=BASELINE||DATA.baseline||{}; const cm=(b.data_range&&b.data_range.current_month)||b.current_month||'';
+  bTry(uid,()=>{ const ops=[], p=bEnsure(uid,ops); if(!(p.metrics&&p.metrics[k])) return null; p.metrics[k].kept_at=cm; ops.push({path:['placements',uid,'metrics',k],value:p.metrics[k]}); return ops; }); }
 function bPeriodBar(){ const opts=[['all','All time'],['12m','12 months'],['6m','6 months'],['3m','3 months']];
   const ms=_bMonths();
   const btns=opts.map(([v,t])=>{const on=!BMONTH&&BPERIOD===v;return `<button onclick="bSetPeriod('${v}')" style="border:1px solid ${on?'var(--cyan)':'var(--line2)'};background:${on?'rgba(61,208,240,.14)':'var(--panel)'};color:${on?'#fff':'var(--ink2)'};font:inherit;font-weight:650;font-size:12.5px;padding:5px 12px;border-radius:8px;cursor:pointer">${t}</button>`;}).join('');
@@ -15327,13 +15349,7 @@ function renderBaseline(){
   bReframe(b.units);                                     // recompute range/latest/status for the chosen period
   bApplyUnits(b.units);                                  // overlay current approvals (incl. local edits)
   const sel=APP||BSEL;                                   // which app we're drilled into (null = app list)
-  const tok=ghToken();
-  const tokenBar=(CFGST&&CFGST.reach&&CFGST.server_save)?`<div class="card" style="margin-bottom:12px;padding:11px 13px"><span data-cfg="server-note" style="font-size:12.5px;color:var(--ink2)">${CFG_TXT.server}</span></div>`
-   :`<div class="card" style="margin-bottom:12px;display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:11px 13px">
-    <span style="font-size:12.5px;color:var(--ink2)">🔑 Approve save karne ke liye GitHub token:</span>
-    ${tok?`<span class="pill p-g" style="font-size:11px">token set ✓</span><button onclick="ghForget()" style="border:1px solid var(--line2);background:var(--panel);color:var(--ink2);font:inherit;font-size:12px;padding:5px 11px;border-radius:8px;cursor:pointer">Forget</button>`
-      :`<input id="ghtok" type="password" placeholder="github_pat_… / ghp_…" style="flex:1;min-width:200px;max-width:340px;background:var(--panel);border:1px solid var(--line2);color:var(--ink);border-radius:8px;padding:6px 11px;font:inherit;outline:none"><button onclick="ghSetToken(document.getElementById('ghtok').value.trim());bToast('Token saved (browser me)');bRerender()" style="border:1px solid var(--cyan);background:rgba(61,208,240,.14);color:#fff;font:inherit;font-weight:650;font-size:12.5px;padding:6px 13px;border-radius:8px;cursor:pointer">Save token</button>`}
-    <span class="faint" style="font-size:11px;margin-left:auto">token aapke browser me rehta hai · repo-write chahiye</span></div>`;
+  const tokenBar=`<div class="card" style="margin-bottom:12px;padding:11px 13px"><span data-cfg="server-note" style="font-size:12.5px;color:var(--ink2)">${cfgNote()}</span></div>`;
   const trendCard=(mk,title)=>{ mk=bWinMarket(mk); const mpts=mk.months.map((m,i)=>({d:m,v:mk.ecpm[i]})); const eNZ=mk.ecpm.filter(x=>x>0); const emin=eNZ.length?Math.min(...eNZ):0,emax=mk.ecpm.length?Math.max(...mk.ecpm):0; const le=mk.ecpm[mk.ecpm.length-1]||0,pe=mk.ecpm[mk.ecpm.length-2]||0,mm=pe?((le-pe)/pe*100):0;
     return `<div class="card span2" style="margin-bottom:14px"><div class="ct"><h3>📈 ${title} · ${mk.months.length} months</h3><span class="pill ${mm>=0?'p-g':'p-r'}">${(mm>=0?'+':'')+mm.toFixed(1)}% MoM</span></div>${bTrendChart(mk.months, mk.ecpm, {fmt:v=>cm(+v,emax<10?2:1), mark:BMONTH})}<div class="lgd"><span><i class="dot" style="background:#3dd0f0"></i> Monthly eCPM</span><span class="faint">range ${cm(emin)}–${cm(emax)} · market/demand ka signal (setup se independent)</span></div></div>`; };
 
@@ -24561,7 +24577,7 @@ async function fxmSave(m,reset){ const T=fxT(); if(!T.on||!FXMRE.test(m)||!fxOk(
   let v=null; if(!reset){ const el=document.getElementById('fxm-in'); v=Math.round(parseFloat(el&&el.value)*100)/100;
     if(!fxOk(v)){ say('❌ Rate ₹50 se ₹200 ke beech daalo (jaise 88.50)'); return; } }
   btns(false); say('⏳ Saving…');
-  const ok=await ghCommitFile('config/fx_month.json',{v:1,op:{m,rate:v}},'fx month '+m+(reset?' back to source':' manual'),
+  const ok=await ghCommitFile('config/fx_month.json',{v:1,op:{m,rate:v}},
     '✅ '+fmtMon(m)+(reset?': manual rate hata diya — source ka rate agle refresh me':' ka rate save ho gaya — is page pe abhi, agle refresh me sab jagah'));
   if(!ok){ btns(true); say('❌ Save nahi hua — upar ka message dekho, phir dobara try karo'); return; }
   FXOPS[m]=v; FXOPV++; FXED=''; rerender(); }   // (FXOPV: fxT and every memo keyed on fxT().v rebuild)
@@ -24569,8 +24585,8 @@ async function fxmSave(m,reset){ const T=fxT(); if(!T.on||!FXMRE.test(m)||!fxOk(
 // ---------- SETTINGS ----------
 function renderSettings(){
   const s=screenDiv('settings');const accts=DATA.accounts||[];
-  // /api/config/status: the server saves (no token box) · a non-admin cannot save (buttons off)
-  const cfgSrv=!!(CFGST&&CFGST.reach&&CFGST.server_save), cfgLock=!!(CFGST&&CFGST.reach&&CFGST.admin===false);
+  // /api/config/status: a non-admin cannot save (buttons off)
+  const cfgLock=!!(CFGST&&CFGST.reach&&CFGST.admin===false);
   const cfgLockNote=`<span data-cfg="admin-only" class="faint" style="font-size:11.5px">🔒 ${CFG_TXT.admin_only}</span>`;
   const cards=accts.map(a=>`<div class="card"><div class="set-acch" style="display:flex;justify-content:space-between;margin-bottom:10px"><div><div class="appname">🏢 ${ACCNAMES[a.account_id]||a.label}</div><div class="muted" style="font-size:12px">${a.account_id}</div></div><span class="pill p-g">✓ Connected</span></div><div class="kv"><span class="k">OAuth token</span><span class="v" style="color:var(--good)">${a.token}</span></div><div class="kv"><span class="k">Apps</span><span class="v">${a.apps.length}</span></div><div class="kv"><span class="k">Last sync</span><span class="v">${a.last_sync}</span></div>
     <div style="margin-top:12px"><div class="muted" style="font-size:11.5px;margin-bottom:5px">Account name <span class="faint">— jin apps ke naam same hain unpe ye tag lagega</span></div>
@@ -24580,9 +24596,6 @@ function renderSettings(){
     +`<div class="card" style="display:flex;align-items:center;gap:12px;flex-wrap:wrap"><div style="flex:1;min-width:200px"><div class="appname">✏️ Account naam save karo</div><div class="muted" style="font-size:12px;margin-top:3px">Robot agle run me apply karega — phir alerts/tables me <b>pub-6124…</b> ki jagah tumhara naam dikhega.</div></div>${cfgLock?`${cfgLockNote}<span class="abtn pri" aria-disabled="true" title="${CFG_TXT.admin_only}" style="opacity:.45;cursor:not-allowed">💾 Save names</span>`:`<span class="abtn pri" style="cursor:pointer" onclick="accNameSave()">💾 Save names</span>`}</div>`;
   // per-account app picker (checkbox = keep; unticked = hide + fetch band). From apps_catalog.
   const byAcc=appCatByAccount(); const accLabel={}; accts.forEach(a=>accLabel[a.account_id]=a.label||a.account_id);
-  const tok=ghToken();
-  const tokBar=tok?`<span class="pill p-g" style="font-size:11px">token set ✓</span>`
-    :`<input id="astok" type="password" placeholder="github_pat_… / ghp_…" style="flex:1;min-width:180px;max-width:320px;background:var(--panel);border:1px solid var(--line2);color:var(--ink);border-radius:8px;padding:6px 11px;font:inherit;outline:none"><button onclick="ghSetToken(document.getElementById('astok').value.trim());bToast('Token saved (browser me)');rerenderSettings()" style="border:1px solid var(--cyan);background:rgba(61,208,240,.14);color:#fff;font:inherit;font-weight:650;font-size:12.5px;padding:6px 13px;border-radius:8px;cursor:pointer">Save token</button>`;
   const appRow=(acc,x,on)=>`<label style="display:flex;align-items:center;gap:11px;padding:8px 4px;border-top:1px solid var(--line);cursor:pointer">
         <input type="checkbox" ${on?'checked':''} onchange="appPickToggle('${acc}','${x.app_id}')" style="width:17px;height:17px;accent-color:var(--cyan);cursor:pointer">
         ${appIconId(x.app_id,x.app_name,18)}<span style="flex:1;color:${on?'#fff':'var(--ink2)'};font-size:13px">${x.app_name}</span>
@@ -24602,7 +24615,7 @@ function renderSettings(){
     <div class="row c2" style="margin-bottom:14px">${cards}</div>
     ${fxmCard(cfgLock)}
     <div class="card" style="margin-bottom:14px;display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:11px 13px">
-      ${cfgSrv?`<span data-cfg="server-note" style="font-size:12.5px;color:var(--ink2)">${CFG_TXT.server}</span>`:`<span style="font-size:12.5px;color:var(--ink2)">🔑 Selection save karne ke liye GitHub token:</span>${tokBar}`}
+      <span data-cfg="server-note" style="font-size:12.5px;color:var(--ink2)">${cfgNote()}</span>
       ${cfgLock?`<span style="margin-left:auto">${cfgLockNote}</span><button disabled aria-disabled="true" title="${CFG_TXT.admin_only}" style="border:1px solid #4ade80;background:rgba(74,222,128,.14);color:#fff;font:inherit;font-weight:650;font-size:12.5px;padding:6px 14px;border-radius:8px;opacity:.45;cursor:not-allowed">💾 Selection save</button>`
         :`<button onclick="appPickSave()" style="border:1px solid #4ade80;background:rgba(74,222,128,.14);color:#fff;font:inherit;font-weight:650;font-size:12.5px;padding:6px 14px;border-radius:8px;cursor:pointer;margin-left:auto">💾 Selection save</button>`}</div>
     ${pick||'<div class="card"><div class="muted" style="font-size:13px">Apps abhi load nahi hui — robot run ke baad yahan aayengi.</div></div>'}
@@ -26634,7 +26647,7 @@ async function load(){
     loadAppSel();                            // which apps the user kept (hides unselected)
     loadAccNames();                          // friendly names for the AdMob accounts
     loadAppNames();                          // the user's own names for apps (✏️ on App Report)
-    cfgStatus();                             // Settings saves: server (Worker) or the browser-token fallback
+    cfgStatus();                             // Settings saves (the Worker): is this login an admin
     setInterval(updateFreshness, 30000);    // tick "X min pehle" every 30s
     setInterval(refreshData, 300000);        // pull fresh data every 5 min (robot updates hourly)
     window.addEventListener('pagehide', _navSave);   // save view before unload / mobile tab-discard

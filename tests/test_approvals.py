@@ -148,3 +148,32 @@ def test_range_alerts_only_for_approved_out_of_range():
     # a placement with NO approvals must not appear (pending has no locked standard)
     p2 = apply_approvals(_payload(), {"placements": {}})
     assert range_alerts(p2) == []
+
+
+def test_one_malformed_range_is_skipped_and_the_rest_still_apply(capsys):
+    # an empty box saved as null, a reversed pair, text, an endless bound or a non-text approved_at (a hand-made save):
+    # that ONE metric stays pending, nothing raises,
+    # every other approval still applies, and ONE health line names it
+    p = _payload()
+    u1, u2 = p["units"][0], p["units"][1]
+    good = u2["range"]["ecpm"]
+    approved = {"placements": {
+        u1["id"]: {"metrics": {"ctr": {"range": [0.01, None], "approved_at": "2026-06"}, "match": [0.95, 0.9],
+                               "show": {"range": [0.9, 0.95], "approved_at": 5},
+                               "ecpm": {"range": u1["range"]["ecpm"], "approved_at": "2026-06"}},
+                   "countries": {"US": {"metrics": {"show": {"range": [None, None]}, "ecpm": [4.5, 5.5],
+                                                    "match": [0.9, float("inf")]}}}},
+        u2["id"]: {"approved_at": "2026-06", "range": {"ecpm": good, "show": ["a", "b"]}},       # old flat shape
+    }}
+    apply_approvals(p, approved)
+    a1 = next(x for x in p["units"] if x["id"] == u1["id"])
+    a2 = next(x for x in p["units"] if x["id"] == u2["id"])
+    assert a1["appr_by_metric"] == {"ctr": "pending", "match": "pending", "show": "pending", "ecpm": "approved"}
+    assert a1["approved"] == {"ecpm": u1["range"]["ecpm"]}
+    assert a2["appr_by_metric"]["ecpm"] == "approved" and a2["appr_by_metric"]["show"] == "pending"
+    us = next(c for c in p["unit_geo"][u1["id"]] if c["country"] == "US")
+    assert us["appr_by_metric"]["show"] == us["appr_by_metric"]["match"] == "pending" and us["approved"]["ecpm"] == [4.5, 5.5]
+    range_alerts(p)                                                         # no TypeError downstream either
+    assert capsys.readouterr().err.count("approved range skipped: ValueError") == 1
+    apply_approvals(_payload(), {"placements": {u1["id"]: {"metrics": {"ecpm": {"range": good}}}}})
+    assert "skipped" not in capsys.readouterr().err                         # a clean file: no line

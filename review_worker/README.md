@@ -143,29 +143,44 @@ note), so no text is ever lost; a note already gone → `404`, gone between the 
 
 ## Settings saves (`/api/config/*`)
 
-The Settings screen (account names, the app picker), the ✏️ app rename and the Baseline approvals write
-`config/<file>.json` in the **private** repo. The page sends the file to this Worker; the Worker commits it with its
-own token. The old way — a GitHub token pasted into the browser — is only a fallback for a page that cannot reach
-this API (404 on `/api/config/status`, or a network error).
+The Settings screen (account names, the app picker, the 💱 $ rate), the ✏️ app rename, the 🔮 forecast start date and
+the Baseline approvals write `config/<file>.json` in the **private** repo. The page sends only its **change** to this
+Worker; the Worker applies it to the file as it is in the repo at that moment and commits it with its own token. (The
+page's copy is from the last build, or empty when its load failed, so a whole file from it would undo every save made
+since — a whole file is refused.) There is no browser-token path any more: a network error says
+`Save fail (network) — dobara try karo`.
 
 | Method | Path | What |
 |---|---|---|
-| GET | `status` | `{server_save, admin}` — `server_save` = `GITHUB_TOKEN` and `CONFIG_REPO` are set. The page then hides its 🔑 token box; a non-admin sees the save buttons off. |
-| POST | `save` | `{file, content}` → `{ok: true, file, sha, commit_url?}` (admins only) |
+| GET | `status` | `{server_save, admin}` — `server_save` = `GITHUB_TOKEN` and `CONFIG_REPO` are set. A non-admin sees the save buttons off. |
+| POST | `save` | `{file, content}` → `{ok: true, file, sha, commit_url?}` (admins only); `content` is the change (below) |
 
 - **Who:** the same Access JWT check as the Review API, then `ADMIN_EMAILS`; anyone else gets
   `403 "Sirf admin settings badal sakta hai"`. Same CSRF rules (JSON only, same-origin `Origin`).
-- **Files** (`file` → `config/<file>.json`), validated strictly (else `400` with a Hinglish reason); the file as
-  written (`JSON.stringify(content, null, 1)`) is at most 256 KiB (else `413`):
+- **The change:** `fx_month` takes `{"v": 1, "op": {"m": "YYYY-MM", "rate": ₹ per $ | null}}`; the other five take
+  `{"v": 1, "ops": [{"path": [key, …], "value": JSON | null}, …]}` — each op sets the key at `path` (1–6 non-empty
+  keys of at most 200 characters, never `__proto__` / `prototype` / `constructor`; missing objects on the way are
+  made) or deletes it (`null`); `"keep": true` sets it only when the key is not there yet (an Approve's country
+  snapshot never replaces a country range saved since the page loaded); 1–2000 ops, applied in order, are one commit
+  (one "Approve all" with its countries).
+  Anything else, a whole file included, is `400` (`Ye page purana hai — page reload karo, …`).
+- **Files** (`file` → `config/<file>.json`): the file as it is now must pass its own check (else
+  `409 config_broken`, `config/<file>.json kharab hai — kuch save nahi hua, admin ko batao`, nothing written); the
+  result of the change is validated strictly (else `400` with a Hinglish reason) and, as written
+  (`JSON.stringify(file, null, 1)`), is at most 256 KiB (else `413`):
   - `account_names`: `{"pub-<digits>": "name, 1–60 characters"}`;
   - `app_names`: `{"ca-app-pub-<digits>~<digits>": "name, 1–80 characters"}`;
   - `selected_apps`: `{"accounts": {"pub-<digits>": {"decided": bool, "selected": ["ca-app-pub-<digits>~<digits>", …]}}}`
     — every selected app must belong to that publisher;
-  - `approved_ranges`: `{"placements": {…}}` — a structural check only (the shape belongs to
-    `admob_iq/engine/approvals.py`, old flat entries included).
-- **The write:** GitHub contents API on `CONFIG_REPO` with `User-Agent: admob-iq-dashboard`: GET the file's sha
-  (404 = a new file) → PUT with that sha and the commit message `<file> — saved by <email> via dashboard`. A
-  `409`/`422` answer means someone saved in between: the sha is fetched again and the PUT retried, up to 3 times.
+  - `approved_ranges`: `{"placements": {…}}` (the shape belongs to `admob_iq/engine/approvals.py`, old flat entries
+    included); every range it reads must be two finite numbers with low ≤ high, and an `approved_at` must be text
+    (one empty box saved as `null` used to stop the build's whole approvals step);
+  - `forecast_starts`: `{"ca-app-pub-<digits>~<digits>": "YYYY-MM-DD"}`;
+  - `fx_month`: `{"v": 1, "sheet": {"YYYY-MM": rate}, "manual": {…}}`, rates 50–200, at most 600 months each.
+- **The write:** GitHub contents API on `CONFIG_REPO` with `User-Agent: admob-iq-dashboard`: GET the file (404 = a new
+  file) → apply the change → PUT on that sha with the commit message `<file> — saved by <email> via dashboard`. A
+  `409`/`422` answer means someone saved in between: the file is read again and the change applied to the new content,
+  up to 3 times.
 - **Errors** (`msg` is what the page shows, with the HTTP status):
 
   | Case | HTTP | `error` | `msg` |
@@ -178,7 +193,7 @@ this API (404 on `/api/config/status`, or a network error).
   | any other GitHub failure | 502 | `github_unavailable` | `GitHub se jud nahi paaye — thodi der baad try karo` |
 
   GitHub failures also carry `gh_status` (GitHub's HTTP status). Nothing else from a GitHub response is passed on.
-- **Audit:** every admin save that passes validation appends one row to D1 `config_log`
+- **Audit:** every admin save whose change has the right shape appends one row to D1 `config_log`
   (`who, at, file, bytes, result, commit_sha`; `result` = `ok` or the error code above).
 - **The token:** `GITHUB_TOKEN` is a Cloudflare **Secret** that only the owner sets (Worker → Settings → Variables
   and Secrets → type *Secret*). Never put it in `wrangler.toml` or any file. Use a fine-grained token limited to the
@@ -250,7 +265,8 @@ npm run check         # node --check on every src/*.js
 The tests run the real Worker entry against a D1 fake over `node:sqlite` and sign JWTs with an RSA key generated
 in the test (valid, expired, wrong `aud`/`iss`/`kid`, bad signature, `alg` confusion, missing header, …).
 `test/config.test.js` covers Settings saves against a fake GitHub (mocked `fetch`): admin only, CSRF, validation of
-each file, the sha retry on 409/422, the error mapping, the audit row, and that the token never leaks.
+each file, the ops merge (applied to the file as it is now, `keep`, a whole file refused), the re-read and re-apply on
+409/422, the error mapping, the audit row, and that the token never leaks.
 `test/marks.test.js` covers the saved dates: auth, CSRF / body rules, validation, add / list / delete (author,
 another user, admin), `"*"` marks, concurrent saves / deletes, the audit rows and the v3 → v4 migration.
 `test/levels.test.js` covers the CPI level actions: admin only, CSRF / body rules, every validator, the append on a

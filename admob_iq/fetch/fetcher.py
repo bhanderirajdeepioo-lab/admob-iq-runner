@@ -13,6 +13,7 @@ from typing import Dict, List
 
 from .. import stage_clock as _sc
 from ..engine import metrics
+from ..db import daily_series
 from .admob_client import MockAdMobClient, AdMobClient, AcPlan
 
 
@@ -302,10 +303,18 @@ class _AcFeed:
 
 
 def _ac_job(acct, mode, client_id, client_secret, currency, *, today, ac_start, ac_end, ac_full_history,
-            adunit_country_days, plan):
+            adunit_country_days, plan, cut):
     """C: one account's ad-unit × country pull exactly as run_once makes it one account after another (the same
-    chunks, the same per-chunk error handling), on its own client; returns that client's truncation records."""
+    chunks, the same per-chunk error handling), on its own client; returns that client's truncation records. An
+    account whose pull does not finish (a chunk raised, or anything else) is put in `cut` before its "done"."""
     def job(put):
+        try:
+            return pull(put)
+        except Exception as e:
+            cut[acct.get("account_id")] = type(e).__name__
+            raise
+
+    def pull(put):
         client = make_client(acct, mode, client_id, client_secret, currency)
         if ac_full_history:
             try:
@@ -334,6 +343,7 @@ def _ac_job(acct, mode, client_id, client_secret, currency, *, today, ac_start, 
                 if batch:                 # the rows before the error were folded one after another too
                     put(("rows", batch))
                     batch = []
+                cut[acct.get("account_id")] = type(e).__name__
                 print(f"adunit-country chunk {cs}..{ce} skipped for {acct.get('account_id')}: {e}", file=sys.stderr)
             if batch:
                 put(("rows", batch))
@@ -342,6 +352,40 @@ def _ac_job(acct, mode, client_id, client_secret, currency, *, today, ac_start, 
             _plan_log(plan)
         return list(getattr(client, "truncations", []))
     return job
+
+
+def _ac_keep_cut(repo, cut, rollups, daily, cur_month):
+    """The accounts in `cut` did not finish their ad-unit × country pull: their month sums are partial, so they are
+    left out of the monthly merge (it would overwrite the stored whole month), and their STORED current-month daily
+    rows stay where this run has no row for that (unit, country, day) (the replace would drop them). On the first run of
+    a month the stored file still holds the month that just ended: those rows are summed into its monthly cells this run
+    does not write (the next good run re-sums the month from AdMob). A stored unit no account can be found for is kept
+    the same way (it may be a cut account's). Other accounts: as before."""
+    from ..engine.rollup import RollupAccumulator
+    u2a, a2a = _ac_accounts(repo)
+    for r in rollups + daily:                         # this run's rows name their account
+        u2a[r.get("ad_unit_id")] = a2a[r.get("app_id")] = r.get("account_id")
+    rollups = [r for r in rollups if r.get("account_id") not in cut]
+    acd = repo.fetch_adunit_country_daily() or {}
+    have = {(r.get("ad_unit_id"), r.get("country") or "All", str(r.get("report_date"))[:10]) for r in daily}
+    units, kept = acd.get("units") or {}, []
+    ended = RollupAccumulator(date.fromisoformat(cur_month + "-01"))
+    for uid, by_country in (acd.get("data") or {}).items():
+        meta = units.get(uid) or [None, None, None, "USD"]
+        owner = u2a.get(uid) or a2a.get(meta[0])
+        if owner is not None and owner not in cut:
+            continue
+        for c in by_country:
+            for r in daily_series(acd, uid, c):
+                d = r["report_date"]
+                row = dict(r, account_id=owner, app_id=meta[0], unit_name=meta[1], app_name=meta[2],
+                           currency_code=meta[3], ad_unit_id=uid, country=c)
+                if d and d[:7] < cur_month:
+                    ended.add(row)
+                elif d and (uid, c, d) not in have:
+                    kept.append(row)
+    rollups += ended.finish()[0]          # (only cut / unowned units: no cell this run writes)
+    return rollups, daily + kept
 
 
 def _plan_log(plan):
@@ -367,6 +411,7 @@ def run_once(accounts: List[Dict], repo, *, today: date, mode="mock",
     ac_acc = RollupAccumulator(today) if adunit_country_days else None
     totals = {"network": 0, "mediation": 0, "snapshots": 0, "country": 0}
     truncations = []          # any slice the safe-fetch layer could NOT make complete (should stay empty)
+    cut = {}                  # account id → error type: its ad-unit × country pull did not finish this run
     # ⏱ Speed only: the rows the rollup keeps and their order stay exactly as before, and so do the truncation records
     # (see AcPlan; tests/test_ac_plan.py replays both ways, also with AdMob errors). On the ongoing window only (a
     # full-history pull keeps every row):
@@ -434,6 +479,7 @@ def run_once(accounts: List[Dict], repo, *, today: date, mode="mock",
                 print(f"account {acct.get('account_id')} skipped this run (auth/report error): {e}", file=sys.stderr)
                 print(f"admob account skipped: {type(e).__name__}", file=sys.stderr)   # health banner (no id: labels go public)
                 totals.setdefault("account_errors", []).append({"account_id": acct.get("account_id"), "error": str(e)[:200]})
+                cut[acct.get("account_id")] = type(e).__name__
                 continue
             # Ad-unit totals (mediation, NO AD_SOURCE) over the same window as the network report — the
             # ad unit's own requests / matched requests. Its own try: a failure here costs only these rows
@@ -484,7 +530,7 @@ def run_once(accounts: List[Dict], repo, *, today: date, mode="mock",
                 slots.append(slot)
                 feed.submit(slot, _ac_job(acct, mode, client_id, client_secret, currency, today=today,
                                           ac_start=ac_start, ac_end=ac_end, ac_full_history=ac_full_history,
-                                          adunit_country_days=adunit_country_days, plan=plan))
+                                          adunit_country_days=adunit_country_days, plan=plan, cut=cut))
                 with _sc.stage("admob_adunit_country"):
                     feed.drain(ac_fold, ac_done, block=False)
                 continue
@@ -512,6 +558,7 @@ def run_once(accounts: List[Dict], repo, *, today: date, mode="mock",
                                 totals["adunit_country"] = totals.get("adunit_country", 0) + 1
                     except Exception as e:
                         import sys
+                        cut[acct.get("account_id")] = type(e).__name__
                         print(f"adunit-country chunk {cs}..{ce} skipped for {acct.get('account_id')}: {e}", file=sys.stderr)
                     cs = ce + timedelta(days=1)
                 if plan is not None:
@@ -535,6 +582,10 @@ def run_once(accounts: List[Dict], repo, *, today: date, mode="mock",
         # window start so a clipped past month isn't half-rolled over its complete rollup.
         with _sc.stage("admob_rollup"):
             rollups, current_daily = ac_acc.finish(window_start=None if ac_full_history else ac_start)
+            if cut:
+                import sys                    # (run_once's own `import sys` lines make the name local here)
+                print(f"admob unit country skipped: {next(iter(cut.values()))}", file=sys.stderr)   # health banner (no id)
+                rollups, current_daily = _ac_keep_cut(repo, cut, rollups, current_daily, ac_acc.cur_month)
             repo.merge_adunit_country_monthly(rollups)      # completed months → compact monthly rollup
             repo.replace_adunit_country_daily(current_daily)  # current month → compact daily
         totals["acm"] = len(rollups)

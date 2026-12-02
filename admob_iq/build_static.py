@@ -1779,6 +1779,8 @@ def build(out_dir="site", data_dir="data", today=None, mode=None):
                 print(f"using account reporting timezone: {report_tz}", file=sys.stderr)
         except Exception as e:
             print(f"could not read account timezone ({e}); falling back to Pacific", file=sys.stderr)
+            # house form (type only: the message can hold account ids) so health puts the Pacific fallback on the banner
+            print(f"account timezone skipped: {type(e).__name__}", file=sys.stderr)
     report_tz = report_tz or "America/Los_Angeles"
 
     if today is None:

@@ -99,6 +99,7 @@ jobs:
           BACKFILL_DAYS: "365"
           AC_MAX_LOOKBACK_DAYS: ${{ github.event.inputs.lookback_days || '1300' }}
           REPORT_CURRENCY: "USD"
+          REPORT_TIMEZONE: ${{ vars.REPORT_TIMEZONE }}   # set = no live time-zone read each build; unset/"" = read it as before
           GOOGLE_CLIENT_ID:     ${{ secrets.GOOGLE_CLIENT_ID }}
           GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
           ADMOB_ACCOUNTS_JSON:  ${{ secrets.ADMOB_ACCOUNTS_JSON }}

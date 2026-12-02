@@ -32,12 +32,22 @@ auto-upgraded on read, so anything already saved keeps working.
 """
 
 import json
+import math
 import os
+import sys
 
 from .baseline_report import _status
 
 _METS = ("ctr", "match", "show", "ecpm")
 _REL = 0.05          # a suggested range whose midpoint moved <5% vs approved counts as 'same'
+_BAD = []            # malformed ranges the current apply_approvals skipped (one health line for all of them)
+
+
+def _range_ok(r):
+    """[lo, hi]: two finite numbers, lo <= hi (an empty box saved as null, or a reversed pair, is not one)."""
+    return (isinstance(r, (list, tuple)) and len(r) == 2
+            and all(isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(x) for x in r)
+            and r[0] <= r[1])
 
 
 def load_approved(path):
@@ -125,6 +135,10 @@ def _apply_metric(row, k, entry, last_complete=""):
     row.setdefault("approved", {})
     row.setdefault("status", {})
     row.setdefault("appr_dir", {})
+    if entry and entry.get("range") and (not _range_ok(entry["range"])
+                                         or not isinstance(entry.get("approved_at") or "", str)):   # (compared as text below)
+        _BAD.append(k)            # this one metric stays pending; every other approval still applies
+        entry = None
     if entry and entry.get("range"):
         arange = entry["range"]
         row["approved"][k] = arange
@@ -205,6 +219,7 @@ def apply_approvals(payload, approved):
     """Layer per-metric approval status onto the whole baseline payload (units + per-ad-unit
     countries). Adds `approval_counts` (placements by rollup) and `approval_metric_counts`
     (individual metric states) for the header."""
+    del _BAD[:]
     apl = {uid: _norm_place(p) for uid, p in (approved or {}).get("placements", {}).items()}
     last_complete = (payload.get("data_range") or {}).get("last", "")   # newest complete month
     counts = {"approved": 0, "pending": 0, "update": 0, "partial": 0}
@@ -220,4 +235,6 @@ def apply_approvals(payload, approved):
             _apply_row(c, (appc.get(c["country"]) or {}).get("metrics", {}), last_complete)
     payload["approval_counts"] = counts
     payload["approval_metric_counts"] = mcounts
+    if _BAD:
+        print("approved range skipped: ValueError", file=sys.stderr)   # health.py names it on the page's red banner
     return payload

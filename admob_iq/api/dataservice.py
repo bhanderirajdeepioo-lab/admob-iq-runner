@@ -690,7 +690,7 @@ def build_from_db(repo, today=None):
         try:
             from zoneinfo import ZoneInfo
             import os as _os
-            today = _dt.now(ZoneInfo(_os.getenv("REPORT_TIMEZONE", "America/Los_Angeles"))).date()
+            today = _dt.now(ZoneInfo(_os.getenv("REPORT_TIMEZONE") or "America/Los_Angeles")).date()   # refresh.yml passes "" when unset
         except Exception:
             today = _dt.now(_tz.utc).date()
     today_str = str(today)

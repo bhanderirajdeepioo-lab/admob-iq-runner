@@ -113,7 +113,7 @@ class _Svc:
         self.seen.append(body["reportSpec"])
         return self
 
-    def execute(self):
+    def execute(self, num_retries=0):
         return [{"header": {}}, {"row": ROW}, {"footer": {"matchingRowCount": "1"}}]
 
 

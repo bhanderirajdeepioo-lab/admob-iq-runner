@@ -1,7 +1,7 @@
 // Settings saves through the Worker (/api/config/status, /api/config/save): Access + admin + CSRF rules, strict
-// validation of the six files, the GitHub contents-API write (sha refetch + retry on 409 / 422), fx_month's one change
-// applied to the repo's file as it is now (sheet and other months kept, a conflict re-read and re-applied), the Hinglish
-// error mapping, the config_log audit row, and that the GitHub token never shows up in a response or in the console.
+// validation of the six files, the change (fx_month's one op, the other five's {v: 1, ops}) applied to the repo's file
+// as it is now (what someone else saved since is kept, a conflict re-read and re-applied; a whole file refused), the
+// Hinglish error mapping, the config_log audit row, and that the GitHub token never shows up in a response or in the console.
 // GitHub is a fake (global fetch mocked). Every id, repo and email here is synthetic. node --test
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -120,6 +120,10 @@ async function cfg(o = {}) {
   return t;
 }
 
+// a whole map as the ops that write it key by key (on a file that does not exist yet: the same text as that map)
+const asOps = (c) => ({ v: 1, ops: Object.entries(c).map(([k, value]) => ({ path: [k], value })) });
+const put = (file, content) => ({ file, content: file === "fx_month" ? content : asOps(content) });
+
 const b64decode = (s) => new TextDecoder().decode(Uint8Array.from(atob(s), (c) => c.charCodeAt(0)));
 const b64 = (s) => Buffer.from(s, "utf8").toString("base64");
 
@@ -196,19 +200,20 @@ test("save: the written file (indent 1) is capped at 256 KiB; a body above the r
   const t = await cfg();
   const names = {};
   for (let i = 0; i < 200; i++) names[APP(PUB, 1000 + i)] = "App naam number " + i;
-  const r = await t.save({ file: "app_names", content: names });
+  const r = await t.save(put("app_names", names));
   assert.equal(r.status, 200, r.text);
-  assert.ok(JSON.stringify(names).length > 8192);
-  // a body that fits the request cap, but whose file as written (indent 1) is over 256 KiB
+  assert.ok(JSON.stringify(asOps(names)).length > 8192);
+  // a small change that takes the file in the repo (just under the cap) over 256 KiB as written: 413, nothing written
   const many = {};
-  for (let i = 0; i < 2640; i++) many[APP(PUB, 10000 + i)] = "n".repeat(70);
-  const compact = JSON.stringify({ file: "app_names", content: many }).length;
-  const written = new TextEncoder().encode(JSON.stringify(many, null, 1)).length;
-  assert.ok(compact < 256 * 1024 + 8192 && written > 256 * 1024, `${compact} / ${written}`);
-  const over = await t.save({ file: "app_names", content: many });
+  for (let i = 0; i < 2620; i++) many[APP(PUB, 10000 + i)] = "n".repeat(70);
+  gh.texts["config/app_names.json"] = JSON.stringify(many, null, 1);
+  const before = new TextEncoder().encode(gh.texts["config/app_names.json"]).length;
+  assert.ok(before < 256 * 1024 && before > 256 * 1024 - 200, String(before));
+  const over = await t.save(put("app_names", { [APP(PUB, 99)]: "n".repeat(70), [APP(PUB, 98)]: "n".repeat(70) }));
   assert.equal(over.status, 413);
   assert.equal(over.json.msg, "File bahut badi hai (256 KB tak)");
   assert.equal(gh.puts().length, 1);
+  assert.equal(JSON.parse(gh.texts["config/app_names.json"])[APP(PUB, 99)], undefined, "left as it was");
 });
 
 // ── validation ──────────────────────────────────────────────────────────────────────────────────
@@ -217,7 +222,7 @@ test("validation: each of the six files in its real shape is accepted", async (t
   const gh = fakeGitHub(tt);
   const t = await cfg();
   for (const [file, content] of Object.entries(GOOD)) {
-    const r = await t.save({ file, content });
+    const r = await t.save(put(file, content));
     assert.equal(r.status, 200, `${file}: ${r.text}`);
     assert.equal(r.json.ok, true);
     assert.equal(r.json.file, file);
@@ -227,7 +232,12 @@ test("validation: each of the six files in its real shape is accepted", async (t
       "config/forecast_starts.json", "config/fx_month.json"]);
   // no file yet: the change on {v: 1, sheet: {}, manual: {}}
   assert.equal(b64decode(gh.puts()[5].body.content), JSON.stringify({ v: 1, sheet: {}, manual: { "2026-02": 64.25 } }, null, 1));
-  assert.equal((await t.save({ file: "account_names", content: {} })).status, 200, "an empty map is valid");
+  for (const [file, content] of Object.entries(GOOD)) {
+    if (file !== "fx_month") assert.equal(gh.texts[`config/${file}.json`], JSON.stringify(content, null, 1), file);
+  }
+  const empty = await t.save({ file: "account_names", content: { v: 1, ops: [{ path: [PUB], value: null }, { path: [PUB2], value: null }] } });
+  assert.equal(empty.status, 200, "an empty map is valid");
+  assert.equal(gh.texts["config/account_names.json"], "{}");
   for (const op of [{ m: "2026-03", rate: 50 }, { m: "2026-04", rate: 200 }, { m: "2026-02", rate: null }, { m: "2031-12", rate: null }]) {
     assert.equal((await t.save({ file: "fx_month", content: { v: 1, op } })).status, 200, JSON.stringify(op));   // the edges; a removal
   }
@@ -249,7 +259,7 @@ const BAD = [
   ["app_names", { [PUB]: "x" }, "App id galat"],
   ["app_names", { "ca-app-pub-1001/2002": "x" }, "App id galat"],
   ["app_names", { [APP(PUB, 1)]: "z".repeat(81) }, "1–80"],
-  ["app_names", { [APP(PUB, 1)]: null }, "1–80"],
+  ["app_names", { [APP(PUB, 1)]: ["x"] }, "1–80"],             // (a null value is a delete now)
   ["selected_apps", { [PUB]: { decided: true, selected: [] } }, "sirf \"accounts\""],
   ["selected_apps", { accounts: {}, extra: 1 }, "sirf \"accounts\""],
   ["selected_apps", { accounts: [] }, "sirf \"accounts\""],
@@ -302,7 +312,11 @@ const BAD = [
 test("validation: every broken shape → 400 with a Hinglish reason (incl. a selected app of another publisher)", async (tt) => {
   const gh = fakeGitHub(tt);
   const t = await cfg();
-  for (const [file, content, why] of BAD) {
+  for (const [file, c, why0] of BAD) {
+    // the file's own check runs on the result of the ops (written key by key onto no file); a non-object can only come
+    // as a whole file, which is refused as an old page
+    const ops = file !== "fx_month" && c !== null && typeof c === "object" && !Array.isArray(c) && Object.keys(c).length;
+    const content = ops ? asOps(c) : c, why = ops || file === "fx_month" ? why0 : "page reload karo";
     const r = await t.save({ file, content });
     assert.equal(r.status, 400, `${file} ${JSON.stringify(content).slice(0, 60)}: ${r.text}`);
     assert.equal(r.json.error, "bad_request");
@@ -316,20 +330,20 @@ test("validation: every broken shape → 400 with a Hinglish reason (incl. a sel
     assert.equal(r.status, 400, JSON.stringify(body));
     assert.equal(r.json.field, "file");
   }
-  const extra = await t.save({ file: "app_names", content: {}, message: "custom" });
+  const extra = await t.save({ ...put("app_names", GOOD.app_names), message: "custom" });
   assert.equal(extra.status, 400);
   assert.equal(extra.json.field, "body");
-  assert.equal(gh.calls.length, 0, "nothing invalid reaches GitHub");
-  assert.deepEqual(t.log(), [], "validation failures are not saves");
+  assert.equal(gh.puts().length, 0, "nothing invalid is written (the file's check runs on the merged file: read first)");
+  assert.deepEqual(t.log().filter((x) => x.result === "ok"), [], "validation failures are not saves");
 });
 
 // ── the GitHub write ────────────────────────────────────────────────────────────────────────────
 
 test("write: GET sha → PUT (indent-1 JSON, commit message with the email, User-Agent, bearer token) → {ok, sha, commit_url}", async (tt) => {
-  const gh = fakeGitHub(tt, { existing: "config/selected_apps.json" });
+  const gh = fakeGitHub(tt, { texts: { "config/selected_apps.json": '{"accounts":{}}' } });
   const t = await cfg();
   const shaBefore = gh.files["config/selected_apps.json"];
-  const r = await t.save({ file: "selected_apps", content: GOOD.selected_apps });
+  const r = await t.save(put("selected_apps", GOOD.selected_apps));
   assert.equal(r.status, 200, r.text);
   assert.deepEqual(gh.calls.map((c) => c.method), ["GET", "PUT"]);
   for (const c of gh.calls) {
@@ -338,11 +352,11 @@ test("write: GET sha → PUT (indent-1 JSON, commit message with the email, User
     assert.equal(c.headers.authorization, "Bearer " + TOKEN);
     assert.equal(c.headers.accept, "application/vnd.github+json");
   }
-  const put = gh.puts()[0].body;
-  assert.deepEqual(Object.keys(put).sort(), ["content", "message", "sha"]);
-  assert.equal(put.sha, shaBefore);
-  assert.equal(put.message, `selected_apps — saved by ${OWNER} via dashboard`);
-  assert.equal(b64decode(put.content), JSON.stringify(GOOD.selected_apps, null, 1));
+  const body = gh.puts()[0].body;
+  assert.deepEqual(Object.keys(body).sort(), ["content", "message", "sha"]);
+  assert.equal(body.sha, shaBefore);
+  assert.equal(body.message, `selected_apps — saved by ${OWNER} via dashboard`);
+  assert.equal(b64decode(body.content), JSON.stringify(GOOD.selected_apps, null, 1));
   assert.match(r.json.sha, /^[0-9a-f]{40}$/);
   assert.equal(r.json.commit_url, `https://github.com/${REPO}/commit/${r.json.sha}`);
   assert.deepEqual(Object.keys(r.json).sort(), ["commit_url", "file", "ok", "sha"]);
@@ -351,16 +365,16 @@ test("write: GET sha → PUT (indent-1 JSON, commit message with the email, User
 test("write: a file that does not exist yet (GET 404) is created without a sha; UTF-8 content survives", async (tt) => {
   const gh = fakeGitHub(tt);
   const t = await cfg();
-  const r = await t.save({ file: "account_names", content: GOOD.account_names });
+  const r = await t.save(put("account_names", GOOD.account_names));
   assert.equal(r.status, 200, r.text);
-  const put = gh.puts()[0].body;
-  assert.equal("sha" in put, false);
-  assert.equal(b64decode(put.content), JSON.stringify(GOOD.account_names, null, 1));
-  assert.ok(b64decode(put.content).includes("₹ wala"));
+  const body = gh.puts()[0].body;
+  assert.equal("sha" in body, false);
+  assert.equal(b64decode(body.content), JSON.stringify(GOOD.account_names, null, 1));
+  assert.ok(b64decode(body.content).includes("₹ wala"));
 });
 
 test("write: 409 → sha refetched and PUT retried; 422 likewise; up to 3 retries, then 409 'Kisi aur ne abhi save kiya'", async (tt) => {
-  const body = { file: "app_names", content: GOOD.app_names };
+  const body = put("app_names", GOOD.app_names);
   {
     const gh = fakeGitHub(tt, { existing: "config/app_names.json", put: [409] });
     const t = await cfg();
@@ -396,12 +410,12 @@ test("write: 409 → sha refetched and PUT retried; 422 likewise; up to 3 retrie
 test("errors: token missing → 503 (no GitHub call); CONFIG_REPO missing → 503; both audited", async (tt) => {
   const gh = fakeGitHub(tt);
   let t = await cfg({ env: { GITHUB_TOKEN: undefined } });
-  let r = await t.save({ file: "account_names", content: GOOD.account_names });
+  let r = await t.save(put("account_names", GOOD.account_names));
   assert.equal(r.status, 503);
   assert.deepEqual(r.json, { error: "token_missing", msg: MSG.token });
   assert.deepEqual(t.log().map((x) => x.result), ["token_missing"]);
   t = await cfg({ env: { CONFIG_REPO: "" } });
-  r = await t.save({ file: "account_names", content: GOOD.account_names });
+  r = await t.save(put("account_names", GOOD.account_names));
   assert.equal(r.status, 503);
   assert.equal(r.json.error, "repo_missing");
   assert.match(r.json.msg, /CONFIG_REPO/);
@@ -423,7 +437,7 @@ test("errors: GitHub 401 → 'GitHub token expire/galat'; 403 / 404 → 'permiss
   for (const [plan, status, error, msg, ghStatus] of cases) {
     const gh = fakeGitHub(tt, plan);
     const t = await cfg();
-    const r = await t.save({ file: "app_names", content: GOOD.app_names });
+    const r = await t.save(put("app_names", GOOD.app_names));
     assert.equal(r.status, status, JSON.stringify(plan));
     assert.equal(r.json.error, error, JSON.stringify(plan));
     if (msg) assert.equal(r.json.msg, msg);
@@ -532,13 +546,179 @@ test("fx_month: a broken file in the repo → 409 'kharab hai' and nothing writt
   assert.equal((await fxSave(t, "1950-01", 85)).status, 200, "a month already there: still 600");
 });
 
+// ── the other five files: {v: 1, ops}, applied to the repo's file as it is now ───────────────────────
+
+const ANF = "config/app_names.json", ARF = "config/approved_ranges.json";
+const ops = (...o) => ({ v: 1, ops: o.map(([path, value]) => ({ path, value })) });
+const UID = "ca-app-pub-1001/3001";
+const met = (range) => ({ range, approved_at: "2026-09" });
+
+test("ops: applied to the file as it is NOW — a key saved by someone else since the page loaded stays; null deletes one key", async (tt) => {
+  const now = { [APP(PUB, 1)]: "Mine", [APP(PUB, 2)]: "Saved by someone else" };     // the page's copy had neither
+  const gh = fakeGitHub(tt, { texts: { [ANF]: JSON.stringify(now, null, 1) } });
+  const t = await cfg();
+  const r = await t.save({ file: "app_names", content: ops([[APP(PUB, 3)], "New"]) });
+  assert.equal(r.status, 200, r.text);
+  assert.equal(gh.puts()[0].body.sha, gh.gets()[0].sha, "the PUT goes on the sha it read");
+  assert.deepEqual(JSON.parse(gh.texts[ANF]), { ...now, [APP(PUB, 3)]: "New" });
+  assert.equal((await t.save({ file: "app_names", content: ops([[APP(PUB, 1)], null], [[APP(PUB, 9)], null]) })).status, 200);
+  assert.deepEqual(JSON.parse(gh.texts[ANF]), { [APP(PUB, 2)]: "Saved by someone else", [APP(PUB, 3)]: "New" });
+  // two forecast starts in a row: both stay (the second applies to the file the first wrote)
+  assert.equal((await t.save({ file: "forecast_starts", content: ops([[APP(PUB, 1)], "2025-10-01"]) })).status, 200);
+  assert.equal((await t.save({ file: "forecast_starts", content: ops([[APP(PUB, 2)], "2025-11-01"]) })).status, 200);
+  assert.deepEqual(JSON.parse(gh.texts["config/forecast_starts.json"]), { [APP(PUB, 1)]: "2025-10-01", [APP(PUB, 2)]: "2025-11-01" });
+  // approvals: one click = one commit; another placement (saved since) and this placement's other metric stay
+  const other = { "ca-app-pub-1001/3009": { metrics: { ctr: met([0.01, 0.02]) } }, [UID]: { metrics: { show: met([0.8, 0.9]) } } };
+  gh.texts[ARF] = JSON.stringify({ placements: other }, null, 1);
+  gh.files[ARF] = newSha();
+  const n = gh.puts().length;
+  const a = await t.save({ file: "approved_ranges", content: ops([["placements", UID, "metrics", "ecpm"], met([1.5, 2.5])],
+    [["placements", UID, "countries", "US", "metrics", "ecpm"], met([2, 3])], [["placements", UID, "metrics", "match"], null]) });
+  assert.equal(a.status, 200, a.text);
+  assert.equal(gh.puts().length, n + 1);
+  assert.deepEqual(JSON.parse(gh.texts[ARF]).placements, { ...other,
+    [UID]: { metrics: { show: met([0.8, 0.9]), ecpm: met([1.5, 2.5]) }, countries: { US: { metrics: { ecpm: met([2, 3]) } } } } });
+  // a delete under a key that is not there touches nothing (not the same-named key one level up)
+  const before = gh.texts[ARF];
+  assert.equal((await t.save({ file: "approved_ranges", content: ops([["placements", "nope", UID], null]) })).status, 200);
+  assert.deepEqual(JSON.parse(gh.texts[ARF]), JSON.parse(before));
+});
+
+test("ops: keep sets a key only when it is not there yet (a country range saved since the page loaded stays)", async (tt) => {
+  const now = { placements: { [UID]: { metrics: { ctr: met([0.01, 0.02]) }, countries: { IN: { metrics: { ctr: met([0.05, 0.06]) } } } } } };
+  const gh = fakeGitHub(tt, { texts: { [ARF]: JSON.stringify(now, null, 1) } });
+  const t = await cfg();
+  const C = (cc) => ["placements", UID, "countries", cc, "metrics", "ctr"];
+  const r = await t.save({ file: "approved_ranges", content: { v: 1, ops: [{ path: ["placements", UID, "metrics", "ctr"], value: met([0.011, 0.021]) },
+    { path: C("IN"), value: met([0.01, 0.02]), keep: true }, { path: C("US"), value: met([0.01, 0.02]), keep: true }] } });
+  assert.equal(r.status, 200, r.text);
+  const p = JSON.parse(gh.texts[ARF]).placements[UID];
+  assert.deepEqual(p.metrics.ctr, met([0.011, 0.021]), "a plain op still replaces");
+  assert.deepEqual(p.countries.IN.metrics.ctr, met([0.05, 0.06]), "there already: kept");
+  assert.deepEqual(p.countries.US.metrics.ctr, met([0.01, 0.02]), "missing: set");
+  for (const op of [{ path: C("US"), value: met([1, 2]), keep: false }, { path: C("US"), value: met([1, 2]), keep: 1 },
+    { path: C("US"), value: null, keep: true }]) {
+    assert.equal((await t.save({ file: "approved_ranges", content: { v: 1, ops: [op] } })).status, 400, JSON.stringify(op));
+  }
+});
+
+test("ops: a whole file (an old cached page) is refused with 'page reload karo'; nothing reaches GitHub", async (tt) => {
+  const gh = fakeGitHub(tt);
+  const t = await cfg();
+  for (const [file, content] of Object.entries(GOOD)) {
+    if (file === "fx_month") continue;
+    const r = await t.save({ file, content });
+    assert.deepEqual([r.status, r.json.error, r.json.msg], [400, "bad_request", "Ye page purana hai — page reload karo, phir dobara save karo"], file);
+  }
+  for (const content of [{ v: 2, ops: [] }, { ops: [] }, { v: 1, ops: {} }, { v: 1, ops: [], x: 1 }, null, []]) {
+    assert.equal((await t.save({ file: "app_names", content })).status, 400, JSON.stringify(content));
+  }
+  assert.equal(gh.calls.length, 0);
+  assert.deepEqual(t.log(), []);
+});
+
+test("ops: path guards (1–6 keys, non-empty strings ≤ 200, no __proto__ / prototype / constructor) and the per-request cap", async (tt) => {
+  const gh = fakeGitHub(tt);
+  const t = await cfg();
+  const bad = [[], ["a", "b", "c", "d", "e", "f", "g"], [""], ["x".repeat(201)], [7], [null], "app", null,
+    ["__proto__"], ["placements", "__proto__", "metrics"], ["prototype"], ["placements", "u1", "constructor"]];
+  for (const path of bad) {
+    const r = await t.save({ file: "approved_ranges", content: { v: 1, ops: [{ path, value: {} }] } });
+    assert.equal(r.status, 400, JSON.stringify(path));
+    assert.match(r.json.msg, /Galat badlav/);
+  }
+  for (const op of [{ path: ["x"] }, { path: ["x"], value: 1, extra: 1 }, ["x"], null]) {
+    assert.equal((await t.save({ file: "app_names", content: { v: 1, ops: [op] } })).status, 400, JSON.stringify(op));
+  }
+  const many = Array.from({ length: 2001 }, (_, i) => ({ path: [APP(PUB, i)], value: "n" }));
+  const cap = await t.save({ file: "app_names", content: { v: 1, ops: many } });
+  assert.deepEqual([cap.status, cap.json.msg], [400, "Ek save me 1–2000 badlav"]);
+  assert.equal((await t.save({ file: "app_names", content: { v: 1, ops: [] } })).status, 400);
+  assert.equal(gh.calls.length, 0, "nothing invalid reaches GitHub");
+  assert.equal(Object.prototype.metrics, undefined);
+  assert.equal({}.ecpm, undefined, "Object.prototype untouched");
+  assert.equal((await t.save({ file: "app_names", content: { v: 1, ops: many.slice(0, 2000) } })).status, 200, "2000 is fine");
+  // a key under something that is not an object → 400, nothing written
+  gh.texts[ARF] = JSON.stringify({ placements: { u1: { metrics: { ecpm: [1, 2] } } } });
+  gh.files[ARF] = newSha();
+  const r = await t.save({ file: "approved_ranges", content: ops([["placements", "u1", "metrics", "ecpm", "range"], [1, 2]]) });
+  assert.deepEqual([r.status, r.json.error], [400, "bad_request"]);
+  assert.match(r.json.msg, /object nahi/);
+  assert.equal(gh.puts().length, 1);
+});
+
+test("ops: a broken file in the repo → 409 'kharab hai' and nothing written (a bad range already there too)", async (tt) => {
+  const cases = [[ANF, "{not json"], [ANF, "[1]"], [ANF, '{"pub-1": "x"}'], ["config/selected_apps.json", "{}"],
+    [ARF, JSON.stringify({ placements: { u1: { metrics: { ctr: met([0.01, null]) } } } })]];
+  for (const [path, text] of cases) {
+    const gh = fakeGitHub(tt, { texts: { [path]: text } });
+    const t = await cfg();
+    const file = path.slice(7, -5);
+    const value = file === "selected_apps" ? { decided: true, selected: [] } : file === "approved_ranges" ? {} : "x";
+    const r = await t.save({ file, content: ops([[file === "selected_apps" ? "accounts" : file === "approved_ranges" ? "placements" : APP(PUB, 1),
+      ...(file === "app_names" ? [] : [file === "selected_apps" ? PUB : "u2"])], value]) });
+    assert.deepEqual([r.status, r.json.error, r.json.msg], [409, "config_broken", `config/${file}.json kharab hai — kuch save nahi hua, admin ko batao`], text);
+    assert.equal(gh.puts().length, 0, text);
+    assert.equal(gh.texts[path], text, "left as it was");
+    assert.deepEqual(t.log().map((x) => x.result), ["config_broken"]);
+    tt.mock.restoreAll();
+  }
+});
+
+test("approved_ranges: a null bound, a reversed or a non-number range is refused wherever approvals.py reads one", async (tt) => {
+  const gh = fakeGitHub(tt);
+  const t = await cfg();
+  const P = (p) => ops([["placements", "u1"], p]);
+  for (const r of [[0.01, null], [null, null], [null, 0.02], [5, 2], ["1", "2"], [1], [1, 2, 3], [true, false]]) {
+    for (const body of [P({ metrics: { ctr: met(r) } }), P({ metrics: { ctr: r } }), P({ range: { ecpm: r } }),
+      P({ countries: { US: { metrics: { show: met(r) } } } }), P({ countries: { IN: { match: r } } })]) {
+      const res = await t.save({ file: "approved_ranges", content: body });
+      assert.equal(res.status, 400, JSON.stringify([r, body.ops[0].value]));
+      assert.match(res.json.msg, /range galat — do number chahiye, low <= high/);
+    }
+  }
+  assert.equal((await t.save({ file: "approved_ranges", content: P({ countries: { US: { metrics: 5 } } }) })).status, 400);
+  // a bound past a double (JSON has no Infinity: 1e999 parses to it, and would be written as null)
+  const inf = await t.save(JSON.stringify({ file: "approved_ranges", content: { v: 1, ops: [{ path: ["placements", "u1"], value: 0 }] } })
+    .replace('"value":0', '"value":{"metrics":{"ctr":{"range":[0.01,1e999]}}}'), { raw: true });
+  assert.deepEqual([inf.status, inf.json.msg.includes("range galat")], [400, true], inf.text);
+  // approved_at is compared as text by approvals.py: a number / bool / list there stops its whole step
+  for (const at of [5, true, [1], { x: 1 }]) {
+    for (const body of [P({ metrics: { ctr: { range: [0.01, 0.02], approved_at: at } } }), P({ approved_at: at, range: { ctr: [0.01, 0.02] } }),
+      P({ countries: { US: { metrics: { ctr: { range: [0.01, 0.02], approved_at: at } } } } })]) {
+      const res = await t.save({ file: "approved_ranges", content: body });
+      assert.deepEqual([res.status, /approved_at galat/.test(res.json.msg)], [400, true], JSON.stringify(body));
+    }
+  }
+  assert.equal(gh.puts().length, 0, "checked on the merged file: read, never written");
+  for (const body of [P({ metrics: { ctr: met([0.01, 0.01]), ecpm: [0, 3] } }), P({ range: { ctr: [1, 2] }, countries: { US: { ctr: [1, 2] } } }),
+    P({ metrics: { ecpm: { approved_at: "x" }, note: [9, 1] } }), P({ metrics: { ctr: { range: [1, 2], approved_at: null } } })]) {   // no range / not a metric: skipped
+    assert.equal((await t.save({ file: "approved_ranges", content: body })).status, 200, JSON.stringify(body));
+  }
+});
+
+test("ops: a conflict re-reads the file and applies the ops again on the NEW content (the other save kept); 422 likewise", async (tt) => {
+  const base = { [APP(PUB, 1)]: "One" }, other = { ...base, [APP(PUB, 2)]: "Saved in between" };
+  for (const status of [409, 422]) {
+    const gh = fakeGitHub(tt, { texts: { [ANF]: JSON.stringify(base, null, 1) }, races: status === 409 ? [JSON.stringify(other, null, 1)] : [],
+      put: status === 422 ? [422] : [] });
+    const t = await cfg();
+    const r = await t.save({ file: "app_names", content: ops([[APP(PUB, 3)], "Three"]) });
+    assert.equal(r.status, 200, r.text);
+    assert.deepEqual(gh.calls.map((c) => c.method), ["GET", "PUT", "GET", "PUT"]);
+    assert.notEqual(gh.puts()[0].body.sha, gh.puts()[1].body.sha, "the retry is on the fresh sha");
+    assert.deepEqual(JSON.parse(gh.texts[ANF]), { ...(status === 409 ? other : base), [APP(PUB, 3)]: "Three" });
+    tt.mock.restoreAll();
+  }
+});
+
 // ── audit ───────────────────────────────────────────────────────────────────────────────────────
 
 test("audit: each save appends a config_log row (who, at, file, bytes, result, commit sha)", async (tt) => {
   fakeGitHub(tt);
   const t = await cfg();
-  const r1 = await t.save({ file: "account_names", content: GOOD.account_names });
-  const r2 = await t.save({ file: "approved_ranges", content: GOOD.approved_ranges });
+  const r1 = await t.save(put("account_names", GOOD.account_names));
+  const r2 = await t.save(put("approved_ranges", GOOD.approved_ranges));
   assert.equal(r1.status, 200);
   assert.equal(r2.status, 200);
   const rows = t.db.q("SELECT who, at, file, bytes, result, commit_sha FROM config_log ORDER BY id");
@@ -554,7 +734,7 @@ test("audit: D1 down before the write → 503 db_unavailable and no commit; audi
   const gh = fakeGitHub(tt);
   const t = await cfg();
   t.db.failNext = new Error("d1 down");
-  const r = await t.save({ file: "account_names", content: GOOD.account_names });
+  const r = await t.save(put("account_names", GOOD.account_names));
   assert.equal(r.status, 503);
   assert.equal(r.json.error, "db_unavailable");
   assert.equal(gh.calls.length, 0);
@@ -565,7 +745,7 @@ test("audit: D1 down before the write → 503 db_unavailable and no commit; audi
     return orig(sql);
   });
   tt.mock.method(console, "error", () => {});
-  const ok = await u.save({ file: "account_names", content: GOOD.account_names });
+  const ok = await u.save(put("account_names", GOOD.account_names));
   assert.equal(ok.status, 200, "the commit happened; the page must not show a failure");
 });
 
@@ -583,11 +763,11 @@ test("secrets: the GitHub token never appears in any response body/header or in 
     const gh = fakeGitHub(tt, plan);
     const t = await cfg();
     seen.push(await t.status(), await t.status({ token: t.tokens.team }));
-    seen.push(await t.save({ file: "app_names", content: GOOD.app_names }));
-    seen.push(await t.save({ file: "app_names", content: { bad: TOKEN } }));
-    seen.push(await t.save({ file: "app_names", content: GOOD.app_names }, { token: t.tokens.team }));
+    seen.push(await t.save(put("app_names", GOOD.app_names)));
+    seen.push(await t.save(put("app_names", { bad: TOKEN })));
+    seen.push(await t.save(put("app_names", GOOD.app_names), { token: t.tokens.team }));
     t.db.failNext = new Error("db " + TOKEN);
-    seen.push(await t.save({ file: "app_names", content: GOOD.app_names }));
+    seen.push(await t.save(put("app_names", GOOD.app_names)));
     assert.ok(gh.calls.some((c) => c.headers.authorization === "Bearer " + TOKEN), "the token was really used");
     gh.calls.length = 0;
     // restore only fetch; keep the console spies

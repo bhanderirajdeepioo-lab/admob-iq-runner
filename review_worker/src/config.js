@@ -1,25 +1,24 @@
 // Settings saves through the dashboard Worker: POST /api/config/save and GET /api/config/status.
 //
-// The Settings screen (account names, app names, app selection) and the Baseline approvals used to commit
-// config/<file>.json to the PRIVATE repo straight from the browser, with a GitHub token kept in localStorage. Now the
-// page sends the file here: index.js verifies the Access login (JWT), the same-origin JSON POST rules and the admin
-// list, this file validates the content strictly and commits it with the Worker's own GITHUB_TOKEN (a Cloudflare
-// Secret that only the owner sets) to the repo named by the CONFIG_REPO var.
+// The Settings screen (account names, app names, app selection), the forecast start dates and the Baseline approvals
+// commit config/<file>.json to the PRIVATE repo through here: index.js verifies the Access login (JWT), the same-origin
+// JSON POST rules and the admin list, this file validates strictly and commits with the Worker's own GITHUB_TOKEN (a
+// Cloudflare Secret that only the owner sets) to the repo named by the CONFIG_REPO var.
 //
-// 💱 config/fx_month.json is the exception: the page sends ONE change ({v: 1, op: {m, rate}}), never the file, and the
-// Worker applies it to the file as it is in the repo at that moment (commitFxMonth) — a page's copy is up to 5 minutes
-// old (and from the last build), so a whole-file save from it would undo another save or a sheet committed since.
+// The page never sends a file, only the CHANGE, and the Worker applies it to the file as it is in the repo at that
+// moment (commitSave): a page's copy is from the last build (or empty when its load failed), so a whole file from it
+// would undo every save made since. 💱 fx_month: {v: 1, op: {m, rate}}; the other five: {v: 1, ops: [{path, value}]}.
 //
 // Secrets: the token is only ever placed in the Authorization header of the GitHub request. It is never logged and
-// never returned, and no GitHub response body is passed on: only a validated commit sha / commit URL is read from it
-// (and, for fx_month, the file's own content, which is validated before anything is written).
+// never returned, and no GitHub response body is passed on: only a validated commit sha / commit URL and the file's own
+// content are read from it (the content is validated before anything is written).
 
 import { ApiError } from "./auth.js";
 
 export const CONFIG_FILES = ["account_names", "app_names", "selected_apps", "approved_ranges", "forecast_starts", "fx_month"];
 export const CONFIG_MAX_BYTES = 256 * 1024;        // every file, as written (JSON.stringify(obj, null, 1), UTF-8)
 export const GH_USER_AGENT = "admob-iq-dashboard";
-export const GH_RETRIES = 3;                       // 409 / 422 on the PUT → refetch the sha and retry, up to 3 times
+export const GH_RETRIES = 3;                       // 409 / 422 on the PUT → re-read the file, apply the change again, up to 3 times
 
 const GH_API = "https://api.github.com";
 const PUB_RE = /^pub-\d{1,24}$/;
@@ -41,7 +40,8 @@ export const CFG_MSG = {
   github_conflict: "Kisi aur ne abhi save kiya — dobara try karo",
   github_unavailable: "GitHub se jud nahi paaye — thodi der baad try karo",
   too_large: "File bahut badi hai (256 KB tak)",
-  fx_broken: "config/fx_month.json kharab hai — kuch save nahi hua, admin ko batao",
+  broken: "kharab hai — kuch save nahi hua, admin ko batao",       // after "config/<file>.json "
+  old_page: "Ye page purana hai — page reload karo, phir dobara save karo",
 };
 
 // ── config (vars + secret) ──────────────────────────────────────────────────────────────────────
@@ -116,19 +116,44 @@ function vSelectedApps(c) {
   }
 }
 
+const METS = ["ctr", "match", "show", "ecpm"];
+const rangeOk = (r) => Array.isArray(r) && r.length === 2 && r.every((x) => typeof x === "number" && Number.isFinite(x))
+  && r[0] <= r[1];
+
+// every range approvals.py reads from d: {k: {range: [lo, hi]} | [lo, hi]} (flat: {k: [lo, hi]}); one null bound or a
+// reversed pair there stops the build's whole approvals step, so it never gets written
+function vRanges(where, d, flat) {
+  for (const k of METS) {
+    const v = d[k];
+    const r = flat || Array.isArray(v) ? v : isObj(v) ? v.range : null;
+    if (r && !rangeOk(r)) throw invalid(`${where} ${k}: range galat — do number chahiye, low <= high`);
+    if (isObj(v)) vAt(`${where} ${k}`, v);
+  }
+}
+
+// approvals.py compares approved_at with a "YYYY-MM" text: anything else stops the build's whole approvals step
+function vAt(where, o) {
+  if (o.approved_at != null && typeof o.approved_at !== "string") throw invalid(`${where}: approved_at galat — "YYYY-MM" text chahiye`);
+}
+
 function vApprovedRanges(c) {
-  // Structural check only (the shape is owned by admob_iq/engine/approvals.py, old flat entries included).
+  // The shape is owned by admob_iq/engine/approvals.py, old flat entries included; its ranges are checked where it reads them.
   if (!isObj(c) || Object.keys(c).length !== 1 || !isObj(c.placements)) {
     throw invalid("approved_ranges me sirf \"placements\" (object) hona chahiye");
   }
   for (const [uid, p] of Object.entries(c.placements)) {
     if (!uid || uid.length > 200 || CTRL_RE.test(uid)) throw invalid(`Placement id galat: ${show(uid)}`);
     if (!isObj(p)) throw invalid(`Placement ${show(uid)} ek object hona chahiye`);
+    vAt(`Placement ${show(uid)}`, p);                // (an old flat entry's: every metric of it reads this one)
     for (const f of ["metrics", "range", "countries"]) {
       if (p[f] !== undefined && !isObj(p[f])) throw invalid(`Placement ${show(uid)}: "${f}" object hona chahiye`);
     }
+    if ("metrics" in p) vRanges(`Placement ${show(uid)}`, p.metrics, false);
+    else vRanges(`Placement ${show(uid)}`, p.range || {}, true);
     for (const [cc, cv] of Object.entries(p.countries || {})) {
       if (!isObj(cv)) throw invalid(`Placement ${show(uid)}: country ${show(cc)} object hona chahiye`);
+      if ("metrics" in cv && !isObj(cv.metrics)) throw invalid(`Placement ${show(uid)}: country ${show(cc)} "metrics" object hona chahiye`);
+      vRanges(`Placement ${show(uid)} · ${show(cc)}`, "metrics" in cv ? cv.metrics : cv, !("metrics" in cv));
     }
   }
 }
@@ -196,7 +221,7 @@ export function mergeFxMonth(text, op) {
       cur = JSON.parse(text);
       vFxMonth(cur);
     } catch {
-      throw new ApiError(409, "config_broken", { msg: CFG_MSG.fx_broken });
+      throw new ApiError(409, "config_broken", { msg: `config/fx_month.json ${CFG_MSG.broken}` });
     }
   }
   const manual = { ...(cur.manual || {}) };
@@ -212,10 +237,71 @@ const VALIDATORS = {
   forecast_starts: vForecastStarts, fx_month: vFxMonth,
 };
 
+export const OPS_MAX = 2000;                       // one "Approve all": 4 metrics × ~250 countries + the placement's own 4
+const PATH_BAD = new Set(["__proto__", "prototype", "constructor"]);
+const EMPTY = { account_names: "{}", app_names: "{}", forecast_starts: "{}", selected_apps: '{"accounts":{}}',
+  approved_ranges: '{"placements":{}}' };          // a file that does not exist yet
+
+/** The change for the other five files: {v: 1, ops: [{path: [key, … 1–6], value: JSON | null = delete that key,
+ *  keep?: true = set only when the key is not there yet}]}. A whole file (an old cached page) is refused: written over
+ *  the newest file it would undo every save since its build. */
+function vOps(c) {
+  const ops = isObj(c) && c.v === 1 && Object.keys(c).length === 2 && Array.isArray(c.ops) ? c.ops : null;
+  if (!ops) throw invalid(CFG_MSG.old_page);
+  if (!ops.length || ops.length > OPS_MAX) throw invalid(`Ek save me 1–${OPS_MAX} badlav`);
+  for (const op of ops) {
+    const ks = isObj(op) ? Object.keys(op).sort().join(",") : "";
+    const p = ks === "path,value" || (ks === "keep,path,value" && op.keep === true && op.value !== null) ? op.path : null;
+    if (!Array.isArray(p) || !p.length || p.length > 6
+        || !p.every((k) => typeof k === "string" && k.length >= 1 && k.length <= 200 && !PATH_BAD.has(k))) {
+      throw invalid(`Galat badlav: ${show(JSON.stringify(isObj(op) ? op.path : op) ?? "")}`);
+    }
+  }
+  return ops;
+}
+
 /**
- * The request body {file, content} → {file, text, bytes}: `text` is exactly what gets committed — for fx_month
- * {file, op, bytes: 0} instead: the one change, applied to the repo's file at commit time (commitFxMonth).
- * @throws {ApiError} 400 bad_request (Hinglish reason in msg) · 413 payload_too_large
+ * The file as it is in the repo now (readConfig's text; null = none yet) with the ops applied in order (null = delete
+ * that key; missing objects on the way are made) → the text to commit; everything the ops do not name stays as it is.
+ * @throws {ApiError} 409 config_broken (the file there fails its own check: nothing is written) · 400 (the result
+ *   fails it) · 413 (the result is over CONFIG_MAX_BYTES)
+ */
+export function mergeOps(file, text, ops) {
+  let cur;
+  try {
+    cur = JSON.parse(text === null ? EMPTY[file] : text);
+    VALIDATORS[file](cur);
+  } catch {
+    throw new ApiError(409, "config_broken", { msg: `config/${file}.json ${CFG_MSG.broken}` });
+  }
+  for (const { path, value, keep } of ops) {
+    let o = cur;
+    for (const k of path.slice(0, -1)) {
+      if (!Object.hasOwn(o, k)) {
+        if (value === null) {                        // deleting under a key that is not there: nothing to do
+          o = null;
+          break;
+        }
+        o[k] = {};
+      }
+      o = o[k];
+      if (!isObj(o)) throw invalid(`Galat badlav: ${show(path.join(" › "))} ke andar object nahi hai`);
+    }
+    if (o === null) continue;
+    const last = path[path.length - 1];
+    if (value === null) delete o[last];
+    else if (!(keep && Object.hasOwn(o, last))) o[last] = value;   // keep: a range saved since this page loaded stays
+  }
+  VALIDATORS[file](cur);
+  const out = JSON.stringify(cur, null, 1);
+  if (new TextEncoder().encode(out).length > CONFIG_MAX_BYTES) throw new ApiError(413, "payload_too_large", { msg: CFG_MSG.too_large });
+  return out;
+}
+
+/**
+ * The request body {file, content} → {file, op} (fx_month's one change) or {file, ops}: applied to the repo's file at
+ * commit time (commitSave).
+ * @throws {ApiError} 400 bad_request (Hinglish reason in msg)
  */
 export function validateSave(body) {
   for (const k of Object.keys(body)) {
@@ -225,12 +311,7 @@ export function validateSave(body) {
   if (typeof file !== "string" || !Object.prototype.hasOwnProperty.call(VALIDATORS, file)) {
     throw new ApiError(400, "bad_request", { field: "file", msg: "Galat file — " + CONFIG_FILES.join(" / ") + " me se ek" });
   }
-  if (file === "fx_month") return { file, op: vFxOp(body.content), bytes: 0 };
-  VALIDATORS[file](body.content);
-  const text = JSON.stringify(body.content, null, 1);
-  const bytes = new TextEncoder().encode(text).length;
-  if (bytes > CONFIG_MAX_BYTES) throw new ApiError(413, "payload_too_large", { msg: CFG_MSG.too_large });
-  return { file, text, bytes };
+  return file === "fx_month" ? { file, op: vFxOp(body.content) } : { file, ops: vOps(body.content) };
 }
 
 // ── GitHub contents API ─────────────────────────────────────────────────────────────────────────
@@ -274,71 +355,19 @@ async function gh(cfg, url, method, payload) {
   }
 }
 
-/** The file's current blob sha, or null when it does not exist yet (GitHub 404). */
-async function currentSha(cfg, url) {
-  const res = await gh(cfg, url, "GET");
-  if (res.status === 404) {
-    await discard(res);
-    return null;
-  }
-  if (res.status !== 200) {
-    await discard(res);
-    throw ghError(res.status);
-  }
-  let j = null;
-  try {
-    j = await res.json();
-  } catch {
-    j = null;
-  }
-  if (!isObj(j) || typeof j.sha !== "string" || !SHA_RE.test(j.sha)) throw ghError(502);
-  return j.sha;
-}
-
 /**
- * Commit `text` to config/<file>.json in CONFIG_REPO: GET the sha (404 = new file) → PUT; a 409 / 422 answer means
- * the file changed in between, so the sha is fetched again and the PUT retried (up to GH_RETRIES times).
- * @returns {Promise<{sha: string|null, commit_url: string|null}>}
- * @throws {ApiError} 502 github_auth / github_forbidden / github_unavailable · 409 github_conflict
- */
-export async function commitConfig(cfg, file, text, message) {
-  const url = `${GH_API}/repos/${cfg.repo}/contents/config/${file}.json`;
-  const content = b64utf8(text);
-  for (let attempt = 0; ; attempt++) {
-    const sha = await currentSha(cfg, url);
-    const res = await gh(cfg, url, "PUT", sha ? { message, content, sha } : { message, content });
-    if (res.status === 200 || res.status === 201) {
-      let j = null;
-      try {
-        j = await res.json();
-      } catch {
-        j = null;
-      }
-      const commit = isObj(j) && isObj(j.commit) ? j.commit : {};
-      return {
-        sha: typeof commit.sha === "string" && SHA_RE.test(commit.sha) ? commit.sha : null,
-        commit_url: typeof commit.html_url === "string" && COMMIT_URL_RE.test(commit.html_url) ? commit.html_url : null,
-      };
-    }
-    await discard(res);
-    if ((res.status === 409 || res.status === 422) && attempt < GH_RETRIES) continue;
-    throw ghError(res.status);
-  }
-}
-
-/**
- * 💱 config/fx_month.json: read the file as it is NOW → apply the one change (mergeFxMonth) → ONE PUT on that sha; a
- * 409 / 422 (someone saved in between) re-reads it and applies the change again on the new content (up to GH_RETRIES),
- * so another save — or a sheet committed after the page's build — is never written over.
+ * Read config/<file>.json as it is NOW → apply the change (fx_month: mergeFxMonth; the others: mergeOps) → ONE PUT on
+ * that sha; a 409 / 422 (someone saved in between) re-reads it and applies the change again on the new content (up to
+ * GH_RETRIES), so another save — or a sheet committed after the page's build — is never written over.
  * @returns {Promise<{sha: string|null, commit_url: string|null, bytes: number}>}
- * @throws {ApiError} as readConfig / putConfig / mergeFxMonth
+ * @throws {ApiError} as readConfig / putConfig / mergeFxMonth / mergeOps
  */
-export async function commitFxMonth(cfg, op, message) {
+export async function commitSave(cfg, v, message) {
   for (let attempt = 0; ; attempt++) {
-    const cur = await readConfig(cfg, "fx_month");
-    const text = mergeFxMonth(cur.text, op);
+    const cur = await readConfig(cfg, v.file);
+    const text = v.op ? mergeFxMonth(cur.text, v.op) : mergeOps(v.file, cur.text, v.ops);
     try {
-      return { ...(await putConfig(cfg, "fx_month", text, message, cur.sha)), bytes: new TextEncoder().encode(text).length };
+      return { ...(await putConfig(cfg, v.file, text, message, cur.sha)), bytes: new TextEncoder().encode(text).length };
     } catch (e) {
       if (e instanceof ApiError && e.error === "github_conflict" && attempt < GH_RETRIES) continue;
       throw e;

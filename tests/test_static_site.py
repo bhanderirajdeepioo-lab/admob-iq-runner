@@ -315,7 +315,7 @@ def test_account_meta_reads_reporting_timezone_and_currency():
 
     class _Ex:
         def __init__(self, d): self._d = d
-        def execute(self): return self._d
+        def execute(self, num_retries=0): return self._d
 
     class _Accts:
         def get(self, name):
