@@ -209,18 +209,24 @@ async function hManifest(c) {
     ga4[r.id] = r.id;
     for (const p of hit) props.add(p.id.slice("properties/".length));
   }
-  // shortcut: one Ads login per partner (GOOGLE_ADS_LOGIN_CUSTOMER_ID is one id, config.py:36); upgrade to a list when a partner has two
-  let ads = null;
+  // D16: every own Ads login whose app campaigns (its own or a child account's) match the AdMob apps, each login id once
+  // (the first row that reads it). `ads` stays the first one (the build's one-login settings); the build asks every
+  // customer through the first login that lists it, so an account under an MCC and also direct is counted once.
+  const adsLogins = [];
   for (const r of own) {
-    const e = !ads && products(r).includes("ads") && okEntry(r, "ads");
-    const cu = e && list(e.customers).find((x) => x && !x.err && ADS_ID_RE.test(x.id || "") && [x, ...list(x.children)]
-      .some((y) => list(y && y.apps).some((a) => a && a.store === "GOOGLE_APP_STORE" && P.has(a.store_id))));
-    if (cu) ads = { refresh_token: r.id, login_customer_id: cu.id };
+    const e = products(r).includes("ads") && okEntry(r, "ads");
+    for (const cu of e ? list(e.customers) : []) {
+      if (cu && !cu.err && ADS_ID_RE.test(cu.id || "") && !adsLogins.some((x) => x.login_customer_id === cu.id)
+        && [cu, ...list(cu.children)].some((y) => list(y && y.apps).some((a) => a && a.store === "GOOGLE_APP_STORE" && P.has(a.store_id)))) {
+        adsLogins.push({ refresh_token: r.id, login_customer_id: cu.id });
+      }
+    }
   }
   return json(200, {
     ok: true, tenant: tenant.id, ticket: await ticketOf(env, tenant.id),
     admob: used.map(({ acc, row }) => ({ account_id: acc, refresh_token: row.id })),
-    ga4, ga4_props: [...props].sort((x, y) => x.length - y.length || (x < y ? -1 : x > y ? 1 : 0)), ads,
+    ga4, ga4_props: [...props].sort((x, y) => x.length - y.length || (x < y ? -1 : x > y ? 1 : 0)),
+    ads: adsLogins[0] || null, ads_logins: adsLogins,
   });
 }
 

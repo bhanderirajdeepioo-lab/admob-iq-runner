@@ -2050,7 +2050,7 @@ def build(out_dir="site", data_dir="data", today=None, mode=None):
         try:
             from .fetch.google_ads import (fetch_app_spend, resolve_store_ids, merge_spend, refetch_from,
                                            fetch_campaign_accounts, apply_campaign_accounts,
-                                           needs_campaign_accounts, _fx_to_usd, SPEND_CACHE_V)
+                                           needs_campaign_accounts, _fx_to_usd, SPEND_CACHE_V, logins_new)
             from .fetch.fetcher import make_client
             from .engine.roas import build_roas
             # Incremental spend cache: Google Ads restates spend for ~60 days, so re-pull only a recent
@@ -2092,11 +2092,21 @@ def build(out_dir="site", data_dir="data", today=None, mode=None):
                 if _earliest and _cache_earliest and _earliest < _cache_earliest:
                     refetch_start = _earliest
                     print(f"spend re-backfill: revenue reaches {_earliest} < cached spend start {_cache_earliest} — filling the gap", file=sys.stderr)
+                elif logins_new(s, cached_spend):       # D16: a partner's Google Ads login new to the cache: its history
+                    # shortcut: the country / install-day steps (gads_geo, gads_geo_day, gads_inst_day) do not ask days
+                    # they already hold again, so a login connected later has only their recent weeks there (as an
+                    # account new under an MCC has today); give them a re-walk if a partner needs that history
+                    refetch_start = _earliest or (today - timedelta(days=int(os.getenv("ROAS_BACKFILL_DAYS", "550")))).isoformat()
+                    print(f"spend re-backfill: a Google Ads login new to the cache — reading from {refetch_start}", file=sys.stderr)
                 else:
                     refetch_start = (today - timedelta(days=refetch_days)).isoformat()
             else:
                 # First-run backfill: from the earliest revenue date (dynamic). Falls back to ROAS_BACKFILL_DAYS.
                 refetch_start = _earliest or (today - timedelta(days=int(os.getenv("ROAS_BACKFILL_DAYS", "550")))).isoformat()
+            # D16: a read from the start for a new login — the days before the usual window only go up (merge_spend
+            # keep_before: an account that no longer answers keeps its part of them). Every other build: None
+            _keep_before = (today - timedelta(days=refetch_days)).isoformat() \
+                if cached_spend and logins_new(s, cached_spend) else None
             # back to a held store's last whole day. shortcut: an account that never answers again makes every read a
             # day longer each day; cap it at ROAS_BACKFILL_DAYS if a hold ever lasts months (the banner shows it)
             refetch_start = refetch_from(cached_spend, refetch_start)
@@ -2108,7 +2118,7 @@ def build(out_dir="site", data_dir="data", today=None, mode=None):
             except Exception as _oe:                            # (its own try: never the whole Google Ads step)
                 prev_ok = None
                 print(f"spend ok_till skipped: {type(_oe).__name__}", file=sys.stderr)
-            spend = merge_spend(cached_spend, fresh_spend, refetch_start, ok_till=prev_ok)
+            spend = merge_spend(cached_spend, fresh_spend, refetch_start, ok_till=prev_ok, keep_before=_keep_before)
             # Backfill the adwords account onto OLD/paused campaigns the windowed spend fetch didn't
             # re-tag (they showed a '?' account). A cheap roster query maps campaign→account for all —
             # asked only when a cached campaign has no account (else it could fill nothing: every fresh

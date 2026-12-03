@@ -35,6 +35,8 @@ def settings() -> dict:
         "google_ads_dev_token": _env("GOOGLE_ADS_DEVELOPER_TOKEN") or None,
         "google_ads_login_customer_id": _env("GOOGLE_ADS_LOGIN_CUSTOMER_ID").replace("-", "") or None,
         "google_ads_refresh_token": _env("GOOGLE_ADS_REFRESH_TOKEN") or None,
+        # D16: a partner build's Google Ads logins, JSON from its manifest (google_ads.ads_logins); 2+ = every one asked
+        "google_ads_logins": _env("GOOGLE_ADS_LOGINS"),
         # Optional: if the Google Ads refresh token was minted with a DIFFERENT OAuth client than
         # AdMob's, set these; otherwise the AdMob GOOGLE_CLIENT_ID/SECRET is used for Google Ads too.
         "google_ads_client_id": _env("GOOGLE_ADS_CLIENT_ID") or None,

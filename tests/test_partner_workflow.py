@@ -436,7 +436,7 @@ def partner_exports(sh):
 
 # ── C-D10 ───────────────────────────────────────────────────────────────────────────────────────────────────────────
 
-@pytest.mark.check("C-D10")
+@pytest.mark.check("C-D10", "C-P5")
 def test_partner_job_keeps_the_manifest_off_env_outputs_and_log(tmp_path):
     text = PARTNER.read_text(encoding="utf-8")
     wf = load()
@@ -457,10 +457,12 @@ def test_partner_job_keeps_the_manifest_off_env_outputs_and_log(tmp_path):
     man = {"ok": True, "tenant": "beta", "ticket": "MK_TICKET_q.sig", "admob": [{"account_id": pub(5),
            "refresh_token": "cn_AAAAAAAAAAAAAAAA"}], "ga4": {"cn_BBBBBBBBBBBBBBBB": "cn_BBBBBBBBBBBBBBBB"},
            "ga4_props": ["123"], "ads": {"refresh_token": "cn_BBBBBBBBBBBBBBBB", "login_customer_id": "9876500001"}}
+    man["ads_logins"] = [man["ads"], {"refresh_token": "cn_CCCCCCCCCCCCCCCC", "login_customer_id": "9876500002"}]   # D16
     r = pull_partner(sh, man)
     assert r.returncode == 0, r.stdout + r.stderr
     masks = {ln[len("::add-mask::"):] for ln in r.stdout.splitlines() if ln.startswith("::add-mask::")}
-    vals = {"beta", "MK_TICKET_q.sig", pub(5), "cn_AAAAAAAAAAAAAAAA", "cn_BBBBBBBBBBBBBBBB", "123", "9876500001"}
+    vals = {"beta", "MK_TICKET_q.sig", pub(5), "cn_AAAAAAAAAAAAAAAA", "cn_BBBBBBBBBBBBBBBB", "123", "9876500001",
+            "cn_CCCCCCCCCCCCCCCC", "9876500002"}
     assert vals <= masks and "owner.example.test" in masks and "fake.jwt.x" in masks
     plain = "\n".join(ln for ln in (r.stdout + r.stderr).splitlines() if not ln.startswith("::add-mask::"))
     assert [v for v in vals | {"owner.example.test", "fake.jwt.x"} if v in plain] == []
@@ -473,6 +475,7 @@ def test_partner_job_keeps_the_manifest_off_env_outputs_and_log(tmp_path):
     assert json.loads(ex["ADMOB_ACCOUNTS_JSON"]) == man["admob"] and ex["GA4_PROPERTY_ALLOW"] == "123"
     assert json.loads(ex["GA4_REFRESH_TOKENS"]) == man["ga4"]
     assert (ex["GOOGLE_ADS_REFRESH_TOKEN"], ex["GOOGLE_ADS_LOGIN_CUSTOMER_ID"]) == ("cn_BBBBBBBBBBBBBBBB", "9876500001")
+    assert json.loads(ex["GOOGLE_ADS_LOGINS"]) == man["ads_logins"]
 
 
 def test_partner_push_step_hygiene():
@@ -989,6 +992,26 @@ def test_partner_workflow_privacy():
         assert not re.search(r"pub-\d", text), name
         assert set(re.findall(r"https?://([^/\s\"']+)", text)) <= {"github.com", "$host"}, name
         assert set(re.findall(r"[\w.+-]+@[\w-]+\.[\w.-]+", text)) <= {"admob-iq-bot@users.noreply.github.com"}, name
+
+
+@pytest.mark.check("C-P5")
+def test_partner_ads_logins_export_and_an_older_manifest(monkeypatch):
+    """D16: GOOGLE_ADS_LOGINS = the manifest's ads_logins; a manifest from a Worker before D16 (no ads_logins) gives
+    "[]", so the build keeps its one login (GOOGLE_ADS_LOGIN_CUSTOMER_ID) exactly as before."""
+    run = build_step()["run"]
+    flt = re.search(r"export GOOGLE_ADS_LOGINS=\"\$\(jq -c '([^']+)'", run).group(1)
+    jq = lambda doc: subprocess.run(["jq", "-c", flt], input=json.dumps(doc), capture_output=True, text=True,
+                                    check=True).stdout.rstrip("\n")
+    two = [{"refresh_token": "cn_BBBBBBBBBBBBBBBB", "login_customer_id": "9876500001"},
+           {"refresh_token": "cn_CCCCCCCCCCCCCCCC", "login_customer_id": "9876500002"}]
+    assert json.loads(jq({"ads": two[0], "ads_logins": two})) == two
+    assert jq({"ads": two[0]}) == "[]" and jq({"ads": None, "ads_logins": []}) == "[]"
+    from admob_iq.config import settings
+    from admob_iq.fetch import google_ads
+    apply_env(monkeypatch, dict(partner_build_env(), GOOGLE_ADS_LOGINS=jq({"ads_logins": two})))
+    assert google_ads.ads_logins(settings()) == [("9876500001", "cn_BBBBBBBBBBBBBBBB"), ("9876500002", "cn_CCCCCCCCCCCCCCCC")]
+    apply_env(monkeypatch, dict(partner_build_env(), GOOGLE_ADS_LOGINS=jq({"ads": two[0]})))
+    assert google_ads.routes_for(settings()) is None
 
 
 def test_partner_empty_ga4_map_is_off(monkeypatch):

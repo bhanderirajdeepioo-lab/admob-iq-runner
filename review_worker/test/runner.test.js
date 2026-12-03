@@ -220,7 +220,8 @@ test("[C-L1][C-L3] manifest(beta) holds no alpha row id, account, property or cu
   await t.seed({ tenant: "beta", products: ["admob"], disconnected: true, found: { admob: admobFound([[pub(3), ["com.example.beta"]]]) } });
   const r = await t.manifest(await t.keyOf("beta"));
   assert.equal(r.status, 200, r.text);
-  assert.deepEqual(Object.keys(r.json).sort(), ["admob", "ads", "ga4", "ga4_props", "ok", "tenant", "ticket"]);
+  assert.deepEqual(Object.keys(r.json).sort(), ["admob", "ads", "ads_logins", "ga4", "ga4_props", "ok", "tenant", "ticket"]);
+  assert.deepEqual(r.json.ads_logins, [{ refresh_token: pm, login_customer_id: "9876500001" }], "the owner-made row's Ads never");
   assert.deepEqual(r.json.admob, [{ account_id: pub(3), refresh_token: pm }, { account_id: pub(4), refresh_token: om }]);
   for (const e of r.json.admob) assert.deepEqual(Object.keys(e).sort(), ["account_id", "refresh_token"]);
   assert.deepEqual([r.json.ga4, r.json.ga4_props], [{ [pm]: pm }, ["123", "124"]], "the owner-made row's GA4 never; only matched properties");
@@ -274,6 +275,37 @@ test("[C-D7] a partner build's Ads login is a customer of its own partner-made r
   assert.equal((await u.manifest(await u.keyOf("beta"))).json.ads, null);
   for (const x of [t, u]) assert.equal(x.g.calls.some((c) => /googleads|admob\.googleapis|analyticsadmin/.test(c.url)), false);
   assert.deepEqual([...t.g.unexpected, ...u.g.unexpected], []);
+});
+
+test("[C-P5] D16: ads_logins = every own Ads login whose apps (or a child's) match the AdMob apps — two of one Gmail, one of another — in row order, each login id once (the first row's); ads = its first; a non-matching, owner-made or failed customer never; one login → a one-item list and ads as before; none → [] and null", async (tc) => {
+  const t = await broker(tc);
+  await t.seed({ tenant: "beta", products: ["admob"], found: { admob: admobFound([[pub(3), ["com.example.beta", "com.example.beta2"]]]) } });
+  await t.seed({ tenant: "beta", products: ["ads"], owner_made: true, found: { ads: adsFound([cust("9876500009", "com.example.beta")]) } });
+  const g1 = await t.seed({ tenant: "beta", products: ["ads"], created_at: "2026-09-01T00:00:00.000Z", found: { ads: adsFound([
+    cust("9876500001", "com.example.beta"), cust("9876500002", "com.example.other"), cust("9876500003", "com.example.beta2"),
+    cust("9876500004", "com.example.beta", { err: "no_access" })]) } });
+  const g2 = await t.seed({ tenant: "beta", products: ["ads"], created_at: "2026-09-02T00:00:00.000Z", found: { ads: adsFound([
+    cust("9876500003", "com.example.beta2"), { id: "9876500005", name: "MCC", manager: true, children: [cust("9876500001", "com.example.beta")] }]) } });
+  await t.seed({ tenant: "beta", products: ["ads"], created_at: "2026-09-03T00:00:00.000Z", found: { ads: { at: AT, error: "stopped" } } });
+  const m = await t.manifest(await t.keyOf("beta"));
+  assert.equal(m.status, 200, m.text);
+  assert.deepEqual(m.json.ads_logins, [{ refresh_token: g1, login_customer_id: "9876500001" },
+    { refresh_token: g1, login_customer_id: "9876500003" }, { refresh_token: g2, login_customer_id: "9876500005" }]);
+  assert.deepEqual(m.json.ads, m.json.ads_logins[0]);
+  for (const e of m.json.ads_logins) assert.deepEqual(Object.keys(e).sort(), ["login_customer_id", "refresh_token"]);
+  for (const s of ["9876500002", "9876500004", "9876500009", "Demo", "MCC"]) assert.equal(m.text.includes(s), false, s);
+  // one login: a one-item list, `ads` exactly as before D16; none: [] and null
+  const u = await broker(tc);
+  await u.seed({ tenant: "beta", products: ["admob"], found: { admob: admobFound([[pub(3), ["com.example.beta"]]]) } });
+  const one = await u.seed({ tenant: "beta", products: ["ads"], found: { ads: adsFound([cust("9876500001", "com.example.beta")]) } });
+  const x = await u.manifest(await u.keyOf("beta"));
+  assert.deepEqual([x.json.ads, x.json.ads_logins], [{ refresh_token: one, login_customer_id: "9876500001" },
+    [{ refresh_token: one, login_customer_id: "9876500001" }]]);
+  const v = await broker(tc);
+  await v.seed({ tenant: "beta", products: ["admob"], found: { admob: admobFound([[pub(3), ["com.example.beta"]]]) } });
+  const y = await v.manifest(await v.keyOf("beta"));
+  assert.deepEqual([y.status, y.json.ads, y.json.ads_logins], [200, null, []]);
+  for (const z of [t, u, v]) assert.equal(z.g.calls.some((c) => /googleads/.test(c.url)), false);
 });
 
 // ── token ──────────────────────────────────────────────────────────────────────────────────────

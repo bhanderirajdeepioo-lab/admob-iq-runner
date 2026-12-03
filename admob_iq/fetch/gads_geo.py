@@ -262,13 +262,33 @@ class _Run:
         return f
 
 
+def routes_roster(ctx, ask):
+    """D16 (ctx.routes set): every login's roster rows through ask(login id, access token); ctx.mcc / ctx.token become
+    the first answering login's. None (the step waits for the next build, as when the one login fails) when no login
+    answered, a stop or quota error came, or a login was left out for its token or any error but a 403 — its accounts
+    are not gone, and the step would take them for gone (their days "lost"). A login answering 403 (disabled / no
+    access) is left out like a disabled account. A login left out for its token or a 403 counts one error, as the one
+    login's would; other failures are counted by run.counted."""
+    try:
+        rows = ctx.routes.roster(ask, lambda row: (row.get("customerClient") or {}).get("id"),
+                                 fatal=lambda e: isinstance(e, _Stop) or _is_quota(e))
+        ctx.mcc, ctx.token = ctx.routes.first
+    except Exception:
+        rows = None
+    ctx.run.errors += sum(1 for _, stage, e in ctx.routes.skips if stage == "token" or _is403(e))
+    if any(stage == "token" or not _is403(e) for _, stage, e in ctx.routes.skips):
+        return None
+    return rows
+
+
 class _Ctx:
     """The step's lazy Google Ads context: token + roster (currencies) + the rates into base, made only when a chunk
     has an account to ask."""
 
     def __init__(self, s, run, search, token, fx_fn, base):
         self.s, self.run, self.base = s, run, base
-        self.search = run.counted(search or gads._search)
+        self.routes = gads.routes_for(s)            # D16: 2+ partner Ads logins (each account via its own), else None
+        self.search = run.counted(self.routes.wrap(search or gads._search) if self.routes else (search or gads._search))
         self.token, self.fx_fn = token, fx_fn or gads._fx_to_usd
         self.mcc = str(s.get("google_ads_login_customer_id") or "").replace("-", "")
         self.dev = s.get("google_ads_dev_token")
@@ -283,21 +303,26 @@ class _Ctx:
         if self.ok is not None:
             return self.ok
         self.ok = False
-        if not self.token:
-            try:
-                s = self.s
-                self.token = gads._access_token(s.get("google_ads_client_id") or s.get("google_client_id"),
-                                                s.get("google_ads_client_secret") or s.get("google_client_secret"),
-                                                s.get("google_ads_refresh_token"))
-            except Exception:
-                self.run.errors += 1
+        if self.routes is not None:                 # D16: every login's roster
+            rows = routes_roster(self, lambda login, tok: self.search(login, login, self.dev, tok, Q_ROSTER))
+            if rows is None:
                 return False
-        try:
-            rows = self.search(self.mcc, self.mcc, self.dev, self.token, Q_ROSTER)
-        except Exception as e:
-            if _is403(e):                           # on the MCC a 403 is no disabled account: a real error
-                self.run.errors += 1
-            return False
+        else:
+            if not self.token:
+                try:
+                    s = self.s
+                    self.token = gads._access_token(s.get("google_ads_client_id") or s.get("google_client_id"),
+                                                    s.get("google_ads_client_secret") or s.get("google_client_secret"),
+                                                    s.get("google_ads_refresh_token"))
+                except Exception:
+                    self.run.errors += 1
+                    return False
+            try:
+                rows = self.search(self.mcc, self.mcc, self.dev, self.token, Q_ROSTER)
+            except Exception as e:
+                if _is403(e):                       # on the MCC a 403 is no disabled account: a real error
+                    self.run.errors += 1
+                return False
         for row in rows or []:
             cc = row.get("customerClient") or {}
             if cc.get("manager") or cc.get("id") in (None, ""):

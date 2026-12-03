@@ -27577,7 +27577,7 @@ async function load(){
   }
   catch(e){ if(ME&&ME.locked){
       // D15: a partner_admin connects its own Google right here (a new partner has no data until then); others wait for the owner
-      if(cnAllowed()&&!ME.admin_api){ cnBoot(true); document.getElementById('content').innerHTML='<div class="note">🔒 Data abhi ready nahi — neeche 🔗 Connect se apna Google account jodo; data agle run ke baad (lagbhag 1 ghanta) aa jayega</div>'+cnCard(); cnEnsure(); return; }
+      if(cnAllowed()&&!ME.admin_api){ cnBoot(true); document.getElementById('content').innerHTML='<div class="note">🔒 Data abhi ready nahi — neeche '+CN_T+' se apna Google account jodo; data agle run ke baad (lagbhag 1 ghanta) aa jayega</div>'+cnCard(); cnEnsure(); return; }
       document.getElementById('content').innerHTML='<div class="note">🔒 Data abhi ready nahi — owner se baat karo</div>'; return; }
     document.getElementById('content').innerHTML=onPartner()?'<div class="note">Data abhi load nahi ho paya — thodi der baad page reload karo</div>'
       :'<div class="note">Data load nahi ho paya (dashboard.json / '+API_BASE+'/dashboard). Robot chalne ke baad yahan aapka data aa jayega.</div>'; }

@@ -21,7 +21,7 @@ from datetime import date, timedelta
 
 from ..db import write_json_gz_stable
 from . import google_ads as gads
-from .gads_geo import _Stop, _is403
+from .gads_geo import _Stop, _is403, routes_roster
 
 DROP_RETRY_DAYS = 30                # a refused optional field is asked for again after this long
 ROSTER_CORE = ("customer_client.id", "customer_client.manager")
@@ -213,7 +213,8 @@ class Session:
 
     def __init__(self, s, run, search=None, token=None, today=None, drop=None):
         self.s, self.run, self.today = s, run, d(today or date.today())
-        self.search = run.counted(search or gads._search)
+        self.routes = gads.routes_for(s)            # D16: 2+ partner Ads logins (each account via its own), else None
+        self.search = run.counted(self.routes.wrap(search or gads._search) if self.routes else (search or gads._search))
         self.token = token
         self.mcc = str(s.get("google_ads_login_customer_id") or "").replace("-", "")
         self.dev = s.get("google_ads_dev_token")
@@ -227,21 +228,30 @@ class Session:
         if self.ok is not None:
             return self.ok
         self.ok = False
-        if not self.token:
-            try:
-                s = self.s
-                self.token = gads._access_token(s.get("google_ads_client_id") or s.get("google_client_id"),
-                                                s.get("google_ads_client_secret") or s.get("google_client_secret"),
-                                                s.get("google_ads_refresh_token"))
-            except Exception:
-                self.run.errors += 1
+        if self.routes is not None:                     # D16: every login's roster
+
+            def ask(login, tok):
+                self.mcc, self.token = login, tok       # robust() asks through self.mcc / self.token
+                return robust(self, login, "roster", "customer_client", ROSTER_CORE, ROSTER_OPT)[0]
+            rows = routes_roster(self, ask)
+            if rows is None:
                 return False
-        try:
-            rows, _used = robust(self, self.mcc, "roster", "customer_client", ROSTER_CORE, ROSTER_OPT)
-        except Exception as e:
-            if _is403(e):
-                self.run.errors += 1                    # on the MCC a 403 is a real error (counted once)
-            return False
+        else:
+            if not self.token:
+                try:
+                    s = self.s
+                    self.token = gads._access_token(s.get("google_ads_client_id") or s.get("google_client_id"),
+                                                    s.get("google_ads_client_secret") or s.get("google_client_secret"),
+                                                    s.get("google_ads_refresh_token"))
+                except Exception:
+                    self.run.errors += 1
+                    return False
+            try:
+                rows, _used = robust(self, self.mcc, "roster", "customer_client", ROSTER_CORE, ROSTER_OPT)
+            except Exception as e:
+                if _is403(e):
+                    self.run.errors += 1                # on the MCC a 403 is a real error (counted once)
+                return False
         for row in rows or []:
             cc = row.get("customerClient") or {}
             if cc.get("manager") or cc.get("id") in (None, ""):

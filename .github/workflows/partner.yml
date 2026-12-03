@@ -248,6 +248,7 @@ jobs:
           export GA4_PROPERTY_ALLOW="$(jq -r '.ga4_props | join(",")' "$M" 2>/dev/null)"
           export GOOGLE_ADS_REFRESH_TOKEN="$(jq -r '.ads.refresh_token // ""' "$M" 2>/dev/null)"           # [ADS]
           export GOOGLE_ADS_LOGIN_CUSTOMER_ID="$(jq -r '.ads.login_customer_id // ""' "$M" 2>/dev/null)"   # [ADS]
+          export GOOGLE_ADS_LOGINS="$(jq -c '.ads_logins // []' "$M" 2>/dev/null)"   # [ADS] D16: every matching login (2+ = all asked)
           rm -f "$M"
           # partner_clean: the partner's own names reach the owner's origin; no byte of them may form markup (§8a).
           # No file over Cloudflare's 25 MiB: one would make the shared deploy fail for every tenant, the root tenant too (§14.20).
