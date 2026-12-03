@@ -7,7 +7,9 @@
 //                     author or an admin) in D1 (cmp_marks, audited in cmp_marks_log — see db.js) — and the saved
 //                     CUSTOM compares (two ranges; a POST with before_* / after_*, a delete with kind "compare") in
 //                     cmp_ranges / cmp_ranges_log, listed beside the marks as `compares`
-//   /api/levels     → 📉 CPI vs eCPM level actions (Access JWT, admins only; GET the actions, POST /api/levels/act
+//   /api/connect/*  → one-click Google connect of a partner's accounts (connect.js; owner + partner_admin)
+//   /api/runner/*   → the partner job's token broker (runner.js; owner host, GitHub OIDC / a ticket, no Access JWT)
+//   /api/levels     → 📉 CPI vs eCPM level actions (Access JWT, admins; a partner's ?t=<id>: + its staff; GET the actions, POST /api/levels/act
 //                     appends ONE action to config/cpi_levels.json with the GITHUB_TOKEN secret — see levels.js),
 //                     audited in D1 (lv_log)
 //   other /api/*    → 404 JSON
@@ -17,14 +19,21 @@
 // re-verified here (RS256 JWT, iss, aud, exp). POSTs need JSON + a same-origin Origin header (CSRF). No CORS
 // headers are ever sent. Nothing logs emails, notes, app names or money: errors log their TYPE only.
 
-import { ApiError, verifyAccess, isAdmin, _resetAuthForTests } from "./auth.js";
+import { ApiError, _resetAuthForTests } from "./auth.js";
 import {
-  FEATS, ensureSchema, getRev, getDayState, getAppView, getStates, getCalendar, getNote, applyAction, decideFlag,
+  FEATS, ensureSchema, ensureStore, storeDb, getRev, getDayState, getAppView, getStates, getCalendar, getNote, applyAction, decideFlag,
   _resetSchemaForTests, validateMark, validateDeleteAny, listMarks, addMark, deleteMark,
   isCompareBody, validateCompare, listCompares, addCompare, deleteCompare,
 } from "./db.js";
 import { CFG_MSG, CONFIG_MAX_BYTES, serverSaveReady, githubConfig, validateSave, commitSave, auditSave } from "./config.js";
 import { levelsList, levelsAct, auditLevel, _resetLevelsForTests } from "./levels.js";
+import { authRoute, _resetGoogleForTests } from "./google.js";
+import {
+  classify, resolveSite, identify, partnerWho, partnerView, lockPage, authDeps, hMe as meApi, adminApi, assetHeaders, CODE_FILES, TENANT_ID_RE, ALL_ID,
+  tenantBases, _resetTenantForTests,
+} from "./tenant.js";
+import { connectApi, _resetConnectForTests } from "./connect.js";
+import { runnerApi, _resetRunnerForTests } from "./runner.js";
 
 export { ApiError };
 
@@ -36,6 +45,7 @@ const MARKS_PATH = "/api/marks";
 const MARKS_ROUTES = { "": ["GET", "POST"], "/delete": ["POST"] };   // /api/marks · /api/marks/delete
 const LEVELS_PATH = "/api/levels";
 const LEVELS_ROUTES = { "": "GET", "/act": "POST" };                    // /api/levels · /api/levels/act
+const CONNECT_WRITES = new Set(["/api/connect/scan", "/api/connect/delete"]);   // the only partner writes (D8: own connections)
 const MAX_BODY = 8192;
 const CONFIG_MAX_BODY = CONFIG_MAX_BYTES + 8192;   // {file, content}: the change (one Approve all ≈ 100 KiB) + the envelope
 const NOTE_MAX = 600;
@@ -65,6 +75,7 @@ const MSG = {
   unauthorized: "Login zaroori — page reload karo",
   forbidden: "Ye kaam allowed nahi",
   admin_only: "Sirf admin faisla kar sakta hai",
+  read_only: "Sirf dekh sakte ho — badlav owner karega",
   day_closed: "Ye din band ho chuka — sirf admin sudhaar kar sakta hai",
   not_found: "Nahi mila",
   method_not_allowed: "Galat method",
@@ -88,21 +99,25 @@ const CONFLICT_MSG = {
 const NOT_AUTHOR_MSG = "Ye note sirf jisne likha wo (ya admin) badal sakta hai";
 
 // ── per-isolate caches (test-only reset below) ──────────────────────────────────────────────────
-let indexCache = null;        // {at, val}
-let docCache = new Map();     // day → Map key→label (LRU, DOC_LRU entries)
+let indexCache = new Map();   // base → {at, val} ("" = the root tenant's review/index.json, "/t/<id>" a partner's)
+let docCache = new Map();     // base|day → Map key→label (LRU, DOC_LRU entries)
 
 /** TEST ONLY: clear the JWKS, schema, index and day-doc caches of this isolate. */
 export function _resetForTests() {
   _resetAuthForTests();
   _resetSchemaForTests();
   _resetLevelsForTests();
-  indexCache = null;
+  _resetTenantForTests();
+  _resetGoogleForTests();
+  _resetConnectForTests();
+  _resetRunnerForTests();
+  indexCache = new Map();
   docCache = new Map();
 }
 
 // ── responses ───────────────────────────────────────────────────────────────────────────────────
 
-function json(status, body, extraHeaders) {
+export function json(status, body, extraHeaders) {
   return new Response(JSON.stringify(body), { status, headers: { ...HEADERS, ...(extraHeaders || {}) } });
 }
 
@@ -115,6 +130,7 @@ function errorResponse(e) {
   const body = { error: e.error, msg };
   if (x.why) body.why = x.why;
   if (x.field) body.field = x.field;
+  if (x.login) body.login = true;
   if (x.gh_status !== undefined) body.gh_status = x.gh_status;   // the GitHub HTTP status only, never its body
   if (x.flag_id) body.flag_id = x.flag_id;
   if (x.open_day) body.open_day = x.open_day;
@@ -122,6 +138,21 @@ function errorResponse(e) {
 }
 
 const bad = (field) => new ApiError(400, "bad_request", { field });
+
+/** Whose Review / 📌 / 📅 / levels store an owner-host request is for: no ?t= → "" (the root tenant: today's store);
+ *  ?t=<id> → that partner, only a tenant with its own tree (base "/t/<id>"), and only while a tenant covers the root;
+ *  anything else (?t=, a bare ?t, two t's, an unknown or root id) → 400 t. */
+async function storeOf(env, url, rc, allOk = false) {
+  const ts = url.searchParams.getAll("t"), t = ts[0];
+  if (!ts.length) return "";
+  if (ts.length > 1 || rc.site.mode !== "owner" || !TENANT_ID_RE.test(t)) throw bad("t");
+  const all = await tenantBases(env, url);
+  // plan 3b: All companies' own 📌/📅 store ("t_all__" tables), for its '*' marks only; marksApi passes allOk for an admin
+  if (t === ALL_ID && allOk && all.some((x) => x.base === "")) return t;
+  // no tenant on base "": the root tenant's own id would get "/t/<id>" and a second root store (hMe hides the dropdown then)
+  if (!all.some((x) => x.base === "") || !all.some((x) => x.id === t && x.base !== "")) throw bad("t");
+  return t;
+}
 
 function errType(e) {
   return (e && e.constructor && e.constructor.name) || typeof e;
@@ -156,7 +187,7 @@ function posInt(v) {
   return typeof v === "number" && Number.isSafeInteger(v) && v > 0;
 }
 
-async function readCapped(request, max) {
+export async function readCapped(request, max) {
   if (!request.body) return new Uint8Array(0);
   const reader = request.body.getReader();
   const chunks = [];
@@ -185,7 +216,7 @@ async function readCapped(request, max) {
 }
 
 /** POST guard: JSON media type → same-origin Origin → ≤ `max` bytes (8 KiB) → a JSON object. */
-async function readJsonBody(request, url, max = MAX_BODY, tooLarge = null) {
+export async function readJsonBody(request, url, max = MAX_BODY, tooLarge = null) {
   const ct = (request.headers.get("Content-Type") || "").split(";")[0].trim().toLowerCase();
   if (ct !== "application/json") throw new ApiError(415, "unsupported_media_type");
   const origin = request.headers.get("Origin");
@@ -224,20 +255,22 @@ function cleanIndex(j) {
   };
 }
 
-/** site/review/index.json through the ASSETS binding; per-isolate cache 60 s. Missing / invalid → null. */
-export async function getIndex(env, request) {
+/** site/review/index.json (a partner's: <base>/review/index.json) through the ASSETS binding; per-isolate cache 60 s
+ *  per base. Missing / invalid → null. */
+export async function getIndex(env, request, base = "") {
   const now = Date.now();
-  if (indexCache && now - indexCache.at < (indexCache.val ? INDEX_TTL_MS : INDEX_MISS_TTL_MS)) return indexCache.val;
+  const hit = indexCache.get(base);
+  if (hit && now - hit.at < (hit.val ? INDEX_TTL_MS : INDEX_MISS_TTL_MS)) return hit.val;
   let val = null;
   try {
     if (env.ASSETS && typeof env.ASSETS.fetch === "function") {
-      const res = await env.ASSETS.fetch(new URL("/review/index.json", request.url).toString());
+      const res = await env.ASSETS.fetch(new URL(base + "/review/index.json", request.url).toString());
       if (res && res.status === 200) val = cleanIndex(JSON.parse(await res.text()));
     }
   } catch {
     val = null;
   }
-  indexCache = { at: now, val };
+  indexCache.set(base, { at: now, val });
   return val;
 }
 
@@ -254,18 +287,20 @@ async function readMaybeGzipJson(res) {
 }
 
 /** Map key → app label ("name · acct") for snapshot day d, or null if that day's cards cannot be read. */
-async function dayApps(env, request, idx, d) {
+// shortcut: one 5-entry LRU for every store, so partner older-day docs can push out the root tenant's (an extra ASSETS read); per-base LRUs if that shows
+async function dayApps(env, request, idx, d, base = "") {
   if (d === idx.open_day && idx.openApps.size) return idx.openApps;
   if (!idx.days.has(d)) return null;
-  if (docCache.has(d)) {
-    const hit = docCache.get(d);
-    docCache.delete(d);
-    docCache.set(d, hit);
+  const key = base + "|" + d;
+  if (docCache.has(key)) {
+    const hit = docCache.get(key);
+    docCache.delete(key);
+    docCache.set(key, hit);
     return hit;
   }
   let map = null;
   try {
-    const res = await env.ASSETS.fetch(new URL(`/review/days/${d}.json.gz`, request.url).toString());
+    const res = await env.ASSETS.fetch(new URL(base + "/review/days/" + d + ".json.gz", request.url).toString());
     if (res && res.status === 200) {
       const doc = await readMaybeGzipJson(res);
       if (doc && doc.day === d && Array.isArray(doc.apps)) {
@@ -282,7 +317,7 @@ async function dayApps(env, request, idx, d) {
     map = null;
   }
   if (map) {
-    docCache.set(d, map);
+    docCache.set(key, map);
     while (docCache.size > DOC_LRU) docCache.delete(docCache.keys().next().value);
   }
   return map;
@@ -295,7 +330,7 @@ function emptyDay(d, openDay) {
 // ── handlers ────────────────────────────────────────────────────────────────────────────────────
 
 async function hMe(c) {
-  const idx = await getIndex(c.env, c.request);
+  const idx = await getIndex(c.env, c.request, c.base);
   return json(200, {
     email: c.email, admin: c.admin, open_day: idx ? idx.open_day : null, go_live: idx ? idx.go_live : null,
     server_time: c.now,
@@ -305,7 +340,7 @@ async function hMe(c) {
 async function hDay(c) {
   const d = c.url.searchParams.get("d");
   if (!isDay(d)) throw bad("d");
-  const idx = await getIndex(c.env, c.request);
+  const idx = await getIndex(c.env, c.request, c.base);
   if (!idx || !idx.open_day) return json(200, emptyDay(d, null));
   const s = await getDayState(c.db, d, idx.open_day);
   const writable = d === idx.open_day || (c.admin && d < idx.open_day && idx.days.has(d));
@@ -317,7 +352,7 @@ async function hCalendar(c) {
   const to = c.url.searchParams.get("to");
   if (!isDay(from)) throw bad("from");
   if (!isDay(to) || to < from || dayDiff(from, to) > 400) throw bad("to");
-  const idx = await getIndex(c.env, c.request);
+  const idx = await getIndex(c.env, c.request, c.base);
   if (!idx || !idx.open_day) return json(200, { days: {} });
   return json(200, { days: await getCalendar(c.db, from, to) });
 }
@@ -328,7 +363,7 @@ async function hAction(c) {
   if (typeof act !== "string" || !ACTS.has(act)) throw bad("act");
   const d = b.d;
   if (!isDay(d)) throw bad("d");
-  const idx = await getIndex(c.env, c.request);
+  const idx = await getIndex(c.env, c.request, c.base);
   if (!idx || !idx.open_day) throw new ApiError(409, "review_not_started");
 
   // `live: true` = sent from the page's "Aaj ka review" (the day it loaded). If a newer snapshot has opened since, the
@@ -352,7 +387,7 @@ async function hAction(c) {
     if (c.admin && FIX_ACTS.has(act) && d < openDay && idx.days.has(d)) adminFix = true;
     else throw new ApiError(403, "day_closed");
   }
-  const labels = await dayApps(c.env, c.request, idx, d);
+  const labels = await dayApps(c.env, c.request, idx, d, c.base);
   if (!labels) throw new ApiError(500, "server_error");
 
   const a = {
@@ -403,7 +438,7 @@ async function hDecide(c) {
   const note = normNote(b.note);
   if ((b.decision === "kaam" || b.decision === "band") && !note) throw bad("note");
   // decisions do not need a snapshot: flags live in D1 (log day = open day, else the flag's own day)
-  const idx = await getIndex(c.env, c.request);
+  const idx = await getIndex(c.env, c.request, c.base);
   const flag = await decideFlag(c.db, {
     flagId: b.flag_id, decision: b.decision, note, who: c.email, at: c.now,
     logDay: idx && idx.open_day ? idx.open_day : null,
@@ -413,27 +448,27 @@ async function hDecide(c) {
 
 const HANDLERS = { me: hMe, day: hDay, calendar: hCalendar, action: hAction, decide: hDecide };
 
-async function api(request, env, url) {
+async function api(request, env, url, rc) {
   const name = url.pathname.slice(PREFIX.length);
   if (!Object.prototype.hasOwnProperty.call(ROUTES, name)) throw new ApiError(404, "not_found");
   const method = ROUTES[name];
   if (request.method !== method) throw new ApiError(405, "method_not_allowed", { allow: method });
 
-  const { email } = await verifyAccess(request, env);
-  const admin = isAdmin(email, env);
+  const { email, admin } = await identify(request, env, rc);
   const body = method === "POST" ? await readJsonBody(request, url) : null;
+  const st = await storeOf(env, url, rc);
 
   const db = env.REVIEW_DB;
   if (!db || typeof db.prepare !== "function" || typeof db.batch !== "function") {
     throw new ApiError(500, "misconfigured");
   }
   try {
-    await ensureSchema(db);
+    await ensureStore(db, st);
   } catch (e) {
     console.error("review-api: schema", errType(e));
     throw new ApiError(503, "db_unavailable");
   }
-  return HANDLERS[name]({ request, env, url, email, admin, body, db, now: new Date().toISOString() });
+  return HANDLERS[name]({ request, env, url, email, admin, body, db: storeDb(db, st), base: st ? "/t/" + st : "", now: new Date().toISOString() });
 }
 
 // ── Settings saves (/api/config/*; the rules live in config.js) ───────────────────────────────────
@@ -455,11 +490,14 @@ async function hConfigSave(c) {
     console.error("config-api: schema", errType(e));
     throw new ApiError(503, "db_unavailable");
   }
-  const row = { who: c.email, at: c.now, file: v.file, bytes: 0, result: "ok", commit_sha: null };
+  // ?t=<id>: a partner's own Settings files (t/<id>/config/), saved from its /t/<id>/ page
+  const t = c.url.searchParams.get("t");
+  if (t !== null && (!TENANT_ID_RE.test(t) || !(await db.prepare("SELECT 1 AS x FROM tenants WHERE id = ?").bind(t).first()))) throw bad("t");
+  const row = { who: c.email, at: c.now, file: t ? t + "/" + v.file : v.file, bytes: 0, result: "ok", commit_sha: null };
   const audit = () => auditSave(db, row, (e) => console.error("config-api: audit", errType(e)));
   let r;
   try {
-    const cfg = githubConfig(c.env);
+    const cfg = { ...githubConfig(c.env), dir: t ? "t/" + t + "/config" : "config" };
     const msg = `${v.file} — saved by ${c.email} via dashboard`;
     r = await commitSave(cfg, v, msg);
   } catch (e) {
@@ -477,14 +515,13 @@ async function hConfigSave(c) {
 
 const CONFIG_HANDLERS = { status: hConfigStatus, save: hConfigSave };
 
-async function configApi(request, env, url) {
+async function configApi(request, env, url, rc) {
   const name = url.pathname.slice(CONFIG_PREFIX.length);
   if (!Object.prototype.hasOwnProperty.call(CONFIG_ROUTES, name)) throw new ApiError(404, "not_found");
   const method = CONFIG_ROUTES[name];
   if (request.method !== method) throw new ApiError(405, "method_not_allowed", { allow: method });
 
-  const { email } = await verifyAccess(request, env);
-  const admin = isAdmin(email, env);
+  const { email, admin } = await identify(request, env, rc);
   const body = method === "POST" ? await readJsonBody(request, url, CONFIG_MAX_BODY, { msg: CFG_MSG.too_large }) : null;
   return CONFIG_HANDLERS[name]({ request, env, url, email, admin, body, now: new Date().toISOString() });
 }
@@ -522,45 +559,46 @@ async function hMarksDelete(c) {
   return json(200, { ok: true, id, kind, ...(await both(c.db)) });
 }
 
-async function marksApi(request, env, url) {
+async function marksApi(request, env, url, rc) {
   const sub = url.pathname.slice(MARKS_PATH.length);
   if (!Object.prototype.hasOwnProperty.call(MARKS_ROUTES, sub)) throw new ApiError(404, "not_found");
   const allow = MARKS_ROUTES[sub];
   if (!allow.includes(request.method)) throw new ApiError(405, "method_not_allowed", { allow: allow.join(", ") });
 
-  const { email } = await verifyAccess(request, env);
-  const admin = isAdmin(email, env);
+  const { email, admin } = await identify(request, env, rc);
   const body = request.method === "POST" ? await readJsonBody(request, url, MAX_BODY, { msg: "Request bahut badi hai" }) : null;
+  const st = await storeOf(env, url, rc, admin);
+  if (st === ALL_ID && sub !== "/delete" && body && body.app_id !== "*") throw bad("app_id");   // an app's mark goes to its own company's store
 
   const db = env.REVIEW_DB;
   if (!db || typeof db.prepare !== "function" || typeof db.batch !== "function") {
     throw new ApiError(500, "misconfigured");
   }
   try {
-    await ensureSchema(db);
+    await ensureStore(db, st);
   } catch (e) {
     console.error("marks-api: schema", errType(e));
     throw new ApiError(503, "db_unavailable");
   }
-  const c = { request, env, url, email, admin, body, db, now: new Date().toISOString() };
+  const c = { request, env, url, email, admin, body, db: storeDb(db, st), now: new Date().toISOString() };
   if (request.method === "GET") return hMarksList(c);
   return sub === "/delete" ? hMarksDelete(c) : hMarksAdd(c);
 }
 
 // ── 📉 CPI level actions (/api/levels; the rules live in levels.js) ─────────────────────────────
 
-async function levelsApi(request, env, url) {
+async function levelsApi(request, env, url, rc) {
   const sub = url.pathname.slice(LEVELS_PATH.length);
   if (!Object.prototype.hasOwnProperty.call(LEVELS_ROUTES, sub)) throw new ApiError(404, "not_found");
   const method = LEVELS_ROUTES[sub];
   if (request.method !== method) throw new ApiError(405, "method_not_allowed", { allow: method });
 
-  const { email } = await verifyAccess(request, env);
-  const admin = isAdmin(email, env);
+  const { email, admin } = await identify(request, env, rc);
   const body = method === "POST" ? await readJsonBody(request, url, MAX_BODY, { msg: "Request bahut badi hai" }) : null;
+  const st = await storeOf(env, url, rc), dir = st ? "t/" + st + "/config" : "config";   // a partner's: t/<id>/config/cpi_levels.json
   const now = new Date().toISOString();
-  if (method === "GET") return json(200, await levelsList({ env, email, admin, now }));
-  if (!admin) return json(403, { error: "admin_only", msg: "Sirf admin level badal sakta hai" });
+  if (method === "GET") return json(200, await levelsList({ env, email, admin, now, dir, st }));
+  if (!admin && !st) return json(403, { error: "admin_only", msg: "Sirf admin level badal sakta hai" });
   const db = env.REVIEW_DB;
   if (!db || typeof db.prepare !== "function" || typeof db.batch !== "function") throw new ApiError(500, "misconfigured");
   try {
@@ -569,19 +607,90 @@ async function levelsApi(request, env, url) {
     console.error("levels-api: schema", errType(e));
     throw new ApiError(503, "db_unavailable");
   }
-  const audit = (row) => auditLevel(db, row, (e) => console.error("levels-api: audit", errType(e)));
-  return json(200, await levelsAct({ env, email, admin, body, now, audit }));
+  // lv_log is shared: a partner's rows carry act "<id>/<act>" (as config_log's file "<id>/<file>"); the root's are as today
+  const audit = (row) => auditLevel(db, st ? { ...row, act: st + "/" + row.act } : row, (e) => console.error("levels-api: audit", errType(e)));
+  return json(200, await levelsAct({ env, email, admin, body, now, audit, dir, st }));
 }
 
-async function route(request, env) {
+const DATA_RE = /\.json(\.gz)?$/;
+const TREE_PAGE_RE = /^\/t\/([a-z0-9][a-z0-9_-]{0,31})(\/(?:index\.html)?)?$/;
+const TREE_RE = /^\/t\/[a-z0-9][a-z0-9_-]{0,31}(\/.*)$/;
+const assetAt = (path, url, request) => new Request(new URL(path, url), request);
+
+/**
+ * The request ASSETS gets (or a redirect): a partner tree serves only its data files; the page code (CODE_FILES) is
+ * always the root copy. Partner host: its own tree under rc.base. Owner host: /t/<id>/ is that partner's page.
+ */
+function assetRequest(request, url, site, rc) {
+  const p = url.pathname;
+  if (site.mode === "partner") {
+    if (!rc.base || CODE_FILES.has(p)) return request;
+    if (!DATA_RE.test(p)) throw new ApiError(404, "not_found");
+    return assetAt(rc.base + p + url.search, url, request);
+  }
+  if (site.mode !== "owner") return request;
+  const tm = TREE_PAGE_RE.exec(p);
+  if (tm && tm[2] === undefined) return new Response(null, { status: 301, headers: { Location: "/t/" + tm[1] + "/" } });
+  if (tm) return assetAt("/", url, request);   // the root index.html (ASSETS maps /index.html to /)
+  const tr = TREE_RE.exec(p);
+  if (tr && CODE_FILES.has(tr[1])) return assetAt(tr[1], url, request);
+  if (tr && !DATA_RE.test(tr[1])) throw new ApiError(404, "not_found");
+  return request;
+}
+
+async function route(request, env, ctx) {
   const url = new URL(request.url);
   const p = url.pathname;
-  if (p.startsWith(PREFIX)) return api(request, env, url);
-  if (p.startsWith(CONFIG_PREFIX)) return configApi(request, env, url);
-  if (p === MARKS_PATH || p.startsWith(MARKS_PATH + "/")) return marksApi(request, env, url);
-  if (p === LEVELS_PATH || p.startsWith(LEVELS_PATH + "/")) return levelsApi(request, env, url);
+  const site = await resolveSite(url, env);
+  if (!site) throw new ApiError(404, "not_found");          // unknown host: nothing is served, ASSETS is never asked
+  const rc = { site };
+  if (site.mode === "partner") {
+    if (p.startsWith("/auth/")) return authRoute(request, env, url, site, authDeps(env));
+    const who = await partnerWho(request, env, url, site);
+    if (!who) {
+      const nav = (request.method === "GET" || request.method === "HEAD") && !p.startsWith("/api/")
+        && (request.headers.get("Accept") || "").includes("text/html");
+      if (nav) return new Response(null, { status: 302, headers: { Location: "/auth/login?r=" + encodeURIComponent(p + url.search) } });
+      throw new ApiError(401, "unauthorized", { login: true });   // only the partner sign-in sends the page to /auth/login
+    }
+    Object.assign(rc, await partnerView(env, url, site, who));   // {locked, base, off}
+    if (rc.locked && p !== "/api/me") {
+      if ((p === "/" || p === "/index.html") && (request.method === "GET" || request.method === "HEAD")) return lockPage();
+      throw new ApiError(404, "not_found");
+    }
+    const cls = classify(p);
+    if (cls === null || cls === "owner" || (cls !== "shared" && rc.off.has(cls))) throw new ApiError(404, "not_found");
+    if (request.method !== "GET" && request.method !== "HEAD" && !(who.role === "partner_admin" && CONNECT_WRITES.has(p))) throw new ApiError(403, "read_only");
+    rc.who = who;
+  } else if (site.mode === "owner" && !p.startsWith("/api/")) {
+    try {
+      await identify(request, env, rc);
+    } catch (e) {
+      throw e.status === 401 ? e : new ApiError(404, "not_found");
+    }
+  }
+  if (p.startsWith("/api/runner/")) return runnerApi(request, env, url, rc);
+  if (p === "/api/me") return meApi(request, env, url, rc);
+  if (p.startsWith("/api/admin/")) return adminApi(request, env, url, rc);
+  if (p.startsWith("/api/connect/")) return connectApi(request, env, url, rc, ctx);
+  if (p.startsWith(PREFIX)) return api(request, env, url, rc);
+  if (p.startsWith(CONFIG_PREFIX)) return configApi(request, env, url, rc);
+  if (p === MARKS_PATH || p.startsWith(MARKS_PATH + "/")) return marksApi(request, env, url, rc);
+  if (p === LEVELS_PATH || p.startsWith(LEVELS_PATH + "/")) return levelsApi(request, env, url, rc);
   if (p === "/api" || p.startsWith("/api/")) throw new ApiError(404, "not_found");
-  if (env && env.ASSETS && typeof env.ASSETS.fetch === "function") return env.ASSETS.fetch(request);
+  if (env && env.ASSETS && typeof env.ASSETS.fetch === "function") {
+    const req = assetRequest(request, url, site, rc);
+    if (req instanceof Response) return req;
+    // the asset server decodes each path segment and merges "//", the checks above read the raw path: an encoded or doubled tree path is never asked
+    const ap = new URL(req.url).pathname, dp = ap.split("/").map((s) => { try { return decodeURIComponent(s); } catch { return s; } }).join("/").replace(/\/+/g, "/");
+    // case-blind on "/t/<id>": tenant ids are lower case, so a /T/… or /t/BETA/… spelling is never asked either
+    const head = dp.split("/", 3).join("/"), lh = head.toLowerCase();
+    if ((lh === "/t" || dp.toLowerCase().startsWith("/t/")) && (site.mode === "legacy" || dp !== ap || head !== lh)) throw new ApiError(404, "not_found");
+    // allow-list, never trust the asset server: an unlisted quirk (";" params, trailing dot/space trim) can't reach another tree; C-G1 checks real file names pass
+    if (/[^A-Za-z0-9._\/-]|\.(\/|$)/.test(dp)) throw new ApiError(404, "not_found");
+    const res = await env.ASSETS.fetch(req);
+    return site.mode === "legacy" ? res : assetHeaders(res, site.mode === "partner" && (p === "/" || p === "/index.html"));   // legacy: untouched, as before
+  }
   throw new ApiError(404, "not_found");
 }
 

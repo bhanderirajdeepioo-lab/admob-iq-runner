@@ -61,6 +61,7 @@ class FakeStatement {
   }
 
   async first(col) {
+    this._d1.calls += 1;
     await this._d1._tick();
     const st = this._prepared();
     let row;
@@ -76,16 +77,19 @@ class FakeStatement {
   }
 
   async all() {
+    this._d1.calls += 1;
     await this._d1._tick();
     return this._exec();
   }
 
   async run() {
+    this._d1.calls += 1;
     await this._d1._tick();
     return this._exec();
   }
 
   async raw(opts = {}) {
+    this._d1.calls += 1;
     await this._d1._tick();
     const st = this._prepared();
     const rows = st.all(...this._params);
@@ -99,6 +103,7 @@ export class FakeD1 {
   constructor() {
     this.sqlite = new DatabaseSync(":memory:");
     this.statements = [];     // every SQL text prepared (for assertions)
+    this.calls = 0;           // D1 calls as Cloudflare counts them: +1 per first/all/run/raw, +1 per batch
     this.batches = 0;
     this.failNext = null;     // set to an Error to make the next batch()/first() fail (tests)
   }
@@ -119,6 +124,7 @@ export class FakeD1 {
 
   async batch(stmts) {
     if (!Array.isArray(stmts)) throw new TypeError("D1_TYPE_ERROR: batch() needs an array");
+    this.calls += 1;
     await this._tick();
     this.batches += 1;
     const db = this.sqlite;

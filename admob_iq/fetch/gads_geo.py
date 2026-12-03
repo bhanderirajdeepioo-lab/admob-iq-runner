@@ -506,7 +506,7 @@ def _chunk(ctx, cache, spend, a, b, today, stats, backfill):
 # ── the step ─────────────────────────────────────────────────────────────────────────────────────
 
 def _usable(s, spend):
-    need = ("google_ads_dev_token", "google_ads_login_customer_id", "google_ads_refresh_token")
+    need = ("google_ads_login_customer_id", "google_ads_refresh_token") + (() if s.get("partner_build") else ("google_ads_dev_token",))
     if not all(s.get(k) for k in need):
         return False
     if not (s.get("google_ads_client_id") or s.get("google_client_id")) \

@@ -40,6 +40,7 @@ def settings() -> dict:
         "google_ads_client_id": _env("GOOGLE_ADS_CLIENT_ID") or None,
         "google_ads_client_secret": _env("GOOGLE_ADS_CLIENT_SECRET") or None,
         "report_tz": _env("REPORT_TIMEZONE"),   # empty => auto-detect from the AdMob account
+        "partner_build": _env("PARTNER_BUILD") == "1",
         "notify_dry_run": _env("NOTIFY_DRY_RUN", "true").lower() == "true",
         "telegram_token": _env("TELEGRAM_BOT_TOKEN"),
         "telegram_chat": _env("TELEGRAM_CHAT_ID"),

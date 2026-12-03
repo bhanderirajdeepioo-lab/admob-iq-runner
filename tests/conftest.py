@@ -25,6 +25,7 @@ import pytest  # noqa: E402
 def pytest_configure(config):
     """The alert policy OFF for the whole session by default (module-scoped fixtures build their sites before any
     function-scoped fixture runs); _alert_policy below turns it on for the modules that test it."""
+    config.addinivalue_line("markers", "check(*ids): QA plan check ids (qa/run.py)")
     from admob_iq.engine import active, uninstall, value
     for mod in (active, uninstall, value):
         mod.ALERT_POLICY = False

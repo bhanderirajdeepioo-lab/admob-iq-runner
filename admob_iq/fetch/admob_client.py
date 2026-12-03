@@ -9,6 +9,7 @@ computed in fetcher.py so the two clients stay interchangeable.
 """
 
 import itertools
+import os
 from datetime import date, timedelta
 from typing import Dict, Iterator, List
 
@@ -341,7 +342,7 @@ class AdMobClient:
             # 'invalid_scope: Bad Request' on refresh (e.g. a readonly-granted token + report scope).
             creds = Credentials(
                 token=None, refresh_token=self._refresh_token,
-                token_uri="https://oauth2.googleapis.com/token",
+                token_uri=os.getenv("GOOGLE_TOKEN_URI") or "https://oauth2.googleapis.com/token",
                 client_id=self._client_id, client_secret=self._client_secret)
             self._svc = build("admob", "v1", credentials=creds, cache_discovery=False)
         return self._svc

@@ -1,0 +1,525 @@
+// Section-split dashboard + partner view (frontend/index.html): runs the REAL page script in a node vm with a small
+// fake DOM and a scripted fetch. The data comes from Python (tests/test_sections_frontend.py): a synthetic dashboard
+// with one marker value per registry key, split into the core file and one sec/<id>.json.gz per section, gzipped.
+//   usage: node sections_frontend.js <script.js> <world.json>      (prints ONE JSON report)
+'use strict';
+const fs = require('fs'), vm = require('vm');
+const [scriptPath, worldPath] = process.argv.slice(2);
+const W = JSON.parse(fs.readFileSync(worldPath, 'utf8'));
+W.cn.empty = t => ({ ok: true, tenant: t, products: W.cn.products, connections: [], match: { apps: [], hints: [], partial: false }, reasons: W.cn.reasons });
+const b64 = s => Buffer.from(s, 'base64');
+const errors = [];
+const SS = new Map();     // sessionStorage (the owner's last Connect click, per tab)
+const LS = new Map();     // localStorage: keeps values (per-dashboard keys are read back across /t/<id>/ pages), cleared by fresh()
+const any = new Proxy(function () {}, {
+  get: (t, k) => k === Symbol.toPrimitive ? (() => '') : (k === 'then' ? undefined : (k === 'length' ? 0 : any)),
+  apply: () => any, construct: () => any, set: () => true, has: () => true,
+});
+
+// ── a small DOM ─────────────────────────────────────────────────────────────────────────────────────────────────────
+const ELS = {};
+function mk(tag) {
+  const cls = new Set(), attrs = {};
+  const el = {
+    tagName: String(tag || 'div').toUpperCase(), id: '', innerHTML: '', textContent: '', dataset: {}, children: [], hidden: false,
+    style: { cssText: '', setProperty() {} },
+    classList: { add: (...a) => a.forEach(x => cls.add(x)), remove: (...a) => a.forEach(x => cls.delete(x)), contains: x => cls.has(x),
+      toggle: (x, f) => { const on = f === undefined ? !cls.has(x) : !!f; on ? cls.add(x) : cls.delete(x); return on; } },
+    setAttribute(k, v) { attrs[k] = String(v); if (k === 'id') { el.id = String(v); ELS[el.id] = el; } }, getAttribute: k => (k in attrs ? attrs[k] : null),
+    removeAttribute(k) { delete attrs[k]; }, hasAttribute: k => k in attrs,
+    appendChild(c) { el.children.push(c); if (c.id) ELS[c.id] = c; return c; }, append(...cs) { cs.forEach(c => el.appendChild(c)); },
+    addEventListener() {}, removeEventListener() {}, querySelector: () => null, querySelectorAll: () => [], closest: () => null,
+    contains: () => false, focus() {}, blur() {}, scrollIntoView() {}, replaceWith() {},
+    getBoundingClientRect: () => ({ left: 0, top: 0, right: 0, bottom: 0, width: 0, height: 0 }),
+  };
+  return el;
+}
+const BODY = mk('body'), DOC_ROOT = mk('html');
+// the nav: a <li> around each button (the hub's own buttons have no <li>)
+const BTNS = [], SCREENS = [];
+for (const id of ['overview', 'value', 'review', 'mediation', 'settings']) {
+  const li = mk('li'), b = mk('button'); b.dataset.screen = id; b.closest = sel => (sel === 'li' ? li : null); b.li = li; BTNS.push(b);
+  const sc = mk('section'); sc.dataset.screen = id; SCREENS.push(sc);
+}
+const HBTN = mk('button'); HBTN.dataset.hnav = 'review'; HBTN.closest = () => null; BTNS.push(HBTN);
+const QSA = {
+  'button[data-screen],button[data-hnav]': BTNS, '.screen': SCREENS,
+};
+const document = new Proxy({
+  getElementById: id => ELS[id] || null, createElement: mk, body: BODY, cookie: '', head: mk('head'), documentElement: DOC_ROOT,
+  querySelector: () => null, querySelectorAll: sel => QSA[sel] || [], addEventListener() {}, removeEventListener() {},
+}, { get: (t, k) => (k in t ? t[k] : any) });
+['tb-title', 'tb-sub', 'nav-alert', 'fresh-txt', 'tab-alert', 'screens', 'content', 'banner', 'pu-root', 'cn-root', 'tpick'].forEach(id => { const e = mk('div'); e.setAttribute('id', id); });
+// #pu-root: `sets` counts its full rebuilds (each one replaces every input of the panel: value, focus and caret gone);
+// '#pu-root [data-cn-t]' are the connect wrappers in its HTML, and one's innerHTML replaces only that wrapper's inside
+const PUR = ELS['pu-root']; let puHtml = ''; PUR.sets = 0;
+Object.defineProperty(PUR, 'innerHTML', { get: () => puHtml, set: v => { puHtml = String(v); PUR.sets++; } });
+function cnSpan(tid) {     // [start, end) of the inside of <div data-cn-t="tid" …> (its divs balanced)
+  const o = puHtml.indexOf('<div data-cn-t="' + tid + '"'); if (o < 0) return null;
+  const s = puHtml.indexOf('>', o) + 1, re = /<(\/?)div\b/g; re.lastIndex = s; let d = 1, m;
+  while ((m = re.exec(puHtml))) { d += m[1] ? -1 : 1; if (!d) return [s, m.index]; }
+  return null;
+}
+const cnTids = () => [...puHtml.matchAll(/<div data-cn-t="([^"]*)"/g)].map(m => m[1]);
+const puOutside = () => cnTids().map(cnSpan).reverse().reduce((h, [s, e]) => h.slice(0, s) + h.slice(e), puHtml);   // the panel minus the connect blocks' insides
+Object.defineProperty(QSA, '#pu-root [data-cn-t]', { get: () => cnTids().map(tid => ({ getAttribute: a => (a === 'data-cn-t' ? tid : null),
+  set innerHTML(v) { const [s, e] = cnSpan(tid); puHtml = puHtml.slice(0, s) + v + puHtml.slice(e); } })) });
+
+// ── fetch: /api/me per scenario; the dashboard files from Python; everything is recorded ───────────────────────────────
+let SC = { me: { status: 404, json: null }, files: 'owner' };   // the scenario (the page's own boot runs on this): { me: {status, json} | {net:true} | {redirect:true}, files: 'owner' (one full file) | 'partner' (sec/_core + sec/<id>), secFail: {id, n (failing tries), status | net | bytes}, coreFail: true, cn: {lists: {tenant: payload}, rows: {id: payload}, scan, del} (world.cn) }
+const FETCHED = [];     // "METHOD url" of every fetch
+const BODIES = [];      // the JSON body of every write
+const ADMIN = { tenants: { tenants: [{ id: 'alpha', name: 'Alpha Demo', host: 'alpha.example.test', off: [], eff_off: [], accounts: ['pub-1111111111'], locked: false },
+    { id: 'beta', name: 'Beta Demo', host: 'beta.example.test', off: [], eff_off: [], accounts: [], locked: true }],
+  sections: W.reg.sections.map(s => ({ id: s.id, label: s.label, needs: s.needs })) },
+  users: { users: [{ email: 'a@example.test', role: 'partner_viewer', disabled: true, tenants: ['alpha'] }] } };
+function resp(status, body, type) {
+  const buf = body == null ? Buffer.alloc(0) : (Buffer.isBuffer(body) ? body : Buffer.from(JSON.stringify(body)));
+  return { ok: status >= 200 && status < 300, status, type: type || 'basic', arrayBuffer: async () => buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.length),
+    json: async () => JSON.parse(buf.toString('utf8')), text: async () => buf.toString('utf8') };
+}
+async function fetchStub(url, opt) {
+  url = String(url); const method = (opt && opt.method) || 'GET'; FETCHED.push(method + ' ' + url);
+  if (opt && opt.body) BODIES.push(JSON.parse(opt.body));
+  const p = url.split('?')[0];
+  if (p === '/api/me') {
+    const m = SC.me; if (m.net) throw new TypeError('network');
+    if (m.redirect) return resp(0, null, 'opaqueredirect');
+    return resp(m.status, m.json === undefined ? null : m.json);
+  }
+  // a partner's host answers 404 for the full file; the owner / legacy host has no sec files
+  if (p === 'dashboard.json.gz') return SC.files === 'owner' ? resp(200, b64(W.full_gz)) : resp(404, null);
+  if (p === 'sec/_core.json.gz') return SC.files === 'partner' && !SC.coreFail ? resp(200, b64(W.core_gz)) : resp(404, null);
+  if (p.startsWith('sec/')) { const id = p.slice(4).replace('.json.gz', '');
+    const f = SC.secFail; if (f && f.id === id && f.n > 0) { f.n--; if (f.net) throw new TypeError('network'); return f.bytes ? resp(200, Buffer.from('not gzip')) : resp(f.status, null); }
+    return SC.files === 'partner' && W.sec_gz[id] ? resp(200, b64(W.sec_gz[id])) : resp(404, null); }
+  if (p === 'selected_apps.json') return SC.appsel ? resp(200, SC.appsel) : resp(404, null);     // the served file of the page's own base
+  if (p === '/api/config/status') return SC.cfgOk ? resp(200, { server_save: true, admin: true }) : resp(404, null);
+  if (p === '/api/config/save') return resp(200, { ok: true });
+  if (p === '/api/admin/tenants') return resp(200, ADMIN.tenants);
+  if (p === '/api/admin/users') return resp(200, ADMIN.users);
+  if (p.startsWith('/api/connect/')) {     // the Connect stubs: a list per tenant (no tenant = the partner's own) or per row; scan / delete answer the scenario's payload
+    const q = new URLSearchParams(url.split('?')[1] || ''), cn = SC.cn || {}, n = p.slice('/api/connect/'.length);
+    if (n === 'list' && q.get('row')) return (cn.rows || {})[q.get('row')] ? resp(200, cn.rows[q.get('row')]) : resp(404, { ok: false, error: 'not_found' });
+    if (n === 'list') { const t = q.get('tenant') || 'alpha'; return resp(200, (((SC.scanned && cn.after) || cn.lists) || {})[t] || W.cn.empty(t)); }
+    if (n === 'scan' && cn.scan && SC.slow) {   // slow: a scan takes a few ticks; flying / maxFlying count the scans in flight at once
+      SC.flying = (SC.flying || 0) + 1; SC.maxFlying = Math.max(SC.maxFlying || 0, SC.flying);
+      for (let i = 0; i < 5; i++) await new Promise(r => setImmediate(r));
+      SC.flying--; }
+    if (n === 'scan' && cn.scan) { SC.scanned = true; if (SC.onScan) SC.onScan(); return resp(cn.scanStatus || 200, (cn.scanBy || {})[JSON.parse(opt.body).product] || cn.scan); }   // after: the lists once a scan was sent; onScan: what the viewer does meanwhile; scanBy: a reply per product
+    if (n === 'delete' && cn.del) return resp(200, cn.del);
+  }
+  return resp(404, null);
+}
+const ctx = {
+  console: { log() {}, info() {}, warn() {}, error: (...a) => errors.push('console.error ' + a.join(' ')) },
+  document, localStorage: { getItem: k => (LS.has(k) ? LS.get(k) : null), setItem: (k, v) => LS.set(k, String(v)), removeItem: k => LS.delete(k) }, sessionStorage: { getItem: k => (SS.has(k) ? SS.get(k) : null), setItem: (k, v) => SS.set(k, String(v)), removeItem: k => SS.delete(k) },
+  navigator: any, location: { href: '', search: '', hash: '', pathname: '/', reload() {}, replace(u) { this.replaced = u; } },
+  history: { state: null, pushState() {}, replaceState() {}, go() {}, back() {}, forward() {}, length: 1 },
+  fetch: fetchStub, setTimeout: () => 0, clearTimeout() {}, setInterval: () => 0, clearInterval() {},
+  requestAnimationFrame: () => 0, cancelAnimationFrame() {},
+  matchMedia: () => ({ matches: false, addEventListener() {}, addListener() {} }),
+  addEventListener() {}, removeEventListener() {}, DecompressionStream, Response, Blob, AbortController,
+  URLSearchParams, URL, TextDecoder, TextEncoder, Intl, Date, Math, JSON, Promise, Array, Object, Number, String, Boolean,
+  RegExp, Error, TypeError, Set, Map, WeakMap, Symbol, Float64Array, Uint8Array, isNaN, isFinite, parseInt, parseFloat,
+  encodeURIComponent, decodeURIComponent, unescape, escape, btoa, atob, performance: { now: () => 0 }, getComputedStyle: () => any,
+  innerWidth: 1280, innerHeight: 900, scrollY: 0, scrollTo() {}, alert() {}, confirm: () => false, prompt: () => null,
+  IntersectionObserver: any, ResizeObserver: any, MutationObserver: any, Event: any, CustomEvent: any, HTMLElement: any, Node: any,
+};
+ctx.window = ctx; ctx.globalThis = ctx; ctx.self = ctx;
+vm.createContext(ctx);
+try { vm.runInContext(fs.readFileSync(scriptPath, 'utf8'), ctx, { filename: 'index.js' }); } catch (e) { errors.push('TOPLEVEL ' + e.message); }
+const run = code => vm.runInContext(code, ctx);
+const out = {};
+const step = async (name, fn) => { try { out[name] = await fn(); } catch (e) { errors.push(name + ': ' + (e.stack || e.message)); } };
+const canon = v => JSON.stringify(v, (k, x) => (x && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.keys(x).sort().map(q => [q, x[q]])) : x));
+const me = (json, status) => ({ status: status || 200, json });
+function fresh(sc) { SC = sc; SS.clear(); LS.clear(); ELS.tpick.style.display = 'none'; ELS.tpick.innerHTML = ''; document.cookie = sc.cookie || ''; FETCHED.length = 0; BODIES.length = 0; run('PU.t=null; PU.u=null; PU.tf={}; ME=null; TABS_OFF=new Set(); DATA=null; SEC_FAILED=[]; CNS.by={}; CNS.busy={}; CNS.flash=null; CNS.scanned=new Set(); CNS.off={}; CNS.rows={}; CNS.open=new Set();'); ELS.content.innerHTML = ''; ELS.banner.innerHTML = '';
+  DOC_ROOT.classList.remove('ro'); BTNS.forEach(b => { (b.li || b).hidden = false; }); }
+const loaded = async () => canon(await run('loadDashboardData()'));
+const noOwnerFiles = () => FETCHED.filter(u => /dashboard\.json|\/dashboard($|\?)/.test(u));   // what a partner's page must never ask for
+const rejects = async code => { try { await run(code); return false; } catch (e) { return e; } };
+const RENDER_STUBS = `['renderOverview','renderPlacements','renderReport','renderAppDetail','renderMovers','renderAlerts','renderDeductions','renderCountries',
+  'renderBaseline','renderMediation','renderRoas','renderActive','renderUninstall','renderDateWise','renderReco','renderHealth',
+  'renderValue','renderEcpm','renderBidReq','renderAudience','renderFirstOpen','renderScreens','renderCpx','renderReview'].forEach(n=>{ globalThis[n]=function(){ return document.createElement('div'); }; });
+  DATA=${JSON.stringify({ accounts: [], apps_catalog: [], apps: [], alerts: [], kpis: {} })}; HUB.on=false;`;
+
+(async () => {
+  for (let i = 0; i < 40; i++) await new Promise(r => setImmediate(r));   // the page's own boot (load()) settles first
+  // a Settings rebuild (render / rerender / rerenderSettings) replaces #pu-root and its inputs in a browser too: __rsN counts them
+  run('var __rsN=0; (function(){ const f=renderSettings; renderSettings=function(){ __rsN++; return f.apply(this,arguments); }; })();');
+  // ── C-G1: owner path = the one full file, no merge, no sec file; partner path = core + sections = the full dashboard ─────
+  await step('owner_full', async () => { fresh({ me: me(W.me.owner), files: 'owner' }); return { same: (await loaded()) === W.full_canon, fetched: FETCHED.slice() }; });
+  await step('legacy_full', async () => { fresh({ me: me({ error: 'not_found' }, 404), files: 'owner' }); return { same: (await loaded()) === W.full_canon, fetched: FETCHED.slice() }; });
+  await step('me_other_failures', async () => {      // the owner's page never depends on the Worker's health: no answer, 404, 5xx, a login-less 401 → the full file
+    const r = {};
+    for (const [n, m] of [['net', { net: true }], ['redirect', { redirect: true }], ['html200', me(null, 200)],
+        ['s500', me({ msg: 'x' }, 500)], ['s503', me({ msg: 'x' }, 503)], ['s401', me({ error: 'unauthorized' }, 401)]]) {
+      fresh({ me: m, files: 'owner' }); r[n] = (await loaded()) === W.full_canon && !FETCHED.some(u => u.indexOf('sec/') >= 0); }
+    return r; });
+  await step('partner_host_me_fails', async () => {      // AM4: the Worker's pm=1 cookie marks a partner host; /api/me failing there never reaches an owner file
+    const r = {};
+    for (const [n, m] of [['net', { net: true }], ['s503', me({ msg: 'x' }, 503)], ['s500', me({ msg: 'x' }, 500)], ['s404', me({ error: 'not_found' }, 404)], ['html200', me(null, 200)]]) {
+      fresh({ me: m, files: 'partner', cookie: 'a=b; pm=1' });
+      const e = await rejects('loadDashboardData()'); const a = FETCHED.length;
+      await run('load()'); await run('DATA=null; refreshData()');
+      r[n] = { rejected: !!e, owner_files: noOwnerFiles(), fetched: FETCHED.length - a > 0 }; }
+    r.note = ELS.content.innerHTML;
+    fresh({ me: { net: true }, files: 'owner', cookie: 'xpm=1; pm=2' }); r.lookalike_is_owner = (await loaded()) === W.full_canon;
+    return r; });
+  await step('me_401_goes_to_login', async () => {
+    ctx.location.href = ''; ctx.location.pathname = '/x'; ctx.location.hash = '#h';
+    fresh({ me: me({ error: 'unauthorized', login: true }, 401), files: 'partner' }); await run('loadMe()'); return { href: ctx.location.href }; });
+  await step('partner_all', async () => {
+    fresh({ me: me(W.me.partner_all), files: 'partner' });
+    const same = (await loaded()) === W.full_canon;
+    return { same, fetched: FETCHED.slice(), failed: run('SEC_FAILED.length'), owner_files: noOwnerFiles() }; });
+  await step('staff_on_partner_host', async () => {      // AM5: staff assigned to the partner see every tab, read-only
+    fresh({ me: me(W.me.staff_partner_host), files: 'partner' });
+    const same = (await loaded()) === W.full_canon;
+    run(RENDER_STUBS); run('render()');
+    return { same, hidden: BTNS.filter(b => (b.li || b).hidden).length, ro: DOC_ROOT.classList.contains('ro'), tabsOff: run('TABS_OFF.size'),
+      cfg: await run(`cfgSave('config/selected_apps.json',{})`) }; });
+  await step('me_blip_keeps_what_was_known', async () => {      // a partner's refresh with a failing /api/me keeps its own section list
+    fresh({ me: me(W.me.partner_no_value), files: 'partner' }); await run('loadMe()');
+    SC = { me: { net: true }, files: 'partner' }; FETCHED.length = 0;
+    const d = JSON.parse(await loaded());
+    return { keys: Object.keys(d), ro: DOC_ROOT.classList.contains('ro'), owner_files: noOwnerFiles() }; });
+
+  // ── AM3: the stripped fields come back with the section; absent ones never throw ─────────────────────────────────────────
+  await step('strip', async () => {
+    const core = require('zlib').gunzipSync(Buffer.from(W.core_gz, 'base64')).toString();
+    fresh({ me: me(W.me.partner_no_deductions), files: 'partner' });
+    const off = await loaded(), offO = JSON.parse(off);
+    fresh({ me: me(W.me.partner_all), files: 'partner' });
+    const on = JSON.parse(await loaded());
+    const r = { core_has: W.strip_markers.some(m => core.indexOf(m) >= 0), off_has: W.strip_markers.some(m => off.indexOf(m) >= 0),
+      off_rows: offO.placements.length, off_row_keys: Object.keys(offO.placements[0]).sort(), on_row: on.placements[0], on_strip_key_left: '__strip__' in on };
+    // absent / odd payloads: no throw, nothing changed
+    const base = { placements: [{ id: 'p1' }, null, { id: 'p9' }] };
+    for (const bad of [undefined, null, 5, 'x', [], {}, { placements: null }, { placements: 'x' }, { placements: { p1: null } }, { other: { p1: { a: 1 } } }]) run('putStripBack')(base, bad);
+    run('putStripBack')({}, { placements: { p1: { a: 1 } } }); run('putStripBack')({ placements: 'x' }, { placements: { p1: { a: 1 } } });
+    r.odd_ok = canon(base) === canon({ placements: [{ id: 'p1' }, null, { id: 'p9' }] });
+    // generic: a nested list path and another id field
+    run("STRIP_AT.push({key:'zz',list:'a.b',id:'k'})");
+    const z = { zz: { a: { b: [{ k: 7 }, { k: 8 }] } } }; run('putStripBack')(z, { zz: { 7: { f: 1 } } });
+    run('STRIP_AT.pop()');
+    r.generic = canon(z) === canon({ zz: { a: { b: [{ k: 7, f: 1 }, { k: 8 }] } } });
+    return r; });
+
+  // ── AM4: each section file twice; a section that still fails is left out with a banner; never an owner fallback ───────────
+  await step('retry_once', async () => {
+    fresh({ me: me(W.me.partner_all), files: 'partner', secFail: { id: 'value', n: 1, status: 500 } });
+    const d = JSON.parse(await loaded());
+    return { has_value: 'value' in d, tries: FETCHED.filter(u => u.indexOf('sec/value') >= 0).length, failed: run('SEC_FAILED.length') }; });
+  await step('section_fails_twice', async () => {
+    const r = {};
+    for (const [n, f] of [['s500', { id: 'value', n: 9, status: 500 }], ['net', { id: 'value', n: 9, net: true }], ['bad_gzip', { id: 'value', n: 9, bytes: true }]]) {
+      fresh({ me: me(W.me.partner_all), files: 'partner', secFail: f });
+      const d = JSON.parse(await loaded()); r[n] = { has_value: 'value' in d, has_other: 'mediation' in d, tries: FETCHED.filter(u => u.indexOf('sec/value') >= 0).length,
+        failed: run('SEC_FAILED.slice()'), owner_files: noOwnerFiles() }; }
+    run(RENDER_STUBS); run('render()'); r.banner = ELS.banner.innerHTML;
+    fresh({ me: me(W.me.partner_all), files: 'partner' }); await loaded(); run(RENDER_STUBS); run('render()'); r.clean_banner = ELS.banner.innerHTML;
+    return r; });
+  await step('refresh_keeps_last_good', async () => {
+    fresh({ me: me(W.me.partner_all), files: 'partner', secFail: { id: 'value', n: 9, status: 500 } });
+    run('DATA={sentinel:1}; LAST_BUILD=null;'); await run('refreshData()');
+    return { kept: run('DATA.sentinel') === 1, owner_files: noOwnerFiles() }; });
+  await step('core_fails', async () => {
+    fresh({ me: me(W.me.partner_all), files: 'partner', coreFail: true });
+    await run('load()');
+    return { owner_files: noOwnerFiles(), note: ELS.content.innerHTML, core_tries: FETCHED.filter(u => u.indexOf('sec/_core') >= 0).length }; });
+
+  // ── AM2: a locked partner ───────────────────────────────────────────────────────────────────────────────────────────────
+  await step('locked', async () => {
+    fresh({ me: me(W.me.partner_locked), files: 'partner' });
+    const e = await rejects('loadDashboardData()');
+    const fetched = FETCHED.filter(u => u.indexOf('/api/me') < 0);
+    await run('load()');
+    return { rejected: !!e && e.locked === true, fetched, owner_files: noOwnerFiles(), note: ELS.content.innerHTML }; });
+
+  // ── C-D2a / C-D2b: a partner without value ──────────────────────────────────────────────────────────────────────────
+  await step('partner_no_value', async () => {
+    fresh({ me: me(W.me.partner_no_value), files: 'partner' });
+    const d = JSON.parse(await loaded());
+    run(RENDER_STUBS); run('render()');
+    const hidden = BTNS.filter(b => b.dataset.screen && b.li.hidden).map(b => b.dataset.screen), hnavHidden = HBTN.hidden;
+    const tabs = { all: run('hubTabs(false)'), app: run('hubTabs(true)') };
+    run('show("value")');
+    const on = SCREENS.filter(s => s.classList.contains('on')).map(s => s.dataset.screen);
+    return { keys: Object.keys(d), fetched: FETCHED.filter(u => u.indexOf('sec/') >= 0), hidden, hnavHidden, tabs, on, ro: DOC_ROOT.classList.contains('ro'), owner_files: noOwnerFiles() }; });
+  await step('partner_all_sections', async () => {
+    fresh({ me: me(W.me.partner_all), files: 'partner' });
+    const d = JSON.parse(await loaded());
+    run(RENDER_STUBS); run('render()');
+    return { keys: Object.keys(d), hidden: BTNS.filter(b => (b.li || b).hidden).length, tabs: run('hubTabs(false)'), allTabs: run('HUB_ALL.slice()') }; });
+
+  // ── C-D8: read-only ─────────────────────────────────────────────────────────────────────────────────────────────────
+  await step('read_only', async () => {
+    fresh({ me: me(W.me.partner_all), files: 'partner' }); await run('loadMe()');
+    FETCHED.length = 0;
+    const cfg = await run(`cfgSave('config/selected_apps.json',{})`);
+    const gh = run('typeof ghCommitDirect');   // the browser GitHub-token path is gone (audit fix 2): nothing to call
+    const rv = await run(`rvPost(null,'/x',{a:1})`);
+    const any_ = await run(`anyApi('POST','',{a:1})`);
+    const anyGet = (await run(`anyApi('GET','',null)`)).status;
+    return { cfg, gh, rv, anyStatus: any_.status, anyGet, ro: DOC_ROOT.classList.contains('ro'),
+      posts: FETCHED.filter(u => u.startsWith('POST') || u.indexOf('/api/config/save') >= 0 || u.indexOf('api.github.com') >= 0) }; });
+  await step('owner_not_read_only', async () => {
+    fresh({ me: me(W.me.owner), files: 'owner' }); await run('loadMe()'); return { ro: DOC_ROOT.classList.contains('ro') }; });
+
+  // ── the Partners & Users panel ──────────────────────────────────────────────────────────────────────────────────────
+  await step('pu_panel', async () => {
+    const D0 = () => run('DATA={accounts:[],apps_catalog:[]};');
+    const r = {};
+    fresh({ me: me(W.me.owner), files: 'owner' }); await run('loadMe()'); D0();
+    r.owner = run('renderSettings()').innerHTML.indexOf('id="pu-root"') >= 0;
+    r.ownerLogout = run('renderSettings()').innerHTML.indexOf('/auth/logout') >= 0;
+    fresh({ me: me(W.me.partner_all), files: 'partner' }); await run('loadMe()'); D0();
+    const h = run('renderSettings()').innerHTML;
+    r.partner = h.indexOf('id="pu-root"') >= 0; r.partnerLogout = h.indexOf('/auth/logout') >= 0;
+    FETCHED.length = 0; await run('puEnsure()'); r.partnerFetched = FETCHED.slice();
+    fresh({ me: me(W.me.owner), files: 'owner' }); await run('loadMe()'); D0();
+    FETCHED.length = 0; await run('puEnsure()'); r.ownerFetched = FETCHED.slice();
+    r.painted = run('puInner()');
+    // saving a user sends no "disabled"
+    run("PU.form={email:'n@example.test',role:'partner_viewer',tenants:['alpha']}");
+    const btn = { hasAttribute: a => a === 'data-pu-save', getAttribute: () => null };
+    BODIES.length = 0; await run('puClick')({ target: { closest: () => btn } });
+    r.saveBody = BODIES[0] || null;
+    return r; });
+
+  // ── Connect (D9–D12): the owner's per-partner block, the partner_admin card, status, Kya mila, due re-scan ─────────────
+  const C = W.cn, settle = async () => { for (let i = 0; i < 20; i++) await new Promise(r => setImmediate(r)); };
+  const cnFetched = () => FETCHED.filter(u => u.indexOf('/api/connect/') >= 0);
+  const boot = async (persona, cn, files) => { await settle(); fresh({ me: me(W.me[persona]), files: files || 'partner', cn }); await run('loadMe()'); run('DATA={accounts:[],apps_catalog:[]}; HUB.on=false;'); };
+  const delBtn = id => ({ target: { closest: sel => (sel === 'button[data-cn-del]' ? { getAttribute: a => (a === 'data-cn-del' ? id : null) } : null) } });
+  const clickDel = async id => { ctx.confirm = () => true; FETCHED.length = 0; BODIES.length = 0;
+    try { await run('cnClick')(delBtn(id)); } finally { ctx.confirm = () => false; } return { fetched: cnFetched(), bodies: BODIES.slice() }; };
+  const block = (tid, L) => { run('CNS.by[' + JSON.stringify(tid) + ']=' + JSON.stringify(L)); return run('cnBlock(' + JSON.stringify(tid) + ')'); };
+  const rowsOf = (tid, L) => { const o = {}; for (const c of L.connections) o[c.id] = block(tid, Object.assign({}, L, { connections: [c], match: { apps: [], hints: [], partial: false } }));
+    block(tid, L); return o; };
+  const onScreens = () => SCREENS.filter(s => s.classList.contains('on')).map(s => s.dataset.screen);
+  await step('cn_read_only', async () => {
+    const r = {};
+    await boot('partner_admin', C.ro);
+    r.ro = DOC_ROOT.classList.contains('ro');
+    run('show("settings")'); await settle();
+    r.fetched = cnFetched(); r.bodies = BODIES.slice(); r.card = run('cnCard()'); r.settings = run('renderSettings()').innerHTML;
+    r.del = await clickDel(C.ro_del); r.del.painted = ELS['cn-root'].innerHTML;
+    await boot('partner_all', C.ro);
+    run('show("settings")'); await settle();
+    r.viewer = { fetched: cnFetched(), settings: run('renderSettings()').innerHTML, card: run('cnCard()') };
+    return r; });
+  await step('cn_button', async () => {
+    const r = {};
+    await boot('owner', C.btn, 'owner'); await run('puEnsure()');
+    r.owner = ELS['pu-root'].innerHTML;
+    run("cnTick({target:{checked:false,value:'ads'}},'alpha')"); await run("cnScan('cn_btnxxxxxxxxxxxxx','admob','alpha')");
+    r.ownerAfter = ELS['pu-root'].innerHTML;
+    await boot('partner_admin', C.btn); await run('cnEnsure()');
+    r.partner = run('cnCard()');
+    run("cnTick({target:{checked:false,value:'ads'}},'alpha')"); await run("cnScan('cn_btnxxxxxxxxxxxxx','admob','alpha')");
+    r.partnerAfter = ELS['cn-root'].innerHTML;
+    r.none = {};
+    for (const p of ['partner_all', 'staff_partner_host', 'owner_staff']) {
+      await boot(p, C.btn, p === 'owner_staff' ? 'owner' : 'partner'); run('show("settings")'); await settle(); await run('cnEnsure()');
+      r.none[p] = { settings: run('renderSettings()').innerHTML, fetched: cnFetched() }; }
+    return r; });
+  await step('cn_render', async () => {
+    const r = {};
+    await boot('partner_admin', C.pr);
+    r.beforeRows = rowsOf('alpha', C.pr.lists.alpha);
+    FETCHED.length = 0; await run('cnEnsure()');
+    r.fetched = cnFetched(); r.partner = run("cnBlock('alpha')"); r.partnerRows = rowsOf('alpha', C.pr.lists.alpha);
+    await boot('owner', C.ow, 'owner'); await run('puEnsure()');
+    r.ownerPanel = ELS['pu-root'].innerHTML; r.ownerRows = rowsOf('alpha', C.ow.lists.alpha);
+    r.ownerDel = await clickDel(C.ow_del); r.ownerDel.painted = ELS['pu-root'].innerHTML;
+    await boot('partner_admin', C.partial); await run('cnEnsure()'); r.partial = run("cnBlock('alpha')");
+    const REPL = []; ctx.history.replaceState = (s, t, u) => { REPL.push(u); };
+    try {
+      Object.assign(ctx.location, { search: '?cn=ok', pathname: '/', hash: '' });
+      await boot('partner_admin', C.boot); run('show("overview")'); FETCHED.length = 0; run('cnBoot()'); await settle();
+      r.bootOk = { on: onScreens(), fetched: cnFetched(), bodies: BODIES.slice(), repl: REPL.slice(), flash: run('CNS.flash'), html: ELS['cn-root'].innerHTML };
+      ctx.location.search = '?cn_err=denied'; REPL.length = 0;
+      await boot('partner_admin', C.boot); run('show("overview")'); run('cnBoot()'); await settle();
+      r.bootErr = { on: onScreens(), repl: REPL.slice(), html: run("cnBlock('alpha')") };
+      ctx.location.search = '?cn_err=Bad%3Cx'; REPL.length = 0;
+      await boot('partner_admin', C.boot); run('show("overview")'); run('cnBoot()'); await settle();
+      r.bootBad = { on: onScreens(), repl: REPL.slice(), flash: run('CNS.flash') };
+    } finally { ctx.location.search = ''; ctx.history.replaceState = () => {}; }
+    return r; });
+  await step('cn_due', async () => {
+    await boot('partner_admin', C.due);
+    run('show("settings")'); await settle();
+    const r = { fetched: cnFetched(), bodies: BODIES.slice(), html: ELS['cn-root'].innerHTML };
+    FETCHED.length = 0; BODIES.length = 0; run('show("settings")'); await settle();
+    r.again = { fetched: cnFetched(), bodies: BODIES.slice() };
+    // another tab scanned it first: 409 not_due → the list again and the server's result drawn, no toast
+    await boot('partner_admin', C.due409); if (ELS.btoast) ELS.btoast.textContent = '';
+    run('show("settings")'); await settle();
+    r.notDue = { fetched: cnFetched(), toast: ELS.btoast ? ELS.btoast.textContent : '', html: ELS['cn-root'].innerHTML };
+    return r; });
+
+  // ── the owner host: a scan repaint draws only the connect blocks (the panel's inputs stay as they are), a full repaint
+  //    keeps what the owner typed in "Add partner"; a cn_err flash only in the clicked partner's block ──
+  await step('cn_owner_typing', async () => {
+    const typed = { 'pu-email': '', 'pu-role': 'partner_viewer', 'pu-tid': 'gamma', 'pu-tname': 'Gamma "Demo"', 'pu-thost': 'gamma.example.test' };
+    const ids = Object.keys(typed), r = {};
+    await boot('owner', C.own_due, 'owner');
+    // Settings opens; the owner types while the automatic scan of the due item is on its way (oninput → puRead)
+    SC.onScan = () => { for (const id of ids) { const e = mk('input'); e.setAttribute('id', id); e.value = typed[id]; } run('puRead()');
+      r.atScan = { sets: PUR.sets, rs: run('__rsN'), outside: puOutside(), alpha: puHtml.slice(...cnSpan('alpha')) }; SC.onScan = null; };
+    try {
+      const s0 = PUR.sets; run('show("settings")'); await settle();
+      r.fetched = cnFetched(); r.painted = puHtml; r.blocks = { alpha: puHtml.slice(...cnSpan('alpha')), beta: puHtml.slice(...cnSpan('beta')) }; r.rebuilds = PUR.sets - s0; r.sets = PUR.sets; r.rs = run('__rsN'); r.outside = puOutside();
+      // a full repaint (puEnsure after a section toggle / user save / the hourly refresh) draws the typed values back, and the focus + caret
+      const f = ELS['pu-tid'], got = []; f.selectionStart = 2; f.selectionEnd = 4; f.focus = () => got.push('focus'); f.setSelectionRange = (a, b) => got.push(a + ',' + b);
+      document.activeElement = f;
+      try { run('puPaint()'); } finally { delete document.activeElement; }
+      r.repainted = puHtml; r.refocus = got;
+      // Add partner (a 200): the typed values are sent, then the inputs are empty again
+      const btn = { hasAttribute: a => a === 'data-pu-tadd', getAttribute: () => null };
+      BODIES.length = 0; await run('puClick')({ target: { closest: () => btn } }); await settle();
+      r.added = { bodies: BODIES.slice(), painted: ELS['pu-root'].innerHTML };
+    } finally { ids.forEach(id => { delete ELS[id]; }); }
+    return r; });
+  await step('cn_open', async () => {      // an opened Kya mila / Match stays open across a repaint; closed again, it stays closed
+    await boot('partner_admin', C.pr); await run('cnEnsure()');
+    const tog = (key, open) => run('cnOpen')({ open, getAttribute: a => (a === 'data-cn-k' ? key : null) });
+    const keys = [C.pr.lists.alpha.connections[0].id + '|admob', 'alpha|m'];
+    keys.forEach(x => tog(x, true)); run('cnPaint()'); const opened = ELS['cn-root'].innerHTML;
+    keys.forEach(x => tog(x, false)); run('cnPaint()');
+    return { keys, opened, closed: ELS['cn-root'].innerHTML }; });
+  await step('cn_proto_key', async () => {      // a tenant id that is an Object.prototype name ("constructor" passes TENANT_ID_RE)
+    await boot('partner_admin', C.btn);
+    const L = Object.assign({}, C.btn.lists.alpha, { tenant: 'constructor' }), a = block('constructor', L);
+    run("cnTick({target:{checked:false,value:'ads'}},'constructor')");
+    return { before: a, after: run("cnBlock('constructor')") }; });
+  await step('cn_plural', async () => C.plural.map(it => run('cnFound')(it, {})));
+  await step('cn_owner_serial', async () => {
+    // Settings opened again (the partners already loaded): show() and puEnsure both start a Connect run; one row has two due items
+    await boot('owner', C.btn, 'owner'); await run('puEnsure()');
+    SC.cn = C.own_two_due; SC.slow = true; FETCHED.length = 0; BODIES.length = 0;
+    run('show("settings")'); for (let i = 0; i < 10; i++) await settle();
+    return { maxFlying: SC.maxFlying || 0, fetched: cnFetched(), bodies: BODIES.slice(), painted: ELS['pu-root'].innerHTML }; });
+  await step('cn_owner_flash', async () => {
+    const r = {}, REPL = [];
+    const clickIn = tid => run('cnClick')({ target: { closest: sel => (sel === '[data-cn-t]' ? { getAttribute: a => (a === 'data-cn-t' ? tid : null) } : null) } });
+    ctx.history.replaceState = (s, t, u) => { REPL.push(u); };
+    try {
+      await boot('owner', C.btn, 'owner'); run('show("settings")'); await settle();
+      await clickIn('beta');                                        // the owner's Connect click in beta's block, then Google says no
+      r.stored = SS.get('cn_t') || null;
+      ctx.location.search = '?cn_err=denied'; run('cnBoot()'); await settle();
+      r.clicked = { flash: run('CNS.flash'), left: SS.has('cn_t'), alpha: run("cnBlock('alpha')"), beta: run("cnBlock('beta')"), panel: ELS['pu-root'].innerHTML };
+      await boot('owner', C.btn, 'owner'); run('show("settings")'); await settle();   // no stored click (storage blocked, an old link)
+      ctx.location.search = '?cn_err=denied'; run('cnBoot()'); await settle();
+      r.unknown = { flash: run('CNS.flash'), alpha: run("cnBlock('alpha')"), beta: run("cnBlock('beta')") };
+    } finally { ctx.location.search = ''; ctx.history.replaceState = () => {}; }
+    return r; });
+
+  // ── Phase 3: the owner's partner dropdown, /t/<id>/ pages (no owner fallback, ?t= saves, their own review/marks/levels store,
+  //    per-dashboard localStorage keys) ──
+  const at = p => { ctx.location.pathname = p; ctx.location.replaced = undefined; };
+  const tp = () => ({ display: ELS.tpick.style.display, html: ELS.tpick.innerHTML });
+  await step('tpick_owner', async () => {
+    const r = {};
+    try {
+      for (const [n, path] of [['root', '/'], ['beta', '/t/beta/']]) {
+        at(path); fresh({ me: me(W.me.owner_bases), files: 'owner' }); r[n + '_same'] = (await loaded()) === W.full_canon; r[n] = tp(); r[n + '_replaced'] = ctx.location.replaced || null; }
+      for (const [n, m] of [['partner', me(W.me.partner_all)], ['partner_bases', me(W.me.partner_bases)], ['legacy', me({ error: 'not_found' }, 404)], ['one_base', me(W.me.owner_one_base)]]) {
+        at('/'); fresh({ me: m, files: n.startsWith('partner') ? 'partner' : 'owner' }); await loaded(); r[n] = tp(); }
+    } finally { at('/'); }
+    return r; });
+  await step('tpick_staff', async () => {
+    const r = {};
+    try {
+      for (const [n, persona, path] of [['staff_beta', 'staff_beta', '/'], ['staff_beta_on_t', 'staff_beta', '/t/beta/'], ['admin_beta_only', 'admin_beta_only', '/'],
+          ['owner', 'owner_bases', '/'], ['staff_no_bases', 'owner_staff', '/'], ['staff_root', 'staff_root', '/']]) {
+        at(path); fresh({ me: me(W.me[persona]), files: 'owner' });
+        const e = await rejects('loadDashboardData()');
+        r[n] = { replaced: ctx.location.replaced || null, rejected: e ? e.message : null, data: FETCHED.filter(u => u.indexOf('/api/me') < 0) };
+        if (n === 'staff_beta') { FETCHED.length = 0; run('DATA=null'); await run('load()'); r[n].load = FETCHED.filter(u => u.indexOf('/api/me') < 0);
+          FETCHED.length = 0; run('DATA={sentinel:1}'); await run('refreshData()'); r[n].refresh = FETCHED.filter(u => u.indexOf('/api/me') < 0); }
+      }
+    } finally { at('/'); }
+    return r; });
+  await step('t_page', async () => {      // a failing load: /t/beta/ never asks for the owner's /dashboard; on / it does (control)
+    const r = {}, dash = () => FETCHED.filter(u => /\/dashboard($|\?)/.test(u));
+    try {
+      for (const [n, path] of [['beta', '/t/beta/'], ['root', '/']]) {
+        at(path); fresh({ me: me(W.me.owner_bases), files: 'partner' });
+        run('DATA=null'); await run('load()'); const boot = { dash: dash(), fetched: FETCHED.slice() };
+        FETCHED.length = 0; run('DATA={sentinel:1}; LAST_BUILD=null;'); await run('refreshData()');
+        r[n] = { boot, refresh: { dash: dash(), fetched: FETCHED.slice() } }; }
+    } finally { at('/'); }
+    return r; });
+  await step('t_cfg', async () => {
+    const r = {}, gh = () => FETCHED.filter(u => u.indexOf('api.github.com') >= 0), toast = () => (ELS.btoast ? ELS.btoast.textContent : '');
+    const save = async (path, cfgOk) => { at(path); fresh({ me: me(W.me.owner_bases), files: 'owner', cfgOk }); await run('loadMe()');
+      LS.set('gh_tok', 'fake-browser-token'); run('CFGST=null; CFGST_P=null;'); if (ELS.btoast) ELS.btoast.textContent = '';
+      const ret = await run(`cfgSave('config/selected_apps.json',{v:1,ops:[{path:['accounts','pub-1111111111'],value:null}]})`);
+      return { ret, fetched: FETCHED.filter(u => u.indexOf('/api/me') < 0), gh: gh(), toast: toast(), bodies: BODIES.slice() }; };
+    try {
+      r.beta_down = await save('/t/beta/', false); r.beta_up = await save('/t/beta/', true);
+      r.root_up = await save('/', true); r.root_down = await save('/', false);
+      r.direct = run('typeof ghCommitDirect');
+      r.net = run('CFG_TXT.net');
+      at('/t/beta/'); fresh({ me: me(W.me.owner_bases), files: 'owner', cfgOk: true }); await run('loadMe()'); run(RENDER_STUBS);
+      run(`DATA.fx_month=${JSON.stringify({ v: 1, r: { '2026-10': 84.5 }, src: { '2026-10': 'manual' }, cfg: { sheet: {}, manual: { '2026-10': 90 } } })}`);
+      run('CFGST=null'); await run("fxmSave('2026-10',1)");
+      r.fx = { fetched: FETCHED.filter(u => u.indexOf('/api/me') < 0), gh: gh(), bodies: BODIES.slice() };
+      run("delete FXOPS['2026-10']; FXOPV++;");
+    } finally { at('/'); }
+    return r; });
+  // lvSend lives inside the CPX module (not exported): its real text is compiled here alone, so past its read-only guard it
+  // would throw on the module's own LVBUSY / lvLock (a ReferenceError → a step error), never return false quietly
+  const SRC = fs.readFileSync(scriptPath, 'utf8'), lvI = SRC.indexOf('async function lvSend('), lvJ = SRC.indexOf('\n', SRC.indexOf('return r.status===200; }', lvI));
+  const lvSendReal = lvI >= 0 && lvJ > lvI ? run('(' + SRC.slice(lvI, lvJ) + ')') : null;
+  // lvFetch too (CPX module, not exported): its real text alone, so the store URL it builds is the page's own
+  const lfI = SRC.indexOf('async function lvFetch('), lfJ = SRC.indexOf('\n', SRC.indexOf('catch(e){ return {status:0,data:null}; } }', lfI));
+  const lvFetchReal = lfI >= 0 && lfJ > lfI ? run('(' + SRC.slice(lfI, lfJ) + ')') : null;
+  await step('t_store', async () => {     // a /t/<id>/ page writes its partner's own store (?t=<id>); / as before; read-only kept (D8, deploy skew)
+    const r = {}, calls = async () => { FETCHED.length = 0; const o = {};
+      o.rvGet = (await run(`rvApi('GET','day?d=2026-10-02',null)`)).status; o.rv = await run(`rvPost(null,'action',{a:1})`);
+      o.any = (await run(`anyApi('POST','',{a:1})`)).status; o.anyDel = (await run(`anyApi('POST','/delete',{id:1})`)).status;
+      o.lvGet = (await lvFetchReal('GET', '', null)).status; o.lvPost = (await lvFetchReal('POST', '/act', { a: 1 })).status;
+      o.fetched = FETCHED.slice(); return o; };
+    const ro = async () => { FETCHED.length = 0; const o = {};
+      o.rv = await run(`rvPost(null,'action',{a:1})`); o.any = (await run(`anyApi('POST','',{a:1})`)).status; o.lv = await lvSendReal({ a: 1 });
+      o.fetched = FETCHED.slice(); return o; };
+    try {
+      at('/t/beta/'); fresh({ me: me(W.me.owner_bases), files: 'owner' }); await run('loadMe()'); r.beta = await calls();
+      at('/'); r.root = await calls();
+      fresh({ me: me(W.me.partner_all), files: 'partner' }); await run('loadMe()'); r.partner = await ro();
+      const skew = Object.assign({}, W.me.owner_bases); delete skew.stores;
+      at('/t/beta/'); fresh({ me: me(skew), files: 'owner' }); await run('loadMe()'); r.skew = await ro(); r.skew_me = run('!!(ME&&ME.admin&&!ME.ro&&!("stores" in ME))');
+    } finally { at('/'); }
+    return r; });
+  await step('t_appsel', async () => {
+    const A = W.appsel.alpha_acc, B = W.appsel.beta_acc, r = {}, keys = pre => [...LS.keys()].filter(k => k.startsWith(pre)).sort(), accs = () => Object.keys(run('APPSEL').accounts || {}).sort();
+    // a new page: its own globals (main's send-only-the-change marks too), the browser's storage kept
+    const page = async (path, served) => { at(path); SC.appsel = served; run('APPSELDIRTY={}; APPSELMINE={}; loadAppSel()'); await settle(); };
+    try {
+      at('/'); fresh({ me: me(W.me.owner_bases), files: 'owner', cfgOk: true }); await run('loadMe()'); run(RENDER_STUBS);
+      run(`DATA.apps_catalog=${JSON.stringify(W.appsel.catalog)}; CFGST=null; CFGST_P=null;`);
+      await page('/', W.appsel.alpha);
+      run(`appPickToggle(${JSON.stringify(A)},'a2')`); r.root_tick = keys('app_sel');
+      await page('/t/beta/', W.appsel.beta); r.beta_accs = accs();
+      run(`appPickToggle(${JSON.stringify(B)},'b2')`); r.beta_tick = keys('app_sel');
+      BODIES.length = 0; FETCHED.length = 0; run('appPickSave()'); await settle();
+      r.beta_save = { bodies: BODIES.slice(), fetched: FETCHED.filter(u => u.indexOf('/api/config/') >= 0) };
+      await page('/', W.appsel.alpha); r.root_accs = accs(); r.root_pending = JSON.parse(LS.get('app_sel') || 'null');
+      // navstate: the last view of one dashboard never opens on another (and its own still comes back)
+      run('APP=""'); at('/t/beta/'); LS.clear(); run(`APP='Beta App'; _navSave(); APP='';`); r.nav_beta_keys = keys('nav');
+      at('/'); run('_navRestore0()'); r.nav_root_app = run('APP');
+      at('/t/beta/'); run('_navRestore0()'); r.nav_beta_app = run('APP');
+      run('APP=""'); at('/'); LS.clear(); run(`APP='Alpha App'; _navSave(); APP='';`); r.nav_root_keys = keys('nav');
+      at('/t/beta/'); run('_navRestore0()'); r.nav_beta_app2 = run('APP');
+      at('/'); run('_navRestore0()'); r.nav_root_app2 = run('APP');
+    } finally { at('/'); run('APP=""'); }
+    return r; });
+
+  process.stdout.write(JSON.stringify({ errors, out }));
+})().catch(e => { errors.push('MAIN ' + (e.stack || e.message)); process.stdout.write(JSON.stringify({ errors, out })); });

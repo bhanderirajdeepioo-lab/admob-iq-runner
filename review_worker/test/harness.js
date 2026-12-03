@@ -1,10 +1,16 @@
 // Shared test setup: fake D1 + fake ASSETS (index.json and day docs) + signed tokens + request helpers.
 // All data is synthetic (fake keys, "Demo …" names, example.test emails).
 
-import { gzipSync } from "node:zlib";
+import { gzipSync, gunzipSync } from "node:zlib";
 import worker, { _resetForTests } from "../src/index.js";
 import { FakeD1 } from "./fake_d1.js";
 import { makeKey, jwksOf, signJwt, claims, OWNER, TEAMMATE, TEAM, AUD } from "./jwt.js";
+import { ensureSchema } from "../src/db.js";
+import { GOOGLE, SESSION_COOKIE, signSession } from "../src/google.js";
+import { REG } from "../src/sections.js";
+import { API, CONNECT_COOKIE, sealToken } from "../src/connect.js";
+import { RUNNER } from "../src/runner.js";
+import { CODE_FILES } from "../src/tenant.js";
 
 export { OWNER, TEAMMATE, TEAM, AUD };
 export const TEAM2 = "team2@example.test";
@@ -60,7 +66,7 @@ export function makeAssets(files) {
     async fetch(input) {
       const u = new URL(typeof input === "string" ? input : input instanceof URL ? input.href : input.url);
       calls.push(u.pathname);
-      const body = files[u.pathname];
+      const body = files[u.pathname === "/" ? "/index.html" : u.pathname];   // like the real binding: / is the index page
       if (body === undefined) return new Response("Not found", { status: 404 });
       return new Response(body, { status: 200 });
     },
@@ -95,8 +101,10 @@ export async function setup(o = {}) {
     team2: await signJwt(key, claims(TEAM2)),
   };
 
-  async function call(method, path, opt = {}) {
+  async function send(method, path, opt = {}) {
     const h = new Headers(opt.headers || {});
+    if (opt.cookie) h.set("Cookie", opt.cookie);
+    if (opt.accept) h.set("Accept", opt.accept);
     const token = "token" in opt ? opt.token : tokens.team;
     if (token) h.set("Cf-Access-Jwt-Assertion", token);
     let body;
@@ -107,7 +115,11 @@ export async function setup(o = {}) {
       const origin = "origin" in opt ? opt.origin : ORIGIN;
       if (origin) h.set("Origin", origin);
     }
-    const res = await worker.fetch(new Request((opt.base || ORIGIN) + path, { method, headers: h, body }), env, {});
+    return worker.fetch(new Request((opt.base || ORIGIN) + path, { method, headers: h, body }), env, opt.ctx || {});
+  }
+
+  async function call(method, path, opt = {}) {
+    const res = await send(method, path, opt);
     const text = await res.text();
     let json = null;
     try {
@@ -116,6 +128,14 @@ export async function setup(o = {}) {
       json = null;
     }
     const out = { status: res.status, headers: res.headers, json, text };
+    SEEN.push(out);
+    return out;
+  }
+
+  /** Like call, but the body as bytes (assets): {status, headers, bytes}. */
+  async function raw(method, path, opt = {}) {
+    const res = await send(method, path, opt);
+    const out = { status: res.status, headers: res.headers, bytes: new Uint8Array(await res.arrayBuffer()), json: null, text: "" };
     SEEN.push(out);
     return out;
   }
@@ -136,5 +156,400 @@ export async function setup(o = {}) {
   /** A new isolate: JWKS / schema / index / doc caches dropped (D1 data kept). */
   const resetCaches = () => _resetForTests();
 
-  return { db, env, assets, key, tokens, call, get, post, act, decide, day, setIndex, resetCaches };
+  return { db, env, assets, key, tokens, call, raw, get, post, act, decide, day, setIndex, resetCaches };
+}
+
+// ── multi-publisher (partner hosts) ─────────────────────────────────────────────────────────────
+
+export const PARTNER_ENV = {
+  OWNER_HOSTS: "localhost,owner.example.test", GOOGLE_SIGNIN_CLIENT_ID: "cid-test", GOOGLE_SIGNIN_CLIENT_SECRET: "sec-test",
+  SESSION_KEY: "k".repeat(32),
+};
+export const TENANTS = [
+  { id: "alpha", name: "Alpha Demo", host: "alpha.example.test" },
+  { id: "beta", name: "Beta Demo", host: "beta.example.test" },
+];
+/** The AdMob accounts of the synthetic build (/_accounts.json); both test tenants own all of them unless a test says otherwise. */
+// (built at run time: the privacy scan of repo.test.js rejects any pub-<10 digits> literal in the repo)
+export const pub = (digit) => "pub-" + String(digit).repeat(10);
+export const ACCOUNTS = [pub(1), pub(2)];
+export const HOST = { alpha: "https://alpha.example.test", beta: "https://beta.example.test", owner: "https://owner.example.test" };
+
+export async function seedTenants(db, rows = TENANTS) {
+  await ensureSchema(db);
+  for (const r of rows) {
+    await db.prepare("INSERT INTO tenants (id, name, host, created_at) VALUES (?,?,?,?)").bind(r.id, r.name, r.host, "2026-10-01T00:00:00Z").run();
+    for (const a of r.accounts || ACCOUNTS) await db.prepare("INSERT INTO tenant_accounts (tenant_id, account_id) VALUES (?,?)").bind(r.id, a).run();
+  }
+}
+
+export async function seedUser(db, { email, role, tenants = [], disabled = false }) {
+  await ensureSchema(db);
+  await db.prepare("INSERT INTO users (email, role, disabled, created_at, created_by) VALUES (?,?,?,?,?)").bind(email, role, disabled ? 1 : 0, "2026-10-01T00:00:00Z", OWNER).run();
+  for (const id of tenants) await db.prepare("INSERT INTO user_tenants (email, tenant_id) VALUES (?,?)").bind(email, id).run();
+}
+
+/** Switch sections OFF for a tenant (rows only; the caller drops the isolate caches with resetCaches()). */
+export async function seedOff(db, tenant, ...sections) {
+  await ensureSchema(db);
+  for (const id of sections) await db.prepare("INSERT OR REPLACE INTO section_off (tenant_id, section, set_by, set_at) VALUES (?,?,?,?)").bind(tenant, id, OWNER, "2026-10-01T00:00:00Z").run();
+}
+
+/** The Cookie header value of a signed partner session (valid 1 h unless `exp`). */
+export async function partnerCookie(env, { email, host, tenant, exp }) {
+  return `${SESSION_COOKIE}=${await signSession(env, { email, host, tenant, exp: exp || Math.floor(Date.now() / 1000) + 3600 })}`;
+}
+
+const MK = (id) => "MK_" + id.toUpperCase();
+
+/** The whole synthetic dashboard: every shared key holds MK_SHARED, every section key holds its MK_<ID>. */
+export function partnerDashboard() {
+  const d = {};
+  for (const k of REG.shared.keys) d[k] = "MK_SHARED";
+  for (const s of REG.sections) for (const k of s.keys) d[k] = MK(s.id);
+  return d;
+}
+
+/**
+ * Fake ASSETS files of a split site, all marked: the owner's full dashboard.json.gz (every marker), the partner core
+ * sec/_core.json.gz (shared only), _accounts.json, and one file per section file / prefix / sec part.
+ */
+export function partnerSite() {
+  const gz = (v) => gzipSync(typeof v === "string" ? v : JSON.stringify(v));
+  const files = siteFiles();
+  files["/review/index.json"] = JSON.stringify({ ...makeIndex(), mk: MK("review") });
+  for (const d of Object.keys(DAY_APPS)) files[`/review/days/${d}.json.gz`] = gz({ ...makeDoc(d, DAY_APPS[d]), mk: MK("review") });
+  const shared = Object.fromEntries(REG.shared.keys.map((k) => [k, "MK_SHARED"]));
+  for (const f of REG.shared.files) if (!files["/" + f]) files["/" + f] = f.endsWith(".gz") ? gz(`"MK_SHARED"`) : "MK_SHARED";
+  files["/dashboard.json.gz"] = gz(partnerDashboard());
+  files["/sec/_core.json.gz"] = gz(shared);
+  files["/_accounts.json"] = JSON.stringify(ACCOUNTS);
+  for (const s of REG.sections) {
+    if (s.keys.length) files[`/sec/${s.id}.json.gz`] = gz(Object.fromEntries(s.keys.map((k) => [k, MK(s.id)])));
+    for (const f of s.files) files["/" + f] = f.endsWith(".gz") ? gz(`"${MK(s.id)}"`) : `"${MK(s.id)}"`;
+    for (const p of s.prefixes) files[`/${p}a1a1a1a1a1a1.json.gz`] = gz(`"${MK(s.id)}"`);
+  }
+  return files;
+}
+
+/** setup() for the multi-publisher tests: owner host localhost + partner hosts alpha / beta, split site, tenants seeded. */
+export async function setupPartner(o = {}) {
+  const t = await setup({ files: partnerSite(), ...o, env: { ...PARTNER_ENV, ...(o.env || {}) } });
+  await seedTenants(t.db);
+  return t;
+}
+
+let GKEY = null;
+/**
+ * A full Google sign-in on a partner host with fetch mocked (token + JWKS only; any other fetch throws).
+ * Returns {cookie (the session Cookie header value or null), res (the callback response), n (D1 statements of the
+ * callback; with `cold` the isolate caches are dropped first)}.
+ */
+export async function googleLogin(t, tc, { host, email, cold = false, r = "/" }) {
+  GKEY ||= await makeKey("kid-google-test");
+  const now = Math.floor(Date.now() / 1000);
+  const idToken = await signJwt(GKEY, {
+    iss: GOOGLE.ISS[0], aud: PARTNER_ENV.GOOGLE_SIGNIN_CLIENT_ID, email, email_verified: true, iat: now, exp: now + 3600,
+  });
+  const m = tc.mock.method(globalThis, "fetch", async (u) => {
+    if (String(u) === GOOGLE.TOKEN_URL) return new Response(JSON.stringify({ id_token: idToken }), { status: 200 });
+    if (String(u) === GOOGLE.JWKS_URL) return new Response(JSON.stringify(jwksOf(GKEY)), { status: 200 });
+    throw new Error("unexpected fetch");
+  });
+  try {
+    const base = "https://" + host;
+    const login = await t.raw("GET", "/auth/login?r=" + encodeURIComponent(r), { base, token: null });
+    const state = new URL(login.headers.get("location")).searchParams.get("state");
+    const st = login.headers.getSetCookie().find((c) => c.startsWith("__Host-hs_st="));
+    if (cold) t.resetCaches();
+    const before = t.db.statements.length;
+    const res = await t.raw("GET", "/auth/callback?code=c&state=" + encodeURIComponent(state), { base, token: null, cookie: st.split(";")[0] });
+    const n = t.db.statements.length - before;
+    const sc = res.headers.getSetCookie().find((c) => c.startsWith(SESSION_COOKIE + "="));
+    return { cookie: sc ? sc.split(";")[0] : null, res, n };
+  } finally {
+    m.mock.restore();
+  }
+}
+
+// ── one-click connect (Phase 2): a strict Google mock + the synthetic test account ──────────────
+
+let TOKN = 0;
+/** An obviously fake token (never Google's refresh / access token shapes). */
+export const fakeToken = (kind = "rt") => `${kind}-PLAIN-${(++TOKN).toString(36)}x${Math.random().toString(36).slice(2, 12)}`;
+/** A synthetic AdMob app id (built at run time: the privacy scan rejects a pub-<10 digits> literal). */
+export const appId = (n, acct = pub(1)) => "ca-app-" + acct + "~" + n;
+
+/**
+ * The synthetic test account, as Google API path → JSON. AdMob: 1 account, apps com.example.alpha + com.example.beta
+ * (Android), 1 iOS app, 1 unlinked app, 5 ad units. GA4: 1 account; properties/1 = Android stream com.example.alpha + a
+ * web stream + Firebase link projects/111; properties/2 = Android stream com.example.gamma, no link. Google Ads:
+ * 1234500001 "Alpha Ads" (app campaigns com.example.alpha + "2:com.example.delta" + "2:com.example.alpha", the same app twice) and the manager 1234500002 "Alpha MCC"
+ * with one child 1234500003 "Alpha Child" (com.example.epsilon); searchStream keys are `url|<table after FROM>`.
+ * `props` replaces the GA4 properties; `mark` is appended to every name / package and switches the AdMob account to
+ * pub(9) and the Ads ids to 98765000NN (never a repdigit: pub(d) would contain it); `adsChildren: n` = D1 lists only the
+ * manager, with n children.
+ */
+export function fixture({ props = null, mark = "", adsChildren = 0 } = {}) {
+  const acct = mark ? pub(9) : pub(1);
+  const r = {};
+  r[`${API.ADMOB}/accounts`] = { account: [{ name: "accounts/" + acct, publisherId: acct, currencyCode: "USD" }] };
+  r[`${API.ADMOB}/accounts/${acct}/apps`] = { apps: [
+    { appId: appId(1, acct), platform: "ANDROID", linkedAppInfo: { appStoreId: "com.example.alpha" + mark, displayName: "Alpha Studio" + mark } },
+    { appId: appId(2, acct), platform: "ANDROID", linkedAppInfo: { appStoreId: "com.example.beta" + mark, displayName: "Beta Studio" + mark } },
+    { appId: appId(3, acct), platform: "IOS", linkedAppInfo: { appStoreId: "100000003", displayName: "Alpha iOS" + mark } },
+    { appId: appId(4, acct), platform: "ANDROID", manualAppInfo: { displayName: "Manual Demo" + mark } },
+  ] };
+  r[`${API.ADMOB}/accounts/${acct}/adUnits`] = { adUnits: [1, 2, 3, 4, 5].map((i) => ({ adUnitId: appId(1, acct) + "/" + i, displayName: "Unit " + i })) };
+  const ps = props || [
+    { id: 1, name: "Alpha App" + mark, streams: [{ id: 11, pkg: "com.example.alpha" + mark, app: "1:111:android:a1" }, { id: 12, web: true }], project: "projects/111" },
+    { id: 2, name: "Gamma App" + mark, streams: [{ id: 21, pkg: "com.example.gamma" + mark, app: "1:222:android:c1" }], project: null },
+  ];
+  r[`${API.GA4}/accountSummaries`] = { accountSummaries: [{ name: "accountSummaries/1", account: "accounts/1", displayName: "Alpha Analytics" + mark,
+    propertySummaries: ps.map((p) => ({ property: "properties/" + p.id, displayName: p.name })) }] };
+  for (const p of ps) {
+    r[`${API.GA4}/properties/${p.id}/dataStreams`] = { dataStreams: p.streams.map((x) => (x.web
+      ? { name: `properties/${p.id}/dataStreams/${x.id}`, type: "WEB_DATA_STREAM", webStreamData: { defaultUri: "https://alpha.example.test" } }
+      : { name: `properties/${p.id}/dataStreams/${x.id}`, type: "ANDROID_APP_DATA_STREAM", androidAppStreamData: { firebaseAppId: x.app, packageName: x.pkg } })) };
+    r[`${API.GA4}/properties/${p.id}/firebaseLinks`] = { firebaseLinks: p.project ? [{ name: `properties/${p.id}/firebaseLinks/1`, project: p.project }] : [] };
+  }
+  const ads = (n) => (mark ? "98765" : "12345") + String(n).padStart(5, "0");
+  const ss = (id, table) => `${API.ADS}/customers/${id}/googleAds:searchStream|${table}`;
+  const cust = (id, name, manager) => [{ results: [{ customer: { resourceName: "customers/" + id, id, descriptiveName: name + mark, manager } }] }];
+  const camp = (...pkgs) => [{ results: pkgs.map((p) => ({ campaign: { appCampaignSetting: { appId: p + mark, appStore: "GOOGLE_APP_STORE" } } })) }];
+  const kids = adsChildren ? Array.from({ length: adsChildren }, (_, i) => [ads(1001 + i), "Child " + (i + 1), "com.example.c" + (i + 1)])
+    : [[ads(3), "Alpha Child", "com.example.epsilon"]];
+  r[`${API.ADS}/customers:listAccessibleCustomers`] = { resourceNames: (adsChildren ? [ads(2)] : [ads(1), ads(2)]).map((id) => "customers/" + id) };
+  r[ss(ads(1), "customer")] = cust(ads(1), "Alpha Ads", false);
+  r[ss(ads(1), "campaign")] = camp("com.example.alpha", "2:com.example.delta", "2:com.example.alpha");
+  r[ss(ads(2), "customer")] = cust(ads(2), "Alpha MCC", true);
+  r[ss(ads(2), "customer_client")] = [{ results: kids.map(([id, name]) => ({ customerClient: { resourceName: `customers/${ads(2)}/customerClients/${id}`, id, descriptiveName: name + mark, manager: false } })) }];
+  for (const [id, , pkg] of kids) r[ss(id, "campaign")] = camp(pkg);
+  return r;
+}
+
+/** fixture map → the `api` route of mockGoogle (query string ignored; an unknown path is unexpected). */
+export const apiOf = (fx) => (url) => fx[url.split("?")[0]];
+
+/** A GoogleAdsFailure error body (the googleads wire shape; `wrap` = the array form a searchStream error may carry). */
+export const adsFailure = (status, category, value, { message = "", wrap = false } = {}) => {
+  const b = { error: { code: status, status: status === 401 ? "UNAUTHENTICATED" : status === 429 ? "RESOURCE_EXHAUSTED" : "PERMISSION_DENIED", message,
+    details: [{ "@type": "type.googleapis.com/google.ads.googleads.v24.errors.GoogleAdsFailure", errors: [{ errorCode: { [category]: value }, message }] }] } };
+  return new Response(JSON.stringify(wrap ? [b] : b), { status, headers: { "content-type": "application/json" } });
+};
+
+/**
+ * A STRICT fetch mock: answers GOOGLE.TOKEN_URL (by grant_type: routes.code / routes.refresh) and the AdMob / GA4 /
+ * Google Ads API prefixes (routes.api(key, rec) → JSON value or Response; undefined = unexpected; key = the url, for a
+ * searchStream `url|<table after FROM in its query>`). Anything else is recorded in `unexpected` and throws. Every Google
+ * call is recorded as {url, method, headers, body, form, redirect}. `access: true` also answers the Access team JWKS
+ * (counted in `access`, not in `calls`). Defaults: the code grant mints a fake refresh + access token (both kept
+ * in `minted`) and grants `g.grant`; the refresh grant mints a fake access token.
+ */
+export function mockGoogle(tc, routes = {}, { access = false } = {}) {
+  const g = { calls: [], unexpected: [], minted: [], access: 0, grant: null, routes: { api: apiOf(fixture()), ...routes } };
+  const mint = (kind) => { const v = fakeToken(kind); g.minted.push(v); return v; };
+  g.routes.code ||= () => ({ access_token: mint("at"), refresh_token: mint("rt"), scope: g.grant ?? "", token_type: "Bearer", expires_in: 3599 });
+  g.routes.refresh ||= () => ({ access_token: mint("at"), token_type: "Bearer", expires_in: 3599 });
+  const certs = `https://${TEAM}/cdn-cgi/access/certs`;
+  const asRes = (v) => (v instanceof Response ? v : Response.json(v));
+  g.mock = tc.mock.method(globalThis, "fetch", async (input, init = {}) => {
+    const url = String(input && input.url ? input.url : input);
+    if (access && url === certs) {
+      g.access += 1;
+      return Response.json(jwksOf(await testKey()));
+    }
+    const body = typeof init.body === "string" ? init.body : null;
+    const rec = { url, method: init.method || "GET", headers: Object.fromEntries(new Headers(init.headers || {})), body,
+      form: body ? Object.fromEntries(new URLSearchParams(body)) : null, redirect: init.redirect };
+    g.calls.push(rec);
+    if (url === GOOGLE.TOKEN_URL) {
+      const h = rec.form && (rec.form.grant_type === "authorization_code" ? g.routes.code : rec.form.grant_type === "refresh_token" ? g.routes.refresh : null);
+      if (h) return asRes(await h(rec.form, rec));
+    } else if ([API.ADMOB, API.GA4, API.ADS].some((p) => url.startsWith(p + "/"))) {
+      const from = url.endsWith(":searchStream") ? / FROM (\w+)/.exec(JSON.parse(body || "{}").query || "") : null;
+      const v = g.routes.api ? await g.routes.api(from ? url + "|" + from[1] : url, rec) : undefined;
+      if (v !== undefined) return asRes(v);
+    }
+    g.unexpected.push(url);
+    throw new TypeError("unexpected fetch");
+  });
+  g.refreshes = () => g.calls.filter((c) => c.url === GOOGLE.TOKEN_URL && c.form && c.form.grant_type === "refresh_token");
+  g.apis = () => g.calls.filter((c) => c.url !== GOOGLE.TOKEN_URL);
+  return g;
+}
+
+/** Every connections row (all columns), oldest first. */
+export const connRows = (db) => db.q("SELECT * FROM connections ORDER BY created_at, id");
+
+/**
+ * start → Google (mocked) → callback → every due item of the new (or `row`) connection scanned, one at a time.
+ * o: {g, base (default the owner host ORIGIN), cookie (partner) | token, products (default all three) | row, tenant,
+ *     grant (the scopes Google grants; default = what start asked), sfs (Sec-Fetch-Site), scan (false = no scans)}.
+ * → {start, loc, stCookie, callback, scans, list, ids, g, calls, db}
+ */
+export async function connectFlow(t, tc, o = {}) {
+  const g = o.g || mockGoogle(tc);
+  const base = o.base || ORIGIN;
+  const auth = o.cookie ? { token: null, cookie: o.cookie } : { token: o.token === undefined ? t.tokens.owner : o.token };
+  const qs = o.row ? "row=" + o.row
+    : [...(o.products || ["admob", "ga4", "ads"]).map((p) => "p=" + p), ...(o.tenant && !o.cookie ? ["tenant=" + o.tenant] : [])].join("&");
+  const out = { g, calls: g.calls, db: t.db, scans: [] };
+  out.start = await t.raw("GET", "/api/connect/start?" + qs, { base, ...auth, headers: { "Sec-Fetch-Site": o.sfs || "same-origin" } });
+  const to = out.start.headers.get("location") || "";
+  if (out.start.status !== 302 || !to.startsWith(GOOGLE.AUTH_URL)) return out;
+  out.loc = new URL(to);
+  out.stCookie = out.start.headers.getSetCookie().find((c) => c.startsWith(CONNECT_COOKIE + "=")).split(";")[0];
+  g.grant = o.grant !== undefined ? o.grant : out.loc.searchParams.get("scope");
+  const before = new Set(connRows(t.db).map((r) => r.id));
+  out.callback = await t.raw("GET", "/api/connect/callback?code=c-test&state=" + encodeURIComponent(out.loc.searchParams.get("state")),
+    { base, token: auth.token, cookie: [auth.cookie, out.stCookie].filter(Boolean).join("; ") });
+  out.ids = o.row ? [o.row] : connRows(t.db).map((r) => r.id).filter((id) => !before.has(id));
+  if (o.scan === false) return out;
+  const lq = o.cookie ? "" : "?tenant=" + (o.tenant || "alpha");
+  let list = (await t.call("GET", "/api/connect/list" + lq, { base, ...auth })).json;
+  for (const id of out.ids) {
+    const c = list && list.connections && list.connections.find((x) => x.id === id);
+    for (const it of (c && c.items) || []) {
+      if (!it.due) continue;
+      const r = await t.call("POST", "/api/connect/scan", { base, ...auth, origin: base, body: { id, product: it.product } });
+      out.scans.push(r);
+      if (r.status === 200) list = r.json;
+    }
+  }
+  out.list = list;
+  return out;
+}
+
+/** Insert a connection row directly (its refresh token sealed with the env's SESSION_KEY); returns its id. */
+export async function seedRow(t, o = {}) {
+  const id = o.id || "cn_" + Buffer.from(crypto.getRandomValues(new Uint8Array(12))).toString("base64url");
+  const tenant = o.tenant || "alpha";
+  const products = o.products || ["admob", "ga4"];
+  const granted = o.granted !== undefined ? o.granted : products.flatMap((p) => REG.connect[p].scopes).join(" ");
+  const s = await sealToken(t.env, `cn1|${tenant}|${id}`, o.token || fakeToken("rt"));
+  await ensureSchema(t.db);
+  t.db.sqlite.prepare("INSERT INTO connections (id, tenant_id, products, skipped, granted, enc_token, iv, disconnected, found_json, owner_made, "
+    + "created_at, consent_by, consent_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)").run(id, tenant, JSON.stringify(products), JSON.stringify(o.skipped || []),
+    granted, s.enc, s.iv, o.disconnected ? 1 : 0, typeof o.found === "string" ? o.found : JSON.stringify(o.found || {}), o.owner_made ? 1 : 0,
+    o.created_at || "2026-10-01T00:00:00.000Z", o.consent_by || OWNER, "2026-10-01T00:00:00.000Z");
+  return id;
+}
+
+// ── Phase 3: the partner job's broker (GitHub OIDC) and per-tenant roots ────────────────────────
+
+export const RUNNER_ENV = { RUNNER_REPO_ID: "111" };
+export const GH_JWKS_URL = RUNNER.ISS + "/.well-known/jwks";
+
+let GHKEY = null;
+/** The fake GitHub OIDC signing key (kid gh-kid-1). */
+export async function ghKey() {
+  GHKEY ||= await makeKey("gh-kid-1");
+  return GHKEY;
+}
+
+/** A GitHub-OIDC-like token of the partner job: runner repo "111", partner.yml on main; `over` as jwt.js claims, `header` extends it. */
+export function ghJwt(key, over = {}, header = {}) {
+  const now = Math.floor(Date.now() / 1000);
+  const c = {
+    iss: RUNNER.ISS, aud: RUNNER.AUD, iat: now, nbf: now, exp: now + 300, sub: "repo:example-org/runner:ref:refs/heads/main",
+    repository: "example-org/runner", repository_id: "111", repository_owner: "example-org", ref: "refs/heads/main",
+    workflow_ref: "example-org/runner" + RUNNER.WORKFLOW, event_name: "workflow_dispatch", runner_environment: "github-hosted",
+  };
+  for (const [k, v] of Object.entries(over)) {
+    if (v === undefined) delete c[k];
+    else c[k] = v;
+  }
+  return signJwt(key, c, header);
+}
+
+/**
+ * A STRICT fetch mock for the broker: the GitHub JWKS URL (routes.jwks() → Response / JSON; default the key's set) and
+ * GOOGLE.TOKEN_URL (routes.refresh(form, rec); default a fake access token, kept in `minted`). Any other URL throws.
+ * Every call is recorded as {url, method, headers, form}; `gh()` counts JWKS fetches, `google()` the token calls.
+ */
+export function mockGh(tc, key, routes = {}) {
+  const g = { calls: [], unexpected: [], minted: [] };
+  const asRes = (v) => (v instanceof Response ? v : Response.json(v));
+  g.mock = tc.mock.method(globalThis, "fetch", async (input, init = {}) => {
+    const url = String(input && input.url ? input.url : input);
+    const body = typeof init.body === "string" ? init.body : null;
+    const rec = { url, method: init.method || "GET", headers: Object.fromEntries(new Headers(init.headers || {})),
+      form: body ? Object.fromEntries(new URLSearchParams(body)) : null, redirect: init.redirect };
+    g.calls.push(rec);
+    if (url === GH_JWKS_URL) return asRes(routes.jwks ? await routes.jwks(rec) : jwksOf(key));
+    if (url === GOOGLE.TOKEN_URL) {
+      if (routes.refresh) return asRes(await routes.refresh(rec.form, rec));
+      const at = fakeToken("at");
+      g.minted.push(at);
+      return Response.json({ access_token: at, token_type: "Bearer", expires_in: 3599 });
+    }
+    g.unexpected.push(url);
+    throw new TypeError("unexpected fetch");
+  });
+  g.gh = () => g.calls.filter((c) => c.url === GH_JWKS_URL).length;
+  g.google = () => g.calls.filter((c) => c.url !== GH_JWKS_URL);
+  return g;
+}
+
+/** Every file of `files` with `from` replaced by `to` (gzip files decoded and gzipped again). */
+function remark(files, from, to) {
+  return Object.fromEntries(Object.entries(files).map(([p, b]) => {
+    const gz = typeof b !== "string" && b[0] === 0x1f && b[1] === 0x8b;
+    const text = (gz ? gunzipSync(b).toString("utf8") : String(b)).replaceAll(from, to);
+    return [p, gz ? gzipSync(text) : text];
+  }));
+}
+
+/**
+ * Two roots: the root tenant's site (partnerSite marked MK_ALPHA_…, /_accounts.json = ACCOUNTS) and beta's tree under
+ * /t/beta/ (the same set marked MK_BETA_…, /t/beta/_accounts.json = [pub(3)]). The CODE_FILES at the root hold MK_CODE;
+ * the partner build's own copies under /t/beta/ hold MK_BETA_CODE (never served). Non-JSON tree files exist too.
+ */
+export function rootsSite() {
+  const base = partnerSite();
+  const files = remark(base, "MK_", "MK_ALPHA_");
+  for (const p of CODE_FILES) if (p !== "/") files[p] = p === "/index.html" ? "<!doctype html><title>dash</title>MK_CODE" : "MK_CODE";
+  for (const [p, b] of Object.entries(remark(base, "MK_", "MK_BETA_"))) files["/t/beta" + p] = CODE_FILES.has(p) ? "MK_BETA_CODE" : b;
+  files["/t/beta/_accounts.json"] = JSON.stringify([pub(3)]);
+  for (const p of ["/t/beta/x.html", "/t/beta/sec/x.svg", "/t/beta/review/x.html"]) files[p] = "MK_BETA_X";
+  return files;
+}
+
+/** setup() with two roots: alpha = the root tenant (ACCOUNTS), beta = a partner with its own tree ([pub(3)]). */
+export async function setupRoots(o = {}) {
+  const t = await setup({ files: rootsSite(), ...o, env: { ...PARTNER_ENV, ...RUNNER_ENV, ...(o.env || {}) } });
+  await seedTenants(t.db, [{ ...TENANTS[0], accounts: ACCOUNTS }, { ...TENANTS[1], accounts: [pub(3)] }]);
+  return t;
+}
+
+// ── Δ2: partner-wise Review / 📌 / 📅 / levels stores ───────────────────────────────────────────
+
+export const STAFF_A = "staff-a@example.test", STAFF_B = "staff-b@example.test";
+export const BETA_LABEL = "Beta Demo · Beta Co";
+
+/**
+ * setupRoots() + review files per store: the root's siteFiles() index (open day D1) and day docs; beta's own index
+ * (open day D2, open card K.e = BETA_LABEL) with a D1 doc (K.e) and a D0 doc (K.e, "Beta Demo" / "Beta Co"); a third
+ * tenant gamma ([pub(4)], its own tree, a review index with no apps); staff of beta (STAFF_B) and of the root (STAFF_A)
+ * with Access tokens (t.tokens.sb / t.tokens.sa).
+ */
+export async function setupStores(o = {}) {
+  const files = rootsSite();
+  for (const [p, b] of Object.entries(siteFiles())) if (p.startsWith("/review/")) files[p] = b;   // the root's plain review files
+  for (const p of Object.keys(files)) if (p.startsWith("/t/beta/review/days/")) delete files[p];
+  const gz = (v) => gzipSync(JSON.stringify(v));
+  files["/t/beta/review/index.json"] = JSON.stringify(makeIndex(D2, { open_apps: { [K.e]: BETA_LABEL },
+    days: [D0, D1, D2].map((d) => ({ d, apps: 1, top: 1, small: 1, file: "review/days/" + d + ".json.gz" })) }));
+  files[`/t/beta/review/days/${D1}.json.gz`] = gz(makeDoc(D1, [K.e]));
+  files[`/t/beta/review/days/${D0}.json.gz`] = gz({ v: 1, day: D0, apps: [{ key: K.e, name: "Beta Demo", acct: "Beta Co" }] });
+  files["/t/gamma/_accounts.json"] = JSON.stringify([pub(4)]);
+  files["/t/gamma/review/index.json"] = JSON.stringify(makeIndex(D1, { open_apps: {}, days: [] }));
+  const t = await setupRoots({ ...o, files: o.files || files });
+  await seedTenants(t.db, [{ id: "gamma", name: "Gamma Demo", host: "gamma.example.test", accounts: [pub(4)] }]);
+  await seedUser(t.db, { email: STAFF_B, role: "staff", tenants: ["beta"] });
+  await seedUser(t.db, { email: STAFF_A, role: "staff", tenants: ["alpha"] });
+  t.tokens.sb = await signJwt(t.key, claims(STAFF_B));
+  t.tokens.sa = await signJwt(t.key, claims(STAFF_A));
+  return t;
 }

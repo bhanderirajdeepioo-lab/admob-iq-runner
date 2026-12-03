@@ -36,7 +36,12 @@ test("privacy: no publisher/app ids, long hex ids, UUIDs, real domains or real e
   // from the CONFIG_REPO var, so a github.com URL here may only name a placeholder owner (checked below).
   const allowedUrlHost = (h) => /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/.test(h) || /(^|\.)example\.test(:\d+)?$/.test(h) ||
     /^\$\{[A-Za-z_.]+\}$/.test(h) || h === "<team>.cloudflareaccess.com" || h === "api.github.com" || h === "github.com" ||
-    h === "…" || h === ",";
+    // the public Google sign-in endpoints of partner hosts (google.js): not owner data
+    h === "accounts.google.com" || h === "oauth2.googleapis.com" || h === "www.googleapis.com" || h === "…" || h === "," ||
+    // the read-only Google APIs of one-click connect "Kya mila" (connect.js): not owner data
+    h === "admob.googleapis.com" || h === "analyticsadmin.googleapis.com" || h === "googleads.googleapis.com" ||
+    // GitHub's public OIDC issuer of the partner job's token (runner.js): not owner data
+    h === "token.actions.githubusercontent.com";
   const allowedGhOwner = (o) => /^(example-[a-z-]+|owner|\$\{[A-Za-z_.]+\}|repos)$/.test(o);
   for (const f of files) {
     const rel = relative(ROOT, f);
@@ -67,7 +72,12 @@ test("wrangler.example.toml: placeholders only, access-bypassing URLs off, no te
   assert.match(t, /^ACCESS_AUD = "ACCESS_AUD"/m);
   assert.match(t, /^binding = "REVIEW_DB"$/m);
   assert.match(t, /^main = "worker\/index\.js"$/m);
-  assert.match(t, /^run_worker_first = \["\/api\/\*"\]$/m);
+  assert.match(t, /^run_worker_first = true$/m);   // partner hosts: the Worker gates every asset, not only /api/*
+  assert.equal(/^\s*(routes|route|custom_domains?|pattern)\b.*\*/m.test(t), false, "partner hosts are explicit Custom Domains, never a wildcard route");
+  assert.match(t, /^OWNER_HOSTS = "OWNER_HOSTS"/m);
+  assert.match(t, /^GOOGLE_SIGNIN_CLIENT_ID = "GOOGLE_SIGNIN_CLIENT_ID"/m);
+  assert.equal(/^\s*(GOOGLE_SIGNIN_CLIENT_SECRET|SESSION_KEY)\s*=/m.test(t), false, "both are Cloudflare Secrets, never vars in the file");
+  assert.match(t, /^# .*GOOGLE_SIGNIN_CLIENT_SECRET.*SESSION_KEY.*Secret/m);
   assert.equal(/^\s*ACCESS_JWKS_JSON/m.test(t), false);
   assert.match(t, /^CONFIG_REPO = "owner\/private-repo"/m);
   assert.equal(/^\s*GITHUB_TOKEN\s*=/m.test(t), false, "GITHUB_TOKEN is a Cloudflare Secret, never a var in the file");
@@ -94,7 +104,7 @@ test("local-dev leftovers (wrangler state = a local D1 with clicked notes / app 
 
 test("every src/*.js passes node --check; src/package.json marks ES modules", () => {
   const js = readdirSync(SRC).filter((f) => f.endsWith(".js"));
-  assert.deepEqual(js.sort(), ["auth.js", "config.js", "db.js", "index.js", "levels.js"]);
+  assert.deepEqual(js.sort(), ["auth.js", "config.js", "connect.js", "db.js", "google.js", "index.js", "levels.js", "runner.js", "sections.js", "tenant.js"]);
   for (const f of js) {
     const r = spawnSync(process.execPath, ["--check", join(SRC, f)], { encoding: "utf8" });
     assert.equal(r.status, 0, `${f}: ${r.stderr}`);
@@ -162,7 +172,7 @@ function runCase({ worker = null, remote = null, path = process.env.PATH }) {
   return { r, staged, workerFiles, contents };
 }
 
-const REAL = ["auth.js", "config.js", "db.js", "index.js", "levels.js", "package.json"];
+const REAL = ["auth.js", "config.js", "connect.js", "db.js", "google.js", "index.js", "levels.js", "package.json", "runner.js", "sections.js", "sections.json", "tenant.js"];
 const OLD = { "index.js": "export default {};\n" };
 
 test("sync step: review_worker missing → no worker/, push goes on (data + site staged)", { skip: !canRun }, () => {
@@ -194,7 +204,7 @@ test("sync step: a src file with a syntax error → nothing synced, remote worke
 
 test("sync step: code that parses but does not LINK (missing export / missing module) → nothing synced", { skip: !canRun }, () => {
   const pkg = '{"type":"module"}\n';
-  const real = Object.fromEntries(["auth.js", "config.js", "db.js", "index.js", "levels.js"].map((f) => [f, readFileSync(join(SRC, f), "utf8")]));
+  const real = Object.fromEntries(["auth.js", "config.js", "connect.js", "db.js", "google.js", "index.js", "levels.js", "runner.js", "sections.js", "tenant.js", "sections.json"].map((f) => [f, readFileSync(join(SRC, f), "utf8")]));
   const broken = [
     real["index.js"].replace("_resetAuthForTests }", "_resetAuthForTests, notThere }"),     // a named export auth.js lacks
     real["index.js"].replace('from "./db.js"', 'from "./dbx.js"'),                           // a module file that is not there
@@ -229,8 +239,9 @@ test("sync step: real src replaces a stale remote worker/ (old files removed, ch
   const c = runCase({ worker: "real", remote: { ...OLD, "old.js": "export {};\n" } });
   assert.equal(c.r.status, 0, c.r.stderr);
   assert.deepEqual(c.workerFiles, REAL);
-  assert.deepEqual(c.staged, ["A\tdata/a.json", "A\tsite/b.html", "A\tworker/auth.js", "A\tworker/config.js",
-    "A\tworker/db.js", "A\tworker/levels.js", "A\tworker/package.json", "D\tworker/old.js", "M\tworker/index.js"]);
+  assert.deepEqual(c.staged, ["A\tdata/a.json", "A\tsite/b.html", "A\tworker/auth.js", "A\tworker/config.js", "A\tworker/connect.js",
+    "A\tworker/db.js", "A\tworker/google.js", "A\tworker/levels.js", "A\tworker/package.json", "A\tworker/runner.js", "A\tworker/sections.js",
+    "A\tworker/sections.json", "A\tworker/tenant.js", "D\tworker/old.js", "M\tworker/index.js"]);
 });
 
 test("sync step: no node on PATH → nothing synced, step still exits 0", { skip: !canRun }, () => {

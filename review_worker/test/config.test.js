@@ -5,7 +5,8 @@
 // GitHub is a fake (global fetch mocked). Every id, repo and email here is synthetic. node --test
 import test from "node:test";
 import assert from "node:assert/strict";
-import { setup, ORIGIN, OWNER, TEAMMATE } from "./harness.js";
+import { setup, setupRoots, partnerCookie, seedUser, HOST, ORIGIN, OWNER, TEAMMATE } from "./harness.js";
+import { CFG_MSG } from "../src/config.js";
 
 const REPO = "example-owner/example-config";
 const TOKEN = "ghp_TEST" + "only" + Math.random().toString(36).slice(2) + "x".repeat(12);
@@ -747,6 +748,52 @@ test("audit: D1 down before the write → 503 db_unavailable and no commit; audi
   tt.mock.method(console, "error", () => {});
   const ok = await u.save(put("account_names", GOOD.account_names));
   assert.equal(ok.status, 200, "the commit happened; the page must not show a failure");
+});
+
+// ── a partner's Settings (?t=<id>, multi-publisher Phase 3) ─────────────────────────────────────
+
+test("[C-D8] the owner's save on /t/beta/ commits only t/beta/config/<file>.json; ?t=nope → 400 t; no ?t= → config/<file>.json as before; a partner host save → 401 {login:true} without a partner session (index.js:590-597 runs first), 404 with one", async (tt) => {
+  const gh = fakeGitHub(tt, { texts: { "t/beta/config/fx_month.json": JSON.stringify({ v: 1, sheet: { "2026-01": 80 }, manual: {} }) } });
+  const t = await setupRoots({ env: GH_ENV });
+  const save = (q, body, opt = {}) => t.call("POST", "/api/config/save" + q, { token: t.tokens.owner, body, ...opt });
+  const r = await save("?t=beta", put("app_names", GOOD.app_names));   // only the change (audit fix 2): a whole file is refused here too
+  assert.equal(r.status, 200, r.text);
+  assert.deepEqual(gh.calls.map((c) => [c.method, c.url]), [["GET", `https://api.github.com/repos/${REPO}/contents/t/beta/config/app_names.json`],
+    ["PUT", `https://api.github.com/repos/${REPO}/contents/t/beta/config/app_names.json`]]);
+  assert.equal(gh.puts()[0].body.message, `app_names — saved by ${OWNER} via dashboard`);
+  const fx = await save("?t=beta", put("fx_month", GOOD.fx_month));
+  assert.equal(fx.status, 200, fx.text);
+  assert.deepEqual(JSON.parse(gh.texts["t/beta/config/fx_month.json"]).sheet, { "2026-01": 80 }, "the partner's own file, read as it is now");
+  assert.equal(gh.calls.every((c) => c.url.includes("/contents/t/beta/config/")), true, "nothing outside t/beta/config/");
+  assert.deepEqual(t.db.q("SELECT file, result FROM config_log ORDER BY id"), [{ file: "beta/app_names", result: "ok" }, { file: "beta/fx_month", result: "ok" }]);
+  gh.calls.length = 0;
+  for (const q of ["?t=nope", "?t=", "?t=Beta", "?t=../config", "?t=beta%2F..%2Falpha"]) {
+    const x = await save(q, put("app_names", GOOD.app_names));
+    assert.deepEqual([x.status, x.json.field], [400, "t"], q);
+  }
+  assert.equal(gh.calls.length, 0, "GitHub never reached");
+  const root = await save("", put("app_names", GOOD.app_names));
+  assert.equal(root.status, 200);
+  assert.deepEqual(gh.calls.map((c) => c.url), [`https://api.github.com/repos/${REPO}/contents/config/app_names.json`,
+    `https://api.github.com/repos/${REPO}/contents/config/app_names.json`]);
+  assert.equal(t.db.q("SELECT file FROM config_log ORDER BY id DESC LIMIT 1")[0].file, "app_names");
+  // a whole file (an old page) is refused for a partner too: nothing read or written
+  gh.calls.length = 0;
+  const old = await save("?t=beta", { file: "app_names", content: GOOD.app_names });
+  assert.deepEqual([old.status, old.json.error, old.json.field, old.json.msg, gh.calls.length], [400, "bad_request", "content", CFG_MSG.old_page, 0]);
+  // staff are not admins: 403 before anything
+  await seedUser(t.db, { email: TEAMMATE, role: "staff", tenants: ["alpha", "beta"] });
+  assert.equal((await save("?t=beta", put("app_names", GOOD.app_names), { token: t.tokens.team })).status, 403);
+  // the partner's own host: never a save
+  const B = HOST.beta;
+  gh.calls.length = 0;
+  const anon = await t.call("POST", "/api/config/save?t=beta", { base: B, token: null, origin: B, body: put("app_names", GOOD.app_names) });
+  assert.deepEqual([anon.status, anon.json.login], [401, true]);
+  await seedUser(t.db, { email: "pa@example.test", role: "partner_admin", tenants: ["beta"] });
+  const cookie = await partnerCookie(t.env, { email: "pa@example.test", host: "beta.example.test", tenant: "beta" });
+  const pa = await t.call("POST", "/api/config/save?t=beta", { base: B, token: null, cookie, origin: B, body: put("app_names", GOOD.app_names) });
+  assert.equal(pa.status, 404);
+  assert.equal(gh.calls.length, 0);
 });
 
 // ── secrets ─────────────────────────────────────────────────────────────────────────────────────

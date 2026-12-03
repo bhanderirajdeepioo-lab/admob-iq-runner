@@ -1,0 +1,687 @@
+// One-click Google connect (multi-publisher Phase 2, D9–D12): ONE Google consent joins the ticked products (AdMob,
+// Firebase + GA4, Google Ads) of a partner through the EXISTING web client (GOOGLE_SIGNIN_CLIENT_ID / _SECRET), the
+// code → token exchange runs here, and the refresh token lives in D1 only as AES-256-GCM ciphertext whose key is derived
+// from the existing SESSION_KEY (no new secret). Every scope comes from the registry (sections.json "connect"), read at
+// call time, so an owner edit reaches every row (LD4). Every Google call is a read (Google Ads: list / search only, never
+// a link or mutate, D7; no developer token, LD9). FAILS CLOSED. Nothing here logs a token, code, email or a Google body.
+//
+// index.js and this file import each other: json / readJsonBody are only used at call time.
+
+import { ApiError, b64urlBytes } from "./auth.js";
+import { GOOGLE, b64url, keyOk, sign, openSigned, cookieOf, cookie, reply } from "./google.js";
+import { identify, dbReady, TENANT_ID_RE } from "./tenant.js";
+import { REG } from "./sections.js";
+import { json, readJsonBody } from "./index.js";
+
+export const API = { ADMOB: "https://admob.googleapis.com/v1", GA4: "https://analyticsadmin.googleapis.com/v1beta",
+                     ADS: "https://googleads.googleapis.com/v24" };   // = the runner's API_VERSION
+export const CONNECT_COOKIE = "__Host-hc_st";
+// FETCHES: one AdMob / Ads scan's Google fetches, the refresh included (Ads ops share the live runner's quota). GA4_FETCHES:
+// one GA4 scan's (= 199 properties at 2 each; Workers Paid allows 10,000 subrequests and 1,000 D1 queries per request, the
+// GA4 Admin API 600 requests a minute per user). shortcut: past it the rest are listed unread and the Connect card says
+// "GA4: N of M properties read"; upgrade = the resumable scan (scale map R10) when a Gmail has more properties
+export const LIMITS = { FETCHES: 36, GA4_FETCHES: 400, APPS_KEPT: 300, CLAIM_MS: 120000, DUE_OK_MS: 86400000, DUE_ERR_MS: 3600000,
+                        LIST_FOUND_MAX: 400000 };
+// the item texts; the two row lines ("Disconnected → Reconnect", the Update line) are drawn by the frontend
+export const STATUS_TEXT = { pending: "Jod raha hai…", ok: "Jud gaya ✅", error: "Fail ❌", skipped: "Nahi juda (Google pe Allow nahi hua)" };
+export const REASONS = {
+  denied: "aapne Allow nahi kiya",
+  state: "link purana ho gaya — dobara Connect dabao",
+  google: "Google se jawab nahi mila — thodi der baad dobara try karo",
+  project: "Google project me setup baaki — owner se baat karo",
+  no_access: "is Google account ko access nahi mila",
+  none_found: "is Google account pe koi account nahi mila",
+  stopped: "jaanch poori nahi hui — 24 ghante baad apne aap dobara hogi",
+  ads_2sv: "Google Ads ke liye passkey / 2-step login chahiye (naya passkey 7 din tak le sakta hai)",
+};
+const HINT = { admob: "AdMob↔Firebase link baaki ho sakta hai", ga4: "GA4 property ka Firebase link baaki" };
+
+const PREFIX = "/api/connect/";
+const ROUTES = { start: "GET", callback: "GET", list: "GET", scan: "POST", delete: "POST" };
+const ID_RE = /^cn_[A-Za-z0-9_-]{16}$/;
+const PUB_RE = /^pub-\d{10,20}$/;
+const PROP_RE = /^properties\/\d{1,20}$/;
+const ADS_RE = /^customers\/(\d{1,12})$/;
+const ADS_ID_RE = /^\d{1,12}$/;
+const STATE_TTL_S = 600;
+const TIMEOUT_MS = 10000;
+const BODY_MAX = 8192;
+const LIST_SQL = "SELECT id, products, skipped, granted, disconnected, found_json, owner_made, consent_by, consent_at "
+  + "FROM connections WHERE tenant_id = ? ORDER BY created_at, id";
+const SET_ENTRY = "UPDATE connections SET found_json = json_set(found_json, '$.' || ?, json(?)), scan_at = ";
+
+const enc = new TextEncoder();
+const vaultKeys = new Map();   // SESSION_KEY value → AES-GCM CryptoKey
+const errType = (e) => (e && e.constructor && e.constructor.name) || typeof e;
+const bad = (field) => new ApiError(400, "bad_request", { field });
+const notFound = () => new ApiError(404, "not_found");
+const nowS = () => Math.floor(Date.now() / 1000);
+const rand = (n) => crypto.getRandomValues(new Uint8Array(n));
+const str = (v) => (typeof v === "string" ? v : null);
+const list = (v) => (Array.isArray(v) ? v : []);
+const cmp = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
+
+/** TEST ONLY: forget the derived vault keys of this isolate. */
+export function _resetConnectForTests() {
+  vaultKeys.clear();
+}
+
+// ── the registry (own keys only: REG is a plain object, so `in` would accept "constructor") ─────
+
+// the id also reaches the JSON path of a found_json write, so it must be plain
+const own = (id) => typeof id === "string" && /^[a-z0-9]+$/.test(id) && Object.hasOwn(REG.connect, id);
+const scopesOf = (id) => (own(id) ? list(REG.connect[id].scopes) : []);
+const inReg = (ids) => Object.keys(REG.connect).filter((id) => ids.includes(id));
+const scopeUnion = (ids) => [...new Set(inReg(ids).flatMap(scopesOf))];
+
+function parse(s, fallback) {
+  try {
+    const v = JSON.parse(s);
+    return v && typeof v === "object" && Array.isArray(v) === Array.isArray(fallback) ? v : fallback;
+  } catch {
+    return fallback;
+  }
+}
+const grantedOf = (row) => new Set(String(row.granted || "").split(" ").filter(Boolean));
+/** Products of the row whose registry scopes are not all granted (a new or replaced permission → "Update"). */
+const needsUpdate = (row) => { const g = grantedOf(row); return inReg(parse(row.products, [])).filter((id) => scopesOf(id).some((s) => !g.has(s))); };
+/** What a refresh may ask for this product: granted ∩ registry (a scope removed from the registry is never used again). */
+export const refreshScopes = (row, id) => { const g = grantedOf(row); return scopesOf(id).filter((s) => g.has(s)); };
+
+// ── the vault (C-D10, LD6) ─────────────────────────────────────────────────────────────────────
+
+async function vaultKey(env) {
+  if (!keyOk(env)) throw new ApiError(500, "misconfigured");
+  let k = vaultKeys.get(env.SESSION_KEY);
+  if (!k) {
+    const base = await crypto.subtle.importKey("raw", enc.encode(env.SESSION_KEY), "HKDF", false, ["deriveKey"]);
+    // labelled HKDF: separate from the HMAC use of the same secret
+    k = await crypto.subtle.deriveKey({ name: "HKDF", hash: "SHA-256", salt: new Uint8Array(32), info: enc.encode("hs-token-vault-v1") },
+      base, { name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]);
+    vaultKeys.set(env.SESSION_KEY, k);
+  }
+  return k;
+}
+
+/** token → {enc, iv} (b64url), bound to `aad` ("cn1|tenant|row id"); a fresh 12-byte IV per seal. */
+export async function sealToken(env, aad, token) {
+  const iv = rand(12);
+  const ct = await crypto.subtle.encrypt({ name: "AES-GCM", iv, additionalData: enc.encode(aad), tagLength: 128 }, await vaultKey(env), enc.encode(token));
+  return { enc: b64url(ct), iv: b64url(iv) };
+}
+
+/** The token, or a throw on ANY failure (bad base64, other key, other tenant / row, damaged ciphertext). */
+export async function openToken(env, aad, encText, iv) {
+  const pt = await crypto.subtle.decrypt({ name: "AES-GCM", iv: b64urlBytes(iv), additionalData: enc.encode(aad), tagLength: 128 },
+    await vaultKey(env), b64urlBytes(encText));
+  return new TextDecoder("utf-8", { fatal: true }).decode(pt);
+}
+
+// ── Google (every fetch: no redirect followed, 10 s timeout) ───────────────────────────────────
+
+async function gfetch(url, init) {
+  // Workers has no redirect:"error"; any 3xx is an error and is never followed
+  const res = await fetch(url, { ...init, redirect: "manual", signal: AbortSignal.timeout(TIMEOUT_MS) });
+  if (res.type === "opaqueredirect" || (res.status >= 300 && res.status < 400)) throw new RangeError("redirect");
+  return res;
+}
+
+const head = async (res) => {
+  try {
+    return (await res.text()).slice(0, BODY_MAX);   // read for the match only, then dropped
+  } catch {
+    return "";
+  }
+};
+
+const tokenForm = (env, fields) => ({
+  method: "POST",
+  headers: { "content-type": "application/x-www-form-urlencoded" },
+  body: new URLSearchParams({ ...fields, client_id: env.GOOGLE_SIGNIN_CLIENT_ID, client_secret: env.GOOGLE_SIGNIN_CLIENT_SECRET }).toString(),
+});
+
+/** {token} | {dead: true} (invalid_grant / unauthorized_client) | {err: code}. */
+export async function refresh(env, rt, scopes) {
+  let res;
+  try {
+    res = await gfetch(GOOGLE.TOKEN_URL, tokenForm(env, { grant_type: "refresh_token", refresh_token: rt, scope: scopes.join(" ") }));
+  } catch (e) {
+    console.error("connect: refresh", errType(e));
+    return { err: "google" };
+  }
+  if (res.status === 200) {
+    try {
+      const j = await res.json();
+      if (j && typeof j.access_token === "string" && j.access_token) return { token: j.access_token };
+    } catch {
+      /* below */
+    }
+    return { err: "google" };
+  }
+  if (res.status >= 400 && res.status < 500 && res.status !== 429) {
+    const code = String(parse(await head(res), {}).error || "");
+    return code === "invalid_grant" || code === "unauthorized_client" ? { dead: true } : { err: "project" };
+  }
+  return { err: "google" };
+}
+
+// a 4xx body → reason, top-down; Ads codes as exact quoted values (so ACTION_NOT_PERMITTED_FOR_SUSPENDED_ACCOUNT is no_access)
+const PROJECT_RE = /"(CLOUD_PROJECT_NOT_APPROVED_FOR_PRODUCTION|ACTION_NOT_PERMITTED|PROJECT_DISABLED|MISSING_TOS|AUTHORIZATION_ERROR|DEVELOPER_TOKEN_[A-Z_]*)"|SERVICE_DISABLED|has not been used/;
+const reason4xx = (body) => (body.includes('"RESOURCE_EXHAUSTED"') ? "google"
+  : body.includes('"TWO_STEP_VERIFICATION_NOT_ENROLLED"') ? "ads_2sv"
+    : PROJECT_RE.test(body) ? "project"
+      : body.includes('"NOT_ADS_USER"') ? "none_found" : "no_access");
+
+/**
+ * {j} | {err}: network / 3xx / 429 / 5xx → google; any 4xx (401 too) by its body (reason4xx). `init` adds method, body
+ * and headers over the Authorization. A 200 body is an array exactly for a searchStream call, else an object.
+ */
+async function apiGet(url, token, init = {}) {
+  let res;
+  try {
+    res = await gfetch(url, { ...init, headers: { Authorization: "Bearer " + token, ...init.headers } });
+  } catch (e) {
+    console.error("connect: api", errType(e));
+    return { err: "google" };
+  }
+  if (res.status === 429 || res.status >= 500) return { err: "google" };
+  if (res.status >= 400) return { err: reason4xx(await head(res)) };
+  if (res.status === 200) {
+    try {
+      const j = await res.json();
+      if (j && typeof j === "object" && Array.isArray(j) === url.endsWith(":searchStream")) return { j };
+    } catch {
+      /* below */
+    }
+  }
+  return { err: "google" };
+}
+
+/** Reserve `n` fetches of the scan budget before an item's first fetch; out of budget → the entry is truncated. */
+function take(b, entry, n) {
+  if (b.left < n) {
+    entry.truncated = true;
+    return false;
+  }
+  b.left -= n;
+  return true;
+}
+
+// ── "Kya mila": one product per scan (D12) ─────────────────────────────────────────────────────
+
+async function scanAdmob(token, b, at) {
+  const e = { at, error: null, truncated: false, accounts: [] };
+  take(b, e, 1);
+  const top = await apiGet(`${API.ADMOB}/accounts?pageSize=20`, token);
+  if (top.err) return { ...e, error: top.err };
+  const accounts = list(top.j.account);
+  if (top.j.nextPageToken) e.truncated = true;
+  if (!accounts.length) return { ...e, error: "none_found" };
+  const one = async (id) => {
+    const [ap, au] = await Promise.all([
+      apiGet(`${API.ADMOB}/accounts/${id}/apps?pageSize=1000`, token),
+      apiGet(`${API.ADMOB}/accounts/${id}/adUnits?pageSize=1000`, token),
+    ]);
+    const o = { id, apps_total: 0, ad_units_total: 0, apps: [] };
+    if (ap.err || au.err) o.err = ap.err || au.err;
+    if (!ap.err) {
+      const apps = list(ap.j.apps);
+      if (ap.j.nextPageToken || apps.length > LIMITS.APPS_KEPT) e.truncated = true;
+      o.apps_total = apps.length;
+      o.apps = apps.slice(0, LIMITS.APPS_KEPT).map((x) => {
+        const l = (x && x.linkedAppInfo) || {}, m = (x && x.manualAppInfo) || {};
+        return { id: str(x && x.appId), platform: str(x && x.platform), store_id: str(l.appStoreId), name: str(l.displayName) || str(m.displayName) || "" };
+      });
+    }
+    if (!au.err) {
+      o.ad_units_total = list(au.j.adUnits).length;
+      if (au.j.nextPageToken) e.truncated = true;
+    }
+    return o;
+  };
+  e.accounts = await Promise.all(accounts.map((a) => {
+    const id = str(a && a.publisherId) || "";
+    if (!PUB_RE.test(id)) return { id, err: "no_access" };   // never put an unchecked id into a URL
+    return take(b, e, 2) ? one(id) : { id };
+  }));
+  return e;
+}
+
+async function scanGa4(token, b, at) {
+  const e = { at, error: null, truncated: false, accounts: [] };
+  take(b, e, 1);
+  const top = await apiGet(`${API.GA4}/accountSummaries?pageSize=200`, token);
+  if (top.err) return { ...e, error: top.err };
+  const summaries = list(top.j.accountSummaries);
+  if (top.j.nextPageToken) e.truncated = true;
+  if (!summaries.length) return { ...e, error: "none_found" };
+  const one = async (o) => {
+    const ds = await apiGet(`${API.GA4}/${o.id}/dataStreams?pageSize=200`, token);
+    if (ds.err) {
+      o.err = ds.err;
+      return;
+    }
+    if (ds.j.nextPageToken) e.truncated = true;
+    o.firebase_project = null;
+    o.streams = list(ds.j.dataStreams).flatMap((s) => {   // web streams are not read
+      const a = s && s.type === "ANDROID_APP_DATA_STREAM" && s.androidAppStreamData;
+      const i = s && s.type === "IOS_APP_DATA_STREAM" && s.iosAppStreamData;
+      if (a) return [{ id: str(s.name), platform: "ANDROID", package: str(a.packageName), firebase_app: str(a.firebaseAppId) }];
+      if (i) return [{ id: str(s.name), platform: "IOS", package: str(i.bundleId), firebase_app: str(i.firebaseAppId) }];
+      return [];
+    });
+    if (!o.streams.length) return;
+    const fl = await apiGet(`${API.GA4}/${o.id}/firebaseLinks`, token);
+    if (fl.err) o.err = fl.err;
+    else o.firebase_project = str((list(fl.j.firebaseLinks)[0] || {}).project);
+  };
+  const jobs = [];
+  e.accounts = summaries.map((a) => ({
+    id: str(a && a.account), name: str(a && a.displayName),
+    properties: list(a && a.propertySummaries).map((p) => {
+      const o = { id: str(p && p.property), name: str(p && p.displayName) };
+      if (!PROP_RE.test(o.id || "")) o.err = "no_access";
+      else if (take(b, e, 2)) jobs.push(() => one(o));   // past the budget: listed without streams
+      return o;
+    }),
+  }));
+  // six at a time: a Worker keeps six connections open and each fetch's timeout starts when it is called, not when it is sent
+  for (let k = 0; k < jobs.length; k += 6) await Promise.all(jobs.slice(k, k + 6).map((f) => f()));
+  return e;
+}
+
+const ADS_Q = {
+  customer: "SELECT customer.id, customer.descriptive_name, customer.manager FROM customer",
+  apps: "SELECT campaign.app_campaign_setting.app_id, campaign.app_campaign_setting.app_store FROM campaign "
+    + "WHERE campaign.advertising_channel_type = 'MULTI_CHANNEL' AND campaign.status != 'REMOVED'",
+  children: "SELECT customer_client.id, customer_client.descriptive_name, customer_client.manager FROM customer_client "
+    + "WHERE customer_client.level = 1",
+};
+/** An Ads app id → bare store id: trim, strip a leading "<digit>:" (the runner's google_ads._norm_store). */
+const normStore = (v) => { const s = String(v || "").trim(); return s.length > 2 && s[1] === ":" && /[0-9]/.test(s[0]) ? s.slice(2) : s; };
+
+async function scanAds(token, b, at) {
+  const e = { at, error: null, truncated: false, customers: [] };
+  // access = the web client's Cloud project; login-customer-id only when reached through a manager
+  const headers = (login) => ({ "Content-Type": "application/json", ...(login ? { "login-customer-id": login } : {}) });
+  const search = (id, query, login) => apiGet(`${API.ADS}/customers/${id}/googleAds:searchStream`, token,
+    { method: "POST", headers: headers(login), body: JSON.stringify({ query }) });
+  const rows = (r) => list(r.j).flatMap((x) => list(x && x.results));
+  const apps = (r) => {
+    const seen = new Map();
+    for (const x of rows(r)) {
+      const s = (x && x.campaign && x.campaign.appCampaignSetting) || {};
+      const id = normStore(s.appId);
+      if (id && !seen.has(id)) seen.set(id, { store_id: id, store: str(s.appStore) });
+    }
+    if (seen.size > LIMITS.APPS_KEPT) e.truncated = true;
+    return [...seen.values()].slice(0, LIMITS.APPS_KEPT);
+  };
+  const child = async (o, login) => {
+    const a = await search(o.id, ADS_Q.apps, login);
+    if (a.err) o.err = a.err;
+    else o.apps = apps(a);
+    return o;
+  };
+  const one = async (id) => {
+    const c = await search(id, ADS_Q.customer);
+    const cu = c.err ? null : (rows(c)[0] || {}).customer;
+    if (!cu) return { id, err: c.err || "no_access" };   // D2 with no row: no access to that customer
+    const o = { id, name: str(cu.descriptiveName), manager: cu.manager === true };
+    if (!o.manager) return child(o);
+    const k = await search(id, ADS_Q.children);
+    if (k.err) return { ...o, err: k.err };
+    const kids = rows(k).map((x) => (x && x.customerClient) || {});
+    o.children_total = kids.length;
+    o.children = await Promise.all(kids.map((x) => {
+      const ch = { id: str(x.id) || "", name: str(x.descriptiveName), manager: x.manager === true };
+      if (!ADS_ID_RE.test(ch.id)) return { ...ch, err: "no_access" };   // never put an unchecked id into a URL
+      return ch.manager || !take(b, e, 1) ? ch : child(ch, id);   // past the budget, or a manager: listed without apps
+    }));
+    return o;
+  };
+  take(b, e, 1);
+  const top = await apiGet(`${API.ADS}/customers:listAccessibleCustomers`, token, { headers: headers() });
+  if (top.err) return { ...e, error: top.err };
+  const names = list(top.j.resourceNames);
+  if (!names.length) return { ...e, error: "none_found" };
+  e.customers = await Promise.all(names.map((n) => {
+    const m = ADS_RE.exec(typeof n === "string" ? n : "");
+    if (!m) return { id: str(n), err: "no_access" };
+    return take(b, e, 2) ? one(m[1]) : { id: m[1] };
+  }));
+  return e;
+}
+
+const DISCOVERY = { admob: scanAdmob, ga4: scanGa4, ads: scanAds };
+const discovers = (id) => Object.hasOwn(DISCOVERY, id);
+
+/** Apps joined by Android package across the found entries (pure); two "ho sakta hai" hints. */
+export function matchFound(rows) {
+  const apps = new Map(), hints = new Map(), admobPkgs = new Set(), ga4Pkgs = new Set();
+  const app = (pkg) => apps.get(pkg) || apps.set(pkg, { package: pkg, admob: [], ga4: [], firebase: [], ads: [] }).get(pkg);
+  const add = (arr, v) => { if (v && !arr.includes(v)) arr.push(v); };
+  let ga4Ok = false, ga4Cut = false, adsOk = false;
+  for (const f of rows) {
+    const a = f && f.admob, g = f && f.ga4, d = f && f.ads;
+    if (d && !d.error) {
+      adsOk = true;
+      for (const cu of list(d.customers)) for (const x of [cu, ...list(cu.children)]) for (const ap of list(x.apps)) {
+        if (ap.store === "GOOGLE_APP_STORE" && ap.store_id) add(app(ap.store_id).ads, x.id);
+      }
+    }
+    if (a && !a.error) {
+      for (const acc of list(a.accounts)) for (const x of list(acc.apps)) {
+        if (x.platform === "ANDROID" && x.store_id) { add(app(x.store_id).admob, x.id); admobPkgs.add(x.store_id); }
+      }
+    }
+    if (g && g.error && g.error !== "none_found") ga4Cut = true;   // a failed GA4 read is missing data, not "no stream"
+    if (g && !g.error) {
+      ga4Ok = true;
+      // a property whose streams were not read (past the budget, a refused id, a failed read): never guess a missing link from it
+      ga4Cut ||= !!g.truncated || list(g.accounts).some((acc) => list(acc.properties).some((p) => !Array.isArray(p.streams)));
+      for (const acc of list(g.accounts)) for (const p of list(acc.properties)) {
+        for (const s of list(p.streams)) {
+          if (s.platform === "ANDROID" && s.package) { const o = app(s.package); add(o.ga4, p.id); add(o.firebase, s.firebase_app); ga4Pkgs.add(s.package); }
+        }
+        if (list(p.streams).length && !p.firebase_project && !p.err) hints.set("g|" + p.id, { code: "ga4_no_firebase", text: HINT.ga4, property: p.id });
+      }
+    }
+  }
+  if (ga4Ok && !ga4Cut) {
+    for (const pkg of admobPkgs) if (!ga4Pkgs.has(pkg)) hints.set("a|" + pkg, { code: "admob_no_firebase", text: HINT.admob, package: pkg });
+  }
+  return {
+    // the ads key only when some row sent an Ads entry (none, or hidden on a partner host → no Google Ads column)
+    apps: [...apps.values()].map(({ ads, ...o }) => (adsOk ? { ...o, ads } : o)).sort((x, y) => cmp(x.package, y.package)),
+    hints: [...hints.values()].sort((x, y) => cmp(x.code, y.code) || cmp(x.package || x.property, y.package || y.property)),
+  };
+}
+
+// ── the list payload ───────────────────────────────────────────────────────────────────────────
+
+/** Partner host: a product whose registry section is OFF for this partner (Ads with roas OFF) is status only (D2, C-D2a). */
+const hidden = (c, id) => c.partner && own(id) && typeof REG.connect[id].section === "string" && c.rc.off.has(REG.connect[id].section);
+const entryOf = (found, p) => (found[p] && typeof found[p] === "object" ? found[p] : null);
+/**
+ * The page's auto-scan rule, also the scan route's gate (LD3a): new, or the last look older than 24 h (1 h after a fail).
+ * A "stopped" scan already sent its Google fetches, so it waits 24 h too (LD3b); other fails cost ≤ 1 op.
+ */
+const dueOf = (r, p, e, now) => !r.disconnected && refreshScopes(r, p).length > 0
+  && (!e || !(now - Date.parse(e.at) < (e.error && e.error !== "stopped" ? LIMITS.DUE_ERR_MS : LIMITS.DUE_OK_MS)));
+
+function rowOut(c, r, statusOnly, cut) {
+  const products = parse(r.products, []), skipped = parse(r.skipped, []), found = parse(r.found_json, {});
+  const disconnected = !!r.disconnected, now = Date.now(), sent = {};
+  const items = inReg([...products, ...skipped]).map((p) => {
+    if (skipped.includes(p)) return { product: p, state: "skipped", error: null, text: STATUS_TEXT.skipped, due: false };
+    if (!discovers(p) || hidden(c, p)) return { product: p, state: "ok", error: null, text: STATUS_TEXT.ok, due: false };
+    const e = entryOf(found, p);
+    const state = !e ? "pending" : e.error ? "error" : "ok";
+    const error = state === "error" ? String(e.error) : null;
+    const due = dueOf(r, p, e, now);
+    const it = { product: p, state, error, text: error ? `${STATUS_TEXT.error} (${REASONS[error] || error})` : STATUS_TEXT[state], due };
+    if (e && cut) it.truncated = true;
+    else if (e) sent[p] = it.found = e;
+    else sent[p] = { error: "pending" };   // not read yet (or Disconnected before its scan): missing data, so matchFound guesses no link from it
+    return it;
+  });
+  const out = { id: r.id, owner_made: !!r.owner_made, disconnected, needs_update: needsUpdate(r) };
+  // an owner-made row on a partner host: status only (what the owner's login found never reaches the partner, LD7)
+  if (statusOnly) return { row: { ...out, items: items.map(({ product, state, error, text }) => ({ product, state, error, text })) }, found: null };
+  if (!c.partner) Object.assign(out, { consent_by: r.consent_by, consent_at: r.consent_at });
+  return { row: { ...out, items }, found: cut ? null : sent };
+}
+
+/** rows → {connections, match}; `first` (a scanned row) is taken first by the size rule, the array keeps its order. */
+function view(c, rows, first = null) {
+  const order = first ? [...rows.filter((r) => r.id === first), ...rows.filter((r) => r.id !== first)] : rows;
+  const byId = new Map(), founds = [];
+  let sum = 0, partial = false;
+  for (const r of order) {
+    const statusOnly = c.partner && !!r.owner_made;
+    const cut = !statusOnly && sum > LIMITS.LIST_FOUND_MAX;   // a CPU guard only: a cut row loads by list?row=<id>
+    partial ||= cut;
+    const o = rowOut(c, r, statusOnly, cut);
+    byId.set(r.id, o.row);
+    if (o.found) {
+      sum += JSON.stringify(o.found).length;   // ~what this viewer is sent (a hidden entry adds 0, a pending marker a few bytes)
+      founds.push(o.found);
+    }
+  }
+  const m = matchFound(founds);
+  return { connections: rows.map((r) => byId.get(r.id)), match: { apps: m.apps, hints: partial ? [] : m.hints, partial } };
+}
+
+async function listOut(c, tenant, first = null) {
+  const rows = (await c.db.prepare(LIST_SQL).bind(tenant).all()).results;
+  return {
+    ok: true, tenant, products: Object.keys(REG.connect).map((id) => ({ id, label: REG.connect[id].label })),
+    ...view(c, rows, first), reasons: REASONS,
+  };
+}
+
+// ── gates ──────────────────────────────────────────────────────────────────────────────────────
+
+export const configOk = (env) => !!(env.GOOGLE_SIGNIN_CLIENT_ID && env.GOOGLE_SIGNIN_CLIENT_SECRET && keyOk(env));
+function needConfig(env) {
+  if (!configOk(env)) throw new ApiError(500, "misconfigured");
+}
+
+/** start (new) / list: owner host → the `tenant` param (must exist); partner host → its own tenant only. */
+async function tenantOf(c) {
+  const t = c.url.searchParams.get("tenant");
+  if (c.partner) {
+    if (t !== null && t !== c.rc.site.tenant.id) throw new ApiError(403, "forbidden");
+    return c.rc.site.tenant.id;
+  }
+  if (typeof t !== "string" || !TENANT_ID_RE.test(t) || !(await c.db.prepare("SELECT 1 AS x FROM tenants WHERE id = ?").bind(t).first())) throw bad("tenant");
+  return t;
+}
+
+/**
+ * The row rule: the connection this viewer may act on, else 400 `field` / 404. Partner host: its tenant only, and only
+ * rows it made — except `start` (Reconnect / Update), which may take an owner-made row of its tenant while that row is
+ * disconnected or needs an Update (a healthy one is never swapped for the partner's token, SEC3-01).
+ */
+async function rowOf(c, id, field, { start = false, tenant = c.partner ? c.rc.site.tenant.id : null } = {}) {
+  if (typeof id !== "string" || !ID_RE.test(id)) throw bad(field);
+  let sql = "SELECT * FROM connections WHERE id = ?";
+  const args = [id];
+  if (tenant !== null) { sql += " AND tenant_id = ?"; args.push(tenant); }
+  if (c.partner && !start) sql += " AND owner_made = 0";
+  const r = await c.db.prepare(sql).bind(...args).first();
+  if (!r || (c.partner && start && r.owner_made && !r.disconnected && !needsUpdate(r).length)) throw notFound();
+  return r;
+}
+
+// ── routes ─────────────────────────────────────────────────────────────────────────────────────
+
+const redirectUri = (url) => `https://${url.hostname}/api/connect/callback`;
+const back = (q, cookies = [cookie(CONNECT_COOKIE, "", 0)]) => reply(302, null, { cookies, headers: { Location: "/?" + q } });
+
+async function hStart(c) {
+  const { env, url } = c;
+  // CSRF: only this site's own Connect form / Reconnect link starts a consent
+  if (c.request.headers.get("Sec-Fetch-Site") !== "same-origin") return back("cn_err=state", []);
+  needConfig(env);
+  const n = b64url(rand(16)), verifier = b64url(rand(32)), x = nowS() + STATE_TTL_S;
+  const ps = url.searchParams.getAll("p");
+  let payload, scopes, extra = "";
+  if (url.searchParams.has("row") && !ps.length) {
+    const row = await rowOf(c, url.searchParams.get("row"), "row", { start: true });
+    scopes = scopeUnion(parse(row.products, []));
+    if (!scopes.length) throw bad("row");
+    if (!row.disconnected) extra = "&include_granted_scopes=true";   // Update: the new permission on top of the old
+    payload = { v: 1, n, t: row.tenant_id, r: row.id, x };
+  } else {
+    if (!ps.length || !ps.every(own)) throw bad("product");
+    const p = inReg(ps);
+    payload = { v: 1, n, t: await tenantOf(c), p, x };
+    scopes = scopeUnion(p);
+  }
+  const q = b64url(JSON.stringify(payload));
+  const state = q + "." + (await sign(env, "cn1", q));   // label cn1: a login state (st1) cannot be replayed here
+  const challenge = b64url(await crypto.subtle.digest("SHA-256", enc.encode(verifier)));
+  const to = `${GOOGLE.AUTH_URL}?client_id=${encodeURIComponent(env.GOOGLE_SIGNIN_CLIENT_ID)}`
+    + `&redirect_uri=${encodeURIComponent(redirectUri(url))}&response_type=code&scope=${encodeURIComponent(scopes.join(" "))}`
+    + `&access_type=offline&prompt=${encodeURIComponent("consent select_account")}&state=${encodeURIComponent(state)}`
+    + `&code_challenge=${challenge}&code_challenge_method=S256${extra}`;
+  return reply(302, null, { cookies: [cookie(CONNECT_COOKIE, n + "." + verifier, STATE_TTL_S)], headers: { Location: to } });
+}
+
+async function hCallback(c) {
+  const { env, url, db } = c;
+  needConfig(env);
+  const err = url.searchParams.get("error");
+  if (err !== null) return back("cn_err=" + (err === "access_denied" ? "denied" : "google"));
+  const st = await openSigned(env, "cn1", url.searchParams.get("state"));
+  const [nonce, verifier] = String(cookieOf(c.request, CONNECT_COOKIE) || "").split(".");
+  const code = url.searchParams.get("code");
+  if (!st || typeof st.x !== "number" || !(st.x > nowS()) || !nonce || !verifier || st.n !== nonce || !code
+    || typeof st.t !== "string" || !TENANT_ID_RE.test(st.t)) return back("cn_err=state");
+  // the tenant comes from the signed state only, and must be this host's (partner) or exist (owner)
+  if (c.partner ? st.t !== c.rc.site.tenant.id : !(await db.prepare("SELECT 1 AS x FROM tenants WHERE id = ?").bind(st.t).first())) {
+    return back("cn_err=state");
+  }
+  let row = null, ticked = null;
+  if (st.r !== undefined) {
+    try {
+      row = await rowOf(c, st.r, "row", { start: true, tenant: st.t });
+    } catch (e) {
+      if (e instanceof ApiError) return back("cn_err=state");
+      throw e;
+    }
+  } else {
+    ticked = Array.isArray(st.p) ? inReg(st.p) : [];
+    if (!ticked.length) return back("cn_err=state");
+  }
+
+  let res;
+  try {
+    res = await gfetch(GOOGLE.TOKEN_URL, tokenForm(env, { code, redirect_uri: redirectUri(url), grant_type: "authorization_code", code_verifier: verifier }));
+  } catch (e) {
+    console.error("connect: exchange", errType(e));
+    return back("cn_err=google");
+  }
+  let j = null;
+  try {
+    j = res.status === 200 ? await res.json() : null;
+  } catch {
+    j = null;
+  }
+  const rt = j && typeof j.refresh_token === "string" ? j.refresh_token : "";
+  if (!rt) return back("cn_err=google");
+  // a product is joined only when every registry scope of it was granted now; earlier grants Google returns are ignored
+  const granted = new Set(String(j.scope || "").split(" ").filter(Boolean));
+  let products, skipped;
+  if (row) {
+    const rp = inReg(parse(row.products, []));
+    if (!scopeUnion(rp).some((s) => granted.has(s))) return back("cn_err=denied");   // the row stays as it was
+    products = rp.filter((p) => scopesOf(p).some((s) => granted.has(s)));
+    skipped = inReg([...parse(row.skipped, []), ...rp.filter((p) => !products.includes(p))]);   // unticked on Google's screen
+  } else {
+    products = ticked.filter((p) => scopesOf(p).every((s) => granted.has(s)));
+    skipped = ticked.filter((p) => !products.includes(p));
+    if (!products.length) return back("cn_err=denied");
+  }
+  const keep = scopeUnion(products).filter((s) => granted.has(s)).join(" ");
+  const id = row ? row.id : "cn_" + b64url(rand(12));
+  const sealed = await sealToken(env, `cn1|${st.t}|${id}`, rt);
+  const at = new Date().toISOString(), actor = c.who.email;
+  // stored once per consent: an owner consent is owner-made (status only on the partner host), a partner one is not
+  const ownerMade = c.partner ? 0 : 1;
+  const P = JSON.stringify(products), S = JSON.stringify(skipped), detail = JSON.stringify({ row: id, products });
+  if (row) {
+    // tied to the row as read: a Reconnect that landed during the exchange (e.g. the owner's) is never overwritten
+    const r = await db.batch([
+      db.prepare("UPDATE connections SET products=?, skipped=?, granted=?, enc_token=?, iv=?, disconnected=0, found_json='{}', scan_at=NULL, "
+        + "owner_made=?, consent_by=?, consent_at=? WHERE id=? AND tenant_id=? AND enc_token=?")
+        .bind(P, S, keep, sealed.enc, sealed.iv, ownerMade, actor, at, id, st.t, row.enc_token),
+      db.prepare("INSERT INTO audit_log (at, actor, tenant_id, action, detail) SELECT ?,?,?,?,? WHERE EXISTS "
+        + "(SELECT 1 FROM connections WHERE id = ? AND enc_token = ?)").bind(at, actor, st.t, "connect", detail, id, sealed.enc),
+    ]);
+    if (!r[0].meta.changes) return back("cn_err=state");
+  } else {
+    await db.batch([
+      db.prepare("INSERT INTO connections (id, tenant_id, products, skipped, granted, enc_token, iv, disconnected, found_json, owner_made, "
+        + "created_at, consent_by, consent_at) VALUES (?,?,?,?,?,?,?,0,'{}',?,?,?,?)")
+        .bind(id, st.t, P, S, keep, sealed.enc, sealed.iv, ownerMade, at, actor, at),
+      db.prepare("INSERT INTO audit_log (at, actor, tenant_id, action, detail) VALUES (?,?,?,?,?)").bind(at, actor, st.t, "connect", detail),
+    ]);
+  }
+  return back("cn=ok");
+}
+
+async function hList(c) {
+  const rowId = c.url.searchParams.get("row");
+  if (rowId === null) return json(200, await listOut(c, await tenantOf(c)));
+  const r = await rowOf(c, rowId, "row");
+  return json(200, { ok: true, tenant: r.tenant_id, connections: view(c, [r]).connections });
+}
+
+async function hScan(c) {
+  const { env, db, body } = c;
+  const row = await rowOf(c, body.id, "id");
+  const p = body.product;
+  if (!own(p) || !discovers(p) || !parse(row.products, []).includes(p) || hidden(c, p)) throw bad("product");
+  needConfig(env);
+  const nowMs = Date.now(), at = new Date(nowMs).toISOString();
+  // the API quota is the project's, shared with the live runner: a scan the page would not send is refused (LD3a)
+  if (!dueOf(row, p, entryOf(parse(row.found_json, {}), p), nowMs)) throw new ApiError(409, "not_due");
+  const done = async () => json(200, await listOut(c, row.tenant_id, row.id));
+  // one scan of a row at a time, tied to the row as read (a scan that read it before another scan's claim, end write or
+  // token-dead write never claims, so the due check above cannot be raced); a killed scan simply lists as "stopped"
+  const claim = await db.prepare(SET_ENTRY + "? WHERE id = ? AND enc_token = ? AND found_json = ? AND disconnected = 0 AND (scan_at IS NULL OR scan_at < ?)")
+    .bind(p, JSON.stringify({ at, error: "stopped" }), nowMs, row.id, row.enc_token, row.found_json, nowMs - LIMITS.CLAIM_MS).run();
+  if (!claim.meta.changes) return done();
+  // token dead: the found_json read goes back (the claim's "stopped" never lists under the Disconnected line)
+  const dead = () => db.prepare("UPDATE connections SET disconnected = 1, scan_at = NULL, found_json = ? WHERE id = ? AND enc_token = ? AND scan_at = ?")
+    .bind(row.found_json, row.id, row.enc_token, nowMs).run();
+  const work = (async () => {
+    let rt;
+    try {
+      rt = await openToken(env, `cn1|${row.tenant_id}|${row.id}`, row.enc_token, row.iv);
+    } catch {
+      return dead();   // key changed, row damaged or copied: Reconnect
+    }
+    const r = await refresh(env, rt, refreshScopes(row, p));
+    if (r.dead) return dead();
+    const entry = r.err ? { at, error: r.err, truncated: false, [p === "ads" ? "customers" : "accounts"]: [] } : await DISCOVERY[p](r.token, { left: (p === "ga4" ? LIMITS.GA4_FETCHES : LIMITS.FETCHES) - 1 }, at);
+    await db.prepare(SET_ENTRY + "NULL WHERE id = ? AND enc_token = ? AND scan_at = ?")
+      .bind(p, JSON.stringify(entry), row.id, row.enc_token, nowMs).run();
+  })();
+  // a closed tab does not stop the scan whose fetches already went out (LD3b); a direct call has no ctx
+  if (c.ctx && typeof c.ctx.waitUntil === "function") c.ctx.waitUntil(work);
+  await work;
+  return done();
+}
+
+async function hDelete(c) {
+  const { db } = c;
+  const row = await rowOf(c, c.body.id, "id");
+  // no call to Google: a revoke would remove the account's whole grant to the client, live runner tokens included
+  const cond = "id = ? AND tenant_id = ?" + (c.partner ? " AND owner_made = 0" : "");
+  const r = await db.batch([
+    db.prepare(`INSERT INTO audit_log (at, actor, tenant_id, action, detail) SELECT ?,?,?,?,? WHERE EXISTS (SELECT 1 FROM connections WHERE ${cond})`)
+      .bind(new Date().toISOString(), c.who.email, row.tenant_id, "disconnect", JSON.stringify({ row: row.id }), row.id, row.tenant_id),
+    db.prepare(`DELETE FROM connections WHERE ${cond}`).bind(row.id, row.tenant_id),
+  ]);
+  return json(200, { ok: true, deleted: r[1].meta.changes ? 1 : 0, ...(await listOut(c, row.tenant_id)) });
+}
+
+const HANDLERS = { start: hStart, callback: hCallback, list: hList, scan: hScan, delete: hDelete };
+
+/** /api/connect/{start,callback,list} GET · {scan,delete} POST — the owner (owner host) or a partner_admin (its host). */
+export async function connectApi(request, env, url, rc, ctx) {
+  if (rc.site.mode === "legacy") throw notFound();   // before any D1 or env read
+  const name = url.pathname.slice(PREFIX.length);
+  if (!Object.hasOwn(ROUTES, name)) throw notFound();
+  if (request.method !== ROUTES[name]) throw new ApiError(405, "method_not_allowed", { allow: ROUTES[name] });
+  const who = await identify(request, env, rc);
+  const partner = rc.site.mode === "partner";
+  if (partner ? who.role !== "partner_admin" : !who.admin) throw new ApiError(403, "forbidden");
+  const body = ROUTES[name] === "POST" ? await readJsonBody(request, url) : null;
+  const db = await dbReady(env);
+  return HANDLERS[name]({ request, env, url, rc, who, body, db, partner, ctx });
+}

@@ -10,12 +10,13 @@ compatibility_date = "2024-09-23"
 workers_dev = false
 preview_urls = false
 
-# Static dashboard (site/). Access guards the whole host at the edge; /api/* runs the Worker first,
-# which ALSO verifies the Access JWT itself. not_found_handling is not set (same as today: a missing file is a 404).
+# Static dashboard (site/). Access guards the owner host at the edge; the Worker runs first for EVERY request
+# (partner hosts are gated and filtered by it) and ALSO verifies the Access JWT itself on the owner host.
+# not_found_handling is not set (same as today: a missing file is a 404).
 [assets]
 directory = "./site"
 binding = "ASSETS"
-run_worker_first = ["/api/*"]
+run_worker_first = true
 
 # Daily App Review state (review clicks, notes, 🚩 flags, snoozes).
 [[d1_databases]]
@@ -28,6 +29,13 @@ ACCESS_TEAM_DOMAIN = "ACCESS_TEAM_DOMAIN"     # e.g. <team>.cloudflareaccess.com
 ACCESS_AUD = "ACCESS_AUD"                     # the Access application's AUD tag
 ADMIN_EMAILS = "owner@example.test"           # comma list; only these can decide 🚩 flags and save Settings
 CONFIG_REPO = "owner/private-repo"            # Settings saves: the PRIVATE repo ("owner/name") that holds config/*.json
+OWNER_HOSTS = "OWNER_HOSTS"                   # comma list of the Access-protected owner hosts; no valid host = legacy mode
+GOOGLE_SIGNIN_CLIENT_ID = "GOOGLE_SIGNIN_CLIENT_ID"   # id of the EXISTING Google OAuth web client (add the partner redirect URI to it; never create a new client)
+# numeric id of the public runner repo, quoted (a string: a bare number → 500 misconfigured); GitHub OIDC pins it
+RUNNER_REPO_ID = "RUNNER_REPO_ID"
+
+# GOOGLE_SIGNIN_CLIENT_SECRET and SESSION_KEY (at least 32 random characters) are Secrets too — same place, never here.
+# Partner hosts = explicit Custom Domains outside the Access application, never a wildcard route.
 
 # GITHUB_TOKEN is a Secret, set only by the owner in the Cloudflare dashboard (Worker → Settings → Variables and
 # Secrets → Add → type "Secret") — NEVER in this file or any other file. A fine-grained token with access to the

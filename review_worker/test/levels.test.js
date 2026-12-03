@@ -6,7 +6,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { setup, OWNER } from "./harness.js";
-import { todayIst, LV_MSG } from "../src/levels.js";
+import { todayIst, LV_MSG, levelsList, levelsAct } from "../src/levels.js";
 
 const REPO = "example-owner/example-config";
 const TOKEN = "ghp_TEST" + "only" + Math.random().toString(36).slice(2) + "y".repeat(12);
@@ -96,6 +96,16 @@ test("levels: Access login required (401); a non-admin gets 403 on GET and POST;
   }
   assert.equal(gh.calls.length, 0);
   assert.equal(t.db.statements.length, 0);
+});
+
+test("levels: a non-admin caller with no store id (st missing) is the root store, so 403, never the root's file", async (tt) => {
+  const gh = fakeGitHub(tt);
+  const c = { env: GH_ENV, email: "x@example.test", admin: false, now: new Date().toISOString(), body: SET, audit: async () => {} };
+  for (const st of [undefined, null, 0, ""]) {
+    await assert.rejects(levelsList({ ...c, st }), { status: 403 }, String(st));
+    await assert.rejects(levelsAct({ ...c, st }), { status: 403 }, String(st));
+  }
+  assert.equal(gh.calls.length, 0);
 });
 
 test("levels: methods, paths, CSRF, media type and the 8 KiB body cap — all before GitHub", async (tt) => {

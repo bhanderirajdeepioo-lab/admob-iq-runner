@@ -11,6 +11,7 @@ lines up against AdMob revenue per app. Spend is converted to USD (AdMob's curre
 apples-to-apples; the source currency + FX used are reported for transparency.
 """
 
+import os
 import sys
 
 # Google Ads API version. Google sunsets each version ~1 year after release; after that EVERY call
@@ -37,7 +38,7 @@ def _access_token(client_id, client_secret, refresh_token):
     from google.oauth2.credentials import Credentials
     from google.auth.transport.requests import Request
     creds = Credentials(token=None, refresh_token=refresh_token,
-                        token_uri="https://oauth2.googleapis.com/token",
+                        token_uri=os.getenv("GOOGLE_TOKEN_URI") or "https://oauth2.googleapis.com/token",
                         client_id=client_id, client_secret=client_secret)
     creds.refresh(Request())
     return creds.token
@@ -68,6 +69,8 @@ def _search(customer_id, login_customer_id, dev_token, access_token, query):
     url = "%s/customers/%s/googleAds:searchStream" % (_BASE, customer_id)
     headers = {"Authorization": "Bearer %s" % access_token, "developer-token": dev_token,
                "login-customer-id": login_customer_id, "Content-Type": "application/json"}
+    if not dev_token:                               # a partner build has none (LD9): the header is left out
+        del headers["developer-token"]
     r = requests.post(url, headers=headers, json={"query": query}, timeout=60)
     if not r.ok:                                    # surface the SPECIFIC Google Ads error (helps diagnose)
         raise RuntimeError("HTTP %s: %s" % (r.status_code, _ads_err(r)))
@@ -481,7 +484,7 @@ def fetch_campaign_accounts(s, *, mode="live"):
     rt = s.get("google_ads_refresh_token")
     cid = s.get("google_ads_client_id") or s.get("google_client_id")
     csec = s.get("google_ads_client_secret") or s.get("google_client_secret")
-    if not (dev and mcc and rt and cid and csec):
+    if not ((dev or s.get("partner_build")) and mcc and rt and cid and csec):
         return {}
     try:
         token = _access_token(cid, csec, rt)
@@ -788,7 +791,7 @@ def fetch_app_spend(s, start, end, *, mode="live", now=None):
     # Google-Ads-specific client if given, else fall back to the AdMob client (GOOGLE_CLIENT_ID/SECRET).
     cid = s.get("google_ads_client_id") or s.get("google_client_id")
     csec = s.get("google_ads_client_secret") or s.get("google_client_secret")
-    if not (dev and mcc and rt and cid and csec):
+    if not ((dev or s.get("partner_build")) and mcc and rt and cid and csec):
         return None                                              # not configured → UI shows setup hint
     try:
         token = _access_token(cid, csec, rt)

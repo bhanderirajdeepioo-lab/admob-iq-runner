@@ -13,3 +13,6 @@ triggers the refresh on time instead.
    and a run appears in the runner repo's Actions within a few seconds.
 
 That's it — data now refreshes every hour, independent of GitHub's schedule.
+
+Partner dashboards (multi-publisher): the :00 tick of the cron also dispatches `partner.yml` (one job per partner);
+the :30 tick and the Worker URL trigger only `refresh.yml`. Same `GH_TOKEN`; after a code change, redeploy (paste `worker.js` again).

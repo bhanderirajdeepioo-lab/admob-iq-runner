@@ -382,8 +382,8 @@ def test_the_file_count_is_reported_and_nothing_is_deleted_for_it(tmp_path, monk
     site = _site(tmp_path, ["f%02d.json" % i for i in range(15)], "/*\n  X-Robots-Tag: noindex\n")
     before = _tree(site)
     rep = dg.run(site)
-    assert rep["files"]["count"] == 15 and rep["files"]["max"] == 20000 and rep["ok"]            # _headers is not an asset
-    assert "files 15/20000" in capsys.readouterr().err
+    assert rep["files"]["count"] == 15 and rep["files"]["max"] == 100000 and rep["ok"]            # _headers is not an asset
+    assert "files 15/100000" in capsys.readouterr().err
     monkeypatch.setattr(dg, "MAX_FILES", 10)
     rep = dg.run(site)
     assert rep["files"]["over_limit"] and not rep["ok"] and "files 15>10" in rep["unfixed"]
@@ -442,7 +442,7 @@ def test_no_redirects_file_no_redirects_part_in_the_line(tmp_path, capsys):
     site = _site(tmp_path, ["a.json"], "/*\n  X-Robots-Tag: noindex\n")
     rep = dg.run(site)
     assert rep["redirects"]["present"] is False
-    assert re.fullmatch(r"deploy guard: rules 1/100, files 1/20000, largest 0.0 MiB, fixed: none\n", capsys.readouterr().err)
+    assert re.fullmatch(r"deploy guard: rules 1/100, files 1/100000, largest 0.0 MiB, fixed: none\n", capsys.readouterr().err)
 
 
 # ── the report and the workflow's annotations ───────────────────────────────────────────────────────────────────────
@@ -526,7 +526,7 @@ def test_build_runs_the_guard_last_and_leaves_a_normal_site_byte_identical(tmp_p
     rep = json.load(open(tmp_path / "deploy_guard.json", encoding="utf-8"))
     assert rep["ok"] and rep["fixed"] == [] and rep["headers"]["rewritten"] is False
     assert rep["files"]["count"] == len([n for n in _tree(site) if n != "_headers"])
-    assert re.search(r"^deploy guard: rules \d+/100, files \d+/20000, largest [\d.]+ MiB, fixed: none$",
+    assert re.search(r"^deploy guard: rules \d+/100, files \d+/100000, largest [\d.]+ MiB, fixed: none$",
                      capsys.readouterr().err, re.M)
     assert seen["prev"] is None or not os.path.exists(seen["prev"])                  # the copy of the live site is gone
 

@@ -19,6 +19,7 @@ names and numbers must never reach the (public) Actions log.
 """
 
 import json
+import os
 import time
 from datetime import datetime, timedelta
 
@@ -138,6 +139,12 @@ def _paged(url, token, key, info=None):
     return out
 
 
+def prop_allowed(pid):
+    """A partner build's GA4_PROPERTY_ALLOW (comma list): unset = no filter (the root tenant); set and empty = none."""
+    a = os.environ.get("GA4_PROPERTY_ALLOW")
+    return a is None or pid in set(filter(None, a.split(",")))
+
+
 def list_properties(token, info=None):
     """Every GA4 property the token can read → [{property_id, account, display_name}]."""
     out = []
@@ -147,6 +154,7 @@ def list_properties(token, info=None):
             if pid:
                 out.append({"property_id": pid, "account": acc.get("account"),
                             "display_name": p.get("displayName")})
+    out = [p for p in out if prop_allowed(p["property_id"])]
     return out
 
 

@@ -13,7 +13,7 @@ import { ApiError } from "./auth.js";
 
 export const FEATS = ["kamai", "uninstall", "active", "value", "update", "ads", "deduct", "mediation", "health", "setup"];
 
-export const SCHEMA_VERSION = 6;
+export const SCHEMA_VERSION = 7;
 
 // The exact DDL of the spec (§B.5). review_worker/schema.sql must stay equal to this (a test checks).
 export const SCHEMA = `CREATE TABLE IF NOT EXISTS rv_meta (k TEXT PRIMARY KEY, v TEXT NOT NULL);
@@ -70,7 +70,25 @@ CREATE TABLE IF NOT EXISTS cmp_ranges_log (       -- append-only: every add / de
 CREATE TABLE IF NOT EXISTS lv_log (               -- append-only: every CPI level action through /api/levels/act
   id INTEGER PRIMARY KEY AUTOINCREMENT, at TEXT NOT NULL, who TEXT NOT NULL, act TEXT NOT NULL,
   app TEXT, fam TEXT, action_id TEXT, result TEXT NOT NULL, commit_sha TEXT);
-INSERT OR IGNORE INTO rv_meta (k, v) VALUES ('schema_version', '6');`;
+CREATE TABLE IF NOT EXISTS tenants (
+  id TEXT PRIMARY KEY, name TEXT NOT NULL, host TEXT NOT NULL UNIQUE CHECK (host = lower(host)), created_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS users (
+  email TEXT PRIMARY KEY CHECK (email = lower(email)),
+  role TEXT NOT NULL CHECK (role IN ('owner','staff','partner_admin','partner_viewer')),
+  disabled INTEGER NOT NULL DEFAULT 0 CHECK (disabled IN (0,1)), created_at TEXT NOT NULL, created_by TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS user_tenants (email TEXT NOT NULL, tenant_id TEXT NOT NULL, PRIMARY KEY (email, tenant_id));
+CREATE TABLE IF NOT EXISTS section_off (               -- D3: no row = ON
+  tenant_id TEXT NOT NULL, section TEXT NOT NULL, set_by TEXT NOT NULL, set_at TEXT NOT NULL, PRIMARY KEY (tenant_id, section));
+CREATE TABLE IF NOT EXISTS audit_log (                 -- append-only: partner logins + every /api/admin write
+  id INTEGER PRIMARY KEY AUTOINCREMENT, at TEXT NOT NULL, actor TEXT NOT NULL, tenant_id TEXT, action TEXT NOT NULL, detail TEXT);
+CREATE TABLE IF NOT EXISTS tenant_accounts (            -- AM2: the AdMob accounts of a partner; the data lock compares every build account to these
+  tenant_id TEXT NOT NULL, account_id TEXT NOT NULL, PRIMARY KEY (tenant_id, account_id));
+CREATE TABLE IF NOT EXISTS connections (                -- Phase 2: one Google consent of a partner, refresh token only as AES-256-GCM ciphertext
+  id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, products TEXT NOT NULL, skipped TEXT NOT NULL, granted TEXT NOT NULL,
+  enc_token TEXT NOT NULL, iv TEXT NOT NULL, disconnected INTEGER NOT NULL DEFAULT 0 CHECK (disconnected IN (0,1)),
+  found_json TEXT NOT NULL DEFAULT '{}', scan_at INTEGER, owner_made INTEGER NOT NULL CHECK (owner_made IN (0,1)),
+  created_at TEXT NOT NULL, consent_by TEXT NOT NULL, consent_at TEXT NOT NULL);
+INSERT OR IGNORE INTO rv_meta (k, v) VALUES ('schema_version', '7');`;
 
 // Schema changes: MIGRATIONS[n] = [sql, …] upgrades version n-1 → n (run in order, one batch each). A NEW database
 // gets the current SCHEMA (and schema_version = SCHEMA_VERSION) directly; only an older database runs these.
@@ -107,12 +125,33 @@ export const RANGES_DDL = [`CREATE TABLE IF NOT EXISTS cmp_ranges (
 export const LV_LOG_DDL = `CREATE TABLE IF NOT EXISTS lv_log (
   id INTEGER PRIMARY KEY AUTOINCREMENT, at TEXT NOT NULL, who TEXT NOT NULL, act TEXT NOT NULL,
   app TEXT, fam TEXT, action_id TEXT, result TEXT NOT NULL, commit_sha TEXT)`;
+// 7: tenants, users, user_tenants, section_off, audit_log, tenant_accounts, connections (multi-publisher Phase 1 + 2)
+export const TENANT_DDL = [
+`CREATE TABLE IF NOT EXISTS tenants (
+  id TEXT PRIMARY KEY, name TEXT NOT NULL, host TEXT NOT NULL UNIQUE CHECK (host = lower(host)), created_at TEXT NOT NULL)`,
+`CREATE TABLE IF NOT EXISTS users (
+  email TEXT PRIMARY KEY CHECK (email = lower(email)),
+  role TEXT NOT NULL CHECK (role IN ('owner','staff','partner_admin','partner_viewer')),
+  disabled INTEGER NOT NULL DEFAULT 0 CHECK (disabled IN (0,1)), created_at TEXT NOT NULL, created_by TEXT NOT NULL)`,
+`CREATE TABLE IF NOT EXISTS user_tenants (email TEXT NOT NULL, tenant_id TEXT NOT NULL, PRIMARY KEY (email, tenant_id))`,
+`CREATE TABLE IF NOT EXISTS section_off (
+  tenant_id TEXT NOT NULL, section TEXT NOT NULL, set_by TEXT NOT NULL, set_at TEXT NOT NULL, PRIMARY KEY (tenant_id, section))`,
+`CREATE TABLE IF NOT EXISTS audit_log (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, at TEXT NOT NULL, actor TEXT NOT NULL, tenant_id TEXT, action TEXT NOT NULL, detail TEXT)`,
+`CREATE TABLE IF NOT EXISTS tenant_accounts (
+  tenant_id TEXT NOT NULL, account_id TEXT NOT NULL, PRIMARY KEY (tenant_id, account_id))`,
+`CREATE TABLE IF NOT EXISTS connections (
+  id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, products TEXT NOT NULL, skipped TEXT NOT NULL, granted TEXT NOT NULL,
+  enc_token TEXT NOT NULL, iv TEXT NOT NULL, disconnected INTEGER NOT NULL DEFAULT 0 CHECK (disconnected IN (0,1)),
+  found_json TEXT NOT NULL DEFAULT '{}', scan_at INTEGER, owner_made INTEGER NOT NULL CHECK (owner_made IN (0,1)),
+  created_at TEXT NOT NULL, consent_by TEXT NOT NULL, consent_at TEXT NOT NULL)`];
 export const MIGRATIONS = {
   2: ["ALTER TABLE rv_flags ADD COLUMN dec_day TEXT", "ALTER TABLE rv_flags ADD COLUMN done_day TEXT"],
   3: [CONFIG_LOG_DDL],
   4: MARKS_DDL,
   5: RANGES_DDL,
   6: [LV_LOG_DDL],
+  7: TENANT_DDL,
 };
 
 /** One statement per entry (a ';' inside a trailing comment is not a statement end). */
@@ -125,6 +164,47 @@ let schemaReady = new WeakMap();   // per isolate, per D1 binding object; a fail
 
 export function _resetSchemaForTests() {
   schemaReady = new WeakMap();
+  storeReady = new WeakMap();
+}
+
+// Partner-wise stores (plan §8, 30 Nov, "Partner-wise alag"): a partner's Daily Review / 📌 / 📅 rows live in its OWN
+// copies of the rv_ / cmp_ tables and indexes, named "t_<id>__<name>". Every query is the root's text with those names
+// swapped, so the root tenant (t = "") keeps today's tables and today's SQL byte for byte. rv_meta, config_log, lv_log
+// and the tenant tables are shared and never copied. No table name holds "__", so two tenants' names never collide.
+// /i: SQLite matches table names in any case, so a future upper-case table name in a query must be swapped too.
+const STORE_NAME = /\b(?:rv_(?!meta\b)|cmp_)\w+/gi;
+const STORE_T = /^[a-z0-9][a-z0-9_-]{0,31}$/;   // = tenant.js TENANT_ID_RE (db.js cannot import tenant.js: tenant.js imports db.js)
+export const STORE_DDL = SCHEMA_STATEMENTS.filter((s) => /\b(?:rv_(?!meta\b)|cmp_)/i.test(s));   // 9 tables + 8 indexes
+const STORE_LAST = STORE_DDL[STORE_DDL.length - 1].match(STORE_NAME)[0];   // "cmp_ranges_log": the batch's last object
+let storeReady = new WeakMap();   // per isolate, per binding: Map tenant → promise (a failure is forgotten, retried)
+
+/** The D1 binding as tenant `t`'s store: "" → the same object (the root tenant, unchanged). */
+export function storeDb(db, t) {
+  if (!t) return db;
+  if (!STORE_T.test(t)) throw new ApiError(400, "bad_request", { field: "t" });
+  const name = (sql) => sql.replace(STORE_NAME, (n) => `"t_${t}__${n}"`);
+  return { prepare: (sql) => db.prepare(name(sql)), batch: (list) => db.batch(list) };
+}
+
+// shortcut: a tenant's copies are created at the current schema; a later MIGRATIONS entry that changes an rv_/cmp_ table
+// must also run on every "t_<id>__" copy (and a future tenant delete must DROP them) — upgrade ensureStore then
+export async function ensureStore(db, t) {
+  await ensureSchema(db);
+  if (!t) return;
+  const m = storeReady.get(db) || new Map();
+  storeReady.set(db, m);
+  let p = m.get(t);
+  if (!p) {
+    const s = storeDb(db, t);
+    p = (async () => {
+      // the batch is one transaction: its last object there ⇒ the whole copy is there (1 statement, not 17, per cold isolate)
+      if (await db.prepare("SELECT 1 AS x FROM sqlite_master WHERE name = ?").bind(`t_${t}__${STORE_LAST}`).first("x")) return;
+      await db.batch(STORE_DDL.map((x) => s.prepare(x)));
+    })();
+    p.catch(() => m.delete(t));
+    m.set(t, p);
+  }
+  await p;
 }
 
 /** Create the tables once per isolate (idempotent), then run any pending MIGRATIONS. */

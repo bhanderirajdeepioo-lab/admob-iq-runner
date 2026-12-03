@@ -1,0 +1,525 @@
+"""All companies (plan 3b, stage 1 "join core"), the page side. tests/all_join_frontend.js runs the page's own script
+(frontend/index.html's largest <script>, after `node --check`) in a node vm with a scripted fetch that serves each company's
+tree the way the owner host does (the root at "/", a partner at "/t/beta/"), and reports what the All page (/t/all/) did:
+  * N1: every company's dashboard joined by its class table (rows, maps, sums, min/max, versions, per-company, root);
+  * the schema guard: a dashboard key with no class is a red line, never joined silently (C-A17);
+  * N2 router: per-app files from their own company, unit-only files per company in its own cache, never /t/all/<file> (C-A18);
+  * N3: the same app name in two companies gets " · <company>" in the later one, look-alikes too; CO[i] never written (C-A15);
+  * N6: the build key joins every company's, the chip shows the oldest with each company's age on hover;
+  * N7: an account in two trees counts only in its D1 owner's tree, with a line (C-A20, first half);
+  * a company 404 / 500 / old / failing on a refresh: its line, the rest still shows (C-A19);
+  * only the root company: All's DATA is the root page's plus all_key, every lazy file the same (C-A1);
+  * the dropdown has All on top, nothing read-only, every tab opens on All as on the root page (C-A16, automatic part).
+Synthetic data only: the harness makes its companies up; the tabs check also runs on the engine's own mock build (built here
+in a temp folder). QA_SITE (when set) is read by the harness for its dashboard's key paths only. Skipped where node is not
+installed."""
+
+import json
+import os
+import re
+import shutil
+import subprocess
+from datetime import date
+
+import pytest
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+NODE = shutil.which("node")
+pytestmark = pytest.mark.skipif(NODE is None, reason="node is not installed")
+P1, P2, P3 = ("pub-" + str(d) * 10 for d in (1, 2, 3))   # the made-up AdMob accounts (built at run time: no pub-<digits> literal)
+KEY_A1 = "80cecd83065c"   # sha1(f"ca-app-{P1}~101")[:12], the made-up root app's file key
+
+
+@pytest.fixture(scope="module")
+def rep(tmp_path_factory):
+    from admob_iq import build_static
+    tmp = tmp_path_factory.mktemp("allj")
+    with open(os.path.join(ROOT, "frontend", "index.html"), encoding="utf-8") as f:
+        js = max(re.findall(r"<script>(.*?)</script>", f.read(), re.S), key=len)
+    path = str(tmp / "app.js")
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(js)
+    subprocess.run([NODE, "--check", path], check=True, capture_output=True)
+    build_static.build(out_dir=str(tmp / "site"), data_dir=str(tmp / "data"), today=date(2026, 7, 23), mode="mock")
+    out = subprocess.run([NODE, os.path.join(ROOT, "tests", "all_join_frontend.js"), path, str(tmp / "site" / "dashboard.json.gz")],
+                         check=True, capture_output=True, text=True, timeout=300)
+    r = json.loads(out.stdout)
+    assert r["errors"] == [], r["errors"]
+    return r
+
+
+def texts(lines):
+    return [x["t"] for x in lines]
+
+
+@pytest.mark.check("C-A1")
+def test_only_the_root_company_all_is_the_root_page_and_every_lazy_file_the_same(rep):
+    r = rep["one_company"]
+    assert r["same"] and r["same_as_file"], "All's DATA (minus all_key) = the root page's = the root's file"
+    assert r["key"] == "alpha@2026-11-30T10:00:00+00:00"
+    assert r["lazy_same"], "per-app, portfolio, unit-only and plain files: the same answer as on the root page"
+    assert r["lines"] == []
+    paths = [u.split(" ")[1].split("?")[0] for u in r["fetched"]]
+    assert paths == ["/api/me", "/dashboard.json.gz", f"/value_{KEY_A1}.json.gz", "/cpi.json.gz", "/adunit_country_daily.json.gz",
+                     "/mediation_daily.json", "/selected_apps.json", "/review/index.json"], "the root's files by their absolute path"
+
+
+def test_two_companies_join_by_class(rep):
+    r = rep["two_companies"]
+    assert r["co"] == [{"id": "alpha", "st": "ok", "base": ""}, {"id": "beta", "st": "ok", "base": "/t/beta"}]
+    assert r["apps"] == r["placements"] == r["cat"] == ["Calc", "Bob's Notes", "Calc · Beta Demo", "Bob’s Notes · Beta Demo", "Weather"]
+    assert r["kpis"]["apps"] == 5 and r["kpis"]["accounts"] == 2
+    assert r["kpis"]["revenue"] == 9, "a never-read key keeps the first company's value"
+    assert r["alerts_counts"] == {"critical": 2, "warning": 5, "watch": 0}
+    assert r["active_counts"] == {"apps": 5, "ret": {"whole": 5}}, "sums go deep"
+    assert r["gen"] == "2026-11-30T09:30:00+00:00", "the chip's build = the oldest company's"
+    assert r["key"] == r["med_build"] == "alpha@2026-11-30T10:00:00+00:00|beta@2026-11-30T09:30:00+00:00"
+    assert r["chip"]["title"].split("\n")[0].startswith("Alpha Demo: ") and r["chip"]["title"].split("\n")[1].startswith("Beta Demo: ")
+    assert r["today"] == "2026-11-30" and r["health"] == "amber"
+    assert r["issues"] == [["warning", "2 placement(s) with invalid-traffic risk"]], "N18: one IVT line, the companies' counts added"
+    assert r["unlinked"] == {"d0": "2026-11-01", "inr": [1, 12, 23, None]}, "unlinked spend summed by date; a null day stays null"
+    assert r["faults"] == [{"kind": "step", "steps": [{"name": "be guard", "error": "DataWarning"}, {"name": "Alpha Demo: gads fetch", "error": "KeyError"}]}]
+    assert r["asset_v"] == "ava|avb" and r["studio"] == {"file": "active_studio.json.gz", "v": "sta|stb"}
+    assert r["is_demo"] is False and r["report_tz_label"] == "Asia/Calcutta (IST)" and r["usd_inr"] == 88
+    assert r["co_of"] == [1, 1, 1, 1, 0, 1, 0], "unit id, app id, name, file key, root unit, an unknown app of beta's account, unknown"
+    assert r["co_same"] == [True, True]
+    assert texts(r["lines"]) == ['Beta Demo: 2 app ke naam doosri company jaise the — inke aage " · Beta Demo" laga diya']
+
+
+@pytest.mark.check("C-A15")
+def test_same_and_look_alike_names_get_the_later_company_and_go_away_with_the_clash(rep):
+    r = rep["names"]
+    want = ["Calc", "Bob's Notes", "Calc · Beta Demo", "Bob’s Notes · Beta Demo", "Weather"]
+    for k in ("apps", "cat", "cd", "floor", "active", "bqu"):
+        assert r[k] == want, k
+    assert r["name_co"] == [0, 1, 0, 1]
+    assert r["co_same"] == [True, True], "CO[i] is exactly as parsed after the rename"
+    assert r["lazy_url"] == "GET /t/beta/value_13a65448973e.json.gz?v=1" and r["lazy"]["app"] == "Calc · Beta Demo"
+    assert r["next"] == {"apps": ["Calc", "Bob's Notes", "Calc Pro", "Notes Two", "Weather"], "lines": []}
+
+
+@pytest.mark.check("C-A17")
+def test_schema_guard_a_key_with_no_class_is_a_red_line(rep):
+    r = rep["guard"]
+    assert sorted(texts(r["red"])) == ["All: active.zz_sub ka jod tay nahi", "All: kpis.zz_k ka jod tay nahi", "All: zz_new ka jod tay nahi"]
+    assert all(x["red"] for x in r["red"])
+    assert (r["zz_new"], r["zz_sub"], r["zz_k"]) == (7, 2, 1), "the value of the one company that has it"
+    assert r["clean"] == [] and r["mock"] == [], "every key of the synthetic and the engine's mock dashboards has a class"
+
+
+@pytest.mark.check("C-A17")
+@pytest.mark.skipif(not os.environ.get("QA_SITE"), reason="QA_SITE not set")
+def test_schema_guard_every_key_of_the_real_build_has_a_class(rep):
+    assert rep["guard"]["site"] == [], rep["guard"]["site"]
+
+
+@pytest.mark.check("C-A18")
+def test_router_files_from_their_own_company_units_in_their_own_cache_never_t_all(rep):
+    r = rep["router"]
+    assert [(s["uco"], s["geo_same"], s["windowed"], s["daily_same"]) for s in r["seq"]] == [("alpha", True, True, True), ("beta", True, True, True), ("alpha", True, True, True)]
+    assert [u.split("?")[0] for u in r["acd_gets"]] == ["GET /adunit_country_daily.json.gz", "GET /t/beta/adunit_country_daily.json.gz"], "each company's file once"
+    assert [u.split("?")[0] for u in r["bd_gets"]] == ["GET /baseline_daily.json.gz", "GET /t/beta/baseline_daily.json.gz"]
+    assert r["keyed"] == {"Calc@" + P1: f"GET /value_{KEY_A1}.json.gz?v=1", "Calc@" + P2: "GET /t/beta/value_13a65448973e.json.gz?v=1"}
+    assert r["unknown"] == "rejected" and [u.split("?")[0] for u in r["unknown_tries"]] == ["GET /value_ffffffffffff.json.gz", "GET /t/beta/value_ffffffffffff.json.gz"]
+    assert "All: value_ffffffffffff.json.gz kisi company me nahi mila" in texts(r["lines"])
+    assert r["selected"] == {"accounts": {P1: [f"ca-app-{P1}~101"], P2: [f"ca-app-{P2}~201"]}}
+    assert r["race"] == {"in_view": "alpha", "view_acd": True, "beta_acd": True}, "a late load lands in its own company's copy"
+    assert r["fallback"] == {"gets": ["GET /t/beta/baseline_daily.json.gz", "GET /t/beta/baseline_daily.json"], "in_view": "alpha", "view_bd": True, "beta_bd": True}, \
+        "the .json fallback, started after the view moved on: still the asking company's file, into its copy"
+    assert r["t_all"] == []
+
+
+@pytest.mark.check("C-A19")
+def test_a_failing_or_old_company_is_a_line_and_the_rest_still_shows(rep):
+    r = rep["failures"]
+    assert r["s404"] == {"apps": ["Calc", "Bob's Notes"], "lines": [{"red": False, "t": "Beta Demo: abhi data nahi bana"}]}
+    assert r["s500"] == {"apps": ["Calc", "Bob's Notes"], "lines": [{"red": True, "t": "Beta Demo: data load nahi hua (500) — All ke total Beta Demo ke bina hain"}]}
+    assert texts(r["net"]["lines"]) == ["Beta Demo: data load nahi hua (network) — All ke total Beta Demo ke bina hain"]
+    assert texts(r["bad"]["lines"]) == ["Beta Demo: data load nahi hua (format) — All ke total Beta Demo ke bina hain"]
+    assert r["body"] == {"apps": ["Calc", "Bob's Notes"], "lines": [{"red": True, "t": "Beta Demo: data load nahi hua (network) — All ke total Beta Demo ke bina hain"}]}, \
+        "a download cut off mid-way: that company's line, the rest still shows"
+    assert r["old"]["html"] == '<div class="banner fault">⚠️ Beta Demo ka data 200 min purana</div>'
+    f = r["refresh"]
+    assert f["apps"] == ["Calc", "Bob's Notes", "Calc · Beta Demo", "Bob’s Notes · Beta Demo", "Weather"] and f["same_key"] and f["st"] == ["ok", "old"]
+    assert re.fullmatch(r"Beta Demo: purana data \(\d\d:\d\d IST\) — naya load nahi hua \(500\)", texts(f["lines"])[0])
+    assert r["lazy"] == {"by_app": ["Calc"], "lines": [{"red": True, "t": "Beta Demo: mediation_daily.json load nahi hua — ye hissa Beta Demo ke bina"}]}
+    assert r["all_fail"] == "all" and "Data load nahi ho paya" in r["all_fail_note"]
+
+
+@pytest.mark.check("C-A20")
+def test_a_moved_account_counts_only_in_its_owners_tree_with_a_line(rep):
+    r = rep["moved"]
+    o = r["owned"]
+    assert o["cat"] == o["cd"] == o["bqu"] == ["Calc", "Weather", "Moved App"], "the moved app once, from its owner's (beta's) tree"
+    assert (o["units"], o["active"], o["cpi"]) == (1, 1, 1)
+    assert o["known"] == [P1, P2, P3]
+    assert texts(o["lines"]) == ["Alpha Demo: 1 apps yahan se nahi jode — inka AdMob account doosri company ke data me bhi hai (wahan se dikh rahe hain)"]
+    assert (o["kpis"]["apps"], o["kpis"]["accounts"]) == (3, 3), "the Apps · Accounts tile counts the moved app and its account once"
+    assert o["alerts_counts"] == {"critical": 2, "warning": 2, "watch": 0} and o["alerts"] == ["Calc", "Weather"], "the dropped app's alert leaves the badge too"
+    assert o["co_same"] and (o["app_co"], o["key_co"]) == (1, 1)
+    n = r["no_d1"]
+    assert n["cat"] == ["Calc", "Moved App", "Weather"] and n["lines"][0]["red"]
+    assert "owner pata nahi chala" in n["lines"][0]["t"]
+    b = r["owner_not_built"]
+    assert b["cat"] == ["Calc", "Moved App", "Weather"]
+    assert b["lines"][0] == {"red": False, "t": f"AdMob account {P3} gamma ka hai par uske data me abhi nahi — Alpha Demo ka purana data dikh raha hai"}
+    assert b["lines"][1]["t"].endswith("; Alerts ki ginti me inke kuchh alerts abhi bhi ho sakte hain (us company ki list sirf top 1)"), \
+        "a tree whose alert list is cut (counts > items): the line says its count may still hold the dropped app's alerts"
+
+
+@pytest.mark.check("C-A16")
+def test_all_on_top_nothing_read_only_and_every_tab_opens_as_on_the_root_page(rep):
+    r = rep["tabs"]
+    assert r["mock"], "the engine's mock build was used"
+    assert r["tpick"].startswith('<option value="/t/all/" selected>All companies (HELSY)</option>')
+    assert r["ro"] is False and r["tabs_off"] == 0
+    root, al = r["root"], r["all"]
+    assert len(root["res"]) == len(al["res"]) == 20
+    assert set(root["res"].values()) == {"ok"}, root["res"]
+    assert al["res"] == root["res"], "every tab, reco and settings open on All as on the root page"
+    for x in (root, al):
+        assert x["boot"] is None and x["note"] == "" and x["last_build"] and not x["ro"]
+        assert x["dikkat"] is False, "no 'Server me dikkat' anywhere"
+        assert x["t_all"] == []
+    assert al["data"] == 2 * root["data"] and al["apps_shown"] == 4
+    syn = r["all_syn"]
+    assert set(syn["res"].values()) == {"ok"}, syn["res"]
+    for x in (al, syn):   # the tabs joined their lazy files (each company's), and no join or load fault came up
+        assert {"/t/beta/selected_apps.json", "/t/beta/account_names.json", "/t/beta/mediation_daily.json"} <= set(x["lazy_joined"]), x["lazy_joined"]
+        assert not [t for t in x["lines"] if "jod tay nahi" in t] and x["red"] == [], x["lines"]
+    assert r["all_apps"] == ["Puzzle Blast", "Photo Editor Pro", "Puzzle Blast · Beta Demo", "Photo Studio"]
+
+
+# ── stage 2: per-company semantics (N4 windows, N5 money, N8 unmatched spend, N9-N20) ─────────────────────────────────
+@pytest.mark.check("C-A2")
+def test_root_and_its_rekeyed_copy_sums_double_rows_same_pooled_numbers_own(rep):
+    r = rep["ca2"]
+    k, a = r["sum"], r["sum"]["a"]
+    assert k["kpis"]["apps"] == 2 * a[0]["apps"] and k["kpis"]["accounts"] == 2 * a[0]["accounts"], "SUM paths = 2x"
+    assert k["alerts"] == {x: 2 * v for x, v in a[1].items()}
+    if a[2]:
+        assert k["active"]["apps"] == 2 * a[2]["apps"]
+    assert r["rows_same"] and r["maps_same"], "every per-app row / map entry byte-same as its company's"
+    assert r["gen"] == r["gen_want"], "the chip = the oldest company"
+    assert r["real"] == bool(os.environ.get("QA_SITE")), "the live root when QA_SITE is set, else the engine's mock"
+    p = r["pooled"]
+    assert p["b_ctx"] == p["want_b"] and p["b_app"] == p["want_b"], "the copy's app reads the copy's pooled numbers (allAt / the app in view)"
+    assert p["a_ctx"] == p["want_a"], "the root's app reads the root's"
+    assert r["valH"][0] == 60, "value horizon: the row's own company's"
+    assert json.loads(r["lazy_pooled"]) == [[2, 2, 2], [1, 1, 1]], "f4c / lateness / bench of the app's own company"
+    roi = r["roi"]
+    assert roi["life"] == [["2026-11-01", 2, 4, 6], ["2026-11-02", 10, 20, 30], ["2026-11-03", 10, 20, 30], ["2026-11-23", 200, 0, 0]], \
+        "life summed by date; each company to its own till: alpha's live 22 Nov (beta's settled day) left out, the shared live day kept"
+    assert roi["till"] == "2026-11-22" and roi["ccy"] is None, "the newest till (every company's settled days); N11: as billed only when every company is in one currency"
+    assert "Install value lifetime P/L: har company apne pakke din tak — Alpha Demo 21 Nov, Beta Demo 22 Nov" in r["lines"]
+    assert roi["mix"] == {"adm": {"2026-11": 10}, "m": {"2026-11": {"a": 2}}, "sp": {"2026-11": [2, 4]}, "till": "2026-11-21"}
+    assert roi["months"] == [["2026-11", 2, 4, [2, 4], 6, 8, 10]] and roi["apps"] == ["x1", "x2"]
+    d = r["ded"]
+    assert d["dates"] == ["2026-11-26", "2026-11-27", "2026-11-28"], "AXIS: the union date list"
+    assert d["data"] == {"u1": [[1, 5, 4], [2, 7, 6]], "u2": [[0, 5, 4], [2, 7, 6]]}, "each company's rows re-indexed onto it"
+    assert not [x for x in r["lines"] if "jod tay nahi" in x], r["lines"]
+
+
+@pytest.mark.check("C-A14")
+def test_money_and_windows_per_company_utc8_partner_own_month_rate_non_inr_ads(rep):
+    r = rep["ca14"]
+    P = r["P"]
+    A, B, L = P["/"], P["/t/beta/"], P["/t/all/"]
+    near = lambda x, y: abs(x - y) <= 1e-6 * max(1, abs(x), abs(y))
+    for key in [k for k in L if k.endswith("_USD") or k.endswith("_INR")]:
+        a, b, l = A[key], B[key], L[key]
+        own = lambda m, i: a[m][i] if i in a[m] else b[m][i]
+        assert all(near(l["uctx"][i], own("units", i)) for i in l["uctx"]), (key, "an app's number = its company page's")
+        assert all(near(l["spend"][n], own("spend", n)) for n in l["spend"]), (key, "spend per app = its page's")
+        assert all(near(l["cv"][n], own("cv", n)) for n in l["cv"]), (key, "kS per company: non-INR Ads company as on its page")
+        assert near(l["tot"], a["tot"] + b["tot"]) and near(l["dw"], a["dw"] + b["dw"]), (key, "All total = each company's own window, added")
+        assert near(l["dws"], a["dws"] + b["dws"]) and near(l["dwn"], a["dwn"] + b["dwn"])
+        if key.endswith("_USD"):
+            assert all(near(l["units"][i], own("units", i)) for i in l["units"]), (key, "$ view: All apps rows = the company pages")
+        assert l["lbl"] == "Alpha Demo: " + a["lbl"] + " · Beta Demo: " + b["lbl"], (key, "the label shows both companies' dates")
+    assert L["fx_b"] == B["fx_page"] and L["fx_a"] == A["fx_page"], "a partner's own 💱 month: its app's ₹ = its page's"
+    assert "Beta Demo: Oct 2026 ka ₹ rate alag — All apps ke ₹ total me Alpha Demo ka rate, app kholne pe uska apna" in r["lines"]
+    assert "Beta Demo (America/Los_Angeles): 29 Nov abhi chal raha hai, 13:30 IST pe poora" in r["html"], "the open day: an amber line"
+    assert r["end"] == "13:30 IST"
+
+
+@pytest.mark.check("C-A20")
+def test_unmatched_spend_another_company_spends_on_is_not_counted_twice(rep):
+    r = rep["ca20b"]
+    assert r["kept"] == ["com.203", "com.999"], "same store + same Ads account → dropped; another account / no such app → kept"
+    assert (r["usd"], r["dated"]) == (700, 602), "the dropped row's daily / daily_dated left out of the totals"
+    assert "Alpha Demo: 1 Google Ads app ka spend doosri company me usi app pe juda hai — \"match nahi\" spend me do baar nahi gina" in r["lines"]
+    assert r["a_same"], "CO[i] untouched"
+
+
+@pytest.mark.check("C-A2")
+def test_studio_files_on_one_span_and_the_older_days_file(rep):
+    r = rep["studio"]
+    assert r["rt"] == [True] * 4, "the series code round trip"
+    assert r["meta"] == {"S": "2026-11-19", "E": "2026-11-27", "n": 9, "H0": "2026-11-01", "gen": "g1|g2", "bandDays": 4, "apps": 3, "today": "2026-11-30"}
+    assert r["ia1"] == {"nw": [9] + list(range(10, 18)), "a1": [-18] + list(range(0, 8)), "pre": [7, 8], "lo": [None, 1, 2, 3]}, "a later start: its day from pre / the older file"
+    assert r["ib1"] == {"nw": list(range(20, 28)) + [None], "lo": [1, 2, 3, None]}, "an earlier end: an empty day behind"
+    assert r["alerts"] == [0, 1] and r["noga"] == ["n1", "n2"]
+    assert r["hist"] == {"S": "2026-11-01", "n": 18, "gen": "g1|g2", "ia1": 18, "ib1": [None] + list(range(200, 217)), "ib1lo": [None, 9]}
+    assert "Beta Demo: active_studio.json.gz ka today 2026-11-31 — All me 2026-11-30" in r["lines"]
+
+
+# ── stage 3: stores and writes (design §5 "Kept") ──────────────────────────────────────────────────────────────────────
+KA1, KA2 = "80cecd83065c", "31f696453670"   # sha1(app id)[:12] of the made-up root apps (= their Review card keys)
+
+
+@pytest.mark.check("C-A11")
+def test_review_all_companies_cards_in_one_list_in_day_order_studio_valid(rep):
+    r = rep["ca11"]
+    assert r["idx"]["open_day"] == "2026-11-30" and r["idx"]["go_live"] == "2026-11-28" and r["idx"]["on"] == "alpha,beta"
+    assert [(d["d"], d["apps"], d["top"], d["small"]) for d in r["idx"]["days"]] == [("2026-11-28", 2, 1, 0), ("2026-11-29", 3, 1, 1), ("2026-11-30", 5, 2, 1)], "days by date, counts added"
+    card = "2026-11-30T03:00:00Z|2026-11-30T03:30:00Z"
+    assert r["idx"]["studio"] == {"file": "review/studio/2026-11-30.json.gz", "v": "va.vb", "card": card}
+    # review/day.py's order over both companies: a new red first, then red by k7; fine by k7; small
+    assert r["doc"]["apps"] == ["Calc · Beta Demo", "Calc", "Bob’s Notes · Beta Demo", "Bob's Notes", "Weather"]
+    assert r["doc"]["order"]["top"][1] == KA1 and r["doc"]["order"]["ok"][1] == KA2
+    assert r["doc"]["counts"] == {"apps": 5, "attn": 2, "ok": 2, "small": 1, "nb": 1, "red": 2, "amber": 0, "failed": 0}
+    assert r["doc"]["how"] == "Sab 5 apps review hote hi Summary khulta hai." and r["doc"]["built_at"] == card
+    s = r["studio"]
+    assert s["apps"] == [["Calc · Beta Demo", "top", 0, 1], ["Calc", "top", 1, 2], ["Bob’s Notes · Beta Demo", "ok", 0, 3], ["Bob's Notes", "ok", 1, 4], ["Weather", "small", 0, 5]], "grp / gi / rank renumbered"
+    assert s["valid"] and s["same_as_doc"] and s["card"] == card and s["counts"] == {"apps": 5}
+    assert s["file_gets"] == ["/review/studio/2026-11-30.json.gz?v=va", "/t/beta/review/studio/2026-11-30.json.gz?v=vb"], "each company's own file at its own version"
+
+
+@pytest.mark.check("C-A11")
+def test_review_state_from_every_store_and_each_click_to_its_cards_company(rep):
+    r = rep["ca11"]
+    st = r["state"]
+    assert st["gets"] == ["alpha me", "beta me", "alpha day", "beta day", "alpha calendar", "beta calendar"], "one request per company store"
+    assert st["notes"] == [[1024, "alpha note"], [1025, "beta note"]] and st["flags"] == [1024, 1025], "the same store ids never collide"
+    assert st["rev"] == 11 and st["w"] == {"0": True, "1": True} and st["kal"] == 2 and st["log"] == [1, 0], "log newest first across stores"
+    assert st["cal"]["2026-11-30"] == {"rev": 4, "kal": 2, "flag": 0, "notes": 2, "people": 1}, "calendar counts added; people: the most of any store (one reviewer in two stores is one)"
+    assert r["can"] == [True, True]
+    assert all(x["method"] == "POST" for x in r["writes"])
+    w = [(x["store"], x["sub"], x["t"], x["body"].get("act"), x["body"].get("note_id"), x["body"].get("flag_id"), x["body"].get("apps")) for x in r["writes"]]
+    assert w == [("beta", "action", "beta", "ok", None, None, None), ("alpha", "action", None, "kal", None, None, None),
+                 ("beta", "action", "beta", "note_edit", 1, None, None), ("alpha", "action", None, "unflag", None, 1, None),
+                 ("beta", "decide", "beta", None, None, 1, None), ("alpha", "action", None, "bulk_ok", None, None, [KA2]),
+                 ("beta", "action", "beta", "bulk_ok", None, None, ["3dcf0e1166be", "10a619787341"])], \
+        "the card's company with its ?t= (the root: none); note / flag ids sent as the store's own; a bulk split per company"
+    assert r["w1"] == {"notes": [2 * 1024 + 1], "flags": [3 * 1024 + 1]} and r["decide_flag"] == 1025, "answers mapped back to All's ids"
+    assert r["bulk"] == {"changed": [KA2, "3dcf0e1166be", "10a619787341"], "states": 3}
+    assert r["e2e"] == {"keys": 5, "w": '{"0":true,"1":true}', "err": None}, "the Review tab loads end to end on the All page"
+    assert r["t_all"] == [], "no Review request ever carries t=all"
+
+
+@pytest.mark.check("C-A11")
+def test_review_one_store_failing_turns_off_only_its_cards_and_a_not_started_company_is_a_line(rep):
+    f = rep["ca11"]["fail"]
+    assert f["ok"] and f["w"] == {"0": True, "1": False} and f["notes"] == 1
+    assert f["can"] == [True, False], "only the failing company's cards are read-only"
+    assert f["lines"] == ["Beta Demo: Review buttons abhi band (server se nahi jude) — uske cards sirf dekh sakte hain"]
+    n = rep["ca11"]["not_started"]
+    assert n["ok"] and n["days"] == ["2026-11-28", "2026-11-30"]
+    assert n["lines"] == ["2 me se 1 companies ka Review abhi shuru nahi (Beta Demo)"]
+
+
+@pytest.mark.check("C-A12")
+def test_marks_every_store_and_alls_own_star_scoped_each_write_to_its_store(rep):
+    r = rep["ca12"]
+    assert r["gets"] == [None, "beta", "all"], "every company store (the root without t) + All's own"
+    assert len(set(r["ids"])) == 5, "ids never collide"
+    assert r["for_a1"] == ["a1", "all-star", "a-star"] and r["for_b3"] == ["b3", "all-star", "b-star"], "a company's '*' only on its own apps, All's '*' on every app"
+    assert r["label"].endswith("Beta Demo apps")
+    assert all(x["method"] == "POST" for x in r["writes"])
+    w = [(x["store"], x["t"], x["sub"], x["body"].get("app_id"), x["body"].get("id")) for x in r["writes"]]
+    assert w == [("beta", "beta", "", f"ca-app-{P2}~203", None), ("all", "all", "", "*", None), ("alpha", None, "", f"ca-app-{P1}~102", None),
+                 ("beta", "beta", "/delete", None, 1), ("all", "all", "/delete", None, 1)], "B's app → B; '*' → All's own; delete → the row's store, its own id"
+    assert r["add_b"] == {"id": 9 * 1024 + 1, "s": 1, "n": 6}
+    assert r["fail"]["names"] == ["a1", "a-star", "all-star"], "a failing store: only its rows out"
+    assert r["fail"]["lines"] == ["Beta Demo: 📌 saved dates abhi nahi mil paye — uske 📌 abhi nahi dikh rahe"]
+    assert all(u.split(" ")[1].startswith("/api/marks") for u in r["t_all"]), "t=all only on marks (All's own '*' store)"
+
+
+@pytest.mark.check("C-A12")
+def test_levels_every_company_store_act_to_the_apps_company_undo_to_the_refs_store(rep):
+    lv = rep["ca12"]["lv"]
+    assert lv["gets"] == [None, "beta"] and lv["acts"] == ["a-aaa@0", "a-bbb@1"] and lv["off"] == "{}" and lv["can_b"]
+    assert lv["writes"] == [{"store": "beta", "method": "POST", "t": "beta", "act": "auto", "ref": None}, {"store": "beta", "method": "POST", "t": "beta", "act": "undo", "ref": "a-bbb"},
+                            {"store": "alpha", "method": "POST", "t": None, "act": "auto", "ref": None}, {"store": "alpha", "method": "POST", "t": None, "act": "undo", "ref": "a-aaa"}]
+    assert sorted(lv["after"]) == ["a-aaa@0", "a-bbb@1", "a-newalpha@0", "a-newbeta@1"], "a store's answer replaces only its own part"
+    f = lv["fail"]
+    assert f["acts"] == ["a-aaa"] and f["off"] == '{"1":"no"}' and not f["can_b"] and f["can_a"], "a failing store: only its apps' buttons off"
+    assert f["lines"] == ["Beta Demo: CPI levels abhi nahi mil paye — uske apps pe level buttons band"]
+
+
+@pytest.mark.check("C-A13")
+def test_settings_saves_from_all_only_the_changed_companys_file_through_its_own_t(rep):
+    r = rep["ca13"]
+    assert r["joined_name"] == "Calc · Beta Demo", "beta's own app name is shown with its N3 suffix in All"
+    ops = lambda *o: {"v": 1, "ops": [{"path": p, "value": v} for p, v in o]}   # main's save format: only the change (audit fix 2)
+    assert r["acc"] == [{"t": "beta", "file": "account_names", "content": ops(([P2], "Beta renamed"))}], "only beta's file, only its account"
+    assert r["app"] == [{"t": "beta", "file": "app_names", "content": ops(([f"ca-app-{P2}~202"], "Notes Pro"))}], "the N3 suffix never written back"
+    assert r["appr"] == [{"t": None, "file": "approved_ranges", "content": ops((["placements", f"ca-app-{P1}/1011", "metrics", "ctr", "range"], [0, 3]))}], \
+        "the root: no t; no other company's units"
+    assert r["sel"] == [{"t": "beta", "file": "selected_apps", "content": ops((["accounts", P2], {"decided": True, "selected": [f"ca-app-{P2}~201", f"ca-app-{P2}~202"]}))}]
+    assert r["fc"] == [{"t": "beta", "file": "forecast_starts", "content": ops(([f"ca-app-{P2}~203"], "2026-11-10"))}], "the app's company's own starts"
+    assert r["fx"] == [{"t": "beta", "file": "fx_month", "content": {"v": 1, "op": {"m": "2026-10", "rate": 91.25}}}], "💱: the picked company"
+    assert r["none"] == [], "nothing changed: nothing sent"
+    assert r["unread"] == [{"t": None, "content": ops(([P1], "Alpha two"))}] and r["unread_ok"] is False, "a file All could not read is never written to"
+    assert r["t_all"] == []
+
+
+
+@pytest.mark.check("C-A13")
+def test_all_with_one_company_built_saves_to_that_companys_own_file_never_t_all(rep):
+    r = rep["ca13_one"]
+    ops = lambda *o: {"v": 1, "ops": [{"path": p, "value": v} for p, v in o]}
+    assert r["root"] == {"alln": 1, "ok": True, "reqs": [{"t": None, "file": "account_names", "content": ops(([P1], "One co"))}]}, \
+        "only the root built: the root's own file (no t)"
+    assert r["beta"] == {"alln": 1, "ok": True, "reqs": [{"t": "beta", "file": "account_names", "content": ops(([P2], "One co"))}]}, \
+        "only a partner built: that partner's own file"
+    assert r["none_ok"] is False and r["none_reqs"] == 0, "nothing built: refused, nothing sent"
+    assert r["t_all"] == []
+
+# ── fix round 1 ───────────────────────────────────────────────────────────────────────────────────────────────────────
+@pytest.mark.check("C-A2")
+def test_rerank_lists_are_sorted_again_on_the_join_a_partners_bigger_loss_first(rep):
+    r = rep["rerank"]
+    assert r["items"] == [500, 50, 40, 30, 20, 10], "alerts by $ loss (lost, else base_rev), every company's together"
+    assert r["inc"] == ["b1", "a1", "b0", "a2"] and r["dec"] == ["b2", "a3", "a4"], "movers by change_pct (up: biggest first, down: most negative first)"
+    assert r["ra"] == ["rb1", "ra1", "ra2", "rb2"], "out-of-range: warning first, then revenue"
+    assert r["attn"] == ["<b>P500</b>", "<b>P50</b>", "<b>P40</b>", "<b>P30</b>"], "Overview's Needs attention: the true top 4 of the union"
+    assert r["co_same"], "CO[i] is never written by the sort"
+
+
+@pytest.mark.check("C-A2")
+def test_cpi_list_each_app_on_its_own_companys_final_day_and_an_opened_partner_app_reads_its_own_company(rep):
+    r = rep["per_app"]
+    assert r["rows"] == {"Calc": ["2026-11-16", "2026-11-29", True], "Weather": ["2026-11-12", "2026-11-25", True]}, \
+        "N15: Last 14 days ends on each app's own company's final day (its page's default view)"
+    d = r["drill"]
+    assert d["open"] and d["acc"] == ["7 accepted"], "the partner app opened from the All apps list: only its own company's agent board"
+    assert d["head"] == ["Data till 29 Nov 2026 (final) · Last check 29 Nov, 11:30 IST", "Data till 25 Nov 2026 (final) · Last check 25 Nov, 11:30 IST"]
+    assert d["names"] == ["Alpha Demo", "Beta Demo"], "each company's final day, labelled"
+    assert any("har app apni company ke final din tak" in t for t in r["lines"])
+    f = r["f4"]
+    assert f["flag"] == [f"ca-app-{P2}~203"] and f["big"] == "1", "4 forms: each app judged on its own company's gap (the partner's 20%, not the root's 30%)"
+    assert f["notes"] == ["<b>Alpha Demo:</b>", "<b>Beta Demo:</b>"] and f["gap"], "the research note and the gap line per company"
+
+
+@pytest.mark.check("C-A14")
+def test_today_ecpm_tile_chart_one_per_company_on_all_apps(rep):
+    s = rep["per_app"]["spark"]
+    assert s["svgs"] == 2 and s["names"] == ["Alpha Demo", "Beta Demo"], "each company's own points (its minutes, its zone), named"
+    assert s["one"] == 1, "an app's company in context: its one chart"
+
+
+@pytest.mark.check("C-G1")
+def test_value_helpers_never_throw_before_the_data_loads(rep):
+    assert rep["per_app"]["val_null"] == [90, None]
+
+
+@pytest.mark.check("C-A19")
+def test_a_lazy_files_join_line_stays_through_the_dashboard_refresh(rep):
+    assert rep["studio"]["after_refresh"], "the Studio's line stays while its joined data is still the one on screen"
+
+
+# ── batched fix 1 ───────────────────────────────────────────────────────────────────────────────────────────
+@pytest.mark.check("C-A2")
+def test_audience_fallback_journey_pools_only_the_rows_own_company(rep):
+    r = rep["fix1_portj"]   # rows carry the app id in `id`: days = 1 + 29 x the pooled share
+    assert r["beta"] == 1 + 29 * (0.1 * 10 + 0.3 * 30) / 40, "a partner row: only its company's apps"
+    assert r["alpha"] == 1 + 29 * 0.5 and r["pooled"] == pytest.approx(1 + 29 * 0.3), "the root's row: its own; no row: every company's"
+
+
+@pytest.mark.check("C-A2")
+def test_not_linked_spend_joined_by_date_usd_count_and_runs_too(rep):
+    r = rep["fix1_cpx"]
+    assert r["unl"]["d0"] == "2026-11-18" and r["unl"]["inr"] == [10, 20, 31, 42]
+    assert r["unl"]["usd"] == pytest.approx([1, 2, 3.1, 4.2]), "$ summed by date like the ₹, onto the joined d0"
+    assert r["unl"]["n"] == 5 and r["unl"]["runs"] == [[[2, 3]], [[3, 3]], [[0, 3]], [[2, 3]], [[0, 0]]], "the companies' runs moved onto it"
+    assert r["card"].startswith("Not linked spend: ₹103 (5 store ids)") and r["card_usd"].startswith("Not linked spend: $10.30 (5 store ids)"), "₹ and $ say the same thing"
+    assert r["one"] == "Not linked spend: ₹3 (2 store ids) — Marketing ROAS me", "one company: as on its page, no note"
+
+
+@pytest.mark.check("C-A20")
+def test_not_linked_card_says_a_shared_ads_account_can_count_twice(rep):
+    assert "ek hi Ads account do companies me ho to uska spend do baar aa sakta hai" in rep["fix1_cpx"]["card"]
+    assert "ek hi Ads account" not in rep["fix1_cpx"]["one"]
+
+
+@pytest.mark.check("C-A16")
+def test_cpx_tab_renders_when_a_company_has_no_google_ads_data(rep):
+    r = rep["fix1_cpx"]
+    assert r["nocpi_err"] is None and r["nocpi_rows"] == ["Calc"], "the company with no cpi adds no rows and breaks nothing"
+    assert r["nocpi"]["title"] and r["nocpi"]["head"] == ["Data till 29 Nov 2026 (final) · Last check 29 Nov, 11:30 IST"], "its header piece is left out"
+
+
+@pytest.mark.check("C-A2")
+def test_install_value_target_is_each_rows_own_companys(rep):
+    r = rep["fix1_val"]
+    assert r["loss"][0].startswith("30 din me") and r["loss"][1].startswith("60 din me"), "the pay-loss line: the row's company's target"
+    assert "1 of 2" in r["tile"] and r["label"] == "Money back within target", "a 45-day payback is inside beta's 60, outside alpha's 30"
+    assert "Alpha Demo 30 din · Beta Demo 60 din" in r["tip"]
+    assert r["one"] == "Money back in 60 days", "one target: the plain label"
+
+
+@pytest.mark.check("C-A14")
+def test_ecpm_tiles_each_company_on_its_own_windows_then_added(rep):
+    r = rep["fix1_ec"]
+    assert f"{r['own']['y'][1]} impr" in r["html"], "Yesterday = alpha's 29 Nov + beta's 28 Nov (beta is a day behind)"
+    assert "Alpha Demo: 29 Nov · Beta Demo: 28 Nov" in r["html"] and "Alpha Demo: 23 Nov–29 Nov · Beta Demo: 22 Nov–28 Nov" in r["html"], "the windows named when they differ"
+    d = r["rederive"]
+    assert d["got"] == pytest.approx(d["want"]) and (d["e"], d["i"]) == (d["we"], d["wi"]), "RE-DERIVE: eCPM = the summed earnings / impressions"
+
+
+@pytest.mark.check("C-A2")
+def test_d0_header_max_dates_and_keep_old_month_are_the_apps_own_companys(rep):
+    r = rep["fix1_misc"]
+    assert r["max"] == {"till": "2026-11-28", "settled": "2026-11-26", "apps": 4, "want_apps": 4}, "MAX of the companies' dates, active apps summed"
+    assert [x["ft"] for x in r["d0"]] == ["2026-11-20", "2026-11-27"], "d0State: the partner app reads its own D0 header"
+    assert r["kept"] == ["2026-12", "2026-11"], "Keep old stamps the unit's own company's current month"
+    assert r["banner_before"] == [True, True] and r["banner_after"] == [False, False], "and the banner reads it back the same way"
+
+
+@pytest.mark.check("C-A13")
+def test_a_company_added_or_removed_starts_the_page_again_and_co_stays(rep):
+    r = rep["fix1_reload"]
+    assert r["same"] == {"res": "ok", "reloads": 0}, "the same companies: no reload"
+    assert r["moved"] == {"res": "moved", "reloads": 1, "co": "alpha,beta", "co0": "alpha,beta"}, "a new company: reload, CO (the position-keyed caches' key) untouched"
+
+
+@pytest.mark.check("C-A19")
+def test_every_company_failing_mediation_daily_is_a_line_each_and_a_network_failure_sets_medErr(rep):
+    r = rep["fix1_med"]
+    both = ["Alpha Demo: mediation_daily.json load nahi hua", "Beta Demo: mediation_daily.json load nahi hua"]
+    assert r["s500"]["lines"] == both and r["s500"]["empty"], "500 everywhere: a line each (an empty file, as on a company page)"
+    assert r["net"]["lines"] == both and r["net"]["err"], "a network failure rejects as fetch does: the tiles' error state"
+    assert r["s404"]["lines"] == [] and not r["s404"]["err"], "not built yet: no line"
+
+
+@pytest.mark.check("C-A2")
+def test_a_company_with_no_gap_set_is_marked_default_in_the_gap_line(rep):
+    assert rep["per_app"]["gap_default"].startswith("blended se Alpha Demo 30% · Beta Demo 20% (default)")
+
+
+@pytest.mark.check("C-A17")
+@pytest.mark.skipif(not os.environ.get("QA_SITE"), reason="QA_SITE not set")
+def test_every_feature_of_mains_page_has_a_design_row():
+    """main's live page (QA_SITE/index.html, read here only): a function or fixed-name file it has and this page lacks must be one
+    the design §2 maps (a row to build at the merge), never a silent gap."""
+    MERGE = {   # main-only function → its design §2 row (built at the merge with main)
+        **{f: "Overview 📡 Ad units · mediation 📈 daily chart: per_app; `more` = the app's company's own MED dates" for f in
+           ("bqcDays", "bqcHov", "bqcHtml", "bqcK", "bqcPick", "bqcRead", "bqcSeries", "bqcSvg", "bqcTop", "bqcVerMonths")},
+        **{f: "Revenue / Mediation / 📡 🔢 App version views: per_app; ver.apps APP-MAP + N3, ver_<key> by key, VERX per name + medBuild" for f in
+           ("verBqu", "verCov", "verEach", "verEnsure", "verIx", "verMed", "verMedWin", "verMo", "verMonth", "verNm", "verNone", "verOn", "verPick",
+            "verRepaint", "verReq", "verSel", "verSet", "verSt", "verUnitDaily", "verWant")},
+        "unmatchedSpend": "N8: unmatched_spend_usd / _dated summed minus the deduped rows",
+        "kI": "N5: money helper reads fxD()", "kRm": "N5: money helper reads fxD()", "bAm": "N5: money helper reads fxD()",
+    }
+    def page(p):
+        with open(p, encoding="utf-8") as f:
+            js = max(re.findall(r"<script>(.*?)</script>", f.read(), re.S), key=len)
+        fns = set(re.findall(r"(?m)^(?:async\s+)?function\s+([A-Za-z_$][\w$]*)\s*\(", js))
+        files = set(re.findall(r"\b(?:fetchGzJson|fetch|dfetch|loadF|cfgFetch)\(\s*['\"`]([A-Za-z0-9_./-]+\.json(?:\.gz)?)", js))
+        return fns, files, js
+    mf, mx, _ = page(os.path.join(os.environ["QA_SITE"], "index.html"))
+    tf, _, tjs = page(os.path.join(ROOT, "frontend", "index.html"))
+    assert sorted(mf - tf - set(MERGE)) == [], "a feature of main with no All row: map it in the design §2 first"
+    assert sorted(f for f in mx if f not in tjs) == [], "a fixed-name file main fetches that this page (its router / joiners) does not know"

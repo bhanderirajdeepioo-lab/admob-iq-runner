@@ -69,7 +69,7 @@ preview_urls = false
 [assets]
 directory = "./site"
 binding = "ASSETS"
-run_worker_first = ["/api/*"]
+run_worker_first = true
 
 [[d1_databases]]
 binding = "REVIEW_DB"
@@ -81,17 +81,67 @@ ACCESS_TEAM_DOMAIN = "ACCESS_TEAM_DOMAIN"     # e.g. <team>.cloudflareaccess.com
 ACCESS_AUD = "ACCESS_AUD"                     # the Access application's AUD tag
 ADMIN_EMAILS = "owner@example.test"           # comma list; only these can decide 🚩 flags and save Settings
 CONFIG_REPO = "owner/private-repo"            # Settings saves: the PRIVATE repo ("owner/name") that holds config/*.json
+OWNER_HOSTS = "OWNER_HOSTS"                   # comma list of the Access-protected owner hosts; no valid host = legacy mode
+GOOGLE_SIGNIN_CLIENT_ID = "GOOGLE_SIGNIN_CLIENT_ID"   # the EXISTING Google OAuth web client id (never a new client)
+RUNNER_REPO_ID = "RUNNER_REPO_ID"             # numeric id of the public runner repo, quoted (a string: a bare number → 500 misconfigured); GitHub OIDC pins it (a var, not a secret)
 
-# GITHUB_TOKEN is a Secret, set only by the owner in the Cloudflare dashboard — NEVER in this file.
+# GITHUB_TOKEN, GOOGLE_SIGNIN_CLIENT_SECRET and SESSION_KEY are Secrets, set only by the owner in the Cloudflare
+# dashboard — NEVER in this file.
 ```
 
 `wrangler.example.toml` holds the same block with comments. The refresh robot copies `review_worker/src/` into the
 private repo's `worker/` folder on every run (only when `src/package.json` is there, every file passes
 `node --check` — without that file newer Node versions let a broken ES module pass the check — and `index.js` really
 imports, so a missing module or export never reaches the Workers build); until the private
-`wrangler.toml` has `main = "worker/index.js"` that code is inert. If the build system rejects the array form of
-`run_worker_first`, `run_worker_first = true` is also safe: the Worker forwards every non-`/api/` request to
-`ASSETS` unchanged.
+`wrangler.toml` has `main = "worker/index.js"` that code is inert. `run_worker_first = true` is required for partner
+hosts: the Worker must gate every asset, not only `/api/*` (each asset hit is one Worker request). Partner trees
+(`site/t/<id>/`) need `run_worker_first = true` too: without it they would be served without any gate.
+
+### Owner hosts, partner hosts, legacy mode
+
+- **Legacy mode** — `OWNER_HOSTS` has no valid hostname (empty, a placeholder, junk): the Worker behaves exactly as
+  before partner hosts existed. No tenant lookups in D1, assets pass through untouched, `/api/admin/*` is 404 and
+  `/api/me` has `admin_api: false`, so the live page shows no Partners & Users panel until `OWNER_HOSTS` is set.
+  Legacy relies on Cloudflare Access at the edge, so it must never serve a partner host: once partner sign-in is
+  configured (`SESSION_KEY` or `GOOGLE_SIGNIN_CLIENT_SECRET` set, or a real client id) and `OWNER_HOSTS` has no valid
+  host, every request answers 500 `misconfigured`. Set the real `OWNER_HOSTS` before the secrets.
+- **Owner host** (listed in `OWNER_HOSTS`): behind Cloudflare Access. `ADMIN_EMAILS` are the only owners (every
+  tenant). Other people need a D1 `users` row with role `staff`: while at least one of their assigned tenants exists
+  they get the page code, `/api/me` and the trees of those tenants (`/t/<id>/`); staff with none, or only a removed one,
+  get 404 for pages and 403 for the API, as before Phase 3 (once any tenant exists); the root tenant's files, review, marks, levels and Settings status only as staff of
+  the root tenant (or of every tenant while no tenant covers the root); their own partner's review, marks and CPI levels with
+  `?t=<id>` (the root's levels stay admin-only). Anyone else gets 404 for pages and 403 for the API.
+  `/t/<id>/` (301 from `/t/<id>`) is that partner's dashboard: the root page code, the tree's data files only; `/api/me`
+  carries `bases: [{id, name, base}]` (admin: every tenant; staff: theirs; the root tenant first, then tenant id order) for the partner dropdown, only while some
+  tenant covers the root. An admin with 2+ bases also gets `{id: "all", name: "All companies (HELSY)", base: "/t/all"}` on top (plan 3b):
+  `/t/all/` is the root page code, which joins every company's own files in the browser; there is no `t/all` tree (its data
+  paths are 404), `all` is a reserved tenant id (`POST tenants` → `400 id`) and staff get 404 there. `/api/me` tells the page its role and sections; `/api/admin/*`
+  (owner only: tenants list and add, users, section switches, a partner's AdMob accounts) runs here. The owner host
+  reads the full `dashboard.json.gz` exactly as before.
+- **Partner host** (a `tenants.host` row, an explicit Custom Domain outside the Access application, never a wildcard
+  route): Google sign-in (`/auth/login`, `/auth/callback`, `/auth/logout`) gives a signed, host-bound session cookie.
+  `partner_admin` / `partner_viewer` members of that tenant get in, and so does `staff` assigned to THAT tenant (all
+  sections: OFF applies to the partner only); everyone is read-only, except a partner_admin's own connect writes
+  (`/api/connect/scan`, `/api/connect/delete`, D8). Every path is classified by
+  `src/sections.json`; a section switched off (or needing one that is) and every unclassified path answers 404. The
+  full `dashboard.json.gz` and `_accounts.json` are owner-only: a partner reads `sec/_core.json.gz` plus its `sec/<id>`
+  parts (the strip payload inside a part is opaque to the Worker). **Data lock:** the build writes `_accounts.json`
+  (every AdMob account in it); the Worker reads it through `ASSETS` (60 s cache) and serves a partner only while
+  every one of those accounts is in that tenant's `tenant_accounts` rows. A missing, unreadable or empty list, or one
+  foreign account, locks the tenant (fail closed): every data path and API answers 404, `/api/me` says
+  `locked: true` with no sections, and `/` shows a short "Data abhi ready nahi" page (503). Set the accounts with
+  `POST /api/admin/tenant_accounts {tenant, accounts: ["pub-…"]}`; `GET /api/admin/tenants` lists them with `locked`. The
+  review state and saved marks APIs (`/api/review/`, `/api/marks`) are owner-only: they carry the team's emails and
+  private notes. An unknown host answers 404 before `ASSETS` is asked. Section switches reach other isolates within 30 s.
+  **Per-tenant roots:** the root tenant (the one whose accounts cover the root `/_accounts.json`) is served from `/`;
+  every other tenant from its own tree `site/t/<id>/` (built by the partner job), locked by that tree's own
+  `_accounts.json`. A partner host serves only its tree's `.json` / `.json.gz` files plus the root's page code
+  (`index.html`, manifest, icons, robots.txt); anything else is 404. A percent-encoded or doubled-slash tree path (`/t/%62eta/…`,
+  `//t/…`, `/%2Ft/…`), or an upper-case `/T/…` or `/t/<ID>/…` spelling, is 404 before `ASSETS` is asked, on every host. So is any asset path whose decoded form has a character outside `[A-Za-z0-9._/-]` or a segment that ends in `.` (an allow-list: `.`, `..`, `;`, spaces, `%`, `\` and non-ASCII are all refused; every file the site builds passes, `tests/test_asset_guard_names.py`). One AdMob account = one tenant: `POST /api/admin/tenant_accounts` answers 409
+  `account_taken` for an account another tenant holds.
+- Secrets: `GOOGLE_SIGNIN_CLIENT_SECRET`, `SESSION_KEY` (at least 32 characters); var `GOOGLE_SIGNIN_CLIENT_ID`.
+  Use the existing Google OAuth web client (its id and secret) and add the partner host's `/auth/callback` to its
+  redirect URIs — never create a new client or project.
 
 - **Admins:** `ADMIN_EMAILS` (comma or space separated, case-insensitive). Only admins can decide flags
   (`👍 Theek hai` · `🛠 Kaam do` · `⛔ Band karo` · `✅ Kaam ho gaya`), correct older days and save Settings.
@@ -105,15 +155,74 @@ imports, so a missing module or export never reaches the Workers build); until t
   `127.0.0.1` or `[::1]` (wrangler dev, node tests); on any other host it is ignored and the real team JWKS is
   fetched. Never put it in the private `wrangler.toml`.
 
+### One-click connect (`/api/connect/*`, `src/connect.js`)
+
+A partner's AdMob, Firebase + GA4 and Google Ads accounts are joined with ONE Google consent of the EXISTING web client
+(`GOOGLE_SIGNIN_CLIENT_ID` / `GOOGLE_SIGNIN_CLIENT_SECRET`): no new client, project, scope or secret. Who: the owner on
+the owner host (any tenant, `tenant` param) and a `partner_admin` on its own partner host; everyone else 403, legacy
+mode 404. A partner's connect writes (`scan`, `delete`) are its only writes; every other partner write stays 403.
+
+| Method | Path | What |
+|---|---|---|
+| GET | `/api/connect/start?p=admob&p=ga4&p=ads[&tenant=<id>]` or `?row=<id>` | 302 to Google's consent (only the ticked products' scopes, `access_type=offline`, PKCE S256, signed state bound to the `__Host-hc_st` cookie). Needs `Sec-Fetch-Site: same-origin`. `row` = Reconnect, or Update with `include_granted_scopes=true` |
+| GET | `/api/connect/callback` | code → token exchange in the Worker; joined = ticked ∩ granted; 302 `/?cn=ok` or `/?cn_err=<code>` |
+| GET | `/api/connect/list[?tenant=<id>]` or `?row=<id>` | rows, per-product status, "Kya mila", the package match + hints |
+| POST | `/api/connect/scan {id, product}` | one product's "Kya mila" (read-only AdMob / GA4 Admin / Google Ads calls; Ads: the accounts, a manager's direct children, their app campaigns' apps). Only a `due` item (new, or its last look older than 24 h; 1 h after a fail, but 24 h after a stopped scan, whose fetches already went out); else 409 `not_due`, no Google call: the API quotas are the project's, shared with the live runner. The scan runs under `ctx.waitUntil`, so a closed tab does not stop it |
+| POST | `/api/connect/delete {id}` | Disconnect: deletes the ciphertext, audit row `disconnect` |
+
+- **Permissions live in ONE place:** `src/sections.json` key `connect` (product → label + scopes). Edit it, run
+  `python -m admob_iq.sections --write-js`, push: every connection of every partner follows. A new scope shows
+  "Naye feature ke liye permission chahiye → Update" (one tap + Google's Allow); a removed scope is never asked again
+  on refresh.
+- **Redirect URI:** add the path `/api/connect/callback` of each host (owner host and every partner host, exact match,
+  no wildcard) to the existing web client's Authorized redirect URIs.
+- **Vault:** the refresh token is stored only as AES-256-GCM ciphertext (AAD = tenant + row id); its key is derived
+  (HKDF) from `SESSION_KEY`. Rotating `SESSION_KEY` = every connection shows "Disconnected → Reconnect" (and every
+  partner session ends).
+- **Disconnect never revokes at Google:** a revoke removes the account's whole grant to the client, live runner tokens
+  included. The grant stays until the account removes it at myaccount.google.com/permissions (never do that for an
+  account whose token feeds the live dashboard).
+- **Google Ads:** reads only (list accessible customers, `googleAds:searchStream` SELECTs; never a link or mutate), with
+  no developer token (Google ignores it since 9 Sep 2026; access comes from the Cloud project that owns the web
+  client). Partner Ads reads need the Google Ads API enabled, with Explorer access or higher, on that project. With the `roas` section OFF for a partner, its Ads "Kya mila" never reaches its host.
+- Google keeps at most 100 refresh tokens per Gmail per client and silently drops the oldest; every Connect, Reconnect
+  or Update mints one.
+- Quota risk (no code, connections stay unlimited): one Google project quota is shared by every partner and the runner;
+  many deliberate consents could still use it up. If that ever happens, a per-project daily Ads-op budget limits
+  operations, not connections (needs the owner's yes).
+- Workers Logs, if turned on, record callback URLs (the code is single-use and PKCE-bound; logs stay owner-only).
+  The Worker itself logs error types only, never a token, code, email or Google body.
+
+### Partner job token broker (`/api/runner/*`, `src/runner.js`)
+
+The public runner's partner job (`partner.yml`, one job per partner, dispatched hourly by cron-worker) gets its
+Google access here, on the owner host only (legacy mode and partner hosts: 404). No partner refresh token and no
+Google secret ever reaches the runner: they stay in the vault, the job gets 1-hour access tokens.
+
+| Method | Path | What |
+|---|---|---|
+| POST | `/api/runner/tenants` | GitHub OIDC → `{ok, keys}`: an opaque 43-character key per partner to build (none of its accounts in the root build, ≥ 1 assigned account, ≥ 1 live AdMob row). Root `/_accounts.json` unreadable or empty → 503 `root_unavailable` |
+| POST | `/api/runner/manifest {key}` | GitHub OIDC → that partner's row ids (AdMob per assigned account; GA4 / Ads only from its own rows matched to its apps), `ga4_props` and a ticket (≤ 340 min). Never a token, name, email or "Kya mila" entry; an account another tenant holds → 409 `account_taken` |
+| POST | `/api/runner/token` | google-auth's `token_uri`: `client_id=helsy-runner`, the ticket as `client_secret`, a row id as `refresh_token` → `{access_token, expires_in: 3500, token_type}` for that tenant's live row only (owner-made rows: AdMob scope only). A dead vault token marks the row Disconnected |
+
+- **GitHub OIDC:** RS256 against GitHub's JWKS (10 min cache, an unknown kid refetches at most once per 30 s); `iss`,
+  `aud` `helsy-runner`, `exp`/`nbf`, `repository_id` = the var `RUNNER_REPO_ID`, `workflow_ref` = that repo's
+  `.github/workflows/partner.yml@refs/heads/main`, `ref` = `refs/heads/main`.
+- **Cloudflare Access:** one extra self-hosted Access application, path `<owner host>/api/runner/*`, policy Bypass
+  (Everyone); the host-wide application stays as it is. Every other owner path still needs the Access login.
+- Rotating `SESSION_KEY` kills every runner ticket and every vault token: every connection must then Reconnect; the
+  last-resort answer to a leaked ticket.
+
 ## Database
 
 - **No manual migration:** the Worker creates its tables (`rv_meta`, `rv_state`, `rv_actions`, `rv_notes`,
-  `rv_flags`, `rv_snoozes`, `config_log`, `cmp_marks`, `cmp_marks_log`, `cmp_ranges`, `cmp_ranges_log`, `lv_log`) on the
-  first request of each isolate (`CREATE … IF NOT EXISTS`, idempotent) and records `schema_version` (now 6). A new database
+  `rv_flags`, `rv_snoozes`, `config_log`, `cmp_marks`, `cmp_marks_log`, `cmp_ranges`, `cmp_ranges_log`, `lv_log`,
+  `tenants`, `users`, `user_tenants`, `section_off`, `audit_log`, `tenant_accounts`, `connections`) on the
+  first request of each isolate (`CREATE … IF NOT EXISTS`, idempotent) and records `schema_version` (now 7). A new database
   gets the current DDL directly; an older one is upgraded by `MIGRATIONS` in `db.js` (2: `rv_flags.dec_day` /
   `done_day`, the review day of a flag decision; 3: `config_log`, the audit of Settings saves; 4: `cmp_marks` +
   `cmp_marks_log`, the 📌 saved dates and their audit; 5: `cmp_ranges` + `cmp_ranges_log`, the saved custom compares
-  — new tables only; 6: `lv_log`, the audit of the CPI level actions). Every migration only adds: the review, config and saved-date data stay as they are.
+  — new tables only; 6: `lv_log`, the audit of the CPI level actions; 7: the six tenant tables and `connections`, one Google consent per row). Every migration only adds: the review, config and saved-date data stay as they are.
 - `rv_actions` is append-only (the "who did what" history); every write adds its row in the same transaction.
 - **Backup / undo:** D1 Time Travel can restore the database to any minute of the last 30 days (Workers Paid;
   7 days on the Free plan) with `wrangler d1 time-travel restore <db> --timestamp=…`, run by the operator.
@@ -136,6 +245,15 @@ imports, so a missing module or export never reaches the Workers build); until t
 Errors: `{"error": code, "msg": "<short Hinglish>", "why"?, "field"?}` with 400 / 401 / 403 / 404 / 405 / 409 /
 413 / 415 / 500 / 503.
 
+**Partner-wise stores** (owner host only): a partner's Review / 📌 / 📅 rows live in D1 tables `"t_<id>__rv_*"` /
+`"t_<id>__cmp_*"` (named copies of the root's tables, created on first use; the root tenant keeps today's tables and
+SQL). The `/t/<id>/` page sends `?t=<id>` on `/api/review/*`, `/api/marks*` and `/api/levels*`; only a tenant with its
+own tree is accepted, anything else (`?t=`, two `t`, an unknown or the root tenant's id, legacy mode) is `400 t`. One exception:
+`/api/marks*?t=all` from an admin is All companies' own store (`"t_all__cmp_*"`), for `'*'` marks only (an app's → `400 app_id`). Staff
+need that tenant assigned (else `403`). CPI level actions go to `t/<id>/config/cpi_levels.json` (`lv_log.act` =
+`<id>/<act>`). Rules are the root's. A partner's levels: the owner + that partner's staff; the root's stay admin-only. `/api/me` on the owner host says `stores: true`. Partner hosts
+never reach them (the three APIs stay owner-only, 404).
+
 `note_edit` (`{d, act: "note_edit", app, note_id, note}`) changes the text of one note of that day and app: only its
 author or an admin (else `403 forbidden`, `why: "not_author"`), on the open day — or by an admin on an older day, as a
 History admin fix. The old row is only marked deleted and the new text is a new row (the log row's `ref` is the edited
@@ -154,6 +272,9 @@ since — a whole file is refused.) There is no browser-token path any more: a n
 |---|---|---|
 | GET | `status` | `{server_save, admin}` — `server_save` = `GITHUB_TOKEN` and `CONFIG_REPO` are set. A non-admin sees the save buttons off. |
 | POST | `save` | `{file, content}` → `{ok: true, file, sha, commit_url?}` (admins only); `content` is the change (below) |
+
+- **A partner's Settings:** `save?t=<id>` (sent by a `/t/<id>/` page) commits `t/<id>/config/<file>.json` instead; an
+  unknown tenant → 400 `t`. The audit row's file is `<id>/<file>`.
 
 - **Who:** the same Access JWT check as the Review API, then `ADMIN_EMAILS`; anyone else gets
   `403 "Sirf admin settings badal sakta hai"`. Same CSRF rules (JSON only, same-origin `Origin`).
@@ -229,15 +350,17 @@ A date can be saved with a name, for that app or for every app (`"*"`), and the 
 
 ## CPI level actions (`/api/levels`)
 
-The 📉 CPI vs eCPM screen's History tab lists every level (each one the exact value of named days) and lets an admin
-change them. One click = one action appended to `config/cpi_levels.json` in `CONFIG_REPO` (the same `GITHUB_TOKEN`
-Secret as Settings); the next build applies it (`admob_iq/cpi_build.py`, ≈ 1–1½ hours). The file is append-only and
-is **not** one of the Settings files (a whole-file save could rewrite the action log).
+The 📉 CPI vs eCPM screen's History tab lists every level (each one the exact value of named days) and lets the owner
+(an admin) change them; a partner store's levels (`?t=<id>`) are changed by the owner and that partner's assigned staff,
+and the root's stay admin-only (plan §8, O2 "Team bhi"). One click = one action appended to `config/cpi_levels.json`
+(a partner's: `t/<id>/config/cpi_levels.json`) in `CONFIG_REPO` (the same `GITHUB_TOKEN` Secret as Settings);
+the next build applies it (`admob_iq/cpi_build.py`, ≈ 1–1½ hours). The file is append-only and is **not**
+one of the Settings files (a whole-file save could rewrite the action log).
 
 | Method | Path | What |
 |---|---|---|
-| GET | `/api/levels` | admin: `{actions: [{id, at, by, act, app, fam, …}], me, admin, server_save}` — the file through the contents API, cached 30 s per isolate; anyone else `403` (the page then shows the history read-only) |
-| POST | `/api/levels/act` | admin: one action → `{ok: true, action, actions, commit_url?}`; `by` = the verified Access email (never the body), `at` = server time, `id` = `a-<12 random hex>` |
+| GET | `/api/levels` | admin (a partner's store `?t=<id>`: + its staff): `{actions: [{id, at, by, act, app, fam, …}], me, admin, server_save}` — the file through the contents API, cached 30 s per isolate; anyone else `403` (the page then shows the history read-only) |
+| POST | `/api/levels/act` | admin (a partner's store `?t=<id>`: + its staff): one action → `{ok: true, action, actions, commit_url?}`; `by` = the verified Access email (never the body), `at` = server time, `id` = `a-<12 random hex>` |
 
 - **Actions:** `set` (`app`, `fam`, `from`, and `days` [first, last] *or* `value`), `rollback` (`level` = an earlier
   row's `L-<10 hex>`, `from`), `reject` (`level` of an automatic acceptance; applies from the start of that alarm),

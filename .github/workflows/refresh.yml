@@ -72,6 +72,7 @@ jobs:
           cp -a _private/data/.   data/   2>/dev/null || true
           cp -a _private/site/.   site/   2>/dev/null || true
           cp -a _private/config/. config/ 2>/dev/null || true
+          rm -rf site/t   # partner dashboards (multi-publisher Phase 3): never part of the root tenant's build
           echo "pulled: $(ls -1 data 2>/dev/null | wc -l) data file(s)"
 
       - name: Extra swap for the build (memory headroom)
@@ -515,6 +516,7 @@ jobs:
             rm -rf data site && mkdir -p data site
             cp -a ../data/. data/ 2>/dev/null || true
             cp -a ../site/. site/ 2>/dev/null || true
+            if python3 -c 'import tomllib,sys; sys.exit(tomllib.load(open("wrangler.toml","rb"))["assets"]["run_worker_first"] is not True)' 2>/dev/null; then git checkout -q HEAD -- site/t 2>/dev/null || true; fi   # partner dashboards (multi-publisher Phase 3): origin's site/t stays only while the Worker runs first
             # Deploy guard report (admob_iq/deploy_guard.py) → PRIVATE data/ only, for the watchdog on the Mac; never site/
             # (it names files). Any copy from an earlier run is removed first, so a missing report is never mistaken for a fresh one.
             rm -f data/deploy_guard.json
@@ -560,6 +562,8 @@ jobs:
             echo "::warning::Cloudflare deploy secrets not set: deploy left to Workers Builds"; exit 0
           fi
           cd _private
+          n=$(find site -type f | wc -l | tr -d ' '); echo "site files: $n (Cloudflare Workers Paid: 100,000)"
+          [ "$n" -le 95000 ] || { echo "::error::site has $n files, over 95,000: deploy skipped — tell the owner"; exit 1; }
           # wrangler's scratch files must never be committed by the compaction step's `git add -A` (local exclude, not a commit)
           mkdir -p .git/info && printf '.wrangler/\nnode_modules/\n' >> .git/info/exclude
           # workers.dev and preview URLs bypass Cloudflare Access: both must be TOP-LEVEL false (a line under [vars] does not count)

@@ -4,7 +4,11 @@
 // Every endpoint is measured on a COLD isolate (schema check included), which is the worst case.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { setup, makeIndex, K, D0, D1 } from "./harness.js";
+import {
+  setup, setupPartner, partnerSite, PARTNER_ENV, seedTenants, seedUser, partnerCookie, googleLogin, mockGoogle, seedRow, makeIndex, ACCOUNTS, K, D0, D1,
+  setupStores, D2,
+} from "./harness.js";
+import { istDay } from "../src/db.js";
 
 const D1_FREE_QUERIES = 50;
 const MAX_PARAMS = 100;
@@ -90,4 +94,92 @@ test("no statement binds more than 100 parameters (D1 limit)", async (tt) => {
   await t.get("calendar?from=2026-01-01&to=2026-10-05");
   assert.ok(counts.length > 10);
   assert.ok(Math.max(...counts) <= MAX_PARAMS, `max params ${Math.max(...counts)}`);
+});
+
+test("multi-publisher endpoints stay under the D1 Free budget (cold isolate)", async (tc) => {
+  const t = await setupPartner();
+  const extra = Array.from({ length: 18 }, (_, i) => ({ id: "t" + String(i).padStart(2, "0"), name: "Demo " + i, host: `t${i}.example.test` }));
+  await seedTenants(t.db, extra);
+  const ids = ["alpha", "beta", ...extra.map((x) => x.id)];
+  await seedUser(t.db, { email: "p@example.test", role: "partner_viewer", tenants: ["alpha"] });
+  const cookie = await partnerCookie(t.env, { email: "p@example.test", host: "alpha.example.test", tenant: "alpha" });
+  const A = "https://alpha.example.test";
+  const seen = {};
+  const run = async (name, fn, status = 200) => {
+    const { n, r } = await cost(t, fn);
+    assert.equal(r.status, status, `${name}: ${r.text}`);
+    assert.ok(n <= D1_FREE_QUERIES, `${name} used ${n} D1 statements`);
+    seen[name] = n;
+  };
+  await run("me (partner)", () => t.call("GET", "/api/me", { base: A, token: null, cookie }));
+  await run("me (owner)", () => t.call("GET", "/api/me", { token: t.tokens.owner }));
+  await run("partner asset", () => t.raw("GET", "/sec/_core.json.gz", { base: A, token: null, cookie }));
+  const e = await setup({ files: partnerSite(), env: PARTNER_ENV });             // no tenant yet
+  const add = await cost(e, () => e.call("POST", "/api/admin/tenants", { token: e.tokens.owner, body: { id: "gamma", name: "Gamma Demo", host: "gamma.example.test" } }));
+  assert.equal(add.r.status, 200);
+  assert.ok(add.n <= D1_FREE_QUERIES, `admin add tenant used ${add.n} D1 statements`);
+  seen["admin add tenant"] = add.n;
+  await run("admin users, 20 tenants", () => t.call("POST", "/api/admin/users", {
+    token: t.tokens.owner, body: { email: "s@example.test", role: "staff", tenants: ids },
+  }));
+  await run("admin sections", () => t.call("POST", "/api/admin/sections", { token: t.tokens.owner, body: { tenant: "alpha", section: "value", on: false } }));
+  await run("admin tenants", () => t.call("GET", "/api/admin/tenants", { token: t.tokens.owner }));
+  await run("admin tenant_accounts, 200", () => t.call("POST", "/api/admin/tenant_accounts", {
+    token: t.tokens.owner, body: { tenant: "alpha", accounts: Array.from({ length: 200 }, (_, i) => "pub-" + String(1000000000 + i)) },
+  }));
+  const cb = await googleLogin(t, tc, { host: "alpha.example.test", email: "p@example.test", cold: true });
+  assert.equal(cb.res.status, 302);
+  assert.ok(cb.n <= D1_FREE_QUERIES, `/auth/callback used ${cb.n} D1 statements`);
+  seen.callback = cb.n;
+  // one-click connect (Google mocked strictly; nothing else is fetched); alpha owns the build again (else locked → 404),
+  // set straight in D1: every other test tenant still holds these accounts (the admin API would answer account_taken)
+  t.db.sqlite.exec("DELETE FROM tenant_accounts WHERE tenant_id = 'alpha'");
+  for (const a of ACCOUNTS) t.db.sqlite.prepare("INSERT INTO tenant_accounts (tenant_id, account_id) VALUES ('alpha', ?)").run(a);
+  t.resetCaches();
+  const g = mockGoogle(tc);
+  await seedUser(t.db, { email: "pa@example.test", role: "partner_admin", tenants: ["alpha"] });
+  const paCookie = await partnerCookie(t.env, { email: "pa@example.test", host: "alpha.example.test", tenant: "alpha" });
+  const st = await t.raw("GET", "/api/connect/start?p=admob&p=ga4&tenant=alpha", { token: t.tokens.owner, headers: { "Sec-Fetch-Site": "same-origin" } });
+  const loc = new URL(st.headers.get("location"));
+  g.grant = loc.searchParams.get("scope");
+  const hc = st.headers.getSetCookie()[0].split(";")[0];
+  await run("connect callback", () => t.raw("GET", "/api/connect/callback?code=c&state=" + encodeURIComponent(loc.searchParams.get("state")),
+    { token: t.tokens.owner, cookie: hc }), 302);
+  await run("connect list", () => t.call("GET", "/api/connect/list?tenant=alpha", { token: t.tokens.owner }));
+  const id = await seedRow(t, {});
+  await run("connect scan (partner)", () => t.call("POST", "/api/connect/scan", { base: A, token: null, cookie: paCookie, origin: A, body: { id, product: "ga4" } }));
+  for (const [m, p] of [["GET", "list"], ["POST", "scan"], ["POST", "delete"]]) {
+    const r = await t.call(m, "/api/connect/" + p, { base: A, token: null, cookie, origin: A, body: m === "POST" ? { id, product: "ga4" } : undefined });
+    assert.equal(r.status, 403, "partner_viewer: " + p);
+  }
+  assert.deepEqual(g.unexpected, []);
+  assert.equal(Object.keys(seen).length, 12);
+});
+
+test("a partner store request stays under the D1 Free budget (cold isolate, existing store)", async () => {
+  const day = new Date(Date.parse(istDay(new Date().toISOString()) + "T00:00:00Z") - 10 * 86400000).toISOString().slice(0, 10);
+  // the first request ever on a partner's store creates its copy (17 statements in one batch): counted as Cloudflare does
+  const f = await setupStores();
+  f.resetCaches();                                    // cold: the schema check counts too
+  const c0 = f.db.calls;
+  const first = await f.call("GET", "/api/review/me?t=beta", { token: f.tokens.owner });
+  assert.equal(first.status, 200);
+  assert.ok(f.db.calls - c0 <= D1_FREE_QUERIES, `first ?t=beta request used ${f.db.calls - c0} D1 calls`);
+  // an existing store (created once), every request on a cold isolate, as admin and as staff of beta
+  const t = await setupStores();
+  assert.equal((await t.call("GET", "/api/review/me?t=beta", { token: t.tokens.owner })).status, 200);
+  let i = 0;
+  for (const token of [t.tokens.owner, t.tokens.sb]) {
+    for (const [name, m, path, body] of [
+      ["me", "GET", "/api/review/me?t=beta"], ["day", "GET", `/api/review/day?d=${D1}&t=beta`],
+      ["calendar", "GET", `/api/review/calendar?from=${D0}&to=${D2}&t=beta`],
+      ["ok", "POST", "/api/review/action?t=beta", { d: D2, act: "ok", app: K.e, live: true }],
+      ["note", "POST", "/api/review/action?t=beta", { d: D2, act: "note", app: K.e, note: "n", live: true }],
+      ["mark add", "POST", "/api/marks?t=beta", { app_id: "*", date: day, name: "m" + ++i }], ["marks", "GET", "/api/marks?t=beta"],
+    ]) {
+      const { n, r } = await cost(t, () => t.call(m, path, { token, ...(body ? { body } : {}) }));
+      assert.equal(r.status, 200, `${name}: ${r.text}`);
+      assert.ok(n <= D1_FREE_QUERIES, `${name} (?t=beta) used ${n} D1 statements`);
+    }
+  }
 });

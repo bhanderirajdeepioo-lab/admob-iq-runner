@@ -277,6 +277,9 @@ def load_state(data_dir):
                 st["routes"].setdefault(k, v)
     except Exception:
         pass
+    if os.environ.get("GA4_PROPERTY_ALLOW") is not None:   # a partner build: a cached route to a property off its list goes
+        st["routes"]["by_package"] = {k: v for k, v in (st["routes"].get("by_package") or {}).items()
+                                      if isinstance(v, dict) and ga4.prop_allowed(v.get("property_id"))}
     return st
 
 

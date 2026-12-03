@@ -663,7 +663,7 @@ def _tree(root, skip=()):
             raw = open(p, "rb").read()
             if n.endswith(".gz"):
                 raw = gzip.decompress(raw)                # (FileRepo's own gzip headers carry the write time)
-            if n.startswith("dashboard.json"):
+            if n.startswith("dashboard.json") or rel.startswith("sec" + os.sep):   # sec/<id> parts carry the same clock
                 d = json.loads(raw)
                 d.pop("generated_at", None)               # the build's own clock
                 raw = json.dumps(d, sort_keys=True).encode()

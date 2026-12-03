@@ -11,7 +11,7 @@ limits (developers.cloudflare.com/workers/platform/limits):
                   splat rules that still cover every data file, and every previously covered file is verified.
   * `_redirects`  (when present) at most 2,000 static and 100 dynamic rules, 1,000 characters a rule. Reported only:
                   the guard cannot know which redirect to drop.
-  * file count    at most 20,000 files (the free plan). Never deleted, only reported.
+  * file count    at most 100,000 files (Workers Paid, the plan this account is on). Never deleted, only reported.
   * file size     at most 25 MiB a file. An oversize file never ships: the previous good copy (the build starts from a
                   copy of the live site) takes its place, otherwise the file is left out of the site. Data inside a
                   file is NEVER trimmed ("never trim history"): the report says the feature needs a split.
@@ -22,7 +22,7 @@ limits (developers.cloudflare.com/workers/platform/limits):
                   over 512 characters) is left out of the site. Cloudflare publishes no path rule for Workers static
                   assets; these are conservative, and they only ever match a name this site never generates.
 
-Output: ONE counts-only log line (`deploy guard: rules H/100, files N/20000, largest X MiB, fixed: ...`) and
+Output: ONE counts-only log line (`deploy guard: rules H/100, files N/100000, largest X MiB, fixed: ...`) and
 `deploy_guard.json` NEXT to the site (not inside it, so it is never deployed), which the workflow turns into
 counts-only `::warning::` lines (`python -m admob_iq.deploy_guard annotate`). The guard never raises into the build and
 never blocks the push: a deploy can then stay stuck only for a reason outside our content.
@@ -42,7 +42,7 @@ HEADERS_MAX_LINE = 2000
 REDIRECTS_MAX_STATIC = 2000
 REDIRECTS_MAX_DYNAMIC = 100
 REDIRECTS_MAX_LINE = 1000
-MAX_FILES = 20000                       # Workers Free; Paid allows 100,000, but the free limit is the one to stay under
+MAX_FILES = 100000                      # Workers Paid (the owner kept it, 30 Nov); refresh.yml stops a deploy at 95,000
 MAX_FILE_BYTES = 25 * 1024 * 1024
 MAX_PATH_CHARS = 512
 MAX_NAME_BYTES = 255

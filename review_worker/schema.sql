@@ -52,4 +52,22 @@ CREATE TABLE IF NOT EXISTS cmp_ranges_log (       -- append-only: every add / de
 CREATE TABLE IF NOT EXISTS lv_log (               -- append-only: every CPI level action through /api/levels/act
   id INTEGER PRIMARY KEY AUTOINCREMENT, at TEXT NOT NULL, who TEXT NOT NULL, act TEXT NOT NULL,
   app TEXT, fam TEXT, action_id TEXT, result TEXT NOT NULL, commit_sha TEXT);
-INSERT OR IGNORE INTO rv_meta (k, v) VALUES ('schema_version', '6');
+CREATE TABLE IF NOT EXISTS tenants (
+  id TEXT PRIMARY KEY, name TEXT NOT NULL, host TEXT NOT NULL UNIQUE CHECK (host = lower(host)), created_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS users (
+  email TEXT PRIMARY KEY CHECK (email = lower(email)),
+  role TEXT NOT NULL CHECK (role IN ('owner','staff','partner_admin','partner_viewer')),
+  disabled INTEGER NOT NULL DEFAULT 0 CHECK (disabled IN (0,1)), created_at TEXT NOT NULL, created_by TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS user_tenants (email TEXT NOT NULL, tenant_id TEXT NOT NULL, PRIMARY KEY (email, tenant_id));
+CREATE TABLE IF NOT EXISTS section_off (               -- D3: no row = ON
+  tenant_id TEXT NOT NULL, section TEXT NOT NULL, set_by TEXT NOT NULL, set_at TEXT NOT NULL, PRIMARY KEY (tenant_id, section));
+CREATE TABLE IF NOT EXISTS audit_log (                 -- append-only: partner logins + every /api/admin write
+  id INTEGER PRIMARY KEY AUTOINCREMENT, at TEXT NOT NULL, actor TEXT NOT NULL, tenant_id TEXT, action TEXT NOT NULL, detail TEXT);
+CREATE TABLE IF NOT EXISTS tenant_accounts (            -- AM2: the AdMob accounts of a partner; the data lock compares every build account to these
+  tenant_id TEXT NOT NULL, account_id TEXT NOT NULL, PRIMARY KEY (tenant_id, account_id));
+CREATE TABLE IF NOT EXISTS connections (                -- Phase 2: one Google consent of a partner, refresh token only as AES-256-GCM ciphertext
+  id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, products TEXT NOT NULL, skipped TEXT NOT NULL, granted TEXT NOT NULL,
+  enc_token TEXT NOT NULL, iv TEXT NOT NULL, disconnected INTEGER NOT NULL DEFAULT 0 CHECK (disconnected IN (0,1)),
+  found_json TEXT NOT NULL DEFAULT '{}', scan_at INTEGER, owner_made INTEGER NOT NULL CHECK (owner_made IN (0,1)),
+  created_at TEXT NOT NULL, consent_by TEXT NOT NULL, consent_at TEXT NOT NULL);
+INSERT OR IGNORE INTO rv_meta (k, v) VALUES ('schema_version', '7');

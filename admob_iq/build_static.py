@@ -1045,6 +1045,7 @@ def headers_text(uni_files, dashboard, extra=()):
             "  X-Frame-Options: DENY\n"
             "  Content-Security-Policy: frame-ancestors 'none'\n\n"
             "/dashboard.json.gz\n  Cache-Control: no-store\n\n"
+            "/sec/*\n  Cache-Control: no-store\n\n"
             "/baseline.json\n  Cache-Control: no-store\n\n"
             "/baseline_geo.json.gz\n  Cache-Control: no-store\n\n"
             "/adunit_country_daily.json.gz\n  Cache-Control: no-store\n\n"
@@ -1762,6 +1763,8 @@ def build(out_dir="site", data_dir="data", today=None, mode=None):
     # live creds aren't in place yet.
     has_creds = bool(s["google_client_id"]) and any(a.get("refresh_token") for a in accounts)
     if mode == "live" and not has_creds:
+        if s["partner_build"]:
+            raise SystemExit("partner build: no accounts")   # a partner dashboard never shows demo data
         mode = "mock"
 
     # Reporting timezone: an explicit REPORT_TIMEZONE env wins; otherwise read the
@@ -2177,7 +2180,7 @@ def build(out_dir="site", data_dir="data", today=None, mode=None):
                 except Exception as _fe:
                     print(f"fx series skipped: {type(_fe).__name__}", file=sys.stderr)
             with _sc.stage("fx_series"):           # 💱 one $→₹ rate per month: the page and every dated number below
-                _fx_month_step(dashboard, data_dir, fx_first, today, fetch=True)
+                _fx_month_step(dashboard, data_dir, fx_first, today, fetch=not s["partner_build"])
             try:                                   # every screen's $ view: each day at its month's rate (None: one rate)
                 spend_dated = _spend_daily_dated(spend, data_dir, dashboard)
             except Exception as _de:
@@ -2323,6 +2326,10 @@ def build(out_dir="site", data_dir="data", today=None, mode=None):
     # so it can cross Cloudflare's 25MB/file cap after a deep backfill. Ship it GZIPPED (lossless, full
     # data — JSON gzips ~10x). The frontend's loadDashboardData() inflates the .gz (fetchGzJson).
     _shipgz(out_dir, "dashboard.json", dashboard)
+    # partner copy, written ADDITIONALLY (the owner page and every runner reader keep the whole file above): the shared
+    # core + one part per section in sec/, and the AdMob account list the Worker's data lock reads
+    from . import sections
+    sections.write(out_dir, dashboard, _shipgz)
     # Separate, lazy-loaded baseline payload (kept OUT of dashboard.json to keep first load light).
     # Two tiers: baseline.json (summaries + app-level country view) loads when the tab opens;
     # baseline_geo.json (per-ad-unit ALL countries) loads only on the first ad-unit drill.

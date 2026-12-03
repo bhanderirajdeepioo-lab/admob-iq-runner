@@ -1,0 +1,293 @@
+name: AdMob IQ — partner refresh (public runner)
+# Multi-publisher Phase 3: ONE job per partner. Started only by cron-worker (hourly) or a manual click; never on a
+# schedule. A partner's Google access comes from the dashboard Worker (/api/runner/*) as 1-hour tokens, proven by this
+# job's GitHub OIDC token: no partner token and no Google secret is ever in this repo or its jobs. PUBLIC LOG: fixed
+# lines, opaque keys and counts only; every value from the Worker except the opaque keys (public by design) is masked
+# before it is used.
+on:
+  workflow_dispatch:
+permissions:
+  contents: read                 # this repo is never written to
+  id-token: write                # GitHub OIDC (the Worker checks repo id, workflow file, branch)
+jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      keys: ${{ steps.list.outputs.keys }}
+    steps:
+      - name: Partners to build (opaque keys only)
+        id: list
+        env:
+          DATA_REPO: ${{ secrets.DATA_REPO }}
+          DATA_REPO_TOKEN: ${{ secrets.DATA_REPO_TOKEN }}
+        run: |
+          set -uo pipefail
+          auth=$(printf 'x-access-token:%s' "$DATA_REPO_TOKEN" | base64 -w0); echo "::add-mask::$auth"
+          timeout 300 git -c http.extraheader="AUTHORIZATION: basic $auth" clone -q --depth=1 --filter=blob:none --sparse \
+            "https://github.com/$DATA_REPO.git" _private > /dev/null 2>&1 || { echo "::error::could not clone the private data repo"; exit 1; }
+          host=$(python3 -c 'import tomllib; print(tomllib.load(open("_private/wrangler.toml","rb"))["vars"]["OWNER_HOSTS"].split(",")[0].strip())' 2>/dev/null) || host=""
+          [ -n "$host" ] || { echo "::error::owner host not set"; exit 1; }
+          echo "::add-mask::$host"
+          # partner trees are served safely only when the Worker runs on every path (spec §3.10)
+          python3 -c 'import tomllib; exit(tomllib.load(open("_private/wrangler.toml","rb"))["assets"]["run_worker_first"] is not True)' > /dev/null 2>&1 \
+            || { echo "::error::worker gate off"; exit 1; }
+          jwt=$(curl -fsS -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=helsy-runner" 2>/dev/null | jq -r '.value // empty' 2>/dev/null) || jwt=""
+          [ -n "$jwt" ] || { echo "::error::no OIDC token"; exit 1; }
+          echo "::add-mask::$jwt"
+          keys=$(curl -fsS -X POST -H "Authorization: Bearer $jwt" "https://$host/api/runner/tenants" 2>/dev/null \
+                 | jq -ce 'select(.ok == true) | .keys | select(type == "array" and all(.[]; test("^[A-Za-z0-9_-]{43}$") and length == 43))' 2>/dev/null) \
+            || { echo "::error::runner api unreachable"; exit 1; }
+          echo "keys=$keys" >> "$GITHUB_OUTPUT"
+          echo "partners: $(printf '%s' "$keys" | jq length)"
+  build:
+    needs: plan
+    if: needs.plan.outputs.keys != '[]'
+    runs-on: ubuntu-24.04            # PINNED as refresh.yml:50
+    timeout-minutes: 330
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        key: ${{ fromJSON(needs.plan.outputs.keys) }}
+    concurrency:                     # one running + one waiting per partner; another partner never waits on it
+      group: partner-${{ matrix.key }}
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4      # as refresh.yml:52
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5  # as refresh.yml:54
+        with:
+          python-version: "3.11"
+          cache: pip
+      - name: Install
+        run: pip install -q -r requirements.txt
+      - name: Pull this partner's data (its folders only)
+        id: pull
+        env:
+          DATA_REPO: ${{ secrets.DATA_REPO }}
+          DATA_REPO_TOKEN: ${{ secrets.DATA_REPO_TOKEN }}
+          KEY: ${{ matrix.key }}
+        run: |
+          set -uo pipefail
+          auth=$(printf 'x-access-token:%s' "$DATA_REPO_TOKEN" | base64 -w0); echo "::add-mask::$auth"
+          timeout 300 git -c http.extraheader="AUTHORIZATION: basic $auth" clone -q --depth=1 --filter=blob:none --sparse \
+            "https://github.com/$DATA_REPO.git" _private > /dev/null 2>&1 || { echo "::error::could not clone the private data repo"; exit 1; }
+          host=$(python3 -c 'import tomllib; print(tomllib.load(open("_private/wrangler.toml","rb"))["vars"]["OWNER_HOSTS"].split(",")[0].strip())' 2>/dev/null) || host=""
+          [ -n "$host" ] || { echo "::error::owner host not set"; exit 1; }
+          echo "::add-mask::$host"; printf '%s' "$host" > "$RUNNER_TEMP/host"
+          jwt=$(curl -fsS -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=helsy-runner" 2>/dev/null | jq -r '.value // empty' 2>/dev/null) || jwt=""
+          [ -n "$jwt" ] || { echo "::error::no OIDC token"; exit 1; }
+          echo "::add-mask::$jwt"
+          M="$RUNNER_TEMP/m.json"; umask 077
+          curl -fsS -X POST -H "Authorization: Bearer $jwt" -H "Content-Type: application/json" --data "{\"key\":\"$KEY\"}" \
+            "https://$host/api/runner/manifest" -o "$M" 2>/dev/null && jq -e '.ok == true and (.ticket | type == "string")' "$M" > /dev/null 2>&1 \
+            || { echo "::error::partner manifest refused"; exit 1; }
+          jq -r '[.. | strings] | .[]' "$M" 2>/dev/null | while IFS= read -r v; do echo "::add-mask::$v"; done
+          T=$(jq -r .tenant "$M" 2>/dev/null); [[ "$T" =~ ^[a-z0-9][a-z0-9_-]{0,31}$ ]] || { echo "::error::partner manifest refused"; exit 1; }
+          echo "t=$T" >> "$GITHUB_OUTPUT"     # a step output: the build step cannot change it (masked, never printed)
+          # blob:none: the checkout fetches its blobs now, so the header goes with this command too
+          git -c http.extraheader="AUTHORIZATION: basic $auth" -C _private sparse-checkout set --no-cone /wrangler.toml /data/fx_finance.json /config/fx_month.json "/t/$T/" "/site/t/$T/" > /dev/null 2>&1 \
+            || { echo "::error::could not check out the partner folders"; exit 1; }
+          mkdir -p data config site                       # a missing folder = the partner's first run (empty start)
+          cp -a "_private/t/$T/data/." data/ 2>/dev/null || true
+          cp -a "_private/t/$T/config/." config/ 2>/dev/null || true
+          cp -a "_private/site/t/$T/." site/ 2>/dev/null || true
+          # the root tenant's finance month rates (month → ₹ per $ only): every partner's default INR month rate (plan §8, 30 Nov);
+          # its "sheet" months fill the months finance lacks (finance wins; plan §8 O6), only when finance itself is usable
+          jq -ce --arg c "$(cat _private/config/fx_month.json 2>/dev/null)" '
+              def months: with_entries(select((.key | test("^[0-9]{4}-[0-9]{2}$") and length == 7) and (.value | type) == "number"));
+              select(.v == 1) | (.r | months) as $fin | select($fin | length > 0)
+              | (try ($c | fromjson | if .v == 1 then .sheet | months else {} end) catch {}) as $sheet
+              | {v: 1, r: ($sheet + $fin)}' \
+            _private/data/fx_finance.json > "$RUNNER_TEMP/fin.json" 2>/dev/null && cp -a "$RUNNER_TEMP/fin.json" data/fx_finance.json 2>/dev/null || true
+          rm -rf _private                                  # the build step never sees a git working tree of the data repo
+          echo "pulled: $(ls -1 data 2>/dev/null | wc -l) data file(s)"
+      - name: Build this partner's dashboard (no secrets; nothing is sent)
+        env:
+          FETCH_MODE: live
+          ROLLING_REPULL_DAYS: "35"
+          BACKFILL_DAYS: "365"
+          AC_MAX_LOOKBACK_DAYS: "1300"
+          REPORT_CURRENCY: "USD"
+          NOTIFY_DRY_RUN: "true"         # literal: a partner build never sends a Telegram / email (C-L3)
+          PARTNER_BUILD: "1"
+          GOOGLE_CLIENT_ID: helsy-runner # a marker, not a client: the Worker's token route checks it
+          # ── only the 118 `NAME: ${{ vars.… }}` lines of refresh.yml:126-404, same text, same order (not its comments,
+          #    not the two `*_STAGED_DIR: _private/…` literals at :203 and :319, and not the root's time-zone variable at
+          #    :103: a partner build reads its own AdMob account's zone; tests/test_partner_workflow.py keeps them equal:
+          #    one code for every partner) ──
+          GA4_ENABLED:          ${{ vars.GA4_ENABLED || 'true' }}
+          GA4_MIN_HOURS:        ${{ vars.GA4_MIN_HOURS || '20' }}
+          GA4_FINAL_DAYS:       ${{ vars.GA4_FINAL_DAYS }}
+          GA4_ACTIVE:           ${{ vars.GA4_ACTIVE || 'true' }}
+          GA4_RETENTION_CHANGED: ${{ vars.GA4_RETENTION_CHANGED }}
+          GA4_IDAY:             ${{ vars.GA4_IDAY || 'false' }}
+          IDAY_EXT:             ${{ vars.IDAY_EXT || 'true' }}
+          GA4_VALUE:            ${{ vars.GA4_VALUE || 'false' }}
+          GADS_GEO:             ${{ vars.GADS_GEO || 'false' }}
+          VALUE_CD:             ${{ vars.VALUE_CD || 'false' }}
+          GADS_ARCHIVE:         ${{ vars.GADS_ARCHIVE || 'true' }}
+          GADS_INST:            ${{ vars.GADS_INST || 'true' }}
+          VALUE_PAYBACK_DAYS:   ${{ vars.VALUE_PAYBACK_DAYS }}
+          GA4_AUDIENCE:         ${{ vars.GA4_AUDIENCE || 'false' }}
+          GA4_AUDIENCE_BUDGET_SEC: ${{ vars.GA4_AUDIENCE_BUDGET_SEC }}
+          GA4_FIRSTOPEN:        ${{ vars.GA4_FIRSTOPEN || 'true' }}
+          GA4_FIRSTOPEN_BUDGET_SEC: ${{ vars.GA4_FIRSTOPEN_BUDGET_SEC }}
+          GA4_FIRSTOPEN_CC:     ${{ vars.GA4_FIRSTOPEN_CC || 'true' }}
+          GA4_FIRSTOPEN_CC_BUDGET_SEC: ${{ vars.GA4_FIRSTOPEN_CC_BUDGET_SEC }}
+          GA4_SOURCE:           ${{ vars.GA4_SOURCE || 'true' }}
+          GA4_SOURCE_BUDGET_SEC: ${{ vars.GA4_SOURCE_BUDGET_SEC }}
+          GA4_SOURCE_CTY:       ${{ vars.GA4_SOURCE_CTY || 'true' }}
+          GA4_SOURCE_CTY_BUDGET_SEC: ${{ vars.GA4_SOURCE_CTY_BUDGET_SEC }}
+          GA4_SOURCE_DEV:       ${{ vars.GA4_SOURCE_DEV || 'true' }}
+          GA4_SOURCE_DEV_BUDGET_SEC: ${{ vars.GA4_SOURCE_DEV_BUDGET_SEC }}
+          GA4_NEWUSERS:         ${{ vars.GA4_NEWUSERS || 'true' }}
+          GA4_NEWUSERS_BUDGET_SEC: ${{ vars.GA4_NEWUSERS_BUDGET_SEC }}
+          GA4_NVR:              ${{ vars.GA4_NVR || 'true' }}
+          GA4_NVR_BUDGET_SEC:   ${{ vars.GA4_NVR_BUDGET_SEC }}
+          GA4_NVR_UC:           ${{ vars.GA4_NVR_UC || 'true' }}
+          GA4_NVR_UC_BUDGET_SEC: ${{ vars.GA4_NVR_UC_BUDGET_SEC }}
+          GA4_DEVICE:           ${{ vars.GA4_DEVICE || 'true' }}
+          GA4_DEVICE_BUDGET_SEC: ${{ vars.GA4_DEVICE_BUDGET_SEC }}
+          GA4_DEVICE_HISTORY:   ${{ vars.GA4_DEVICE_HISTORY || 'true' }}
+          GA4_COHORT:           ${{ vars.GA4_COHORT || 'true' }}
+          GA4_COHORT_BUDGET_SEC: ${{ vars.GA4_COHORT_BUDGET_SEC }}
+          GA4_CUBE:             ${{ vars.GA4_CUBE || 'true' }}
+          GA4_CUBE_BUDGET_SEC:  ${{ vars.GA4_CUBE_BUDGET_SEC }}
+          GA4_CUBE_Q_CALLS:     ${{ vars.GA4_CUBE_Q_CALLS }}
+          GA4_CUBE_Q_SEC:       ${{ vars.GA4_CUBE_Q_SEC }}
+          GA4_CUBE_Q_APP_CALLS: ${{ vars.GA4_CUBE_Q_APP_CALLS }}
+          GA4_CUBE_Q_SETTLE:    ${{ vars.GA4_CUBE_Q_SETTLE }}
+          GA4_CUBE_Q_RETRY:     ${{ vars.GA4_CUBE_Q_RETRY }}
+          GA4_CUBE_Q_USE:       ${{ vars.GA4_CUBE_Q_USE || 'true' }}
+          GA4_CUBE_GUARD:       ${{ vars.GA4_CUBE_GUARD || 'true' }}
+          GA4_CUBE_RF_CALLS:    ${{ vars.GA4_CUBE_RF_CALLS }}
+          GA4_CUBE_CK_CALLS:    ${{ vars.GA4_CUBE_CK_CALLS }}
+          GA4_CUBE_U:           ${{ vars.GA4_CUBE_U || 'true' }}
+          GA4_CUBE_U_USE:       ${{ vars.GA4_CUBE_U_USE || 'true' }}
+          GA4_CUBE_U_CALLS:     ${{ vars.GA4_CUBE_U_CALLS }}
+          GA4_CUBE_U_SEC:       ${{ vars.GA4_CUBE_U_SEC }}
+          GA4_CUBE_U_C_CALLS:   ${{ vars.GA4_CUBE_U_C_CALLS }}
+          GA4_CUBE_U_C_SEC:     ${{ vars.GA4_CUBE_U_C_SEC }}
+          GA4_CUBE_U_C_CAP:     ${{ vars.GA4_CUBE_U_C_CAP }}
+          GA4_CUBE_U_APP_CALLS: ${{ vars.GA4_CUBE_U_APP_CALLS }}
+          GA4_CECPM:            ${{ vars.GA4_CECPM || 'true' }}
+          GA4_CECPM_BUDGET_SEC: ${{ vars.GA4_CECPM_BUDGET_SEC }}
+          GA4_CECPM_USE:        ${{ vars.GA4_CECPM_USE || 'false' }}
+          GA4_CUBEP:            ${{ vars.GA4_CUBEP || 'true' }}
+          GA4_CUBEP_BUDGET_SEC: ${{ vars.GA4_CUBEP_BUDGET_SEC }}
+          GA4_CUBEP_MAX_CALLS:  ${{ vars.GA4_CUBEP_MAX_CALLS }}
+          GA4_CUBEP_Q_CALLS:    ${{ vars.GA4_CUBEP_Q_CALLS }}
+          GA4_CUBEP_Q_SEC:      ${{ vars.GA4_CUBEP_Q_SEC }}
+          GA4_CUBEP_RF_CALLS:   ${{ vars.GA4_CUBEP_RF_CALLS }}
+          GA4_CUBEP_REPAIR_CALLS: ${{ vars.GA4_CUBEP_REPAIR_CALLS }}
+          GA4_CUBEP_WORKERS:    ${{ vars.GA4_CUBEP_WORKERS }}
+          GA4_NVRP:             ${{ vars.GA4_NVRP || 'true' }}
+          GA4_NVRP_BUDGET_SEC:  ${{ vars.GA4_NVRP_BUDGET_SEC }}
+          GA4_NVRP_MAX_CALLS:   ${{ vars.GA4_NVRP_MAX_CALLS }}
+          GA4_COHORTP:          ${{ vars.GA4_COHORTP || 'true' }}
+          GA4_COHORTP_BUDGET_SEC: ${{ vars.GA4_COHORTP_BUDGET_SEC }}
+          GA4_COHORTP_MAX_CALLS: ${{ vars.GA4_COHORTP_MAX_CALLS }}
+          BE_PAID:              ${{ vars.BE_PAID || 'false' }}
+          BE_FSQ:               ${{ vars.BE_FSQ || 'true' }}
+          BE_SAN:               ${{ vars.BE_SAN || 'true' }}
+          BE_FSC:               ${{ vars.BE_FSC || 'true' }}
+          BE_GAP:               ${{ vars.BE_GAP || 'true' }}
+          BE_UPI:               ${{ vars.BE_UPI || 'true' }}
+          BE_RSF:               ${{ vars.BE_RSF || 'true' }}
+          BE_LIVED:             ${{ vars.BE_LIVED || 'true' }}
+          BE_SMALL:             ${{ vars.BE_SMALL || 'true' }}
+          GA4_SCREENS:          ${{ vars.GA4_SCREENS || 'true' }}
+          GA4_SCREENS_BUDGET_SEC: ${{ vars.GA4_SCREENS_BUDGET_SEC }}
+          ROI_TAB:              ${{ vars.ROI_TAB || 'true' }}
+          FORECAST_ENGINE:      ${{ vars.FORECAST_ENGINE || 'vd' }}
+          IMPACT_WINDOWS:       ${{ vars.IMPACT_WINDOWS || 'true' }}
+          IMPACT_ANY:           ${{ vars.IMPACT_ANY || 'true' }}
+          UNINSTALL_STUDIO:     ${{ vars.UNINSTALL_STUDIO || 'true' }}
+          ACTIVE_STUDIO:        ${{ vars.ACTIVE_STUDIO || 'true' }}
+          VALUE_STUDIO:         ${{ vars.VALUE_STUDIO || 'true' }}
+          AUDIENCE_TAB:         ${{ vars.AUDIENCE_TAB || 'true' }}
+          FIRSTOPEN_TAB:        ${{ vars.FIRSTOPEN_TAB || 'true' }}
+          FIRSTOPEN_EXACT:      ${{ vars.FIRSTOPEN_EXACT || 'true' }}
+          SOURCE_TAB:           ${{ vars.SOURCE_TAB || 'true' }}
+          NVR_TAB:              ${{ vars.NVR_TAB || 'true' }}
+          SCREENS_TAB:          ${{ vars.SCREENS_TAB || 'true' }}
+          CPI_TAB:              ${{ vars.CPI_TAB || 'true' }}
+          BE_TAB:               ${{ vars.BE_TAB || 'true' }}
+          REVIEW_ENABLED:       ${{ vars.REVIEW_ENABLED || 'false' }}
+          REVIEW_READY_IST:     ${{ vars.REVIEW_READY_IST }}
+          REVIEW_REBUILD_DAY:   ${{ vars.REVIEW_REBUILD_DAY }}
+          REVIEW_STUDIO:        ${{ vars.REVIEW_STUDIO || 'true' }}
+          SPLIT:                ${{ vars.SPLIT || 'true' }}
+          GADS_D0_LAG_HOURS:    ${{ vars.GADS_D0_LAG_HOURS }}
+          GADS_D0_DAY_MAX_LATE_H: ${{ vars.GADS_D0_DAY_MAX_LATE_H }}
+          GADS_SPEND_WORKERS:   ${{ vars.GADS_SPEND_WORKERS }}
+          IMPACT_ANY_WORKERS:   ${{ vars.IMPACT_ANY_WORKERS }}
+          GA4_FIRSTOPEN_CC_BATCH: ${{ vars.GA4_FIRSTOPEN_CC_BATCH }}
+          GA4_FIRSTOPEN_CC_WORKERS: ${{ vars.GA4_FIRSTOPEN_CC_WORKERS }}
+          REPO_FAST_WRITE:      ${{ vars.REPO_FAST_WRITE }}
+          REPO_SKIP_UNCHANGED:  ${{ vars.REPO_SKIP_UNCHANGED }}
+          SNAPSHOT_PARTS:       ${{ vars.SNAPSHOT_PARTS }}
+          AC_SKIP_DROPPED:      ${{ vars.AC_SKIP_DROPPED }}
+          AC_PRESPLIT:          ${{ vars.AC_PRESPLIT }}
+          AC_ACCOUNT_WORKERS:   ${{ vars.AC_ACCOUNT_WORKERS }}
+          VERSION_FETCH:        ${{ vars.VERSION_FETCH }}
+          VERSION_FILL_DAYS:    ${{ vars.VERSION_FILL_DAYS }}
+          VERSION_FILL_BUDGET_SEC: ${{ vars.VERSION_FILL_BUDGET_SEC }}
+        run: |
+          set -uo pipefail
+          M="$RUNNER_TEMP/m.json"
+          export GOOGLE_CLIENT_SECRET="$(jq -r .ticket "$M" 2>/dev/null)"
+          host=$(cat "$RUNNER_TEMP/host" 2>/dev/null) || host=""
+          export GOOGLE_TOKEN_URI="https://$host/api/runner/token"
+          export ADMOB_ACCOUNTS_JSON="$(jq -c .admob "$M" 2>/dev/null)"
+          # an empty map must be "" (not "{}"): "{}" would switch GA4 on with no owner (uninstall_build.py:58-60)
+          export GA4_REFRESH_TOKENS="$(jq -r 'if (.ga4 | length) > 0 then (.ga4 | tojson) else "" end' "$M" 2>/dev/null)"
+          export GA4_PROPERTY_ALLOW="$(jq -r '.ga4_props | join(",")' "$M" 2>/dev/null)"
+          export GOOGLE_ADS_REFRESH_TOKEN="$(jq -r '.ads.refresh_token // ""' "$M" 2>/dev/null)"           # [ADS]
+          export GOOGLE_ADS_LOGIN_CUSTOMER_ID="$(jq -r '.ads.login_customer_id // ""' "$M" 2>/dev/null)"   # [ADS]
+          rm -f "$M"
+          # partner_clean: the partner's own names reach the owner's origin; no byte of them may form markup (§8a).
+          # No file over Cloudflare's 25 MiB: one would make the shared deploy fail for every tenant, the root tenant too (§14.20).
+          if python -m admob_iq.build_static > /tmp/build.log 2>&1 && python -m admob_iq.partner_clean site >> /tmp/build.log 2>&1 \
+             && [ -z "$(find site -type f -size +26214400c 2>/dev/null)" ]
+          then echo "partner build complete"
+          else echo "::error::partner build failed (details kept off the public log)"; exit 1; fi
+      - name: Push this partner's data + site to the PRIVATE repo (its folders only)
+        env:
+          DATA_REPO: ${{ secrets.DATA_REPO }}
+          DATA_REPO_TOKEN: ${{ secrets.DATA_REPO_TOKEN }}
+          T: ${{ steps.pull.outputs.t }}
+        run: |
+          set -uo pipefail
+          [[ "$T" =~ ^[a-z0-9][a-z0-9_-]{0,31}$ ]] || { echo "::error::partner manifest refused"; exit 1; }
+          auth=$(printf 'x-access-token:%s' "$DATA_REPO_TOKEN" | base64 -w0); echo "::add-mask::$auth"
+          g() { git -c http.extraheader="AUTHORIZATION: basic $auth" "$@"; }
+          W="$GITHUB_WORKSPACE"; P="$RUNNER_TEMP/push"      # a fresh clone the build step never saw
+          timeout 300 git -c http.extraheader="AUTHORIZATION: basic $auth" clone -q --depth=1 --filter=blob:none --sparse \
+            "https://github.com/$DATA_REPO.git" "$P" > /dev/null 2>&1 || { echo "::error::could not clone the private data repo"; exit 1; }
+          cd "$P"
+          g sparse-checkout set --no-cone /wrangler.toml "/t/$T/data/" "/site/t/$T/" > /dev/null 2>&1 \
+            || { echo "::error::could not check out the partner folders"; exit 1; }
+          git config user.name  "admob-iq-bot" > /dev/null 2>&1
+          git config user.email "admob-iq-bot@users.noreply.github.com" > /dev/null 2>&1
+          pushed=0
+          for i in 1 2 3 4 5; do
+            g fetch -q --depth=1 --filter=blob:none origin main > /dev/null 2>&1 || continue   # the step shell is bash -e
+            g reset -q --hard origin/main > /dev/null 2>&1 || continue
+            # the gate as of this main: a build already past the plan job's check never pushes a tree the asset server would serve ungated
+            python3 -c 'import tomllib; exit(tomllib.load(open("wrangler.toml","rb"))["assets"]["run_worker_first"] is not True)' > /dev/null 2>&1 \
+              || { echo "::error::worker gate off"; exit 1; }
+            rm -rf "t/$T/data" "site/t/$T" && mkdir -p "t/$T/data" "site/t/$T"
+            cp -a "$W/data/." "t/$T/data/" 2>/dev/null || true
+            cp -a "$W/site/." "site/t/$T/" 2>/dev/null || true
+            rm -f "site/t/$T/_headers"   # Cloudflare reads only the root _headers; a nested one would be served as a file
+            git add -A -- "t/$T/data" "site/t/$T" > /dev/null 2>&1
+            if git diff --cached --quiet; then echo "nothing to commit"; pushed=1; break; fi
+            git commit -q -m "partner refresh $(date -u '+%F %H:%M') UTC" > /dev/null 2>&1
+            if g push -q origin HEAD:main > /dev/null 2>&1; then echo "pushed on attempt $i"; pushed=1; break; fi
+            echo "push attempt $i rejected — retrying on latest main"; sleep $((5 + RANDOM % 26))   # spread retries off the root tenant's push
+          done
+          [ "$pushed" = 1 ] || { echo "::error::push to the private repo failed after 5 attempts"; exit 1; }

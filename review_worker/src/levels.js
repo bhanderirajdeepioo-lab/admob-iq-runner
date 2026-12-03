@@ -1,8 +1,8 @@
-// 📉 CPI vs eCPM levels: the owner's level actions through the dashboard Worker — GET /api/levels, POST /api/levels/act.
-//
-// The page's History tab (Levels block) lets an admin set a level from named days or a typed value, go back to any
+// 📉 CPI vs eCPM levels: level actions through the dashboard Worker — GET /api/levels, POST /api/levels/act. A partner
+// store's levels (?t=<id>) are changed by the owner and that partner's assigned staff; the root's stay admin-only.
+// The page's History tab (Levels block) lets a writer set a level from named days or a typed value, go back to any
 // earlier level, reject an automatic acceptance, accept a proposed level, go back to the automatic rule, and undo any
-// of these. Each click is ONE action appended to config/cpi_levels.json in the PRIVATE repo (CONFIG_REPO, with the
+// of these. Each click is ONE action appended to config/cpi_levels.json (a partner's: t/<id>/config/cpi_levels.json) in the PRIVATE repo (CONFIG_REPO, with the
 // Worker's GITHUB_TOKEN secret, as config.js does for Settings); the next build reads the file and applies it
 // (admob_iq/cpi_build.py resolve_actions). The file is append-only: an action is never edited or removed (undo is a
 // new action), and a conflicting write re-reads the file and appends again — a concurrent action is never lost.
@@ -50,11 +50,11 @@ export const LV_MSG = {
   too_large: "Level history bahut badi ho gayi (256 KB tak)",
 };
 
-let cache = null;   // {at, repo, actions}
+let cache = new Map();   // dir → {at, repo, actions}: one slot per store, so a partner's levels never evict the root's
 
 /** TEST ONLY: drop the per-isolate cache. */
 export function _resetLevelsForTests() {
-  cache = null;
+  cache = new Map();
 }
 
 const isObj = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
@@ -185,38 +185,43 @@ function checkUndo(actions, ref) {
   }
 }
 
-/** GET /api/levels (admin): {actions, me, admin, server_save}; the file read through the contents API, cached 30 s. */
+// plan §8 30 Nov O2 "Team bhi": a partner's store (st = its id) = owner + its assigned staff (identify already refused
+// anyone else); the root store (st "" or absent) stays admin-only
+const writer = (c) => c.admin || (typeof c.st === "string" && c.st !== "");
+
+/** GET /api/levels (admin; a partner's store: + its staff): {actions, me, admin, server_save}; the file read through the contents API, cached 30 s. */
 export async function levelsList(c) {
-  if (!c.admin) throw new ApiError(403, "admin_only", { msg: LV_MSG.admin_only });
+  if (!writer(c)) throw new ApiError(403, "admin_only", { msg: LV_MSG.admin_only });
   const ready = serverSaveReady(c.env);
   let actions = [];
   if (ready) {
-    const cfg = githubConfig(c.env);
+    const cfg = { ...githubConfig(c.env), dir: c.dir || "config" };
     const now = Date.now();
-    if (cache && cache.repo === cfg.repo && now - cache.at < LEVELS_CACHE_MS) {
-      actions = cache.actions;
+    const hit = cache.get(cfg.dir);
+    if (hit && hit.repo === cfg.repo && now - hit.at < LEVELS_CACHE_MS) {
+      actions = hit.actions;
     } else {
       const r = await readConfig(cfg, LEVELS_FILE);
       actions = parseFile(r.text);
-      cache = { at: now, repo: cfg.repo, actions };
+      cache.set(cfg.dir, { at: now, repo: cfg.repo, actions });
     }
   }
   return { actions, me: c.email, admin: true, server_save: ready };
 }
 
 /**
- * POST /api/levels/act (admin): one validated action → appended to config/cpi_levels.json → {ok, action, actions,
+ * POST /api/levels/act (admin; a partner's store: + its staff): one validated action → appended to config/cpi_levels.json → {ok, action, actions,
  * commit_url?}. by = the verified Access email (never from the body), at = server time, id = a-<12 random hex>.
  * A conflicting write re-reads the file and appends to the NEW content (up to LEVELS_RETRIES), then github_conflict.
- * @param {{env, email, admin, body, now, audit: (row) => Promise<void>}} c
+ * @param {{env, email, admin, body, now, audit: (row) => Promise<void>, dir?: string, st?: string}} c  (dir: "config" or "t/<id>/config"; st: "" root, else the partner id)
  */
 export async function levelsAct(c) {
-  if (!c.admin) throw new ApiError(403, "admin_only", { msg: LV_MSG.admin_only });
+  if (!writer(c)) throw new ApiError(403, "admin_only", { msg: LV_MSG.admin_only });
   const v = validateAction(c.body, c.now);
   const row = { at: c.now, who: c.email, act: v.act, app: v.app || null, fam: v.fam || null, action_id: null,
     result: "ok", commit_sha: null };
   try {
-    const cfg = githubConfig(c.env);
+    const cfg = { ...githubConfig(c.env), dir: c.dir || "config" };
     const action = { id: randomId(), at: c.now, by: String(c.email).toLowerCase(), ...v };
     row.action_id = action.id;
     for (let attempt = 0; ; attempt++) {
@@ -242,7 +247,7 @@ export async function levelsAct(c) {
         throw e;
       }
       row.commit_sha = r.sha;
-      cache = { at: Date.now(), repo: cfg.repo, actions: next };
+      cache.set(cfg.dir, { at: Date.now(), repo: cfg.repo, actions: next });
       await c.audit(row);
       const out = { ok: true, action, actions: next };
       if (r.commit_url) out.commit_url = r.commit_url;

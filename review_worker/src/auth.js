@@ -66,7 +66,7 @@ export function readToken(request) {
   return null;
 }
 
-function b64urlBytes(s) {
+export function b64urlBytes(s) {
   if (typeof s !== "string" || !B64URL_RE.test(s) || s.length % 4 === 1) throw unauthorized();
   const b64 = s.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((s.length + 3) % 4);
   let bin;
@@ -80,7 +80,7 @@ function b64urlBytes(s) {
   return out;
 }
 
-function b64urlJson(s) {
+export function b64urlJson(s) {
   let v;
   try {
     v = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(b64urlBytes(s)));
@@ -92,7 +92,7 @@ function b64urlJson(s) {
 }
 
 /** {keys:[…]} → Map kid → {jwk, key:null}. Only RSA signing keys usable with RS256. */
-function jwkMap(set) {
+export function jwkMap(set) {
   const out = new Map();
   const keys = set && Array.isArray(set.keys) ? set.keys : [];
   for (const k of keys) {
@@ -133,7 +133,7 @@ async function refreshJwks(cfg) {
   }
 }
 
-async function importJwk(jwk) {
+export async function importJwk(jwk) {
   try {
     return await crypto.subtle.importKey(
       "jwk", jwk, { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" }, false, ["verify"]);

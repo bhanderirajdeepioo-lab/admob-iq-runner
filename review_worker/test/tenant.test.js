@@ -1,0 +1,524 @@
+// Tenant gate (tenant.js through the real Worker entry): partner hosts, owner host, legacy mode. node --test
+// Synthetic only: tenants alpha / beta, hosts *.example.test, markers MK_<SECTION> inside the fake assets.
+import test from "node:test";
+import assert from "node:assert/strict";
+import { gunzipSync } from "node:zlib";
+import { readFileSync } from "node:fs";
+import {
+  setup, setupPartner, partnerSite, partnerDashboard, partnerCookie, seedUser, seedOff, googleLogin, siteFiles, HOST, ACCOUNTS, pub, K, D1, LABEL, SEEN,
+} from "./harness.js";
+import { signJwt, claims, jwksOf, TEAM, TEAMMATE } from "./jwt.js";
+import { REG } from "../src/sections.js";
+import { classify, effectiveOff, meView } from "../src/tenant.js";
+
+const A = HOST.alpha, B = HOST.beta, O = HOST.owner;
+const VIEWER_A = "viewer-a@example.test", ADMIN_A = "admin-a@example.test", VIEWER_B = "viewer-b@example.test";
+
+/** alpha + beta partners seeded; returns their session cookies. */
+async function partners(t) {
+  await seedUser(t.db, { email: VIEWER_A, role: "partner_viewer", tenants: ["alpha"] });
+  await seedUser(t.db, { email: ADMIN_A, role: "partner_admin", tenants: ["alpha"] });
+  await seedUser(t.db, { email: VIEWER_B, role: "partner_viewer", tenants: ["beta"] });
+  return {
+    a: await partnerCookie(t.env, { email: VIEWER_A, host: "alpha.example.test", tenant: "alpha" }),
+    admin: await partnerCookie(t.env, { email: ADMIN_A, host: "alpha.example.test", tenant: "alpha" }),
+    b: await partnerCookie(t.env, { email: VIEWER_B, host: "beta.example.test", tenant: "beta" }),
+  };
+}
+const raw = (t, base, path, cookie, opt = {}) => t.raw("GET", path, { base, token: null, cookie, ...opt });
+const me = async (t, base, cookie) => (await t.call("GET", "/api/me", { base, token: null, cookie })).json;
+/** Response bytes as text: gunzipped when gzip, else latin1 (an ASCII marker stays findable). */
+const textOf = (bytes) => (bytes[0] === 0x1f && bytes[1] === 0x8b ? gunzipSync(bytes).toString("utf8") : Buffer.from(bytes).toString("latin1"));
+const same = (a, b) => a.length === b.length && Buffer.compare(Buffer.from(a), Buffer.from(b)) === 0;
+const VALUE_PATHS = ["/sec/value.json.gz", "/value_a1a1a1a1a1a1.json.gz", "/roi_a1a1a1a1a1a1.json.gz", "/source_a1a1a1a1a1a1.json.gz",
+  "/roi.json.gz", "/source.json.gz"];
+const REVIEW_PATHS = ["/review/index.json", "/review/days/2026-10-01.json.gz", "/api/review/me", "/api/marks"];
+
+test("[C-D1] a partner without a session is sent to the login; sign-in sets the cookie; the page and /api/me then work", async (tc) => {
+  const t = await setupPartner();
+  await seedUser(t.db, { email: VIEWER_A, role: "partner_viewer", tenants: ["alpha"] });
+  const nav = await raw(t, A, "/", null, { accept: "text/html,application/xhtml+xml" });
+  assert.equal(nav.status, 302);
+  assert.equal(nav.headers.get("location"), "/auth/login?r=%2F");
+  assert.equal((await raw(t, A, "/sec/_core.json.gz", null)).status, 401, "not a page navigation: 401, no redirect");
+  assert.equal((await raw(t, A, "/api/me", null, { accept: "text/html" })).status, 401, "the API never redirects");
+  const login = await googleLogin(t, tc, { host: "alpha.example.test", email: VIEWER_A, r: "/sec/_core.json.gz" });
+  assert.equal(login.res.status, 302);
+  assert.equal(login.res.headers.get("location"), "/sec/_core.json.gz");
+  assert.match(login.cookie, /^__Host-hs=/);
+  const page = await raw(t, A, "/", login.cookie);
+  assert.equal(page.status, 200);
+  assert.ok(same(page.bytes, Buffer.from(siteFiles()["/index.html"])));
+  const j = await me(t, A, login.cookie);
+  assert.deepEqual([j.email, j.role, j.tenant, j.ro, j.admin, j.admin_api], [VIEWER_A, "partner_viewer", { id: "alpha", name: "Alpha Demo" }, true, false, false]);
+  assert.deepEqual(t.db.q("SELECT actor, tenant_id, action, detail FROM audit_log"), [
+    { actor: VIEWER_A, tenant_id: "alpha", action: "login", detail: "partner_viewer" }]);
+  // asset responses are never indexed, framed or kept in a shared cache
+  assert.equal(page.headers.get("cache-control"), "private, no-cache");
+  assert.match(page.headers.get("x-robots-tag"), /noindex/);
+  assert.equal(page.headers.get("x-frame-options"), "DENY");
+  assert.equal(page.headers.get("referrer-policy"), "no-referrer");
+  assert.match(page.headers.get("set-cookie"), /^pm=1; /, "the partner's page marks itself so it never falls back to the owner files");
+  assert.equal((await raw(t, A, "/index.html", login.cookie)).headers.get("set-cookie") !== null, true);
+  assert.equal((await raw(t, A, "/sec/_core.json.gz", login.cookie)).headers.get("set-cookie"), null, "only the page");
+  assert.equal((await raw(t, A, "/nope.html", login.cookie)).status, 404);
+});
+
+test("[C-D2a] a section OFF for alpha: its files, API and tab are gone; what needs it goes with it", async () => {
+  const t = await setupPartner();
+  const c = await partners(t);
+  await seedOff(t.db, "alpha", "value");
+  t.resetCaches();
+  for (const p of VALUE_PATHS) {
+    const r = await raw(t, A, p, c.a);
+    assert.equal(r.status, 404, p);
+    assert.equal(textOf(r.bytes).includes("MK_VALUE"), false, p);
+  }
+  const j = await me(t, A, c.a);
+  assert.equal(j.sections.includes("value"), false);
+  assert.equal(j.sec.includes("value"), false);
+  assert.ok(["value"].every((x) => j.tabs_off.includes(x)));
+  assert.equal(j.sections.includes("review"), false, "review needs value");
+  assert.equal((await raw(t, A, "/sec/_core.json.gz", c.a)).status, 200, "shared stays");
+
+  const u = await setupPartner();
+  const cu = await partners(u);
+  await seedOff(u.db, "alpha", "uninstall");
+  u.resetCaches();
+  for (const p of REVIEW_PATHS) assert.equal((await raw(u, A, p, cu.a)).status, 404, p);
+  assert.equal((await u.call("POST", "/api/marks", { base: A, token: null, cookie: cu.a, body: {}, origin: A })).status, 404);
+  const ju = await me(u, A, cu.a);
+  for (const x of ["uninstall", "review", "hubrv"]) assert.ok(ju.tabs_off.includes(x), x);
+});
+
+test("[C-D2b] the same switches do not touch beta", async () => {
+  const t = await setupPartner();
+  const c = await partners(t);
+  await seedOff(t.db, "alpha", "value", "uninstall");
+  t.resetCaches();
+  for (const [p, mk] of [["/sec/value.json.gz", "MK_VALUE"], ["/roi.json.gz", "MK_VALUE"], ["/sec/uninstall.json.gz", "MK_UNINSTALL"],
+    ["/review/index.json", "MK_REVIEW"], ["/review/days/2026-10-01.json.gz", "MK_REVIEW"]]) {
+    const r = await raw(t, B, p, c.b);
+    assert.equal(r.status, 200, p);
+    assert.ok(textOf(r.bytes).includes(mk), p);
+  }
+  assert.equal((await raw(t, B, "/api/config/status", c.b)).status, 200);
+  // the team's review state and saved marks carry reviewer emails and private notes: never served to a partner
+  for (const p of ["/api/review/me", "/api/marks"]) assert.equal((await raw(t, B, p, c.b)).status, 404, p);
+  const j = await me(t, B, c.b);
+  assert.ok(j.sections.includes("value") && j.sections.includes("uninstall") && j.sections.includes("review"));
+  assert.deepEqual(j.tabs_off, []);
+});
+
+test("[C-D3] no switch row = every section ON; the registry decides; an unregistered file fails closed", async () => {
+  const t = await setupPartner();
+  const c = await partners(t);
+  const all = REG.sections.map((s) => s.id);
+  for (const [base, cookie] of [[A, c.a], [B, c.b]]) {
+    const j = await me(t, base, cookie);
+    assert.deepEqual(j.sections, all);
+    assert.deepEqual(j.tabs_off, []);
+  }
+  const zeta = { id: "zeta", label: "Zeta", tabs: ["zt"], keys: ["zk"], files: [], prefixes: ["zeta_"], api: [], needs: [] };
+  const reg = { ...REG, sections: [...REG.sections, zeta] };
+  assert.equal(classify("/zeta_a1a1a1a1a1a1.json.gz", reg), "zeta");
+  assert.equal(effectiveOff([], reg).has("zeta"), false);
+  assert.ok(meView(reg, effectiveOff([], reg)).sections.includes("zeta"));
+  assert.ok(meView(reg, effectiveOff(["zeta"], reg)).tabs_off.includes("zt"));
+  assert.equal(classify("/zeta_a1a1a1a1a1a1.json.gz"), null);
+  t.assets.files["/zeta_a1a1a1a1a1a1.json.gz"] = "MK_ZETA";
+  assert.equal((await raw(t, A, "/zeta_a1a1a1a1a1a1.json.gz", c.a)).status, 404);
+  for (const [p, want] of JSON.parse(readFileSync(new URL("./sections_cases.json", import.meta.url), "utf8"))) {
+    assert.equal(classify(p), want, p);
+  }
+});
+
+test("[C-D3] needs closure: off ids pull in every section that needs them, to a fixpoint (injected registry)", () => {
+  const sec = (id, needs = []) => ({ id, label: id, tabs: [], keys: [], files: [], prefixes: [], api: [], needs });
+  const reg = { ...REG, sections: [sec("a"), sec("b", ["a"]), sec("c", ["b"]), sec("d", ["e"]), sec("e"), sec("f")] };
+  assert.deepEqual([...effectiveOff(["a"], reg)].sort(), ["a", "b", "c"]);
+  assert.deepEqual([...effectiveOff(["e"], reg)].sort(), ["d", "e"]);
+  assert.deepEqual([...effectiveOff(["nope", "f"], reg)], ["f"], "unknown ids are dropped");
+  assert.deepEqual([...effectiveOff([], reg)], []);
+  // the real registry: every section that needs an off one is off with it
+  for (const s of REG.sections) for (const n of s.needs) assert.ok(effectiveOff([n]).has(s.id), `${s.id} needs ${n}`);
+});
+
+test("[C-D4] an unknown host serves nothing and never asks ASSETS; the owner host is unchanged; a beta cookie is worth nothing on alpha", async (tc) => {
+  const t = await setupPartner();
+  const c = await partners(t);
+  const FIN = "https://finance.example.test";
+  const before = t.assets.calls.length;
+  for (const p of ["/", "/dashboard.json.gz", "/api/review/me", "/auth/login"]) assert.equal((await raw(t, FIN, p, c.a)).status, 404, p);
+  assert.equal(t.assets.calls.length, before);
+  // owner host: Access token → the page, the same bytes as legacy mode (the headers are the Worker's)
+  const legacy = await setup({ files: partnerSite() });
+  const lg = await legacy.raw("GET", "/", { token: legacy.tokens.owner });
+  tc.mock.method(globalThis, "fetch", async (u) => {
+    assert.equal(String(u), `https://${TEAM}/cdn-cgi/access/certs`);
+    return new Response(JSON.stringify(jwksOf(t.key)), { status: 200 });
+  });
+  const ow = await raw(t, O, "/", null, { token: t.tokens.owner });
+  assert.equal(ow.status, 200);
+  assert.ok(same(ow.bytes, lg.bytes));
+  assert.equal(ow.headers.get("cache-control"), "private, no-cache");
+  assert.equal(lg.headers.get("cache-control"), null, "legacy assets are untouched");
+  assert.equal((await raw(t, O, "/", null, { token: null })).status, 401, "no Access token on the owner host");
+  // AM1: the owner reads the full dashboard.json.gz exactly as before; a partner never gets it (nor the account list)
+  const full = await raw(t, O, "/dashboard.json.gz", null, { token: t.tokens.owner });
+  assert.equal(full.status, 200);
+  assert.ok(same(full.bytes, Buffer.from(partnerSite()["/dashboard.json.gz"])));
+  assert.equal(textOf(full.bytes).includes("MK_VALUE"), true);
+  tc.mock.restoreAll();
+  // beta's cookie is worth nothing on alpha
+  const r = await raw(t, A, "/sec/_core.json.gz", c.b);
+  assert.equal(r.status, 401);
+  assert.equal((await raw(t, A, "/", c.b, { accept: "text/html" })).status, 302);
+  assert.equal(/^\s*(routes|route|custom_domains?|pattern)\b.*\*/m.test(readFileSync(new URL("../wrangler.example.toml", import.meta.url), "utf8")), false);
+});
+
+// The owner-host staff scope (LP8: only assigned partners, per tree) is tested in roots.test.js on separate roots; the
+// harness default gives alpha and beta the same accounts, so here staff of every tenant and the partner-host rule only.
+test("[C-D6] on a partner host staff need only that tenant; on the owner host staff of every tenant keep today's access", async (tc) => {
+  const t = await setupPartner();
+  const tok = (email) => signJwt(t.key, claims(email));
+  await seedUser(t.db, { email: "staff-a@example.test", role: "staff", tenants: ["alpha"] });
+  await seedUser(t.db, { email: "staff-b@example.test", role: "staff", tenants: ["beta"] });
+  await seedUser(t.db, { email: "staff-ab@example.test", role: "staff", tenants: ["alpha", "beta"] });
+  await seedUser(t.db, { email: "off@example.test", role: "staff", tenants: ["alpha", "beta"], disabled: true });
+  const full = await tok("staff-ab@example.test");
+  assert.equal((await t.raw("GET", "/", { token: full })).status, 200);
+  assert.equal((await t.get("me", { token: full })).status, 200);
+  const j = (await t.call("GET", "/api/me", { token: full })).json;
+  assert.deepEqual([j.role, j.admin, j.admin_api, j.ro, j.tenant], ["staff", false, false, false, null]);
+  assert.equal((await t.get("me", { token: await tok("off@example.test") })).status, 403, "disabled");
+  assert.equal((await t.get("me", { token: await tok("nobody@example.test") })).status, 403, "unknown");
+  assert.equal((await t.get("me", { token: t.tokens.owner })).status, 200, "ADMIN_EMAILS owner needs no row");
+  // AM5: the partner host takes staff assigned to THAT tenant only
+  const on = (email, host) => googleLogin(t, tc, { host, email });
+  const ok = await on("staff-a@example.test", "alpha.example.test");
+  assert.equal(ok.res.status, 302);
+  assert.match(ok.cookie, /^__Host-hs=/);
+  assert.equal((await on("staff-ab@example.test", "alpha.example.test")).res.status, 302);
+  const other = await on("staff-b@example.test", "alpha.example.test");
+  assert.deepEqual([other.res.status, other.cookie], [403, null], "staff of another tenant");
+  assert.equal((await on("off@example.test", "alpha.example.test")).cookie, null, "disabled staff");
+  assert.deepEqual(t.db.q("SELECT actor, tenant_id, action, detail FROM audit_log ORDER BY id"), [
+    { actor: "staff-a@example.test", tenant_id: "alpha", action: "login", detail: "staff" },
+    { actor: "staff-ab@example.test", tenant_id: "alpha", action: "login", detail: "staff" },
+    { actor: "staff-b@example.test", tenant_id: "alpha", action: "login_denied", detail: "not_member" },
+    { actor: "off@example.test", tenant_id: "alpha", action: "login_denied", detail: "disabled" }]);
+  // the session is bound to its host and tenant
+  assert.equal((await raw(t, B, "/sec/_core.json.gz", ok.cookie)).status, 401);
+});
+
+test("[C-D6] staff on a partner host see every section (OFF is the partner's), read-only, and the lock still applies", async () => {
+  const t = await setupPartner();
+  await seedUser(t.db, { email: "staff-a@example.test", role: "staff", tenants: ["alpha"] });
+  await seedUser(t.db, { email: VIEWER_A, role: "partner_viewer", tenants: ["alpha"] });
+  const st = await partnerCookie(t.env, { email: "staff-a@example.test", host: "alpha.example.test", tenant: "alpha" });
+  const pv = await partnerCookie(t.env, { email: VIEWER_A, host: "alpha.example.test", tenant: "alpha" });
+  await seedOff(t.db, "alpha", "value", "uninstall");
+  t.resetCaches();
+  const all = REG.sections.map((x) => x.id);
+  const js = await me(t, A, st);
+  assert.deepEqual([js.role, js.ro, js.admin, js.admin_api, js.tenant, js.locked, js.sections, js.tabs_off], ["staff", true, false, false, { id: "alpha", name: "Alpha Demo" }, false, all, []]);
+  assert.deepEqual((await me(t, A, pv)).sections.includes("value"), false, "the partner's own user still has value OFF");
+  for (const p of ["/sec/value.json.gz", "/roi.json.gz", "/review/index.json", "/sec/_core.json.gz"]) assert.equal((await raw(t, A, p, st)).status, 200, p);
+  assert.equal((await raw(t, A, "/sec/value.json.gz", pv)).status, 404);
+  // nothing owner-only, nothing writable
+  for (const p of ["/dashboard.json.gz", "/_accounts.json", "/api/admin/users", "/api/review/me", "/api/marks", "/api/config/save"]) {
+    assert.equal((await raw(t, A, p, st)).status, 404, p);
+  }
+  const w = await t.call("POST", "/api/me", { base: A, token: null, cookie: st, body: {}, origin: A });
+  assert.deepEqual([w.status, w.json.error], [403, "read_only"]);
+  // lock: one build account is not alpha's
+  t.db.sqlite.exec("DELETE FROM tenant_accounts WHERE tenant_id = 'alpha' AND account_id = '" + ACCOUNTS[1] + "'");
+  t.resetCaches();
+  assert.equal((await raw(t, A, "/sec/_core.json.gz", st)).status, 404);
+  const lk = await me(t, A, st);
+  assert.deepEqual([lk.locked, lk.sections, lk.sec, lk.role], [true, [], [], "staff"]);
+});
+
+test("[C-D6] a staff session dies when the owner unassigns the user from the tenant", async (tc) => {
+  const t = await setupPartner();
+  const staff = "staff-a@example.test";
+  await seedUser(t.db, { email: staff, role: "staff", tenants: ["alpha"] });
+  const c = await partnerCookie(t.env, { email: staff, host: "alpha.example.test", tenant: "alpha" });
+  assert.equal((await raw(t, A, "/sec/_core.json.gz", c)).status, 200);
+  const r = await t.call("POST", "/api/admin/users", { token: t.tokens.owner, body: { email: staff, role: "staff", tenants: ["beta"] } });
+  assert.equal(r.status, 200);
+  assert.equal((await raw(t, A, "/sec/_core.json.gz", c)).status, 401);
+  assert.equal((await googleLogin(t, tc, { host: "alpha.example.test", email: staff })).cookie, null);
+});
+
+test("[C-D8] a partner admin is still read-only: no save, no review action, no mark", async (tc) => {
+  const t = await setupPartner();
+  const c = await partners(t);
+  const calls = [];
+  tc.mock.method(globalThis, "fetch", async (u) => {
+    calls.push(String(u));
+    return new Response("{}", { status: 200 });
+  });
+  const post = (path, body) => t.call("POST", path, { base: A, token: null, cookie: c.admin, body, origin: A });
+  const save = await post("/api/config/save", { file: "app_names", content: "{}" });
+  assert.ok([403, 404].includes(save.status));
+  const act = await post("/api/me", {});
+  assert.deepEqual([act.status, act.json.error, act.json.msg], [403, "read_only", "Sirf dekh sakte ho — badlav owner karega"]);
+  for (const [p, body] of [["/api/review/action", { d: D1, act: "ok", app: K.a }], ["/api/marks", { app_id: "x", date: "2026-10-01", name: "n" }],
+    ["/api/review/decide", { flag_id: 1, decision: "theek" }]]) assert.equal((await post(p, body)).status, 404, p);
+  assert.equal((await post("/api/levels/act", {})).status, 404);
+  assert.equal((await t.call("GET", "/api/levels", { base: A, token: null, cookie: c.admin })).status, 404);
+  assert.deepEqual(calls, [], "GitHub is never reached");
+  assert.equal(t.db.q("SELECT COUNT(*) AS n FROM rv_actions")[0].n, 0);
+  assert.equal(t.db.q("SELECT COUNT(*) AS n FROM cmp_marks")[0].n, 0);
+  const st = await t.call("GET", "/api/config/status", { base: A, token: null, cookie: c.admin });
+  assert.equal(st.status, 200);
+  assert.equal(st.json.admin, false);
+  const j = await me(t, A, c.admin);
+  assert.deepEqual([j.role, j.ro, j.admin, j.admin_api], ["partner_admin", true, false, false]);
+});
+
+const API_PATHS = ["/api/me", "/api/review/me", "/api/review/day?d=" + D1, "/api/review/calendar?from=2026-10-01&to=2026-10-02", "/api/review/action",
+  "/api/review/decide", "/api/config/status", "/api/config/save", "/api/marks", "/api/marks/delete", "/api/levels", "/api/levels/act",
+  "/api/admin/users", "/api/admin/tenants", "/api/admin/audit", "/api/admin/sections", "/api/admin/users/delete",
+  "/api/connect/start", "/api/connect/callback", "/api/connect/list", "/api/connect/scan", "/api/connect/delete",
+  "/api/runner/tenants", "/api/runner/manifest", "/api/runner/token"];
+
+test("[C-L1] alpha's session is worth nothing on beta: no path, no API, forged or tampered cookie", async () => {
+  const t = await setupPartner();
+  const c = await partners(t);
+  const site = partnerSite();
+  const paths = [...Object.keys(site), ...API_PATHS];
+  for (const accept of [undefined, "text/html"]) {
+    for (const p of paths) {
+      for (const method of ["GET", "POST"]) {
+        const opt = { base: B, token: null, cookie: c.a, accept, body: method === "POST" ? {} : undefined, origin: B };
+        const r = await t.raw(method, p, opt);
+        assert.ok(r.status < 200 || r.status > 299, `${method} ${p} → ${r.status}`);
+        for (const [, bytes] of Object.entries(site)) assert.equal(same(r.bytes, Buffer.from(bytes)) && r.bytes.length > 0, false, `${method} ${p} leaked an asset`);
+      }
+    }
+  }
+  const forged = await partnerCookie(t.env, { email: VIEWER_A, host: "beta.example.test", tenant: "alpha" });
+  assert.equal((await raw(t, B, "/sec/_core.json.gz", forged)).status, 401);
+  const [name, val] = c.a.split("=");
+  const flip = val.slice(0, -2) + (val.endsWith("AA") ? "BB" : "AA");
+  assert.equal((await raw(t, A, "/sec/_core.json.gz", `${name}=${flip}`)).status, 401);
+  const [p, s] = val.split(".");
+  const evil = Buffer.from(JSON.stringify({ ...JSON.parse(Buffer.from(p, "base64url").toString()), e: VIEWER_B })).toString("base64url");
+  assert.equal((await raw(t, A, "/sec/_core.json.gz", `${name}=${evil}.${s}`)).status, 401);
+  // a valid session whose user lost the tenant, or was disabled, is out at once (caches dropped by the write path in prod)
+  t.db.sqlite.exec(`UPDATE users SET disabled = 1 WHERE email = '${VIEWER_A}'`);
+  t.resetCaches();
+  assert.equal((await raw(t, A, "/sec/_core.json.gz", c.a)).status, 401);
+});
+
+test("[C-L2] with value and uninstall OFF nothing of them (or of review) is reachable, in any body", async () => {
+  const t = await setupPartner();
+  const c = await partners(t);
+  await seedOff(t.db, "alpha", "value", "uninstall");
+  t.resetCaches();
+  const urls = [...Object.keys(partnerSite()), ...API_PATHS.filter((p) => !p.startsWith("/api/admin"))];
+  const bodies = [];
+  let ok = 0;
+  for (const p of urls) {
+    const r = await raw(t, A, p, c.a);
+    if (r.status === 200) ok += 1;
+    bodies.push(textOf(r.bytes));
+  }
+  assert.ok(ok > 8, "shared things are reachable");
+  const all = bodies.join("\n");
+  for (const s of ["MK_VALUE", "MK_UNINSTALL", "MK_REVIEW", ...Object.values(K), ...Object.values(K).map(LABEL)]) {
+    assert.equal(all.includes(s), false, s);
+  }
+  assert.ok(all.includes("MK_SHARED"));
+});
+
+test("[C-L2] the owner team's emails and private notes never reach a partner (review state and marks are owner-only)", async () => {
+  const t = await setupPartner();
+  const c = await partners(t);
+  const note = await t.post("action", { d: D1, act: "note", app: K.a, note: "internal owner note XYZ" }, { token: t.tokens.owner });
+  assert.equal(note.status, 200);
+  const urls = [...Object.keys(partnerSite()), ...API_PATHS.filter((p) => !p.startsWith("/api/admin"))];
+  const all = [];
+  for (const p of urls) all.push(textOf((await raw(t, A, p, c.a)).bytes));
+  for (const p of ["/api/review/day?d=" + D1, "/api/review/me", "/api/marks"]) assert.equal((await raw(t, A, p, c.a)).status, 404, p);
+  for (const s of ["owner@example.test", TEAMMATE, "internal owner note XYZ"]) assert.equal(all.join("\n").includes(s), false, s);
+});
+
+test("[C-G1] all sections ON: the core plus every sec/ part is the whole dashboard", async () => {
+  const t = await setupPartner();
+  const c = await partners(t);
+  const j = await me(t, A, c.a);
+  const core = JSON.parse(textOf((await raw(t, A, "/sec/_core.json.gz", c.a)).bytes));
+  let merged = {};
+  for (const id of j.sec) {
+    const r = await raw(t, A, `/sec/${id}.json.gz`, c.a);
+    assert.equal(r.status, 200, id);
+    merged = { ...merged, ...JSON.parse(textOf(r.bytes)) };
+  }
+  assert.deepEqual({ ...merged, ...core }, partnerDashboard());
+});
+
+test("[C-L2][C-D4] the lock: one build account that is not the partner's → no data, no API, a Hinglish page; others are untouched", async () => {
+  const t = await setupPartner();
+  const c = await partners(t);
+  const first = await raw(t, A, "/sec/_core.json.gz", c.a);
+  assert.equal(first.status, 200, "unlocked while the partner owns every build account");
+  // straight in D1 (beta keeps ACCOUNTS, so the admin API would answer account_taken): this test is about the lock
+  const setAlpha = (accounts) => {
+    t.db.sqlite.exec("DELETE FROM tenant_accounts WHERE tenant_id = 'alpha'");
+    for (const x of accounts) t.db.sqlite.prepare("INSERT INTO tenant_accounts (tenant_id, account_id) VALUES ('alpha', ?)").run(x);
+    t.resetCaches();
+  };
+  setAlpha([ACCOUNTS[0]]);
+  for (const p of ["/sec/_core.json.gz", "/sec/value.json.gz", "/value_a1a1a1a1a1a1.json.gz", "/dashboard.json.gz", "/manifest.webmanifest", "/api/config/status",
+    "/review/index.json", "/nope"]) {
+    const r = await raw(t, A, p, c.a);
+    assert.equal(r.status, 404, p);
+    assert.equal(/MK_/.test(textOf(r.bytes)), false, p);
+  }
+  for (const method of ["POST", "PUT"]) assert.equal((await t.raw(method, "/api/config/save", { base: A, token: null, cookie: c.a, body: {}, origin: A })).status, 404);
+  for (const p of ["/", "/index.html"]) {
+    const r = await raw(t, A, p, c.a, { accept: "text/html" });
+    assert.equal(r.status, 503, p);
+    const page = Buffer.from(r.bytes).toString("utf8");
+    assert.match(page, /Data abhi ready nahi — owner se baat karo/);
+    assert.equal(/MK_|<title>dash/.test(page), false);
+    assert.equal(r.headers.get("cache-control"), "no-store");
+  }
+  const j = await me(t, A, c.a);
+  assert.deepEqual([j.locked, j.sections, j.sec, j.email, j.role], [true, [], [], VIEWER_A, "partner_viewer"]);
+  assert.ok(j.tabs_off.includes("value"));
+  // a visitor without a session learns nothing about the lock
+  assert.equal((await raw(t, A, "/", null, { accept: "text/html" })).status, 302);
+  assert.equal((await raw(t, A, "/sec/_core.json.gz", null)).status, 401);
+  // beta still owns every account: not locked
+  assert.equal((await raw(t, B, "/sec/_core.json.gz", c.b)).status, 200);
+  assert.equal((await me(t, B, c.b)).locked, false);
+  // the accounts come back → the data comes back at once
+  setAlpha([...ACCOUNTS].reverse());
+  assert.equal((await raw(t, A, "/sec/_core.json.gz", c.a)).status, 200);
+  assert.deepEqual([(await me(t, A, c.a)).locked, (await raw(t, A, "/", c.a)).status], [false, 200]);
+});
+
+test("[C-L2][C-D4] the lock fails closed: a missing, unreadable, empty or odd _accounts.json, or an ASSETS failure", async (tc) => {
+  tc.mock.method(console, "error", () => {});
+  const bad = { missing: undefined, garbage: "not json", empty: "[]", object: '{"a":1}', numbers: "[1,2]", html: "<!doctype html>" };
+  for (const [name, body] of Object.entries(bad)) {
+    const t = await setupPartner();
+    const c = await partners(t);
+    if (body === undefined) delete t.assets.files["/_accounts.json"];
+    else t.assets.files["/_accounts.json"] = body;
+    assert.equal((await raw(t, A, "/sec/_core.json.gz", c.a)).status, 404, name);
+    assert.equal((await me(t, A, c.a)).locked, true, name);
+  }
+  const t = await setupPartner();
+  const c = await partners(t);
+  const orig = t.assets.fetch;
+  t.assets.fetch = async (r) => {
+    if (new URL(r.url).pathname === "/_accounts.json") throw new Error("boom");
+    return orig(r);
+  };
+  assert.equal((await raw(t, A, "/sec/_core.json.gz", c.a)).status, 404);
+  assert.equal((await me(t, A, c.a)).locked, true);
+  // a tenant without any account row is locked too
+  const u = await setupPartner();
+  const cu = await partners(u);
+  u.db.sqlite.exec("DELETE FROM tenant_accounts WHERE tenant_id = 'alpha'");
+  u.resetCaches();
+  assert.equal((await raw(u, A, "/sec/_core.json.gz", cu.a)).status, 404);
+});
+
+test("[C-D4] the account list is read through ASSETS once a minute, in partner mode only", async (tc) => {
+  tc.mock.timers.enable({ apis: ["Date"], now: Date.now() });
+  const t = await setupPartner();
+  const c = await partners(t);
+  const reads = () => t.assets.calls.filter((p) => p === "/_accounts.json").length;
+  assert.equal((await raw(t, A, "/sec/_core.json.gz", c.a)).status, 200);
+  assert.equal((await raw(t, B, "/sec/_core.json.gz", c.b)).status, 200);
+  assert.equal(reads(), 1, "one read serves every tenant");
+  t.assets.files["/_accounts.json"] = JSON.stringify([...ACCOUNTS, pub(3)]);   // a new build brings a foreign account
+  tc.mock.timers.tick(59000);
+  assert.equal((await raw(t, A, "/sec/_core.json.gz", c.a)).status, 200, "still cached");
+  assert.equal(reads(), 1);
+  tc.mock.timers.tick(2000);
+  assert.equal((await raw(t, A, "/sec/_core.json.gz", c.a)).status, 404, "re-read after 60 s: locked");
+  assert.equal(reads(), 2);
+  // owner host and legacy mode never look at it
+  const o = await setupPartner();
+  tc.mock.method(globalThis, "fetch", async () => new Response(JSON.stringify(jwksOf(o.key)), { status: 200 }));
+  assert.equal((await raw(o, O, "/", null, { token: o.tokens.owner })).status, 200);
+  assert.equal(o.assets.calls.includes("/_accounts.json"), false);
+  const l = await setup({ files: partnerSite() });
+  assert.equal((await l.raw("GET", "/", { token: null })).status, 200);
+  assert.equal(l.assets.calls.includes("/_accounts.json"), false);
+});
+
+test("[C-L2] AM1: the owner's full dashboard.json.gz and the account list are never a partner's, whatever the sections", async () => {
+  const t = await setupPartner();
+  const c = await partners(t);
+  for (const cookie of [c.a, c.admin]) {
+    for (const p of ["/dashboard.json.gz", "/_accounts.json"]) assert.equal((await raw(t, A, p, cookie)).status, 404, p);
+  }
+  const core = await raw(t, A, "/sec/_core.json.gz", c.a);
+  assert.equal(core.status, 200);
+  assert.equal(/MK_(?!SHARED)/.test(textOf(core.bytes)), false, "the partner core holds shared keys only");
+});
+
+test("legacy mode (no valid OWNER_HOSTS) never reads the tenant tables and passes assets through untouched", async () => {
+  for (const hosts of [undefined, "", "OWNER_HOSTS", "not a host,,x_y"]) {
+    const t = await setup({ env: hosts === undefined ? {} : { OWNER_HOSTS: hosts } });
+    const before = t.db.statements.length;
+    const m = await t.call("GET", "/api/me", { token: t.tokens.team });
+    assert.equal(m.status, 200);
+    assert.deepEqual([m.json.role, m.json.admin, m.json.admin_api, m.json.tenant, m.json.ro], ["staff", false, false, null, false]);
+    assert.equal(m.json.sections.length, REG.sections.length);
+    assert.equal(t.db.statements.length, before, "/api/me needs no D1 in legacy mode");
+    assert.equal((await t.get("me")).status, 200);
+    const page = await t.raw("GET", "/", { token: null });
+    assert.equal(page.status, 200);
+    assert.equal(page.headers.get("cache-control"), null);
+    assert.equal(t.db.statements.slice(before).some((s) => /\b(tenants|user_tenants|section_off|users)\b/.test(s) && /^\s*SELECT/i.test(s)), false);
+    assert.equal((await t.call("GET", "/api/me", { token: null })).status, 401);
+    assert.equal((await t.call("GET", "/api/admin/users", { token: t.tokens.team })).status, 404);
+  }
+});
+
+test("partner sign-in configured but OWNER_HOSTS missing or mistyped: every host is refused, never served as legacy", async () => {
+  for (const hosts of [undefined, "", "OWNER_HOSTS", "https://owner.example.test", "Owner.Example.Test:443"]) {
+    const t = await setupPartner({ env: { OWNER_HOSTS: hosts } });
+    const before = t.assets.calls.length;
+    for (const base of [A, "https://unknown.example.test", O]) {
+      for (const p of ["/", "/dashboard.json.gz", "/api/me"]) {
+        const r = await raw(t, base, p, null);
+        assert.equal(r.status, 500, `${hosts} ${base}${p}`);
+      }
+    }
+    assert.equal(t.assets.calls.length, before, "ASSETS is never asked");
+  }
+  // an unedited config (placeholders only) is still legacy: the live site keeps working
+  const t = await setup({ files: partnerSite(), env: { OWNER_HOSTS: "OWNER_HOSTS", GOOGLE_SIGNIN_CLIENT_ID: "GOOGLE_SIGNIN_CLIENT_ID" } });
+  assert.equal((await t.raw("GET", "/dashboard.json.gz", { token: null })).status, 200);
+});
+
+test("console output never holds an email, even when D1 fails", async (tc) => {
+  const t = await setupPartner();
+  const c = await partners(t);
+  const lines = [];
+  tc.mock.method(console, "error", (...a) => void lines.push(a.join(" ")));
+  t.resetCaches();
+  t.db.failNext = new Error(`D1_ERROR: ${VIEWER_A}`);
+  assert.equal((await raw(t, A, "/sec/_core.json.gz", c.a)).status, 503);
+  t.resetCaches();
+  const g = await googleLogin(t, tc, { host: "alpha.example.test", email: "stranger@example.test" });
+  assert.equal(g.res.status, 403);
+  assert.ok(lines.length >= 1);
+  assert.equal(/@|example\.test/.test(lines.join("\n")), false);
+});
+
+test("no Access-Control-* header on any response seen in this file", () => {
+  assert.ok(SEEN.length > 200);
+  for (const r of SEEN) for (const [k] of r.headers) assert.equal(k.toLowerCase().startsWith("access-control-"), false, k);
+});

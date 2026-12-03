@@ -389,7 +389,7 @@ function utf8b64(b64) {
  * @throws {ApiError} 502 github_auth / github_forbidden / github_unavailable
  */
 export async function readConfig(cfg, file) {
-  const url = `${GH_API}/repos/${cfg.repo}/contents/config/${file}.json`;
+  const url = `${GH_API}/repos/${cfg.repo}/contents/${cfg.dir || "config"}/${file}.json`;
   const res = await gh(cfg, url, "GET");
   if (res.status === 404) {
     // LIMIT: GitHub 404 is read as "no file yet"; a wrong repo / branch or a token without access answers 404 too (not told apart)
@@ -423,7 +423,7 @@ export async function readConfig(cfg, file) {
  * @returns {Promise<{sha: string|null, commit_url: string|null}>}
  */
 export async function putConfig(cfg, file, text, message, sha) {
-  const url = `${GH_API}/repos/${cfg.repo}/contents/config/${file}.json`;
+  const url = `${GH_API}/repos/${cfg.repo}/contents/${cfg.dir || "config"}/${file}.json`;
   const content = b64utf8(text);
   const res = await gh(cfg, url, "PUT", sha ? { message, content, sha } : { message, content });
   if (res.status === 200 || res.status === 201) {
