@@ -969,7 +969,8 @@ def ov(tmp_path_factory):
     return {k: v["ov"] for k, v in rep["other"].items()} | {"_fx": fx} | {"_fb": {k: v["fb"] for k, v in
                                                                                 rep["other"].items()}} | \
         {"_dc": {k: v["dc"] for k, v in rep["other"].items()}, "_bh": {k: v["bh"] for k, v in rep["other"].items()},
-         "_bhdev": {k: v["bhdev"] for k, v in rep["other"].items()}, "_go": {k: v["go"] for k, v in rep["other"].items()}}
+         "_bhdev": {k: v["bhdev"] for k, v in rep["other"].items()}, "_go": {k: v["go"] for k, v in rep["other"].items()},
+         "_dcs": rep["dcs"]}
 
 
 def _tds(h):
@@ -1903,6 +1904,11 @@ def test_day_tooltip_says_what_each_row_is_and_when_it_fixes(ov):
                              % (OLD, GONE))
 
 
+# 🔎 the amber line's own row (owner, 3 Dec 2026): "Dekh liya ✓" and what it does
+ACT = ('<div class="dc-act"><button type="button" class="dc-seen" data-dcseen="1">Dekh liya ✓</button><span>ye line hat kar'
+       ' 🔔 Alerts → Warning history me chali jayegi · naya din aaya to fir dikhegi</span></div>')
+
+
 def test_day_a_morning_lost_to_the_build_machines_time_zone_says_so(ov):
     """d0.day_gap names the cause of a lost morning ("tz": the build machine could not load the accounts' time zone —
     1 Nov 2026) instead of "the read was missing"; a time zone fault that still stands adds a warning to the tooltip
@@ -1928,7 +1934,7 @@ def test_day_a_morning_lost_to_the_build_machines_time_zone_says_so(ov):
     DC = ("🔎 Data check: Breakeven — kuch install dino pe 'data check' laga hai; un dino ke number pakka na maanein"
           " (din kholkar wajah dekhein).")
     assert ov["_fb"]["dconly|USD"] == "" and ov["_dc"]["dconly|USD"] == DC                       # amber only
-    assert ov["_bh"]["dconly|USD"] == '<div class="banner dcheck">' + DC.replace("'", "&#39;") + "</div>"
+    assert ov["_bh"]["dconly|USD"] == '<div class="banner dcheck">' + DC.replace("'", "&#39;") + ACT + "</div>"
     # 🔎 its apps (owner, 27 Nov 2026: "yellow line pr click kre to jisme affected ho vaha le jaye"): one button each (most
     # days first; a non-date dropped; an app the CPI vs eCPM list lacks left out — nowhere to open), its newest day, the
     # name escaped; the line's own words end "App pe tap = uska wo din:"; the developer copy (no money): the line as before
@@ -1940,7 +1946,7 @@ def test_day_a_morning_lost_to_the_build_machines_time_zone_says_so(ov):
         ("ca-app-pub-0000000000000000~102", "2026-01-03"), ("ca-app-pub-0000000000000000~101", "2026-01-02")]
     assert re.findall(r"<span>([^<]*)</span><small>([^<]*)</small>", bl) == [("Demo Zeta", "2 din"),
                                                                               ("Demo &lt;Alpha&gt;", "1 din")]
-    assert "~103" not in bl and bl.endswith("</button></div></div>") and bl.count('class="dc-go"') == 2
+    assert "~103" not in bl and bl.endswith("</button></div>" + ACT + "</div>") and bl.count('class="dc-go"') == 2
     assert ov["_bhdev"]["dclinks|USD"] == ov["_bh"]["dconly|USD"] and ov["_bhdev"]["dconly|USD"] == ov["_bh"]["dconly|USD"]
     # the tap: that app's CPI vs eCPM (hubGo) and a paint — the hub already on that tab draws nothing by itself; an app the
     # list lacks (~103): nothing
@@ -1953,7 +1959,7 @@ def test_day_a_morning_lost_to_the_build_machines_time_zone_says_so(ov):
                                        " guard — kuch dino pe 'data check' laga hai; un dino ke number pakka na"
                                        " maanein (din kholkar wajah dekhein).")
     bh = ov["_bh"]["dcboth|USD"]
-    assert bh.index('class="banner fault"') < bh.index('class="banner dcheck"') and bh.count("<div") == 2
+    assert bh.index('class="banner fault"') < bh.index('class="banner dcheck"') and bh.count("<div") == 3   # (+ its "Dekh liya" row)
     assert ov["_bh"]["daymiss|USD"] == "" and ov["_dc"]["daygap|USD"] == ""                     # no fault: no banner
     # a check's own failure: red, named as the check — never "update nahi ho rahe" (its tab's numbers did update)
     CF = ("Breakeven data check nahi chal paya (robot me error) — number update ho rahe hain, bas inki jaanch nahi"
@@ -2005,3 +2011,26 @@ def test_day_before_the_first_number(ov):
     for view in ("USD", "INR"):                                                    # no roas.d0: as before
         assert all(t is None and not any("Day" in x or "By " in x for x in ln)
                    for t, ln in _cells(ov[f"nod0|{view}"]).values())
+
+
+
+def test_a_data_check_seen_once_goes_to_the_history_and_comes_back_only_with_something_new(ov):
+    """owner, 3 Dec 2026: "warning ati he to ak bar dekh lu to manage ho jaye fir permanent na padi rahe — usko alag
+    history ho" (this device: "har device par alag"). Items = the Breakeven guard's app-days (a non-date dropped)."""
+    o = ov["_dcs"]
+    A, B, C = ("be guard|ca-app-pub-0000000000000000~%d|" % i for i in (101, 102, 103))
+    assert o["items"] == [A + "2026-01-02", B + "2026-01-03", B + "2025-12-30", C + "2026-01-01"]
+    assert o["first"] and not o["afterSeen"] and o["stored"] == [True] * 4      # seen: the line goes, every item marked
+    assert not o["reload"]                                                      # a reload on this device: still seen
+    assert o["newDay"]                                                          # a new day of an app: the line is back
+    h1 = o["hist1"]                                                            # (the app icon's HTML: match around it)
+    assert "<h3>🕘 Warning history</h3>" in h1 and h1.count('<div class="dch">') == 3
+    assert re.search(r'<b>Breakeven data check</b><span class="dch-app">.*?Demo &lt;Alpha&gt;</span><span>2 din \(2 Jan – 4 Jan\)</span>'
+                     r'<span class="faint">pehli baar [^<]* · 1 din abhi dekhe nahi</span><span class="dch-on">abhi bhi hai</span>'
+                     r' <span class="lnk" data-dcgo="ca-app-pub-0000000000000000~101" data-dcday="2026-01-04">Kholo ›</span>', h1)
+    assert re.search(r'Demo Zeta</span><span>2 din \(30 Dec 2025 – 3 Jan 2026\)</span><span class="faint">pehli baar [^<]* · dekh liya [^<]+</span>', h1)
+    assert re.search(r'<b>Breakeven data check</b><span>1 din \(1 Jan\)</span>', h1)   # (~103: an app the CPI list lacks: no name, no link)
+    assert not o["gone"] and "khatam" in o["hist2"]                             # an app's days went: no line, "khatam" there
+    assert o["back"]                                                            # … and came again: the line is back
+    assert o["none"] == "" and "dch-on" not in o["hist3"] and o["hist3"].count('class="dch-off">khatam ') == 3   # no check: all gone
+    assert o["blocked"] and not o["blockedSeen"] and o["blockedReload"]         # storage blocked: this page only

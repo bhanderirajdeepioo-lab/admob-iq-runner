@@ -93,4 +93,22 @@ try {
       ecDay:ecPts(dm,W,'','mon:2026-10','day').length, ecMon:ecPts(dm,W,'','mon:2026-10','month').map(p=>p.k)};
     DATA=keep; return JSON.stringify(o); })()`));
 } catch (e) { errors.push('wd: ' + (e.stack || e.message)); }
-process.stdout.write(JSON.stringify({ errors, out, other, wd }));
+// 🔎 the amber line, managed on this device (owner, 3 Dec 2026): seen → gone; a new day → back; an app gone and come again →
+// back; no check → no line, the history says gone; storage blocked → the line as before, "Dekh liya" for this page only
+let dcs = null;
+try {
+  dcs = JSON.parse(run(`(()=>{ const o={}, F=k=>JSON.parse(JSON.stringify(__FX[k])), has=()=>faultBannersHtml().indexOf('banner dcheck')>=0;
+    localStorage.removeItem('iq_dc_seen_v1'); DCS=null; DATA=F('dclinks'); APP=''; CURVIEW='USD';
+    o.items=dcItems().map(x=>x.k); o.first=has();
+    dcSeen(); o.afterSeen=has(); o.stored=Object.values(JSON.parse(localStorage.getItem('iq_dc_seen_v1')).items).map(e=>!!e.seen);
+    DCS=null; o.reload=has();
+    DATA.be.dc['ca-app-pub-0000000000000000~101'].push('2026-01-04'); o.newDay=has(); o.hist1=dcHistoryCard();
+    dcSeen(); delete DATA.be.dc['ca-app-pub-0000000000000000~102']; o.gone=has(); o.hist2=dcHistoryCard();
+    DATA.be.dc['ca-app-pub-0000000000000000~102']=['2026-01-03']; o.back=has();
+    DATA.build_faults=[]; o.none=faultBannersHtml(); o.hist3=dcHistoryCard();
+    const ls=localStorage; DATA=F('dclinks'); DCS=null;
+    localStorage={getItem(){ throw new Error('blocked'); }, setItem(){ throw new Error('blocked'); }, removeItem(){}};
+    try{ o.blocked=has(); dcSeen(); o.blockedSeen=has(); DCS=null; o.blockedReload=has(); }finally{ localStorage=ls; DCS=null; }
+    return JSON.stringify(o); })()`));
+} catch (e) { errors.push('dcs: ' + (e.stack || e.message)); }
+process.stdout.write(JSON.stringify({ errors, out, other, wd, dcs }));

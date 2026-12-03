@@ -190,6 +190,10 @@
   .banner.dcheck .dc-go{display:inline-flex;align-items:center;gap:6px;min-height:32px;padding:3px 10px 3px 6px;border:1px solid var(--watch);border-radius:999px;background:transparent;color:inherit;font:inherit;font-weight:700;cursor:pointer}
   .banner.dcheck .dc-go:hover,.banner.dcheck .dc-go:focus-visible{background:rgba(230,184,78,.14)}
   .banner.dcheck .dc-go small{font-weight:600;opacity:.85}
+  .banner.dcheck .dc-act{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;margin-top:9px;font-size:12px}.banner.dcheck .dc-act span{opacity:.85}
+  .banner.dcheck .dc-seen{min-height:32px;padding:4px 14px;border:1px solid var(--watch);border-radius:999px;background:var(--watch);color:#1b1404;font:inherit;font-weight:800;cursor:pointer}
+  .dc-hist .dch{display:flex;flex-wrap:wrap;align-items:baseline;gap:3px 10px;padding:9px 0;border-top:1px solid var(--line);font-size:12.5px}.dc-hist .ct+.dch{border-top:none;padding-top:0}
+  .dc-hist .dch-app{display:inline-flex;align-items:center;gap:6px}.dc-hist .dch-on{color:var(--watch);font-weight:700}.dc-hist .dch-off{color:var(--good);font-weight:700}
   .std-cus{display:flex;gap:7px;align-items:center;flex-wrap:wrap;margin:6px 0 8px}
   .rng-mon{gap:2px;padding-left:4px;padding-right:4px}
   .rng-mon button{background:none;border:0;color:var(--ink2);font:inherit;font-weight:700;padding:2px 6px;border-radius:6px;cursor:pointer}
@@ -5235,7 +5239,8 @@ function render(){
     const rs=document.getElementById('rangesel'); if(rs) rs.addEventListener('change',e=>setRange(e.target.value));
     const sel0=document.getElementById('appsel'); if(sel0) sel0.addEventListener('change',e=>setApp(e.target.value));
     apkWire();                    // the App picker over it (button + list with every app's icon)
-    document.addEventListener('click',e=>{ const b=e.target&&e.target.closest&&e.target.closest('[data-dcgo]'); if(b) dcGo(b.dataset.dcgo,b.dataset.dcday); });   // 🔎 the amber line's apps
+    document.addEventListener('click',e=>{ const b=e.target&&e.target.closest&&e.target.closest('[data-dcgo]'); if(b) dcGo(b.dataset.dcgo,b.dataset.dcday); });   // 🔎 the amber line's apps (and the history's)
+    document.addEventListener('click',e=>{ if(e.target&&e.target.closest&&e.target.closest('[data-dcseen]')) dcSeen(); });   // 🔎 "Dekh liya ✓"
     document.addEventListener('click',e=>{const c=e.target.closest('.chip');if(c&&c.parentElement){c.parentElement.querySelectorAll('.chip').forEach(x=>x.classList.remove('on'));c.classList.add('on');}});
   }
   const bn=document.getElementById('banner');
@@ -13844,7 +13849,7 @@ function renderAlerts(){
     ${rangeAlertCard()}
     <div class="chips"><span class="chip on" onclick="filterAlerts('all')">All</span><span class="chip" onclick="filterAlerts('critical')">🔴 Critical</span><span class="chip" onclick="filterAlerts('warning')">🟠 Warning</span><span class="chip" style="margin-left:8px" onclick="filterAlerts('revenue')">Revenue</span><span class="chip" onclick="filterAlerts('requests')">Requests</span><span class="chip" onclick="filterAlerts('match_rate')">Match rate</span><span class="chip" onclick="filterAlerts('ctr')">CTR</span></div>
     <div class="row c3"><div class="span2" style="display:grid;gap:10px;align-content:start">${list}</div>
-    <div style="display:grid;gap:14px;align-content:start">
+    <div style="display:grid;gap:14px;align-content:start">${dcHistoryCard()}
       <div class="card"><div class="ct"><h3>Alert rules</h3></div><div class="muted" style="font-size:12px;margin:-4px 0 10px">Sirf un placements pe jinki revenue <b style="color:var(--ink2)">us app ke total ka ≥${pctTxt}</b> ho${minU?` (ya min ${minU}/day)`:''}${appFloor!=null?` — ${appIcon(APP,14,'ail')}${APP} ≈ ${mA(appFloor)}/day`:''} — improvements yahan nahi (wo Movers me).</div>${rules.map((r,i)=>`<div class="rule"><span class="rst on">✓ On</span><div style="flex:1">${r[0]}</div><span class="pill ${r[2]}">${r[1]}</span></div>`).join('')}<div style="font-size:11px;color:var(--muted);margin-top:9px">Ye rules engine me fixed hain — har data pull pe chalte hain, yahan se on / off nahi hote. Compare: <b>aakhri poora din</b> (kal${DATA.latest_complete?', '+smpD(DATA.latest_complete):''}) vs <b>pichhle 7 dino ka median</b>. Aaj (adhura din) count nahi hota. Har data pull pe check.</div></div>
       <div class="card"><div class="ct"><h3>Notifications</h3></div><div class="rule"><span style="font-size:15px">✈️</span><div style="flex:1">Telegram <span class="muted" style="font-size:11px">· free</span></div>${ntSt('telegram')}</div><div class="rule"><span style="font-size:15px">✉️</span><div style="flex:1">Email <span class="muted" style="font-size:11px">· free</span></div>${ntSt('email')}</div><div style="font-size:11px;color:var(--muted);margin-top:9px">${ntNote()}</div></div>
     </div></div>`;
@@ -15479,10 +15484,51 @@ function dataCheckLinks(){ const dc=DATA&&DATA.be&&DATA.be.dc; if(!dc||typeof dc
     .map(x=>`<button type="button" class="dc-go" data-dcgo="${esc(x.id)}" data-dcday="${esc(x.ds[x.ds.length-1])}">${appIconId(x.id,x.n,18)}<span>${esc(x.n)}</span><small>${x.ds.length} din</small></button>`).join(''); }
 function dcGo(id,day){ let nm=null; try{ nm=CPX.beOpen(String(id||''),String(day||'')); }catch(e){} if(!nm) return;
   hubGo(nm,'cpx'); try{ CPX.paint(); }catch(e){} }   // (the hub already on that tab draws nothing: "already there")
-// both banners over every screen: the red one (a part not updating) first, then the amber data check
-function faultBannersHtml(){ const t=faultBannerText(), L=dataCheckLinks(), d=dataCheckBannerText(!!L),
+// 🔎 data checks, managed (owner, 3 Dec 2026: "warning ati he to ak bar dekh lu to manage ho jaye fir permanent na padi
+// rahe — usko alag history ho"; "har device par alag"). A check is a set of items: the Breakeven guard's app-days
+// (DATA.be.dc), or the check alone when it names none. This device remembers each item it saw (localStorage):
+// "Dekh liya ✓" marks the current ones seen and the amber line goes; it comes back only with an item not seen yet (a new
+// day, app or check — or one that went and came again); 🕘 Warning history (Alerts) keeps them. Storage blocked: this
+// page's memory only. The red line (a part not updating) is never hidden this way: it stays until fixed.
+const DCS_KEY='iq_dc_seen_v1', DCS_KEEP=60;   // a check that went: kept 60 days in the history
+let DCS=null;
+function dcsLoad(){ if(DCS) return DCS; let o=null; try{ o=JSON.parse(localStorage.getItem(DCS_KEY)||'null'); }catch(e){}
+  return DCS=o&&o.items&&typeof o.items==='object'?o:{items:{}}; }
+function dcsSave(){ try{ localStorage.setItem(DCS_KEY,JSON.stringify(DCS)); }catch(e){} }
+function dcItems(){ const st=((DATA.build_faults||[]).find(x=>x&&x.kind==='step')||{}).steps||[], dc=DATA&&DATA.be&&DATA.be.dc, out=[];
+  st.filter(x=>x&&x.name&&x.error==='DataWarning').forEach(x=>{
+    const per=x.name==='be guard'&&dc&&typeof dc==='object'?Object.keys(dc).flatMap(id=>(Array.isArray(dc[id])?dc[id]:[])
+      .filter(d=>typeof d==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(d)).map(d=>[id,d])):[];
+    (per.length?per:[['','']]).forEach(([a,d])=>out.push({k:x.name+'|'+a+'|'+d, step:x.name, app:a, day:d})); });
+  return out; }
+// this build's items into the device's record (new · back again · still there · gone; gone ones dropped after DCS_KEEP
+// days) → the items not seen yet
+function dcsSync(){ const S=dcsLoad(), it=dcItems(), on=new Set(it.map(x=>x.k)), today=String((DATA&&DATA.today_date)||'').slice(0,10)||new Date().toISOString().slice(0,10);
+  it.forEach(x=>{ const e=S.items[x.k]; if(!e||e.gone) S.items[x.k]={step:x.step, app:x.app, day:x.day, first:today, last:today, seen:null, gone:null}; else e.last=today; });
+  Object.keys(S.items).forEach(k=>{ const e=S.items[k]; if(on.has(k)) return;
+    if(!e.gone) e.gone=today; else if((Date.parse(today)-Date.parse(e.gone))/864e5>DCS_KEEP) delete S.items[k]; });
+  dcsSave(); return it.filter(x=>!S.items[x.k].seen); }
+function dcSeen(){ const S=dcsLoad(), t=new Date().toISOString(); dcItems().forEach(x=>{ const e=S.items[x.k]; if(e&&!e.seen) e.seen=t; }); dcsSave();
+  const b=document.querySelector('#banner .banner.dcheck'); if(b) b.remove();
+  const h=document.querySelector('.dc-hist'); if(h) h.outerHTML=dcHistoryCard(); }   // (the Alerts screen, drawn before: its history says "dekh liya" at once)
+// 🕘 the checks this device saw: one row per check and app — its days, when it first came, when it was seen, there / gone
+function dcHistoryCard(){ dcsSync(); const S=dcsLoad(), g={}, esc=v=>String(v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  Object.values(S.items).forEach(e=>{ const k=e.step+'|'+e.app, o=g[k]||(g[k]={step:e.step, app:e.app, days:[], first:e.first, seen:'', un:0, on:false, gone:''});
+    if(e.day) o.days.push(e.day); if(e.first<o.first) o.first=e.first; if(!e.seen) o.un++; else if(e.seen>o.seen) o.seen=e.seen;
+    if(!e.gone) o.on=true; else if(e.gone>o.gone) o.gone=e.gone; });
+  let nm=()=>null; try{ if(CPX.ptr()) nm=CPX.nameOf; }catch(e){}
+  const rows=Object.values(g).sort((p,q)=>(q.on-p.on)||(p.first<q.first?1:p.first>q.first?-1:0)).map(o=>{ const n=o.app&&nm(o.app), d=o.days.sort(), last=d[d.length-1];
+    return `<div class="dch"><b>${esc((DCHK[o.step]||[o.step])[0])} data check</b>${n?`<span class="dch-app">${appIconId(o.app,n,16)}${esc(n)}</span>`:''}`
+      +(d.length?`<span>${d.length} din (${esc(fmtRange(d[0],last,' – '))})</span>`:'')
+      +`<span class="faint">pehli baar ${esc(fmtDY(o.first))} · ${o.un?(o.un===d.length||!d.length?'abhi dekhi nahi':o.un+' din abhi dekhe nahi'):'dekh liya '+esc(fmtDY(String(o.seen).slice(0,10)))}</span>`
+      +(o.on?`<span class="dch-on">abhi bhi hai</span>${n&&last?` <span class="lnk" data-dcgo="${esc(o.app)}" data-dcday="${esc(last)}">Kholo ›</span>`:''}`:`<span class="dch-off">khatam ${esc(fmtDY(o.gone))}</span>`)+'</div>'; });
+  return rows.length?`<div class="card dc-hist"><div class="ct"><h3>🕘 Warning history</h3></div>${rows.join('')}<div style="font-size:11px;color:var(--muted);margin-top:9px">Peeli 🔎 data check warnings, is device pe — "Dekh liya" yahin yaad rehta hai; khatam hui ${DCS_KEEP} din tak dikhti hain.</div></div>`:''; }
+// both banners over every screen: the red one (a part not updating) first, then the amber data check while this device
+// has not seen one of its items
+function faultBannersHtml(){ const t=faultBannerText(), L=dataCheckLinks(), d=dataCheckBannerText(!!L), fresh=dcsSync(),
     esc=v=>String(v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-  return (t?`<div class="banner fault">${esc(t)}</div>`:'')+(d?`<div class="banner dcheck">${esc(d)}${L?`<div class="dc-apps">${L}</div>`:''}</div>`:''); }
+  return (t?`<div class="banner fault">${esc(t)}</div>`:'')+(d&&fresh.length?`<div class="banner dcheck">${esc(d)}${L?`<div class="dc-apps">${L}</div>`:''}`
+    +`<div class="dc-act"><button type="button" class="dc-seen" data-dcseen="1">Dekh liya ✓</button><span>ye line hat kar 🔔 Alerts → Warning history me chali jayegi · naya din aaya to fir dikhegi</span></div></div>`:''); }
 // The install-day ("Day") D0 of an app over the period vs DATA.roas.d0's Day keys: the backend (merge_spend) takes a
 // store's click date ONCE, from a complete read at most day_next.late_h after its Day moment ((date+1 00:00 in its
 // accounts' zone) + Google's lag: the next morning), and never changes it. by_app[app].d0day_next: the app's own next
