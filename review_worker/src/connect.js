@@ -9,7 +9,7 @@
 
 import { ApiError, b64urlBytes } from "./auth.js";
 import { GOOGLE, fixedHost, b64url, keyOk, sign, openSigned, cookieOf, cookie, reply } from "./google.js";
-import { identify, dbReady, TENANT_ID_RE } from "./tenant.js";
+import { identify, dbReady, TENANT_ID_RE, buildAccounts, baseOf } from "./tenant.js";
 import { REG } from "./sections.js";
 import { json, readJsonBody } from "./index.js";
 
@@ -454,9 +454,10 @@ function view(c, rows, first = null) {
 }
 
 async function listOut(c, tenant, first = null) {
-  const rows = (await c.db.prepare(LIST_SQL).bind(tenant).all()).results;
+  const [rows, mine] = await Promise.all([c.db.prepare(LIST_SQL).bind(tenant).all(),
+    c.db.prepare("SELECT account_id FROM tenant_accounts WHERE tenant_id = ? ORDER BY account_id").bind(tenant).all()]).then((x) => [x[0].results, x[1].results]);
   return {
-    ok: true, tenant, products: Object.keys(REG.connect).map((id) => ({ id, label: REG.connect[id].label })),
+    ok: true, tenant, accounts: mine.map((x) => x.account_id), products: Object.keys(REG.connect).map((id) => ({ id, label: REG.connect[id].label })),
     ...view(c, rows, first), reasons: REASONS,
   };
 }
@@ -621,6 +622,32 @@ async function hList(c) {
   return json(200, { ok: true, tenant: r.tenant_id, connections: view(c, [r]).connections });
 }
 
+/**
+ * D15: the AdMob accounts a partner's OWN Connect read become that partner's (no owner step). Never one that another
+ * company already has, nor one in the root build, nor one the owner took away; first come keeps it. The root tenant gets
+ * none. Owner-made rows assign nothing (the owner's Gmail sees every company's accounts). No root list = nothing this
+ * time (fails closed; the next due scan tries again).
+ */
+async function claimAccounts(c, row, entry, at) {
+  const root = await buildAccounts(c.env, c.url);
+  if (!root) return;
+  const mine = (await c.db.prepare("SELECT account_id FROM tenant_accounts WHERE tenant_id = ?").bind(row.tenant_id).all()).results;
+  if (baseOf(root, row.tenant_id, new Set(mine.map((x) => x.account_id))) === "") return;   // the root tenant's build is not the partner job's
+  // an account this tenant auto-joined before and no longer holds was taken away by the owner: it stays away
+  const before = new Set((await c.db.prepare("SELECT detail FROM audit_log WHERE action = 'accounts_auto' AND tenant_id = ?").bind(row.tenant_id).all())
+    .results.flatMap((r) => list(parse(r.detail, {}).accounts)));
+  const ids = list(entry.accounts).filter((a) => a && !a.err && PUB_RE.test(a.id || "")).map((a) => a.id);
+  const add = JSON.stringify([...new Set(ids)].filter((a) => !root.includes(a) && !before.has(a)).sort());
+  if (add === "[]") return;
+  const free = "FROM json_each(?) WHERE value NOT IN (SELECT account_id FROM tenant_accounts)";   // no company holds it
+  // one transaction: the audit row names exactly the accounts the insert takes (none free → no row)
+  await c.db.batch([
+    c.db.prepare(`INSERT INTO audit_log (at, actor, tenant_id, action, detail) SELECT ?, ?, ?, 'accounts_auto', json_object('row', ?, 'accounts', json_group_array(value)) ${free} HAVING count(*) > 0`)
+      .bind(at, c.who.email, row.tenant_id, row.id, add),
+    c.db.prepare(`INSERT OR IGNORE INTO tenant_accounts (tenant_id, account_id) SELECT ?, value ${free}`).bind(row.tenant_id, add),
+  ]);
+}
+
 async function hScan(c) {
   const { env, db, body } = c;
   const row = await rowOf(c, body.id, "id");
@@ -649,8 +676,10 @@ async function hScan(c) {
     const r = await refresh(env, rt, refreshScopes(row, p));
     if (r.dead) return dead();
     const entry = r.err ? { at, error: r.err, truncated: false, [p === "ads" ? "customers" : "accounts"]: [] } : await DISCOVERY[p](r.token, { left: (p === "ga4" ? LIMITS.GA4_FETCHES : LIMITS.FETCHES) - 1 }, at);
-    await db.prepare(SET_ENTRY + "NULL WHERE id = ? AND enc_token = ? AND scan_at = ?")
+    const w = await db.prepare(SET_ENTRY + "NULL WHERE id = ? AND enc_token = ? AND scan_at = ?")
       .bind(p, JSON.stringify(entry), row.id, row.enc_token, nowMs).run();
+    // the scan is saved either way; a failed claim is logged and the next due scan tries again
+    if (p === "admob" && !row.owner_made && !entry.error && w.meta.changes) await claimAccounts(c, row, entry, at).catch((e) => console.error("connect: claim", errType(e)));
   })();
   // a closed tab does not stop the scan whose fetches already went out (LD3b); a direct call has no ctx
   if (c.ctx && typeof c.ctx.waitUntil === "function") c.ctx.waitUntil(work);

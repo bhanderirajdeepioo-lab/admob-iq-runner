@@ -25417,13 +25417,14 @@ const cnDet=(k,sum)=>'<details data-cn-k="'+puE(k||'')+'"'+(k&&CNS.open.has(k)?'
 function cnOpen(d){ const k=d.getAttribute('data-cn-k'); if(k) d.open?CNS.open.add(k):CNS.open.delete(k); }
 // a Kya mila count + its noun: singular only for exactly 1 ("1+" — the list was cut — is more than one)
 const cnN=(n,one,many,t='')=>n+t+' '+(n===1&&!t?one:many);
-function cnFound(it,R,k){ const f=it.found; if(!f||typeof f!=='object'||f.error) return '';
+function cnFound(it,R,k,M){ const f=it.found;   // M: this company's AdMob accounts (D15), only for a partner-made row
+  if(!f||typeof f!=='object'||f.error) return '';
   const A=Array.isArray(f.accounts)?f.accounts:[], t=f.truncated?'+':'', why=x=>x.err?' <span class="faint">'+puE(cnHas(R,x.err)?R[x.err]:x.err)+'</span>':'';
   const ln=a=>'<div class="faint">'+puE(a.filter(Boolean).join(' · '))+'</div>';
   let s, body, foot='';
   if(it.product==='admob'){ const n=k=>A.reduce((x,a)=>x+(+a[k]||0),0);
     s=cnN(A.length,'account','accounts',t)+' · '+cnN(n('apps_total'),'app','apps')+' · '+cnN(n('ad_units_total'),'ad unit','ad units');
-    body=A.map(a=>'<div><b>'+puE(a.id)+'</b>'+why(a)+(a.apps||[]).map(x=>ln([x.name,x.id,x.store_id,x.platform])).join('')+'</div>').join(''); }
+    body=A.map(a=>'<div><b>'+puE(a.id)+'</b>'+why(a)+(M&&!a.err?(M.has(a.id)?' ✅ is company me juda':' <span class="faint">— is company me nahi juda (kisi aur company ka account)</span>'):'')+(a.apps||[]).map(x=>ln([x.name,x.id,x.store_id,x.platform])).join('')+'</div>').join(''); }
   else if(it.product==='ga4'){ const Pr=A.flatMap(a=>a.properties||[]);
     s=cnN(Pr.length,'GA4 property','GA4 properties',t)+' · '+cnN(Pr.flatMap(p=>p.streams||[]).length,'app stream','app streams')+' · '+cnN(new Set(Pr.map(p=>p.firebase_project).filter(Boolean)).size,'Firebase project','Firebase projects');
     body=A.map(a=>'<div><b>'+puE(a.name||a.id)+'</b> <span class="faint">'+puE(a.id)+'</span>'+(a.properties||[]).map(p=>'<div>'+puE(p.name||'')+' <span class="faint">'+puE([p.id,p.firebase_project].filter(Boolean).join(' · '))+'</span>'+why(p)
@@ -25452,7 +25453,7 @@ function cnBlock(tid){ const L=cnAllowed()&&CNS.by[tid]; if(!L||typeof L!=='obje
     let r='<div style="margin:6px 0;padding-top:6px;border-top:1px solid var(--line)"><b>'+puE(items.map(it=>name(it.product)).join(' + '))+'</b>'
       +(own?' <span class="faint">'+puE(c.consent_by)+' · '+puE(String(c.consent_at||'').slice(0,10))+'</span>':'');
     if(c.disconnected) r+='<div>Disconnected → '+a('Reconnect')+'</div>';
-    else{ r+=items.map(it=>'<div>'+puE(name(it.product)+': '+(CNS.busy[c.id+'|'+it.product]?'Jod raha hai…':it.text))+(it.truncated&&!it.found?' +':'')+cnFound(it,R,c.id+'|'+it.product)+'</div>').join('');
+    else{ r+=items.map(it=>'<div>'+puE(name(it.product)+': '+(CNS.busy[c.id+'|'+it.product]?'Jod raha hai…':it.text))+(it.truncated&&!it.found?' +':'')+cnFound(it,R,c.id+'|'+it.product,!c.owner_made&&Array.isArray(L.accounts)?new Set(L.accounts):null)+'</div>').join('');
       if(Array.isArray(c.needs_update)&&c.needs_update.length) r+='<div>Naye feature ke liye permission chahiye → '+a('Update')+'</div>'; }
     if(own||!c.owner_made) r+='<button type="button" data-cn-del="'+puE(c.id)+'">Disconnect</button>';
     return r+'</div>'; }).join('');
@@ -25474,12 +25475,12 @@ async function cnClick(ev){ const w=ev.target&&ev.target.closest?ev.target.close
   const r=await cnApi('POST','delete',{id:t.getAttribute('data-cn-del')});
   if(puOk(r)&&r.data.tenant) CNS.by[r.data.tenant]=r.data; else puFail(r); cnPaint(); }
 // back from Google: /?cn=ok or /?cn_err=<code> → the flash, the query dropped, Settings (its due items get looked at there)
-function cnBoot(){ let q; try{ q=new URLSearchParams(location.search||''); }catch(e){ return; }
+function cnBoot(stay){ let q; try{ q=new URLSearchParams(location.search||''); }catch(e){ return; }
   const e=q.get('cn_err'), err=e&&/^[a-z_]{1,24}$/.test(e)?e:null; if(q.get('cn')!=='ok'&&!err) return;
   let t=null; try{ t=sessionStorage.getItem('cn_t'); sessionStorage.removeItem('cn_t'); }catch(x){}
   CNS.flash=err?{err,t}:null;   // t unknown (no stored click): every partner block, as there is no telling which
   try{ history.replaceState(history.state,'',location.pathname+(location.hash||'')); }catch(x){}
-  show('settings'); }
+  if(!stay) show('settings'); }
 
 // ---------- SETTINGS ----------
 function renderSettings(){
@@ -27574,7 +27575,10 @@ async function load(){
     window.addEventListener('pagehide', _navSave);   // save view before unload / mobile tab-discard
     document.addEventListener('visibilitychange', function(){ if(document.visibilityState==='hidden') _navSave(); });
   }
-  catch(e){ if(ME&&ME.locked){ document.getElementById('content').innerHTML='<div class="note">🔒 Data abhi ready nahi — owner se baat karo</div>'; return; }
+  catch(e){ if(ME&&ME.locked){
+      // D15: a partner_admin connects its own Google right here (a new partner has no data until then); others wait for the owner
+      if(cnAllowed()&&!ME.admin_api){ cnBoot(true); document.getElementById('content').innerHTML='<div class="note">🔒 Data abhi ready nahi — neeche 🔗 Connect se apna Google account jodo; data agle run ke baad (lagbhag 1 ghanta) aa jayega</div>'+cnCard(); cnEnsure(); return; }
+      document.getElementById('content').innerHTML='<div class="note">🔒 Data abhi ready nahi — owner se baat karo</div>'; return; }
     document.getElementById('content').innerHTML=onPartner()?'<div class="note">Data abhi load nahi ho paya — thodi der baad page reload karo</div>'
       :'<div class="note">Data load nahi ho paya (dashboard.json / '+API_BASE+'/dashboard). Robot chalne ke baad yahan aapka data aa jayega.</div>'; }
 }

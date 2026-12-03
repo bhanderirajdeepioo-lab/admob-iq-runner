@@ -675,7 +675,8 @@ async function route(request, env, ctx) {
       throw new ApiError(401, "unauthorized", { login: true });   // only the partner sign-in sends the page to /auth/login
     }
     Object.assign(rc, await partnerView(env, url, site, who));   // {locked, base, off}
-    if (rc.locked && p !== "/api/me") {
+    // D15: a partner_admin still gets the page code and Connect while locked: a new partner has no data until its own Connect
+    if (rc.locked && p !== "/api/me" && !(who.role === "partner_admin" && (CODE_FILES.has(p) || p.startsWith("/api/connect/")))) {
       if ((p === "/" || p === "/index.html") && (request.method === "GET" || request.method === "HEAD")) return lockPage();
       throw new ApiError(404, "not_found");
     }

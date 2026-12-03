@@ -1,0 +1,148 @@
+// D15 (plan §3, 3 Dec): one tap Connect = data. A partner's OWN Connect makes the AdMob accounts it read that partner's,
+// never another company's or the root build's; the owner's Connect assigns nothing. Synthetic only. node --test
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import vm from "node:vm";
+import {
+  setupRoots, seedTenants, seedUser, partnerCookie, mockGoogle, mockGh, ghKey, ghJwt, connectFlow, fixture, apiOf, appId, pub, ACCOUNTS,
+} from "./harness.js";
+import { API } from "../src/connect.js";
+import { sign } from "../src/google.js";
+
+const Z = "https://zeta.example.test", ADMIN_Z = "admin-z@example.test";
+const mine = (t, id) => t.db.q("SELECT account_id FROM tenant_accounts WHERE tenant_id = ? ORDER BY account_id", id).map((r) => r.account_id);
+const autos = (t) => t.db.q("SELECT actor, tenant_id, detail FROM audit_log WHERE action = 'accounts_auto'");
+
+/** Google answers three AdMob accounts: pub(9) (nobody's), pub(1) (the root build's) and pub(3) (beta's). */
+function threeAccounts() {
+  const fx = { ...fixture({ mark: "Zeta" }) };
+  for (const acct of [pub(1), pub(3)]) {
+    fx[`${API.ADMOB}/accounts/${acct}/apps`] = { apps: [{ appId: appId(1, acct), platform: "ANDROID", linkedAppInfo: { appStoreId: "com.example.x" + acct.slice(-1), displayName: "X" } }] };
+    fx[`${API.ADMOB}/accounts/${acct}/adUnits`] = { adUnits: [] };
+  }
+  fx[`${API.ADMOB}/accounts`] = { account: [pub(9), pub(1), pub(3)].map((a) => ({ name: "accounts/" + a, publisherId: a, currencyCode: "USD" })) };
+  return fx;
+}
+
+/** setupRoots (alpha = root with ACCOUNTS, beta = [pub(3)]) + tenants with no account: zeta (its partner_admin), eta. */
+async function world() {
+  const t = await setupRoots();
+  await seedTenants(t.db, [{ id: "zeta", name: "Zeta Demo", host: "zeta.example.test", accounts: [] },
+    { id: "eta", name: "Eta Demo", host: "eta.example.test", accounts: [] }]);
+  await seedUser(t.db, { email: ADMIN_Z, role: "partner_admin", tenants: ["zeta"] });
+  t.ck = await partnerCookie(t.env, { email: ADMIN_Z, host: "zeta.example.test", tenant: "zeta" });
+  return t;
+}
+
+test("[C-P4] a partner's own Connect makes the AdMob accounts it read that partner's, never another company's or the root's; the partner job then picks it", async (tc) => {
+  const t = await world();
+  const g = mockGoogle(tc, { api: apiOf(threeAccounts()) });
+  const f = await connectFlow(t, tc, { g, base: Z, cookie: t.ck, products: ["admob"] });
+  assert.equal(f.callback.headers.get("location"), "/?cn=ok");
+  assert.deepEqual(f.scans.map((r) => r.status), [200]);
+  assert.deepEqual(mine(t, "zeta"), [pub(9)], "only the account no company has");
+  assert.deepEqual(mine(t, "beta"), [pub(3)], "beta keeps its account");
+  assert.deepEqual(mine(t, "alpha"), [...ACCOUNTS].sort(), "the root keeps its accounts");
+  assert.deepEqual(f.list.accounts, [pub(9)], "Kya mila knows which accounts are this company's");
+  const a = autos(t);
+  assert.equal(a.length, 1);
+  assert.deepEqual([a[0].actor, a[0].tenant_id, JSON.parse(a[0].detail).accounts], [ADMIN_Z, "zeta", [pub(9)]]);
+
+  // the partner job lists zeta with no owner step (≥ 1 account, none in the root build, a live AdMob row)
+  tc.mock.restoreAll();
+  const key = await ghKey();
+  mockGh(tc, key);
+  const r = await t.call("POST", "/api/runner/tenants", { token: null, origin: null, headers: { Authorization: "Bearer " + (await ghJwt(key)) } });
+  assert.equal(r.status, 200);
+  assert.ok(r.json.keys.includes(await sign(t.env, "rk1", "zeta")), "zeta is built");
+});
+
+test("[C-P4] the owner's Connect for a partner assigns nothing; a re-scan never takes another company's account; no root list = nothing", async (tc) => {
+  const t = await world();
+  // owner-made Connect for eta: the owner's Gmail sees every company's accounts, so nothing is assigned
+  let g = mockGoogle(tc, { api: apiOf(threeAccounts()) });
+  const o = await connectFlow(t, tc, { g, tenant: "eta", products: ["admob"] });
+  assert.deepEqual(o.scans.map((r) => r.status), [200]);
+  assert.deepEqual(mine(t, "eta"), []);
+  assert.equal(autos(t).length, 0);
+
+  // pub(9) already eta's (as if set by the owner): zeta's Connect does not take it, and gets nothing else
+  t.db.sqlite.prepare("INSERT INTO tenant_accounts (tenant_id, account_id) VALUES ('eta', ?)").run(pub(9));
+  tc.mock.restoreAll();
+  g = mockGoogle(tc, { api: apiOf(threeAccounts()) });
+  const f = await connectFlow(t, tc, { g, base: Z, cookie: t.ck, products: ["admob"] });
+  assert.deepEqual(f.scans.map((r) => r.status), [200]);
+  assert.deepEqual(mine(t, "zeta"), []);
+  assert.deepEqual(mine(t, "eta"), [pub(9)]);
+  assert.equal(autos(t).length, 0);
+
+  // the root build's account list unreadable: nothing is assigned (fails closed)
+  t.db.sqlite.prepare("DELETE FROM tenant_accounts WHERE tenant_id = 'eta'").run();
+  delete t.assets.files["/_accounts.json"];
+  t.resetCaches();
+  tc.mock.restoreAll();
+  g = mockGoogle(tc, { api: apiOf(threeAccounts()) });
+  const n = await connectFlow(t, tc, { g, base: Z, cookie: t.ck, products: ["admob"] });
+  assert.deepEqual(n.scans.map((r) => r.status), [200]);
+  assert.deepEqual(mine(t, "zeta"), []);
+  assert.equal(autos(t).length, 0);
+});
+
+test("[C-P4] Kya mila marks each AdMob account: this company's ✅ or another company's; an owner-made row shows no mark", () => {
+  const html = readFileSync(new URL("../../frontend/index.html", import.meta.url), "utf8");
+  const src = html.slice(html.indexOf("function cnFound("), html.indexOf("function cnBlock("));
+  const ctx = { puE: (v) => String(v), cnN: (n, one, many) => n + " " + (n === 1 ? one : many), cnHas: (o, k) => !!o && k in o, cnDet: (k, s) => "<details>" + s };
+  vm.runInNewContext(src + ";this.cnFound=cnFound;", ctx);
+  const it = { product: "admob", found: { error: null, truncated: false, accounts: [{ id: pub(9), apps_total: 0, ad_units_total: 0, apps: [] },
+    { id: pub(3), apps_total: 0, ad_units_total: 0, apps: [] }] } };
+  const out = ctx.cnFound(it, {}, "k", new Set([pub(9)]));
+  assert.match(out, new RegExp(pub(9) + "</b> ✅ is company me juda"));
+  assert.match(out, new RegExp(pub(3) + "</b>.*is company me nahi juda \\(kisi aur company ka account\\)"));
+  assert.doesNotMatch(ctx.cnFound(it, {}, "k", null), /company me/);
+});
+
+test("[C-P4] a locked partner (no data yet): its partner_admin gets the page code and Connect only; a viewer still gets the lock page", async () => {
+  const t = await world();
+  const VIEW_Z = "view-z@example.test";
+  await seedUser(t.db, { email: VIEW_Z, role: "partner_viewer", tenants: ["zeta"] });
+  const cv = await partnerCookie(t.env, { email: VIEW_Z, host: "zeta.example.test", tenant: "zeta" });
+  const get = (p, cookie) => t.raw("GET", p, { base: Z, token: null, cookie, accept: "text/html" });
+  for (const p of ["/", "/index.html", "/manifest.webmanifest"]) assert.equal((await get(p, t.ck)).status, 200, p);
+  assert.equal((await t.call("GET", "/api/connect/list", { base: Z, token: null, cookie: t.ck })).status, 200);
+  for (const p of ["/sec/_core.json.gz", "/_accounts.json", "/dashboard.json.gz", "/api/config/status"]) assert.equal((await get(p, t.ck)).status, 404, p);
+  assert.equal((await get("/", cv)).status, 503, "a viewer: the lock page");
+  assert.equal((await t.call("GET", "/api/connect/list", { base: Z, token: null, cookie: cv })).status, 404);
+  const html = readFileSync(new URL("../../frontend/index.html", import.meta.url), "utf8");
+  assert.match(html, /if\(cnAllowed\(\)&&!ME\.admin_api\)\{ cnBoot\(true\);[^\n]*cnCard\(\); cnEnsure\(\); return; \}/, "the locked page shows Connect to a partner_admin");
+});
+
+test("[C-P4] an account the owner took away is never auto-joined again; a re-scan writes no second audit row; the root tenant's own admin joins nothing", async (tc) => {
+  const t = await world();
+  let g = mockGoogle(tc, { api: apiOf(threeAccounts()) });
+  await connectFlow(t, tc, { g, base: Z, cookie: t.ck, products: ["admob"] });
+  assert.deepEqual(mine(t, "zeta"), [pub(9)]);
+  // the same tenant connects again: nothing new, no second audit row
+  tc.mock.restoreAll();
+  g = mockGoogle(tc, { api: apiOf(threeAccounts()) });
+  await connectFlow(t, tc, { g, base: Z, cookie: t.ck, products: ["admob"] });
+  assert.deepEqual([mine(t, "zeta"), autos(t).length], [[pub(9)], 1]);
+  // the owner takes it away: the next Connect does not take it back
+  t.db.sqlite.prepare("DELETE FROM tenant_accounts WHERE tenant_id = 'zeta'").run();
+  t.resetCaches();
+  tc.mock.restoreAll();
+  g = mockGoogle(tc, { api: apiOf(threeAccounts()) });
+  await connectFlow(t, tc, { g, base: Z, cookie: t.ck, products: ["admob"] });
+  assert.deepEqual([mine(t, "zeta"), autos(t).length], [[], 1]);
+
+  // the root tenant (alpha) with a partner_admin: its Connect joins nothing (its build is not the partner job's)
+  const u = await world();
+  const ADMIN_A = "admin-a@example.test", A = "https://" + u.db.q("SELECT host FROM tenants WHERE id = 'alpha'")[0].host;
+  await seedUser(u.db, { email: ADMIN_A, role: "partner_admin", tenants: ["alpha"] });
+  const ca = await partnerCookie(u.env, { email: ADMIN_A, host: new URL(A).host, tenant: "alpha" });
+  tc.mock.restoreAll();
+  g = mockGoogle(tc, { api: apiOf(threeAccounts()) });
+  const f = await connectFlow(u, tc, { g, base: A, cookie: ca, products: ["admob"] });
+  assert.deepEqual(f.scans.map((r) => r.status), [200]);
+  assert.deepEqual([mine(u, "alpha"), mine(u, "zeta"), autos(u).length], [[...ACCOUNTS].sort(), [], 0]);
+});
