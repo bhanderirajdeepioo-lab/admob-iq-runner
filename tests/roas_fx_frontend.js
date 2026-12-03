@@ -95,8 +95,8 @@ try {
 } catch (e) { errors.push('wd: ' + (e.stack || e.message)); }
 // 🔎 the amber line, managed on this device (owner, 3 Dec 2026): seen → gone; a new day → back; an app gone and come again →
 // back; no check → no line, the history says gone; storage blocked → the line as before, "Dekh liya" for this page only
-let dcs = null;
-try {
+let dcs = null;   // (only with the fixture that has the app-days: tests/test_gads_d0_fix.py; test_roas_fx_dated.py has none)
+if (ctx.__FX.dclinks) try {
   dcs = JSON.parse(run(`(()=>{ const o={}, F=k=>JSON.parse(JSON.stringify(__FX[k])), has=()=>faultBannersHtml().indexOf('banner dcheck')>=0;
     localStorage.removeItem('iq_dc_seen_v1'); DCS=null; DATA=F('dclinks'); APP=''; CURVIEW='USD';
     o.items=dcItems().map(x=>x.k); o.first=has();
