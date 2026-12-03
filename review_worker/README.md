@@ -121,7 +121,9 @@ hosts: the Worker must gate every asset, not only `/api/*` (each asset hit is on
 - **Partner host** (a `tenants.host` row, an explicit Custom Domain outside the Access application, never a wildcard
   route): Google sign-in (`/auth/login`, `/auth/callback`, `/auth/logout`) gives a signed, host-bound session cookie.
   `partner_admin` / `partner_viewer` members of that tenant get in, and so does `staff` assigned to THAT tenant (all
-  sections: OFF applies to the partner only); everyone is read-only, except a partner_admin's own connect writes
+  sections: OFF applies to the partner only). The owner (`ADMIN_EMAILS`, D13) signs in on every partner host with no
+  member row and gets exactly that tenant's `partner_viewer` view (audit detail `owner`; every change stays on the
+  owner host). Everyone is read-only, except a partner_admin's own connect writes
   (`/api/connect/scan`, `/api/connect/delete`, D8). Every path is classified by
   `src/sections.json`; a section switched off (or needing one that is) and every unclassified path answers 404. The
   full `dashboard.json.gz` and `_accounts.json` are owner-only: a partner reads `sec/_core.json.gz` plus its `sec/<id>`

@@ -225,15 +225,17 @@ export async function authRoute(request, env, url, site, deps) {
     }
 
     const tenantId = site.tenant.id;
-    const m = await deps.member(email, tenantId);
-    const why = !m ? "not_member"
+    // D13: the owner (ADMIN_EMAILS) signs in on every partner host, no member row; partnerWho gives the viewer's view
+    const owner = deps.isOwner?.(email) === true;
+    const m = owner ? null : await deps.member(email, tenantId);
+    const why = owner ? null : !m ? "not_member"
       : !(m.disabled === 0 || m.disabled === false) ? "disabled"
         : !SIGNIN_ROLES.has(m.role) ? "role" : null;   // AM5: staff assigned to this tenant may sign in too
     if (why) {
       await deps.audit({ actor: email, tenant_id: tenantId, action: "login_denied", detail: why });
       return denied();
     }
-    await deps.audit({ actor: email, tenant_id: tenantId, action: "login", detail: m.role });
+    await deps.audit({ actor: email, tenant_id: tenantId, action: "login", detail: owner ? "owner" : m.role });
     const v = await signSession(env, { email, host: url.hostname, tenant: tenantId, exp: nowS() + SESSION_TTL_S });
     return redirect(safeReturn(st.r), [cookie(SESSION_COOKIE, v, SESSION_TTL_S), cookie(STATE_COOKIE, "", 0)]);
   } catch (e) {

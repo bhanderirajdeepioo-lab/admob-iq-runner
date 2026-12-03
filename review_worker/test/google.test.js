@@ -18,9 +18,9 @@ const idClaims = (over = {}) => {
 };
 const MEMBER = { role: "partner_viewer", disabled: 0 };
 
-function fakeDeps(member = MEMBER) {
-  const audits = [];
-  return { audits, member: async () => member, audit: async (a) => void audits.push(a) };
+function fakeDeps(member = MEMBER, owner = false) {
+  const audits = [], asked = [];
+  return { audits, asked, member: async (e) => (asked.push(e), member), isOwner: () => owner, audit: async (a) => void audits.push(a) };
 }
 const get = (path, cookie) => new Request(BASE + path, { headers: cookie ? { Cookie: cookie } : {} });
 const setCookies = (res) => res.headers.getSetCookie();
@@ -49,13 +49,13 @@ function mockGoogle(t, idToken, keys, { tokenStatus = 200 } = {}) {
 }
 
 /** Full callback with the given id_token claims/header; returns the response. */
-async function callback(t, { key, over, header, token, member, cookie, state, tweakKeys } = {}) {
+async function callback(t, { key, over, header, token, member, owner, cookie, state, tweakKeys } = {}) {
   _resetGoogleForTests();
   const k = key || (await makeKey("g1"));
   const idToken = token !== undefined ? token : await signJwt(k, idClaims(over), header);
   const calls = mockGoogle(t, idToken, tweakKeys || [k]);
   const l = await login("/dash?x=1");
-  const deps = fakeDeps(member);
+  const deps = fakeDeps(member, owner);
   const qs = `?code=abc&state=${encodeURIComponent(state === undefined ? l.state : state)}`;
   const res = await authRoute(get("/auth/callback" + qs, cookie === undefined ? l.cookie : cookie), ENV, new URL(BASE + "/auth/callback" + qs), SITE, deps);
   return { res, deps, calls };
@@ -194,6 +194,22 @@ test("[C-D1] member null, disabled, role owner are denied and audited without th
   }
   const admin = await callback(t, { member: { role: "partner_admin", disabled: 0 } });
   assert.equal(admin.res.status, 302);
+});
+
+test("[C-O2] the owner signs in on a partner host with no member row (audited as owner); Google's checks still apply", async (t) => {
+  const { res, deps } = await callback(t, { member: null, owner: true });
+  assert.equal(res.status, 302);
+  assert.ok(cookieNamed(res, SESSION_COOKIE));
+  assert.deepEqual(deps.asked, [], "no member lookup for the owner");
+  assert.deepEqual(deps.audits.map((a) => [a.actor, a.tenant_id, a.action, a.detail]), [[EMAIL, "alpha", "login", "owner"]]);
+  for (const over of [{ email_verified: false }, { aud: "other-client" }, { exp: now() - 3600 }]) {
+    const bad = await callback(t, { member: null, owner: true, over });
+    assert.equal(bad.res.status, 403, JSON.stringify(over));
+    noSession(bad.res);
+  }
+  const no = await callback(t, { member: null, owner: false });
+  assert.equal(no.res.status, 403, "not the owner and no row: still refused");
+  noSession(no.res);
 });
 
 test("[C-D6] staff assigned to this tenant (member) sign in; the login is audited with their role", async (t) => {

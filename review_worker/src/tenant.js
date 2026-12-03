@@ -259,18 +259,22 @@ export async function identify(request, env, rc) {
   throw new ApiError(403, "forbidden");
 }
 
-/** The partner (or staff assigned to this tenant) behind this request's session cookie, or null. Always read-only. */
+/** The partner (or staff assigned to this tenant, or the owner: D13) behind this request's session cookie, or null. Always read-only. */
 export async function partnerWho(request, env, url, site) {
   const s = await readSession(request, env, url);
   if (!s || s.tenant !== site.tenant.id) return null;
+  const tenant = { id: site.tenant.id, name: site.tenant.name };
+  // D13: the owner sees each partner's site exactly as its viewer does; every change stays on the owner host (Access)
+  if (isAdmin(s.email, env)) return { email: s.email, admin: false, role: "partner_viewer", ro: true, tenant };
   const u = await userRow(env, s.email);
   if (!u || u.disabled || !SIGNIN_ROLES.has(u.role) || !u.tenants.includes(site.tenant.id)) return null;
-  return { email: s.email, admin: false, role: u.role, ro: true, tenant: { id: site.tenant.id, name: site.tenant.name } };
+  return { email: s.email, admin: false, role: u.role, ro: true, tenant };
 }
 
 /** Deps of google.js authRoute: tenant membership and the audit trail (an audit failure is logged, never thrown). */
 export function authDeps(env) {
   return {
+    isOwner: (email) => isAdmin(email, env),
     member: async (email, tenantId) => {
       const u = await userRow(env, email);
       return u && u.tenants.includes(tenantId) ? { role: u.role, disabled: u.disabled ? 1 : 0 } : null;

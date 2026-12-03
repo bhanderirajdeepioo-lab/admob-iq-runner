@@ -7,7 +7,7 @@ import { readFileSync } from "node:fs";
 import {
   setup, setupPartner, partnerSite, partnerDashboard, partnerCookie, seedUser, seedOff, googleLogin, siteFiles, HOST, ACCOUNTS, pub, K, D1, LABEL, SEEN,
 } from "./harness.js";
-import { signJwt, claims, jwksOf, TEAM, TEAMMATE } from "./jwt.js";
+import { signJwt, claims, jwksOf, TEAM, TEAMMATE, OWNER } from "./jwt.js";
 import { REG } from "../src/sections.js";
 import { classify, effectiveOff, meView } from "../src/tenant.js";
 
@@ -250,6 +250,60 @@ test("[C-D6] a staff session dies when the owner unassigns the user from the ten
   assert.equal(r.status, 200);
   assert.equal((await raw(t, A, "/sec/_core.json.gz", c)).status, 401);
   assert.equal((await googleLogin(t, tc, { host: "alpha.example.test", email: staff })).cookie, null);
+});
+
+test("[C-O1] the owner signs in on a partner host and gets exactly its viewer's view: read-only, nothing owner-only, worth nothing elsewhere", async (tc) => {
+  const t = await setupPartner();
+  await seedUser(t.db, { email: VIEWER_A, role: "partner_viewer", tenants: ["alpha"] });
+  await seedOff(t.db, "alpha", "value");
+  t.resetCaches();
+  const pv = await partnerCookie(t.env, { email: VIEWER_A, host: "alpha.example.test", tenant: "alpha" });
+  const login = await googleLogin(t, tc, { host: "alpha.example.test", email: OWNER });
+  assert.equal(login.res.status, 302);
+  const oc = login.cookie;
+  assert.match(oc, /^__Host-hs=/);
+  const jo = await me(t, A, oc), jv = await me(t, A, pv);
+  assert.deepEqual([jo.email, jo.role, jo.tenant, jo.ro, jo.admin, jo.admin_api], [OWNER, "partner_viewer", { id: "alpha", name: "Alpha Demo" }, true, false, false]);
+  for (const k of ["sections", "tabs_off", "sec", "locked"]) assert.deepEqual(jo[k], jv[k], k);   // the viewer's view, OFF included
+  let compared = 0;
+  for (const p of Object.keys(partnerSite())) {   // every file the partner site has: what the viewer gets, byte for byte
+    const a = await raw(t, A, p, oc), b = await raw(t, A, p, pv);
+    assert.equal(a.status, b.status, p);
+    if (a.status === 200) { assert.ok(same(a.bytes, b.bytes), p); compared++; }
+  }
+  assert.ok(compared > 10, `only ${compared} files compared`);
+  for (const p of ["/dashboard.json.gz", "/_accounts.json", "/sec/value.json.gz", "/api/admin/users", "/api/admin/tenants", "/api/review/me", "/api/marks"]) {
+    assert.equal((await raw(t, A, p, oc)).status, 404, p);
+  }
+  const w = await t.call("POST", "/api/me", { base: A, token: null, cookie: oc, body: {}, origin: A });
+  assert.deepEqual([w.status, w.json.error], [403, "read_only"]);
+  for (const p of ["/api/config/save", "/api/admin/users", "/api/connect/start", "/api/marks"]) {
+    const x = await t.call("POST", p, { base: A, token: null, cookie: oc, body: {}, origin: A });
+    assert.ok(x.status === 403 || x.status === 404, `${p} ${x.status}`);
+  }
+  assert.equal((await raw(t, B, "/sec/_core.json.gz", oc)).status, 401, "alpha's owner cookie is nothing on beta");
+  assert.ok([401, 404].includes((await raw(t, O, "/", oc)).status), "the owner host still needs Access");
+  assert.deepEqual(t.db.q("SELECT actor, tenant_id, action, detail FROM audit_log WHERE action LIKE 'login%'"), [
+    { actor: OWNER, tenant_id: "alpha", action: "login", detail: "owner" }]);
+});
+
+test("[C-O2] the owner's partner session ends when the email leaves ADMIN_EMAILS; the owner's email is still no user; strangers still refused", async (tc) => {
+  const t = await setupPartner();
+  const login = await googleLogin(t, tc, { host: "beta.example.test", email: OWNER });
+  assert.equal((await raw(t, B, "/sec/_core.json.gz", login.cookie)).status, 200, "every partner host, no setup per partner");
+  const keep = t.env.ADMIN_EMAILS;
+  t.env.ADMIN_EMAILS = "someone-else@example.test";
+  t.resetCaches();
+  assert.equal((await raw(t, B, "/sec/_core.json.gz", login.cookie)).status, 401, "the next request");
+  t.env.ADMIN_EMAILS = keep;
+  const add = await t.call("POST", "/api/admin/users", { token: t.tokens.owner, body: { email: OWNER, role: "partner_viewer", tenants: ["beta"] } });
+  assert.deepEqual([add.status, add.json.field], [400, "email"]);
+  assert.equal(t.db.q("SELECT COUNT(*) AS n FROM users")[0].n, 0);
+  const other = await googleLogin(t, tc, { host: "beta.example.test", email: "stranger@example.test" });
+  assert.equal(other.res.status, 403);
+  assert.equal(other.cookie, null);
+  assert.deepEqual(t.db.q("SELECT actor, action, detail FROM audit_log WHERE action LIKE 'login%' ORDER BY rowid"), [
+    { actor: OWNER, action: "login", detail: "owner" }, { actor: "stranger@example.test", action: "login_denied", detail: "not_member" }]);
 });
 
 test("[C-D8] a partner admin is still read-only: no save, no review action, no mark", async (tc) => {
