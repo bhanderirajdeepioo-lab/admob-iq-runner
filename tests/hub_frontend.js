@@ -1,15 +1,15 @@
-// ✨ App Hub (the new layout, BETA) — the page side, run for real: the dashboard script (frontend/index.html's largest
+// ✨ App Hub (the layout, always on since 3 Dec 2026) — the page side, run for real: the dashboard script (frontend/index.html's largest
 // <script>) in a node vm with stub browser globals, a small DOM (every screen a <section>, the hub's tab bar) and a FAKE
 // browser history (entries, an index, popstate when a step back / forward lands — after the current task, as a browser
 // does). render() and the lazy loaders are stand-ins (no dashboard fixture needed); show(), setApp(), the HB Back steps, the
-// hub module and the switch are the page's own. On SYNTHETIC data made up here (no real names, ids or money):
-//   * routing: hubResolve for every screen in both scopes, the tab fallbacks, the switch (?layout=hub / classic /
-//     localStorage, a throwing localStorage), the old layout untouched when off;
+// hub module is the page's own. On SYNTHETIC data made up here (no real names, ids or money):
+//   * routing: hubResolve for every screen in both scopes, the tab fallbacks; always on (an old ?layout=classic link
+//     and a throwing localStorage change nothing);
 //   * Back / Forward through tab and app changes (one step per tap), refresh / bookmark survival (#home/<key>/<tab>);
 //   * the App Overview cards: status word + key line per feature, from a made-up Review card file, the eCPM tab's own
 //     status, Audience (stub), Baseline, Alerts, Movers;
 //   * 🆕 First open as an app's tab: the page's own FO module (its loader stubbed) — the Country controls under the crumb
-//     and in the Every month / Every day cards, one pick, the same screen byte for byte as the classic layout.
+//     and in the Every month / Every day cards, one pick.
 // Prints ONE JSON report; tests/test_hub_frontend.py asserts on it.   usage: node hub_frontend.js <script.js>
 'use strict';
 const fs = require('fs'), vm = require('vm');
@@ -45,7 +45,7 @@ function mk(tag) {
   return el;
 }
 const idEl = id => { const e = mk('div'); e.setAttribute('id', id); return e; };
-['tb-title', 'tb-sub', 'hub-back', 'apk-nm', 'appsel-ic', 'nav-alert', 'nav-alert-h', 'fresh-txt', 'tab-alert', 'hub-beta', 'hub-beta-s', 'rangesel', 'rangecustom', 'banner', 'screens'].forEach(idEl);
+['tb-title', 'tb-sub', 'hub-back', 'apk-nm', 'appsel-ic', 'nav-alert', 'nav-alert-h', 'fresh-txt', 'tab-alert', 'rangesel', 'rangecustom', 'banner', 'screens'].forEach(idEl);
 const BAR = idEl('hub-bar'); BAR.hidden = true;
 const BODY = mk('body');
 const SCREEN_IDS = ['overview', 'placements', 'reportcard', 'appdetail', 'movers', 'alerts', 'deductions', 'countries', 'baseline', 'mediation', 'roas',
@@ -154,7 +154,7 @@ const fresh = async (opt) => { opt = opt || {};   // a new page load: history, U
     HUB.kc={}; HUB.keys=null; HUB.keysFor=null; HUB.from=null; APP=''; ADAPP=''; UNIAPP=''; ACTAPP=''; VALAPP='';`);
   HIST.entries = [{ state: null, url: '/' + (opt.search || '') + (opt.hash || '') }]; HIST.idx = 0; HIST.calls = []; HIST.pending = []; HIST.left = false;
   LOC.search = opt.search || ''; LOC.hash = opt.hash || '';
-  if (!opt.keepStore) { run(`try{ localStorage.removeItem('iq_layout'); localStorage.removeItem('navstate'); }catch(e){}`); }
+  if (!opt.keepStore) { run(`try{ localStorage.removeItem('navstate'); }catch(e){}`); }
   SCREENS.forEach(s => s.classList.toggle('on', s.dataset.screen === (opt.screen || 'overview'))); BODY.className = ''; BAR.hidden = true; BAR.innerHTML = '';
   run(`hubInit(); hubBoot(); hubReady();`); await settle(); };
 
@@ -176,21 +176,14 @@ const fresh = async (opt) => { opt = opt || {};   // a new page load: history, U
     r['app|in|placements@revenue']=(x=>[x.inHub,x.tab,x.screen])(hubResolve('placements',A,{inHub:true,tab:'revenue'}));
     r['all|in|datewise@movers']=(x=>[x.inHub,x.tab,x.screen])(hubResolve('datewise','',{inHub:true,tab:'movers'}));
     return r; })()`));
-  // ── the switch ──────────────────────────────────────────────────────────────────────────────────────────────────────
-  await step('switch_default_off', async () => { await fresh(); return { ...S(), ls: run(`localStorage.getItem('iq_layout')`), hash: LOC.hash, calls: HIST.calls.slice() }; });
-  await step('switch_param_on', async () => { await fresh({ search: '?layout=hub&x=1' });
-    return { ...S(), ls: run(`localStorage.getItem('iq_layout')`), url: HIST.entries[0].url, sw: [ELS['hub-beta'].getAttribute('aria-checked'), ELS['hub-beta-s'].textContent] }; });
-  await step('switch_stored', async () => { await fresh({ keepStore: true }); return { on: run('HUB.on'), ls: run(`localStorage.getItem('iq_layout')`) }; });
-  await step('switch_param_off', async () => { await fresh({ search: '?layout=classic', keepStore: true }); return { on: run('HUB.on'), ls: run(`localStorage.getItem('iq_layout')`), url: HIST.entries[0].url }; });
-  await step('switch_storage_blocked', async () => { LS_THROW = true; let threw = null; try { await fresh({ keepStore: true }); run('hubToggle(true)'); } catch (e) { threw = e.message; } LS_THROW = false;
-    return { threw, on: run('HUB.on') }; });
-  // ── the old layout (off): no hub class, no #home, the old 'app' Back step, show() as before ────────────────────────────
-  await step('off_untouched', async () => { await fresh(); HIST.calls = [];
-    run(`show('active')`); const a = S(); run(`setApp('Demo Gallery')`); await settle(); const b = S(); const h = H();
-    run(`show('alerts')`); const c = S();
-    return { a, b, c, hash: h.hash, urls: h.urls, calls: HIST.calls.slice(), ov: run(`(()=>{ const s=document.createElement('section'); return hubOv(s)===s&&s.children.length===0; })()`) }; });
+  // ── always on (owner, 3 Dec 2026: "ye view hi final he"): no switch; an old ?layout=classic link and a blocked
+  // localStorage change nothing; loading adds no Back step ──
+  await step('always_on', async () => { await fresh(); const a = { ...S(), url: HIST.entries[0].url, calls: HIST.calls.slice() };
+    await fresh({ search: '?layout=classic' }); const b = { ...S(), url: HIST.entries[0].url };
+    LS_THROW = true; let threw = null; try { await fresh({ keepStore: true }); } catch (e) { threw = e.message; } LS_THROW = false;
+    return { a, b, threw, on: run('HUB.on') }; });
   // ── on: Home, tabs, the picker keeps the tab, fallbacks, one Back step per tap, Forward, the URL ───────────────────────
-  await step('on_walk', async () => { await fresh({ search: '?layout=hub' }); const L = [];
+  await step('on_walk', async () => { await fresh(); const L = [];
     const snap = n => L.push({ n, ...S(), hash: LOC.hash, len: HIST.entries.length, idx: HIST.idx, renders: run('__renders') });
     snap('boot');
     run(`hubHome()`); await settle(); snap('home');
@@ -206,7 +199,7 @@ const fresh = async (opt) => { opt = opt || {};   // a new page load: history, U
     run(`hubGo('Puzzle Quest','value')`); await settle(); snap('go-small-value');   // an app + tab in one tap = ONE step
     return { L, ad: run('__ad.slice()'), scrolls: SCROLLS.splice(0).length };
   });
-  await step('old_names', async () => { await fresh({ search: '?layout=hub' }); run(`hubGo('Demo Gallery','overview')`); await settle(); const r = {};
+  await step('old_names', async () => { await fresh(); run(`hubGo('Demo Gallery','overview')`); await settle(); const r = {};
     for (const id of ['active', 'uninstall', 'value', 'baseline', 'mediation', 'placements', 'alerts', 'ecpm', 'datewise']) { run(`show('${id}')`); await settle(); r[id] = S(); }
     run(`setApp('')`); await settle(); r.toAll = S(); run(`show('alerts')`); await settle(); r.alertsAll = S();
     run(`hubNavPage('reco')`); await settle(); r.reco = { ...S(), hash: LOC.hash };
@@ -214,51 +207,41 @@ const fresh = async (opt) => { opt = opt || {};   // a new page load: history, U
     run(`openAppDetail('Puzzle Quest')`); await settle(); r.appdetail = S();
     run(`hubGo('','overview')`); await settle(); run(`HUB.inHub=true`); run(`openAppDetail('Tiny Notes')`); await settle(); r.ovList = S();
     return r; });
-  // the App Report's own controls (view / period / daily window / metric): in the hub a same-view rebuild (SP.keep: no jump to
-  // the top); off = exactly as before (no keep)
+  // the App Report's own controls (view / period / daily window / metric): a same-view rebuild (SP.keep: no jump to the top)
   await step('appreport_controls', async () => { const r = {};
-    await fresh({ search: '?layout=hub' }); run(`hubGo('Demo Gallery','revenue')`); await settle(); run('__adk.length=0; __ad.length=0;');
+    await fresh(); run(`hubGo('Demo Gallery','revenue')`); await settle(); run('__adk.length=0; __ad.length=0;');
     run(`adSetView('countries'); adDWin('90d'); adDMetric('ecpm'); adSetRange('7d');`); await settle();
     r.on = { keep: run('__adk.slice()'), ad: run('__ad.slice()'), st: S(), keepAfter: run('SP.keep') };
-    await fresh(); run(`ADAPP='Demo Gallery'; __adk.length=0;`); run(`adSetView('units'); adDWin('30d');`); await settle();
-    r.off = { keep: run('__adk.slice()'), keepAfter: run('SP.keep') }; run(`RANGE='today'; ADMETS=['rev','ecpm'];`);
+    run(`RANGE='today'; ADMETS=['rev','ecpm'];`);
     return r; });
   await step('refresh', async () => {
     const k = run(`hubKeyOf('Puzzle Quest')`);
-    await fresh({ search: '?layout=hub', hash: `#home/${k}/uninstall` }); const a = { ...S(), hash: LOC.hash };
-    await fresh({ search: '?layout=hub', hash: `#home/all/movers` }); const b = { ...S(), hash: LOC.hash };
-    await fresh({ search: '?layout=hub', hash: `#home/zzzzzzzzzzzz/active` }); const c = { ...S(), hash: LOC.hash };
-    await fresh({ search: '?layout=hub', hash: `#home/${k}/nosuchtab` }); const d = { ...S(), hash: LOC.hash };
-    await fresh({ hash: `#home/${k}/uninstall` }); const e = { ...S(), hash: LOC.hash };   // the switch off: a #home URL is ignored
+    await fresh({ hash: `#home/${k}/uninstall` }); const a = { ...S(), hash: LOC.hash };
+    await fresh({ hash: `#home/all/movers` }); const b = { ...S(), hash: LOC.hash };
+    await fresh({ hash: `#home/zzzzzzzzzzzz/active` }); const c = { ...S(), hash: LOC.hash };
+    await fresh({ hash: `#home/${k}/nosuchtab` }); const d = { ...S(), hash: LOC.hash };
     // the 5-min refresh / ₹⇄$ (a same-view rebuild): the tab stays, no Back step
-    await fresh({ search: '?layout=hub', hash: `#home/${k}/value` }); const n0 = HIST.entries.length; run(`rerender()`); await settle(); const f = { ...S(), hash: LOC.hash, steps: HIST.entries.length - n0 };
+    await fresh({ hash: `#home/${k}/value` }); const n0 = HIST.entries.length; run(`rerender()`); await settle(); const f = { ...S(), hash: LOC.hash, steps: HIST.entries.length - n0 };
     // navstate (a home-screen launch without a hash): the hub tab comes back
     run(`localStorage.setItem('navstate',JSON.stringify({screen:'active',app:'Puzzle Quest',range:'today',t:Date.now(),hub:{in:true,tab:'active'}}))`);
     await fresh({ keepStore: true }); run(`_navRestore(); hubBoot();`); await settle(); const g = { ...S(), hash: LOC.hash };
-    return { a, b, c, d, e, f, g, k }; });
-  await step('switch_off_live', async () => { await fresh({ search: '?layout=hub' }); run(`hubGo('Demo Gallery','review')`); await settle(); run(`hubTab('active')`); await settle();
-    const before = { ...S(), hash: LOC.hash };
-    run(`hubToggle(false)`); await settle(); const after = { ...S(), hash: LOC.hash, ls: run(`localStorage.getItem('iq_layout')`) };
-    run(`show('uninstall')`); await settle(); const later = { ...S(), hash: LOC.hash };
-    run(`hubToggle(true)`); await settle(); const again = { ...S(), hash: LOC.hash };
-    return { before, after, later, again }; });
+    return { a, b, c, d, f, g, k }; });
 
   // the top bar's ← (inside an app): out to the All-apps view it was opened from, at the spot it was left; a bookmark: same tab
   await step('exit', async () => { const k = run(`hubKeyOf('Demo Gallery')`), last = () => SCROLLS[SCROLLS.length - 1];
-    await fresh({ search: '?layout=hub' }); const home = S();
+    await fresh(); const home = S();
     run(`HUBY.overview=1500`); run(`openAppDetail('Demo Gallery')`); await settle(); const inApp = S(); run(`hubTab('ecpm')`); await settle();
     SCROLLS.length = 0; run(`hubExit()`); await settle(); const out1 = { ...S(), hash: LOC.hash, y: last() };
     await userBack(); const back1 = { ...S(), hash: LOC.hash };
-    await fresh({ search: '?layout=hub' }); run(`hubTab('active')`); await settle(); run(`HUBY.active=800`);
+    await fresh(); run(`hubTab('active')`); await settle(); run(`HUBY.active=800`);
     run(`hubGo('Demo Gallery','active')`); await settle(); run(`hubTab('alerts')`); await settle();
     SCROLLS.length = 0; run(`hubExit()`); await settle(); const out2 = { ...S(), y: last() };
-    await fresh({ search: '?layout=hub', hash: `#home/${k}/ecpm` }); const bm = S(); SCROLLS.length = 0; run(`hubExit()`); await settle(); const out3 = { ...S(), y: last() };
-    await fresh({ search: '?layout=hub', hash: `#home/${k}/review` }); run(`hubExit()`); await settle(); const out4 = S();
-    await fresh({}); run(`setApp('Demo Gallery'); appSelIcon()`); await settle(); const classic = S(); run(`hubExit()`); await settle(); const classic2 = S();   // (appSelIcon: as the real render())
+    await fresh({ hash: `#home/${k}/ecpm` }); const bm = S(); SCROLLS.length = 0; run(`hubExit()`); await settle(); const out3 = { ...S(), y: last() };
+    await fresh({ hash: `#home/${k}/review` }); run(`hubExit()`); await settle(); const out4 = S();
     const esc = run(`(()=>{ const k=[HUB.on,HUB.inHub,APP]; HUB.on=true; HUB.inHub=true; APP='Say "Hi" \\\\ ok'; hubIcoCss(); const t=document.getElementById('hub-ico-css').textContent;
       [HUB.on,HUB.inHub,APP]=k; hubIcoCss(); return t; })()`);
     const icon = run(`appIcon('Demo Gallery',20)`), iconId = run(`appIconId('${IDS.big}','Demo Gallery',20)`);
-    return { home, inApp, out1, back1, out2, bm, out3, out4, classic, classic2, esc, icon, iconId }; });
+    return { home, inApp, out1, back1, out2, bm, out3, out4, esc, icon, iconId }; });
 
   // owner: "5 Oct me Yesterday likho, 6 me Today": one-day periods say which; longer ones keep their dates
   await step('labels', () => { const L = {}; for (const r of ['today', 'yesterday', '7d']) { run(`RANGE='${r}'; window.__ax=null;`);
@@ -300,7 +283,7 @@ const fresh = async (opt) => { opt = opt || {};   // a new page load: history, U
       health: { st: 'nodata' } } }] };
   const parse = html => [...html.matchAll(/<div class="card hub-fc" data-st="([a-z_]+)" data-fc="([a-z]+)">.*?<span class="hub-st st-([a-z_]+)">([^<]*)<\/span><div class="hfc-l">(.*?)<\/div><button type="button" class="hfc-o" onclick="hubTab\('([a-z]+)'\)"/g)]
     .map(m => ({ id: m[2], st: m[1], chip: m[4], line: m[5].replace(/<[^>]+>/g, ''), tab: m[6] }));
-  await step('cards', async () => { await fresh({ search: '?layout=hub' }); run(`hubGo('Demo Gallery','overview')`); await settle();
+  await step('cards', async () => { await fresh(); run(`hubGo('Demo Gallery','overview')`); await settle();
     run(`HUB.rv.idx={open_day:'${LAST}',days:[{d:'${LAST}'}],studio:{}}; HUB.rv.idxAt=Date.now(); HUB.rv.files['${LAST}']=__RVF;
       APPR={placements:{'ca-app-pub-0000000000000001/1111111111':{},'ca-app-pub-0000000000000002/3333333333':{}}};
       AU.ptr=()=>({file:'audience.json.gz',v:'1'}); AU.ready=()=>true;
@@ -322,7 +305,7 @@ const fresh = async (opt) => { opt = opt || {};   // a new page load: history, U
   // ── 💰 Marketing ROAS follows the 📉 CPI vs eCPM verdict (one verdict everywhere): a made-up CPI pointer with an Alarm for
   // the big app — the Review card says N/A (frozen before) → the 📉 status + line; the Review card says the same → its own line;
   // an app without a pointer row keeps the Review card ──
-  await step('cards_cpx', async () => { await fresh({ search: '?layout=hub' }); run(`hubGo('Demo Gallery','overview')`); await settle();
+  await step('cards_cpx', async () => { await fresh(); run(`hubGo('Demo Gallery','overview')`); await settle();
     run(`HUB.rv.idx={open_day:'${LAST}',days:[{d:'${LAST}'}],studio:{}}; HUB.rv.idxAt=Date.now(); HUB.rv.files['${LAST}']=JSON.parse(JSON.stringify(__RVF));
       DATA.cpi={v:1,t:'${DAYS[37]}',day0:'${DAYS[0]}',file:'cpi.json.gz',fv:'f0',counts:{},apps:{'${IDS.big}':{name:'Demo Gallery',key:'0123456789ab',file:'cpi_0123456789ab.json.gz',v:'a0',
         st:'alarm',since:'${DAYS[30]}',to:null,open:[['ROAS_G','SUDDEN','ALERT','${DAYS[30]}','${DAYS[32]}',0.4]],nrm:{CPI:40,ECPM:4,ROAS_G:0.4},lost:null}}};`);
@@ -336,9 +319,9 @@ const fresh = async (opt) => { opt = opt || {};   // a new page load: history, U
     run(`delete DATA.cpi; HUB.rv.files={}; HUB.rv.idx=null; HUB.rv.loading=false;`);
     return { stale: { roas: stale.roas, cpx: stale.cpx }, same: { roas: same.roas, cpx: same.cpx }, other: { roas: other.roas, cpx: other.cpx || null } }; });
 
-  // ── 🆕 First open in the hub (an app's tab): the page's own FO module on the same screen as the classic layout — the
-  // Country control under the crumb AND inside the Every month / Every day cards, one pick for all three, the card titles
-  // with the country + ✕ — byte for byte what the classic layout draws (synthetic files, the loader stubbed) ──
+  // ── 🆕 First open in the hub (an app's tab): the page's own FO module — the Country control under the crumb AND inside
+  // the Every month / Every day cards, one pick for all three, the card titles with the country + ✕ (synthetic files, the
+  // loader stubbed) ──
   await step('firstopen', async () => {
     const day = i => new Date(Date.UTC(2026, 7, 1 + i)).toISOString().slice(0, 10), N = 40;
     ctx.__FOF = { v: 1, apps: [{ key: 'kd', app: 'Demo Gallery', app_id: IDS.big, steps: { splash: 'S', home: 'H' }, steps_changed: [], first_day: day(0), final_till: day(N - 3),
@@ -350,7 +333,7 @@ const fresh = async (opt) => { opt = opt || {};   // a new page load: history, U
     run(`DATA.firstopen={file:'firstopen.json.gz',v:'h1',apps:{}};
       fetchGzJson=function(u){ const f=String(u).split('?')[0]; __fol.push(f); return Promise.resolve(JSON.parse(JSON.stringify(f==='firstopen.json.gz'?__FOF:__FOCC))); }; var __fol=[];`);
     const html = () => scr('firstopen').innerHTML, r = {};
-    await fresh({ search: '?layout=hub' }); run(`hubGo('Demo Gallery','firstopen')`); await settle(); await settle();
+    await fresh(); run(`hubGo('Demo Gallery','firstopen')`); await settle(); await settle();
     const h1 = html();
     r.st = S(); r.tabs = run(`hubTabs('Demo Gallery').indexOf('firstopen')>=0`); r.loads = run('__fol.slice()');
     r.ctl = ['fo-cc', 'fo-cc-m', 'fo-cc-d'].map(id => (h1.match(new RegExp('<div class="fo-cc(?: fo-cci)?" id="' + id + '" role="group" aria-label="Country"><span class="fo-ccl">Country</span><button type="button" class="fo-ccc" data-fo-cc="" aria-pressed="true">', 'g')) || []).length);
@@ -359,25 +342,19 @@ const fresh = async (opt) => { opt = opt || {};   // a new page load: history, U
     r.pick = { cc: run('FO._.cc()'), on: (h2.match(/data-fo-cc="XB" aria-pressed="true"/g) || []).length,
       titles: (h2.match(/<h3>Every (?:month|day) · [^<]+<\/h3><button type="button" class="fo-back fo-ccx" data-fo-ccx="1">✕ All countries<\/button>/g) || []).length,
       cols: h2.includes('<th>Day</th><th>First opens</th><th>Splash</th><th>Home</th><th>Splash → Home</th><th>Opened app</th>') && !h2.includes('<th>Incl. late open</th>') };
-    // the classic layout, the same app, the same pick: the same screen, byte for byte
-    await fresh(); run(`setApp('Demo Gallery'); show('firstopen')`); await settle();
-    const c2 = html(); run(`FO._.pick('')`); const c1 = html();
-    r.classic = { on: S().on, scr: S().scr, same_pick: c2 === h2, same_all: c1 === h1 };
     // a country picked, then the app's country file FAILS (the pick is kept across apps; here a new build's file): the hub
     // draws All countries at once — one line for the pick + ✕, the three controls with Try again, every table — never the
-    // crumb and a control alone; the classic layout the same bytes
+    // crumb and a control alone
     run(`FO._.pick('XA')`);
     ctx.__FOF.apps[0].cc = { file: 'firstopen_cc_fffffffffff0.json.gz', v: 'c2' };
     run(`DATA.firstopen={file:'firstopen.json.gz',v:'h2',apps:{}}; __fol=[]; var __fgj=fetchGzJson;
       fetchGzJson=function(u){ const f=String(u).split('?')[0]; if(f==='firstopen_cc_fffffffffff0.json.gz'){ __fol.push(f); return Promise.reject(new Error('net')); } return __fgj(u); };`);
-    await fresh({ search: '?layout=hub' }); run(`hubGo('Demo Gallery','firstopen')`); await settle(); await settle();
+    await fresh(); run(`hubGo('Demo Gallery','firstopen')`); await settle(); await settle();
     const w1 = html(), TRY = '<span class="fo-ccl">Country</span><span class="fo-ccw">⚠️ Country data load nahi hua. <button type="button" class="fo-lnkb" data-fo-ccretry="1">Try again</button></span>';
     r.wait = { cc: run('FO._.cc()'), loads: run('__fol.slice()'), st: S().inHub && S().tab === 'firstopen',
       tries: ['fo-cc', 'fo-cc-m', 'fo-cc-d'].map(id => w1.includes('id="' + id + '" role="group" aria-label="Country">' + TRY + '</div>')),
       line: w1.includes('chuna hai — is app ka country data aate hi uska view khulega') && w1.includes('data-fo-ccx="1">✕ All countries</button>'),
       tables: w1.includes('<h3>Every month</h3>') && w1.includes('<h3>Every day</h3>') && w1.includes('<th>Incl. late open</th>') && !w1.includes('fo-cct') };
-    await fresh(); run(`setApp('Demo Gallery'); show('firstopen')`); await settle();
-    r.wait.same = html() === w1;
     run(`fetchGzJson=__fgj; FO._.pick(''); delete DATA.firstopen;`);
     return r; });
 })().then(() => { process.stdout.write(JSON.stringify({ errors, out })); }, e => { errors.push('MAIN ' + (e.stack || e.message)); process.stdout.write(JSON.stringify({ errors, out })); });

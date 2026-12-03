@@ -61,7 +61,8 @@ get('helpers', `(()=>{ const keep=DATA;
     by_name: appIcon('Same Name',16), no_id: appIconId('','Same Name',16), bad: appIconId('id-bad','Bad Url',16),
     inline: appIconId('id-one','Same Name',14,'ail'), big: appIconId('id-one','Same Name',32), chip: appChip('Same Name',18,'id-two'),
     chip_name: appChip('Same Name',18), sel_all: (APP='', appSelIcon(), document.getElementById('appsel-ic').innerHTML),
-    sel_app: (APP='Same Name', appSelIcon(), document.getElementById('appsel-ic').innerHTML) }); }
+    sel_app: (()=>{ const k=HUB.inHub; HUB.inHub=false; APP='Same Name'; appSelIcon(); const h=document.getElementById('appsel-ic').innerHTML; HUB.inHub=k; return h; })(),   // a page outside Home (Review, Settings)
+    sel_hub: (()=>{ const k=HUB.inHub; HUB.inHub=true; APP='Same Name'; appSelIcon(); const h=document.getElementById('appsel-ic').innerHTML; HUB.inHub=k; return h; })() }); }   // inside the app: its logo is in the title
   finally { DATA=keep; APP=''; } })()`);
 
 // ── the Uninstall Studio, rendered: every name it prints carries its own icon ─────────────────────────────────────────

@@ -1263,29 +1263,15 @@
   @media (prefers-reduced-motion:reduce){#rv-root *{transition:none!important;scroll-behavior:auto!important}}
   /* ==== RV:END ==== */
   /* ==== RS:BEGIN ==== */
-/* ✨ App Hub (new layout, BETA — off by default): its nav (Review · Home · Alerts · Recommendations · Accounts & Apps), the
-   switch, the sticky tab bar (a full-width last row of the sticky top bar, so a Studio's own sticky bar measures it with the
-   top bar), the App Overview (head + feature cards) and the Review history tab. Off = none of this shows. */
+/* ✨ App Hub (the layout, always on since 3 Dec 2026): its nav (Review · Home · Alerts · Recommendations · Accounts & Apps),
+   the sticky tab bar (a full-width last row of the sticky top bar, so a Studio's own sticky bar measures it with the
+   top bar), the App Overview (head + feature cards) and the Review history tab. */
 .hub-nav{display:none}
 body.hub-on .hub-nav{display:block}
 body.hub-on .nav-classic{display:none}
 .botbar .tabbtn[data-hnav]{display:none}
 body.hub-on .botbar .tabbtn[data-hnav]{display:flex}
 body.hub-on .botbar .tabbtn.hub-x{display:none}
-.hub-beta{margin:0 2px 6px;padding:0 0 12px;border-bottom:1px solid var(--line)}   /* right under the brand: seen without scrolling (the phone's More menu too) */
-#hub-beta{width:100%;display:flex;align-items:center;gap:10px;background:var(--panel2);border:1px solid var(--line2);border-radius:10px;color:var(--ink);font:inherit;font-size:13px;font-weight:700;padding:9px 10px;cursor:pointer;text-align:left;min-height:44px}
-#hub-beta:hover{background:var(--raise)}
-#hub-beta:focus-visible{outline:2px solid var(--cyan);outline-offset:2px}
-#hub-beta .hbk{flex:none;width:34px;height:20px;border-radius:999px;background:var(--line2);position:relative;transition:background .15s}
-#hub-beta .hbk::after{content:"";position:absolute;top:3px;left:3px;width:14px;height:14px;border-radius:50%;background:#fff;transition:transform .15s}
-#hub-beta[aria-checked="true"] .hbk{background:var(--cyan2)}
-#hub-beta[aria-checked="true"] .hbk::after{transform:translateX(14px)}
-#hub-beta .hbt{min-width:0;flex:1;line-height:1.3}
-#hub-beta .hbb{font-size:9.5px;font-weight:800;color:#0a1120;background:var(--watch);border-radius:999px;padding:1px 6px;margin-left:3px;vertical-align:1px;text-transform:uppercase;letter-spacing:.04em}
-#hub-beta .hbs{flex:none;font-size:11px;font-weight:800;color:var(--muted)}
-#hub-beta[aria-checked="true"] .hbs{color:var(--cyan)}
-.hub-beta .hbh{font-size:11px;color:var(--faint);margin:6px 2px 0;line-height:1.45}
-@media(prefers-reduced-motion:reduce){#hub-beta .hbk,#hub-beta .hbk::after{transition:none}}
 .hub-bar{flex:1 1 100%;order:99;display:flex;gap:2px;position:relative;min-width:0;overflow-x:auto;overflow-y:hidden;scrollbar-width:none;-webkit-overflow-scrolling:touch;overscroll-behavior-x:contain;margin:0 -24px -12px;padding:0 18px;border-top:1px solid var(--line)}
 .hub-bar[hidden]{display:none}
 .hub-bar::-webkit-scrollbar{display:none}
@@ -4522,8 +4508,6 @@ body.us-lock[data-screen="uninstall"]{overflow:hidden}
 <div class="app">
   <aside>
     <div class="brand"><div class="logo" title="AdMob IQ by Helsy"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="36" height="36" aria-hidden="true"><polygon points="50.00,7.00 87.24,28.50 87.24,71.50 50.00,93.00 12.76,71.50 12.76,28.50" fill="#019EC9" stroke="#019EC9" stroke-width="9" stroke-linejoin="round"/><polygon points="50.00,13.50 81.61,31.75 81.61,68.25 50.00,86.50 18.39,68.25 18.39,31.75" fill="#1C5787" stroke="#1C5787" stroke-width="6" stroke-linejoin="round"/><path d="M37 27 C31 27 31.5 30 31.5 36 L31.5 43 C31.5 47.5 29.5 49.5 25.5 50 C29.5 50.5 31.5 52.5 31.5 57 L31.5 64 C31.5 70 31 73 37 73" fill="none" stroke="#FFFFFF" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M37 27 C31 27 31.5 30 31.5 36 L31.5 43 C31.5 47.5 29.5 49.5 25.5 50 C29.5 50.5 31.5 52.5 31.5 57 L31.5 64 C31.5 70 31 73 37 73" fill="none" stroke="#FFFFFF" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" transform="translate(100,0) scale(-1,1)"/><rect x="39.5" y="56" width="5.6" height="12" rx="1.4" fill="#019EC9"/><rect x="47.2" y="47" width="5.6" height="21" rx="1.4" fill="#7FD3EA"/><rect x="54.9" y="36" width="5.6" height="32" rx="1.4" fill="#F5B82E"/></svg></div><div class="nm">AdMob IQ<small>by Helsy</small></div></div>
-    <div class="hub-beta"><button type="button" id="hub-beta" role="switch" aria-checked="false" onclick="hubToggle()"><span class="hbk" aria-hidden="true"></span><span class="hbt">✨ Try new layout<span class="hbb">beta</span></span><span class="hbs" id="hub-beta-s">Off</span></button>
-      <div class="hbh">Ek app = ek page, saare features uske tabs me. Pasand na aaye to yahin se wapas Off.</div></div>
     <div class="hub-nav" id="hub-nav">
       <ul class="nav">
         <li><button type="button" data-hnav="review" onclick="hubNavPage('review')"><span class="i">✅</span> Review <span class="badge" id="nav-review-h" hidden></span></button></li>
@@ -5464,10 +5448,10 @@ function _navRestore0(){
   }catch(e){}
 }
 
-// ==== ✨ APP HUB — the new layout (BETA). Owner, 5 Oct 2026: "app choose karo → us app ka EK page, saare features uske
-// tabs me." Behind a switch: "✨ Try new layout (beta)" in the sidebar (= the phone's More menu) or ?layout=hub in the URL
-// (?layout=classic turns it off); remembered in localStorage; default OFF. OFF = the old layout exactly — every hook in the
-// page returns early on !HUB.on.
+// ==== ✨ APP HUB — THE layout. Owner, 5 Oct 2026: "app choose karo → us app ka EK page, saare features uske tabs me."
+// A beta behind a switch until 3 Dec 2026, then (owner: "ye view hi final he … taki aage sab isme hi bane") always on for
+// everyone: no switch, no ?layout=, no stored choice. Build new features here. The old layout's code is still in the page
+// (its hooks return early on !HUB.on, which no longer happens).
 // Same tabs, scope switch: the header App picker sets the scope ("All apps" = the portfolio, an app = that app); Home = a hub
 // with a sticky tab bar (inside the sticky top bar). Every tab HOSTS an existing screen — show(id) / openAppDetail() as
 // before, their content, numbers and logic untouched; the hub only decides which one is on, paints the bar, and keeps
@@ -5477,7 +5461,6 @@ function _navRestore0(){
 // show('active') = the Active users tab of the scope in view.
 const HUB={on:false,inHub:false,tab:'overview',seq:0,hold:0,inner:0,nav:false,cur:null,boot:false,tmark:false,hash0:'',
   keys:null,keysFor:null,kc:{},rv:{idx:null,idxAt:0,files:{},busy:{},want:14,stBusy:{},loading:false,cbs:[]}};
-const HUB_LS='iq_layout';
 // tab id → [label, icon, screen at All apps, screen at an app] ('' = the tab is not in that scope)
 const HUB_T={overview:['Overview','📊','overview','overview'],revenue:['Revenue & Ad units','💵','placements','appdetail'],
   ecpm:['eCPM','📈','ecpm','ecpm'],active:['Active users','👥','active','active'],uninstall:['Uninstall','🚪','uninstall','uninstall'],
@@ -5489,8 +5472,6 @@ const HUB_ALL=['overview','revenue','ecpm','active','uninstall','value','audienc
 const HUB_APP=['overview','revenue','ecpm','active','uninstall','value','audience','firstopen','scr','baseline','alerts','review','mediation','roas','cpx','deductions','health','movers'];
 const HUB_PAGE={review:1,reco:1,settings:1};                                    // left-nav pages outside Home (Alerts: below)
 const HUB_DRILL={datewise:'overview',countries:'overview',reportcard:'revenue',bidreq:'overview'};   // drill pages: inside the tab they came from
-function hubLsGet(){ try{ return localStorage.getItem(HUB_LS); }catch(e){ return null; } }
-function hubLsSet(v){ try{ if(v) localStorage.setItem(HUB_LS,v); else localStorage.removeItem(HUB_LS); }catch(e){} }
 function hubScr(){ const o=document.querySelector('.screen.on'); return (o&&o.dataset&&o.dataset.screen)||''; }
 function hubBody(){ const b=document.body; if(!b||!b.classList) return; b.classList.toggle('hub-on',!!HUB.on); b.classList.toggle('hub-in',!!(HUB.on&&HUB.inHub));
   const bar=document.getElementById('hub-bar'); if(bar) bar.hidden=!(HUB.on&&HUB.inHub);
@@ -5508,21 +5489,9 @@ function hubAppIds(name){ const D=(typeof DATA!=='undefined'&&DATA)||{}, s=new S
   (D.apps_catalog||[]).forEach(x=>{ if(x&&x.app_name===name&&x.app_id) s.add(String(x.app_id)); });
   ['uninstall','active','value'].forEach(k=>((D[k]&&D[k].apps)||[]).forEach(x=>{ if(x&&x.app===name&&x.app_id) s.add(String(x.app_id)); }));
   return [...s].sort(); }
-function hubSwitchSync(){ const b=document.getElementById('hub-beta'), t=document.getElementById('hub-beta-s'); if(b) b.setAttribute('aria-checked',HUB.on?'true':'false'); if(t) t.textContent=HUB.on?'On':'Off'; }
-// boot: ?layout=hub | classic wins (and is remembered), else the stored choice; the param then leaves the URL
-function hubInit(){ let q=null; try{ HUB.hash0=String(location.hash||''); }catch(e){}   // the URL's own hash (a bookmark), before the hub writes one
-  try{ const m=/[?&]layout=([a-z]+)/i.exec(String(location.search||'')); q=m?m[1].toLowerCase():null; }catch(e){}
-  if(q==='hub'||q==='new'||q==='beta') hubLsSet('hub'); else if(q==='classic'||q==='old'||q==='off') hubLsSet('');
-  if(q) try{ const s=String(location.search).replace(/([?&])layout=[^&]*(&|$)/i,(m,a,b)=>b?a:'').replace(/[?&]$/,''); history.replaceState(history.state,'',location.pathname+s+location.hash); }catch(e){}
-  HUB.on=hubLsGet()==='hub'; hubBody(); hubSwitchSync(); hubYWire();
-  if(!HUB.on&&HUB.hash0.indexOf('#home')===0) hubUrl(''); }   // off: a hub link opens the old layout (its #home… goes)
-// the switch (sidebar / More): the same screen, redrawn in the other layout — no Back step, no jump
-function hubToggle(force){ const on=force==null?!HUB.on:!!force; if(on===HUB.on){ hubSwitchSync(); return; } hubLsSet(on?'hub':'');
-  if(on){ HUB.on=true; HUB.cur=null; HUB.inHub=false; hubBody(); hubSwitchSync(); rerender(); hubBody(); return; }
-  HUB.on=false; HUB.inHub=false; HUB.cur=null; hubBody(); hubSwitchSync();
-  if(hubScr()==='hubrv') document.querySelectorAll('.screen').forEach(s=>s.classList.toggle('on',s.dataset.screen==='overview'));
-  const had=HB.st.length; HB.st=HB.st.filter(x=>!x.hub); if(HB.st.length!==had) hbLater();   // the tab steps go with the hub
-  hubUrl(''); rerender(); }
+// boot: always on (hubBoot then reads a bookmark's #home/…)
+function hubInit(){ try{ HUB.hash0=String(location.hash||''); }catch(e){}   // the URL's own hash (a bookmark), before the hub writes one
+  HUB.on=true; hubBody(); hubYWire(); }
 // ---- app key ⇄ name. The key = sha1(app_id)[:12] (the app's highest-revenue AdMob id, as its icon; else a GA4 tab's id) ----
 function hubSha1(str){ const u=unescape(encodeURIComponent(String(str))), l=u.length, W=[];
   for(let i=0;i<l;i++) W[i>>2]=(W[i>>2]||0)|(u.charCodeAt(i)<<(24-8*(i&3)));
@@ -27540,7 +27509,7 @@ async function load(){
     try{ CURVIEW=localStorage.getItem("curview")||null; }catch(e){}   // restore chosen currency view
     kwLoad();                                // restore the shared KPI-window period + comparison choice
     curSyncUI();
-    hubInit();                               // ✨ the new layout (beta): ?layout=hub / the stored switch
+    hubInit();                               // ✨ the App Hub layout: always on
     _navRestore();                           // restore the LAST screen (app/period too) if recent, else Overview …
     hubBoot();                               // ✨ hub: a #home/… URL (bookmark / refresh) wins; else the restored screen as a tab
     // … SPEC_SIMPLIFY (owner-approved): ✅ Review is the landing screen once review/index.json lists a day (a recent saved

@@ -1,14 +1,13 @@
-"""✨ App Hub — the new layout (BETA, off by default). Owner, 5 Oct 2026: pick an app and get ONE page for it, every feature a
-tab inside it ("same tabs, scope switch": the header App picker = the scope; Home = a sticky tab bar hosting the existing
-screens). Behind a switch: "✨ Try new layout (beta)" in the sidebar / the phone's More menu, or ?layout=hub.
+"""✨ App Hub — THE layout (a beta behind a switch until 3 Dec 2026; then owner: "ye view hi final he … taki aage sab isme hi
+bane" → always on for everyone, no switch). Owner, 5 Oct 2026: pick an app and get ONE page for it, every feature a tab inside
+it ("same tabs, scope switch": the header App picker = the scope; Home = a sticky tab bar hosting the existing screens).
 
 Run for real by tests/hub_frontend.js (the page script in a node vm, a small DOM, a fake browser history; render() and the
 lazy loaders are stand-ins) on SYNTHETIC data made up there. Checked here:
   * the app key = sha1(app_id)[:12] (the review / GA4 file key) — the page's own SHA-1 against hashlib; #home routes parsed;
   * routing: every screen id in both scopes and both states (in Home / on a left-nav page), the tab fallbacks;
-  * the switch: off by default, ?layout=hub on + remembered + taken out of the URL, ?layout=classic off, a blocked
-    localStorage never throws; OFF = the old layout: no hub class, no #home, the old "app" Back step, hubOv() untouched;
-  * ON: Home, tabs, a picker change keeps the tab (Overview when the tab is not in the new scope), one Back step per tap
+  * always on: Home at load with no Back step; an old ?layout=classic link and a blocked localStorage change nothing;
+  * Home, tabs, a picker change keeps the tab (Overview when the tab is not in the new scope), one Back step per tap
     (a re-tap adds none; an app + a tab in one tap = one), Back / Forward walk the steps with their own #home URLs;
   * old screen names map to the tab of the scope in view; left-nav pages leave Home; Home returns to the last tab;
   * refresh / bookmarks (#home/<key>/<tab>), an unknown app / tab falls back, a same-view rebuild adds no step, navstate;
@@ -103,25 +102,14 @@ def test_resolve_every_screen(report):
 
 
 @needs_node
-def test_switch(report):
-    d = O(report, "switch_default_off")
-    assert (d["on"], d["hubOn"], d["bar"], d["inHub"], d["ls"], d["hash"], d["calls"]) == (False, False, False, False, None, "", [])
-    p = O(report, "switch_param_on")
-    assert p["on"] and p["hubOn"] and p["hubIn"] and p["bar"] and p["ls"] == "hub" and p["sw"] == ["true", "On"]
-    assert p["url"] == "/?x=1#home/all/overview"                                     # the param leaves the URL, others stay
-    assert O(report, "switch_stored") == {"on": True, "ls": "hub"}
-    assert O(report, "switch_param_off") == {"on": False, "ls": None, "url": "/"}
-    assert O(report, "switch_storage_blocked") == {"threw": None, "on": True}           # a blocked localStorage: on for the session
-
-
-@needs_node
-def test_off_is_the_old_layout(report):
-    o = O(report, "off_untouched")
-    for s in (o["a"], o["b"], o["c"]):
-        assert not s["on"] and not s["hubOn"] and not s["hubIn"] and not s["bar"] and not s["inHub"]
-    assert o["a"]["scr"] == "active" and o["c"]["scr"] == "alerts" and o["b"]["app"] == "Demo Gallery"
-    assert o["b"]["st"] == ["app"] and o["hash"] == "" and all("#home" not in u for u in o["urls"])   # the old "← All apps" step
-    assert o["ov"] is True
+def test_always_on(report):
+    r = O(report, "always_on")
+    a = r["a"]
+    assert (a["on"], a["hubOn"], a["hubIn"], a["bar"], a["inHub"], a["tab"], a["scr"], a["app"]) == (True, True, True, True, True, "overview", "overview", "")
+    assert a["url"] == "/#home/all/overview" and a["calls"] == ["replace"] and a["depth"] == 0 and a["st"] == []   # loading adds no Back step
+    b = r["b"]                                                                         # an old ?layout=classic link: the hub all the same
+    assert (b["on"], b["hubOn"], b["inHub"], b["tab"]) == (True, True, True, "overview") and b["url"] == "/?layout=classic#home/all/overview"
+    assert (r["threw"], r["on"]) == (None, True)                                       # a blocked localStorage: still on, nothing thrown
 
 
 @needs_node
@@ -171,7 +159,6 @@ def test_app_report_controls_stay_put(report):
     r = O(report, "appreport_controls")
     assert r["on"]["keep"] == [1, 1, 1, 1] and r["on"]["keepAfter"] == 0 and set(r["on"]["ad"]) == {"Demo Gallery"}
     assert (r["on"]["st"]["tab"], r["on"]["st"]["scr"], r["on"]["st"]["depth"]) == ("revenue", "appdetail", 1)   # no extra Back step
-    assert r["off"] == {"keep": [1, 1], "keepAfter": 0}                                                          # off too: no jump (owner, 4 Oct)
 
 
 @needs_node
@@ -183,7 +170,6 @@ def test_refresh_and_bookmarks(report):
     assert (r["b"]["app"], r["b"]["tab"], r["b"]["scr"]) == ("", "movers", "movers")
     assert (r["c"]["app"], r["c"]["tab"], r["c"]["hash"]) == ("", "active", "#home/all/active")                  # unknown app → All
     assert (r["d"]["app"], r["d"]["tab"], r["d"]["hash"]) == ("Puzzle Quest", "overview", f"#home/{ks}/overview")  # unknown tab
-    assert not r["e"]["on"] and not r["e"]["hubOn"] and r["e"]["hash"] == "" and r["e"]["app"] == ""            # off: ignored + dropped
     assert (r["f"]["tab"], r["f"]["scr"], r["f"]["steps"], r["f"]["hash"]) == ("value", "value", 0, f"#home/{ks}/value")   # rebuild
     assert (r["g"]["app"], r["g"]["tab"], r["g"]["scr"], r["g"]["inHub"]) == ("", "active", "active", True)
 
@@ -201,17 +187,6 @@ def test_roas_card_follows_the_cpi_verdict(report):
     o = r["other"]                                     # no pointer row for this app: the Review card as before
     assert (o["roas"]["st"], o["roas"]["line"]) == ("lagu", "No Google Ads spend")
     assert o["cpx"]["st"] == "lagu"
-
-
-@needs_node
-def test_switch_off_live(report):
-    r = O(report, "switch_off_live")
-    assert r["before"]["hubOn"] and r["before"]["depth"] == 2 and r["before"]["hash"].startswith("#home/")
-    a = r["after"]
-    assert (a["on"], a["hubOn"], a["bar"], a["hash"], a["ls"], a["depth"], a["st"], a["scr"]) == (False, False, False, "", None, 0, [], "active")
-    assert not r["later"]["hubOn"] and r["later"]["hash"] == "" and r["later"]["scr"] == "uninstall"
-    g = r["again"]
-    assert g["on"] and g["inHub"] and g["bar"] and g["tab"] == "uninstall" and g["hash"].endswith("/uninstall")
 
 
 @needs_node
@@ -274,15 +249,13 @@ def test_back_arrow_out_of_an_app(report):
     assert (r["out2"]["app"], r["out2"]["tab"], r["out2"]["scr"], r["out2"]["y"]) == ("", "active", "active", 800)   # from All apps' Active users
     assert r["bm"]["back"] and (r["out3"]["app"], r["out3"]["tab"], r["out3"]["scr"]) == ("", "ecpm", "ecpm") and not r["out3"]["y"]   # a bookmark: same tab
     assert (r["out4"]["app"], r["out4"]["tab"], r["out4"]["scr"]) == ("", "overview", "overview")   # an app-only tab → All apps' Overview
-    assert not r["classic"]["back"] and r["classic2"]["app"] == "Demo Gallery"   # the old layout: no ←, hubExit does nothing
     # the App picker: inside an app (hub) only "Change app" (the title names the app, its logo once); elsewhere the app / All apps
     assert (r["inApp"]["pk"], r["inApp"]["pkIc"], r["inApp"]["hubApp"]) == ("Change app", False, True)
     assert r["home"]["pk"].startswith("All apps") and not r["home"]["hubApp"] and not r["out1"]["hubApp"] and r["out1"]["pk"].startswith("All apps")
-    assert (r["classic"]["pk"], r["classic"]["pkIc"], r["classic"]["hubApp"]) == ("Demo Gallery", True, False)
     # the open app's own logo inside the pages: hidden by one rule (the title keeps it); other apps' logos untouched; off outside an app
     assert r["inApp"]["ico"] == ('body.hub-app .screen .aicon[data-ian="Demo Gallery"],'                # by name, and by its app id
                                  'body.hub-app .screen .aicon[data-iid="ca-app-pub-0000000000000001~1000000001"]{display:none!important}')
-    assert r["home"]["ico"] == "" and r["out1"]["ico"] == "" and r["classic"]["ico"] == ""
+    assert r["home"]["ico"] == "" and r["out1"]["ico"] == ""
     assert r["esc"] == 'body.hub-app .screen .aicon[data-ian="Say \\"Hi\\" \\\\ ok"]{display:none!important}'   # a quote / backslash in a name
     assert ' data-ian="Demo Gallery" data-l="D" ' in r["icon"]
     assert ' data-ian="Demo Gallery" data-iid="ca-app-pub-0000000000000001~1000000001" data-l="D" ' in r["iconId"]   # a Studio's icon, by id
@@ -290,12 +263,12 @@ def test_back_arrow_out_of_an_app(report):
 
 def test_structure():
     page, js = _page(), _script()
-    # the switch: a labelled role=switch in the sidebar (= the phone's More menu), default Off
-    assert re.search(r'<button type="button" id="hub-beta" role="switch" aria-checked="false" onclick="hubToggle\(\)">.*✨ Try new layout'
-                     r'<span class="hbb">beta</span>.*<span class="hbs" id="hub-beta-s">Off</span></button>', page)
+    # no switch any more (always on since 3 Dec 2026): nothing of it left in the page
+    assert "hub-beta" not in page and "Try new layout" not in page and "hubToggle" not in js and "iq_layout" not in js
+    assert "HUB.on=true; hubBody(); hubYWire(); }" in js
     aside = page[page.index("<aside>"):page.index("</aside>")]
-    assert 'id="hub-beta"' in aside and '<div class="nav-classic">' in aside
-    assert aside.index('class="brand"') < aside.index('id="hub-beta"') < aside.index('class="hub-nav"') < aside.index('class="nav-classic"')   # seen without scrolling
+    assert '<div class="nav-classic">' in aside
+    assert aside.index('class="brand"') < aside.index('class="hub-nav"') < aside.index('class="nav-classic"')
     hub_nav = aside[aside.index('<div class="hub-nav"'):aside.index('<div class="nav-classic">')]
     assert re.findall(r'data-hnav="(\w+)"', hub_nav) == ["review", "home", "alerts", "reco", "settings"]
     assert 'id="nav-review-h"' in hub_nav and 'id="nav-alert-h"' in hub_nav
@@ -323,11 +296,9 @@ def test_structure():
         assert f in js
     assert "hubInit();" in js and js.index("hubInit();") < js.index("_navRestore();                           // restore the LAST")
     assert js.index("hubBoot();") > js.index("_navRestore();                           // restore the LAST") and "hubReady();" in js
-    assert "function hubLsGet(){ try{ return localStorage.getItem(HUB_LS); }catch(e){ return null; } }" in js
-    assert "function hubLsSet(v){ try{" in js
     # the hub's CSS is its own block, before the Review Studio's scoped CSS (never inside a Studio's block)
     css = page[page.index("<style>"):page.index("</style>")]
-    i = css.index("/* ✨ App Hub (new layout, BETA"); assert i < css.index("/* ===== 🗂 REVIEW STUDIO")
+    i = css.index("/* ✨ App Hub (the layout, always on"); assert i < css.index("/* ===== 🗂 REVIEW STUDIO")
     assert ".hub-nav{display:none}" in css and "body.hub-on .nav-classic{display:none}" in css and ".hub-bar[hidden]{display:none}" in css
     assert "overflow-x:auto" in css[css.index(".hub-bar{"):css.index(".hub-bar[hidden]")]       # the bar scrolls in its own box
 
@@ -343,19 +314,17 @@ def test_today_yesterday_labels(report):
 
 @needs_node
 def test_first_open_tab_in_the_hub(report):
-    """🆕 First open as an app's hub tab (owner uses "Try new layout: On"): the page's own FO module on the same screen as the
-    classic layout — the Country control under the crumb AND in the Every month / Every day cards, one pick for all three,
-    the card titles with the country + ✕, a country's own columns — byte for byte the classic layout's screen."""
+    """🆕 First open as an app's hub tab: the page's own FO module — the Country control under the crumb AND in the Every
+    month / Every day cards, one pick for all three, the card titles with the country + ✕, a country's own columns."""
     r = O(report, "firstopen")
     assert r["st"]["scr"] == "firstopen" and r["st"]["tab"] == "firstopen" and r["st"]["inHub"] and r["tabs"]
     assert r["loads"] == ["firstopen.json.gz", "firstopen_cc_0123456789ab.json.gz"]
     assert r["ctl"] == [1, 1, 1] and r["titles"]
     assert r["pick"] == {"cc": "XB", "on": 3, "titles": 2, "cols": True}
-    assert r["classic"] == {"on": False, "scr": "firstopen", "same_pick": True, "same_all": True}
     # a country picked while the app's country file fails: All countries at once (+ one line for the pick, the three
-    # controls with Try again) in the hub, the classic layout the same bytes; each file fetched once (no retry loop)
+    # controls with Try again) in the hub; each file fetched once (no retry loop)
     assert r["wait"] == {"cc": "XA", "loads": ["firstopen.json.gz", "firstopen_cc_fffffffffff0.json.gz"], "st": True, "tries": [True, True, True],
-                         "line": True, "tables": True, "same": True}
+                         "line": True, "tables": True}
 
 
 def test_dates_carry_their_year_when_not_in_the_builds_year(report):

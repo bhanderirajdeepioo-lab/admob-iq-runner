@@ -100,6 +100,7 @@ def test_icon_by_app_id_never_borrows_a_same_named_cousins_logo(report):
     assert "one.png" not in h["chip"] and TAG.sub(" ", h["chip"]).split() == ["Same", "Name"]   # appChip(name,size,id)
     assert "one.png" in h["chip_name"]
     assert h["sel_all"] == "📱" and _icons(h["sel_app"]) == [(18, "https://icons.example.test/one.png", "S")]
+    assert h["sel_hub"] == "📱"                                                     # inside the app (hub): the logo once, in the title
 
 
 def test_the_studio_puts_each_apps_own_icon_beside_its_name(report):
