@@ -115,17 +115,28 @@ test("[C-P2] a partner host's sign-in and Connect use the owner host's fixed cal
     ["/auth/callback", await state(t, "st1", { h: "nope.example.test" })],
     ["/auth/callback", await state(t, "st1", { h: "evil.test" })],
   ];
-  for (const [path, s] of bad) {
+  // C-P3: the 404 says why (and logs the code); only an expired state of a real partner host links back to its login
+  const why = ["state", "state", "expired", "state", "host", "host", "host"];
+  const logs = [];
+  tc.mock.method(console, "log", (...a) => void logs.push(a.join(" ")));
+  for (const [i, [path, s]] of bad.entries()) {
     const x = await t.raw("GET", path + "?code=c&state=" + s, { base: O, token: null });
     assert.equal(x.status, 404, s);
     assert.equal(x.headers.get("location"), null);
+    assert.equal(x.headers.getSetCookie().length, 0);
+    const body = new TextDecoder().decode(x.bytes);
+    assert.ok(body.includes("Login poora nahi hua") && body.includes(`(${why[i]})</small>`), s + " → " + body);
+    if (why[i] === "expired") assert.ok(body.includes('href="https://alpha.example.test/auth/login"'), body);
+    else assert.ok(!body.includes("href=") && body.includes("Apni company ke dashboard address se"), s + " → " + body);
+    assert.equal(logs.at(-1), "login_failed " + why[i]);
   }
+  assert.equal(fetches.length, 0);
   // Connect without a partner host in the state: the owner's own callback (Access) as before → 401 without it, never a relay
   const own = await t.raw("GET", "/api/connect/callback?code=c&state=" + (await state(t, "cn1", { h: "evil.test", t: "alpha", p: ["admob"] })), { base: O, token: null });
   assert.equal(own.status, 401);
   assert.equal(fetches.length, 0);
 
-  // the partner host takes only a state that names itself: alpha's state on beta → "Access nahi hai", no token exchange
+  // the partner host takes only a state that names itself: alpha's state on beta → "Login poora nahi hua (host)", no token exchange
   const g = await googleLogin(t, tc, { host: "alpha.example.test", email: "nobody@example.test" });
   assert.equal(g.res.status, 403);   // full flow ran (state host = alpha ✓); a non-member is refused as before
   const stB = await t.raw("GET", "/auth/login", { base: A, token: null });
@@ -136,5 +147,6 @@ test("[C-P2] a partner host's sign-in and Connect use the owner host's fixed cal
   tc.mock.method(globalThis, "fetch", async (u) => { f2.push(String(u)); throw new Error("unexpected fetch"); });
   const cross = await t.raw("GET", "/auth/callback?code=c&state=" + encodeURIComponent(sB), { base: HOST.beta, token: null, cookie: ckB });
   assert.equal(cross.status, 403);
+  assert.match(new TextDecoder().decode(cross.bytes), /\(host\)<\/small>/);
   assert.equal(f2.filter((u) => u === GOOGLE.TOKEN_URL).length, 0);
 });

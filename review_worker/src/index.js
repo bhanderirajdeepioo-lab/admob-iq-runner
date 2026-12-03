@@ -27,7 +27,7 @@ import {
 } from "./db.js";
 import { CFG_MSG, CONFIG_MAX_BYTES, serverSaveReady, githubConfig, validateSave, commitSave, auditSave } from "./config.js";
 import { levelsList, levelsAct, auditLevel, _resetLevelsForTests } from "./levels.js";
-import { authRoute, openSigned, _resetGoogleForTests } from "./google.js";
+import { authRoute, loginFailed, openSigned, _resetGoogleForTests } from "./google.js";
 import {
   classify, resolveSite, identify, partnerWho, partnerView, lockPage, authDeps, hMe as meApi, adminApi, assetHeaders, CODE_FILES, TENANT_ID_RE, ALL_ID,
   tenantBases, _resetTenantForTests,
@@ -642,12 +642,15 @@ function assetRequest(request, url, site, rc) {
 // partner host it started on, which must be a partner host now, and the browser goes there unchanged (code + state). Nothing
 // is exchanged here: the partner host checks its own cookie, the state and the host, exactly as before.
 const RELAY = { "/auth/callback": "st1", "/api/connect/callback": "cn1" };
+// Not relayed → {why, host}: C-P3's reason code, and the partner host only when the state is ours and names a partner.
 async function relay(env, url) {
   const st = await openSigned(env, RELAY[url.pathname], url.searchParams.get("state"));
-  if (!st || typeof st.h !== "string" || !(st.x > Date.now() / 1000)) return null;
+  if (!st || typeof st.h !== "string") return { why: "state" };
   const to = await resolveSite(new URL("https://" + st.h + "/"), env).catch(() => null);
-  if (!to || to.mode !== "partner" || to.tenant.host !== st.h) return null;
-  return new Response(null, { status: 302, headers: { Location: "https://" + st.h + url.pathname + url.search, "Cache-Control": "no-store" } });
+  const partner = !!to && to.mode === "partner" && to.tenant.host === st.h;
+  if (!(st.x > Date.now() / 1000)) return { why: "expired", host: partner ? st.h : null };
+  if (!partner) return { why: "host" };
+  return { res: new Response(null, { status: 302, headers: { Location: "https://" + st.h + url.pathname + url.search, "Cache-Control": "no-store" } }) };
 }
 
 async function route(request, env, ctx) {
@@ -658,8 +661,9 @@ async function route(request, env, ctx) {
   const rc = { site };
   if (site.mode === "owner" && Object.hasOwn(RELAY, p) && request.method === "GET") {
     const r = await relay(env, url);
-    if (r) return r;
-    if (p === "/auth/callback") throw new ApiError(404, "not_found");   // the owner host itself signs in with Access only
+    if (r.res) return r.res;
+    // the owner host itself signs in with Access only: a bad sign-in state is a 404, with C-P3's reason and log line
+    if (p === "/auth/callback") return loginFailed(r.why, { status: 404, login: r.host ? "https://" + r.host + "/auth/login" : null });
   }
   if (site.mode === "partner") {
     if (p.startsWith("/auth/")) return authRoute(request, env, url, site, authDeps(env));

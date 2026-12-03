@@ -190,7 +190,9 @@ test("[C-D1] member null, disabled, role owner are denied and audited without th
     noSession(res);
     assert.deepEqual(deps.audits.map((a) => [a.action, a.detail, a.actor, a.tenant_id]), [["login_denied", why, EMAIL, "alpha"]]);
     const body = await res.text();
-    assert.ok(!body.includes(EMAIL) && !body.includes(why));
+    assert.ok(!body.includes(why), why);   // C-P3: the reason stays out; the account used is shown
+    assert.match(body, /ko access nahi hai — owner se baat karo/);
+    assert.ok(body.includes(`<b>${EMAIL}</b>`) && body.includes('href="/auth/login"'));
   }
   const admin = await callback(t, { member: { role: "partner_admin", disabled: 0 } });
   assert.equal(admin.res.status, 302);
@@ -289,4 +291,117 @@ test("[C-D1] no console output contains the email", async (t) => {
   const res = await authRoute(get("/auth/callback"), ENV, new URL(BASE + "/auth/callback"), SITE, boom);
   assert.ok(res.status >= 400);
   assert.ok(!logged.join("\n").includes("example.test"), logged.join("|"));
+});
+
+// C-P3: a sign-in that broke before Google told us the email says "Login poora nahi hua" with a reason code and a login
+// link, logs only "login_failed <code>", never says "Access nahi hai", writes nothing to D1 and sets no session.
+const failedPage = async (res, why, status = 403) => {
+  assert.equal(res.status, status, why);
+  noSession(res);
+  const body = await res.text();
+  assert.match(body, /Login poora nahi hua — dobara try karein/, why);
+  assert.ok(body.includes(`(${why})</small>`), why + " → " + body);
+  assert.ok(body.includes('href="/auth/login"') && !/access nahi hai/i.test(body), why);
+  return body;
+};
+const logLines = (t) => {
+  const lines = [];
+  t.mock.method(console, "log", (...a) => void lines.push(a.join(" ")));
+  return lines;
+};
+
+test("[C-P3] each early failure names its own reason, logs only the code, no D1 row, no token exchange", async (t) => {
+  _resetGoogleForTests();
+  const fetched = [];
+  t.mock.method(globalThis, "fetch", async (u) => { fetched.push(String(u)); throw new Error("unexpected fetch"); });
+  const logs = logLines(t);
+  const run = async (qs, cookie) => {
+    const deps = fakeDeps();
+    const res = await authRoute(get("/auth/callback" + qs, cookie), ENV, new URL(BASE + "/auth/callback" + qs), SITE, deps);
+    return { res, deps };
+  };
+  const l = await login("/dash");
+  const st = encodeURIComponent(l.state);
+  const other = await authRoute(get("/auth/login"), ENV, new URL("https://beta.example.test/auth/login"), SITE, fakeDeps());
+  const stBeta = encodeURIComponent(new URL(other.headers.get("location")).searchParams.get("state"));
+  const cases = [
+    [`?error=access_denied&state=${st}`, l.cookie, "google:access_denied"],
+    [`?error=org_internal&state=${st}`, l.cookie, "google:org_internal"],
+    [`?error=%3Cscript%3Ealert(1)%3C%2Fscript%3E&state=${st}`, l.cookie, "google:other"],
+    [`?error=account_blocked_call_owner&state=${st}`, l.cookie, "google:other"],
+    [`?error=&state=${st}`, l.cookie, "google:other"],
+    [`?code=abc&state=garbage`, l.cookie, "state"],
+    [`?code=abc`, l.cookie, "state"],
+    [`?code=abc&state=${stBeta}`, l.cookie, "host"],
+    [`?code=abc&state=${st}`, undefined, "cookie"],
+    [`?code=abc&state=${st}`, `${STATE_COOKIE}=${b64url("other-nonce-value")}`, "nonce"],
+    [`?state=${st}`, l.cookie, "code"],
+  ];
+  for (const [qs, cookie, why] of cases) {
+    const { res, deps } = await run(qs, cookie);
+    const body = await failedPage(res, why);
+    assert.equal(deps.audits.length, 0, why);
+    assert.ok(!body.includes("<script") && !body.includes("account_blocked"), why);
+    assert.equal(logs.at(-1), "login_failed " + why);
+  }
+  assert.match(await (await run(`?error=access_denied&state=${st}`, l.cookie)).res.text(), /Cancel/);
+  const real = Date.now();
+  t.mock.method(Date, "now", () => real + 601_000);
+  const exp = await run(`?code=abc&state=${st}`, l.cookie);
+  await failedPage(exp.res, "expired");
+  assert.equal(exp.deps.audits.length, 0);
+  assert.equal(fetched.length, 0);
+  assert.ok(logs.every((x) => /^login_failed [a-z_:]+$/.test(x)), logs.join(" | "));
+});
+
+test("[C-P3] token step: Google refuses the code / no id_token / unreachable → 503 with reason + link; bad id_token → 403 token", async (t) => {
+  const logs = logLines(t);
+  for (const [status, why] of [[400, "token_http_400"], [401, "token_http_401"]]) {
+    _resetGoogleForTests();
+    mockGoogle(t, null, [], { tokenStatus: status });
+    const l = await login();
+    const qs = `?code=abc&state=${encodeURIComponent(l.state)}`;
+    const deps = fakeDeps();
+    await failedPage(await authRoute(get("/auth/callback" + qs, l.cookie), ENV, new URL(BASE + "/auth/callback" + qs), SITE, deps), why, 503);
+    assert.equal(deps.audits.length, 0);
+  }
+  const empty = await callback(t, { token: "" });
+  await failedPage(empty.res, "token_empty", 503);
+  _resetGoogleForTests();
+  t.mock.method(globalThis, "fetch", async () => { throw new Error("network down"); });
+  const l = await login();
+  const qs = `?code=abc&state=${encodeURIComponent(l.state)}`;
+  await failedPage(await authRoute(get("/auth/callback" + qs, l.cookie), ENV, new URL(BASE + "/auth/callback" + qs), SITE, fakeDeps()), "token_net", 503);
+  _resetGoogleForTests();
+  const k = await makeKey("g1");
+  const good = await signJwt(k, idClaims());
+  t.mock.method(globalThis, "fetch", async (u) => {   // Google's keys unreachable: try later, not a bad token
+    if (String(u) === GOOGLE.TOKEN_URL) return new Response(JSON.stringify({ id_token: good }), { status: 200 });
+    throw new Error("keys down");
+  });
+  const l2 = await login();
+  const qs2 = `?code=abc&state=${encodeURIComponent(l2.state)}`;
+  const kb = await failedPage(await authRoute(get("/auth/callback" + qs2, l2.cookie), ENV, new URL(BASE + "/auth/callback" + qs2), SITE, fakeDeps()), "keys_net", 503);
+  assert.match(kb, /thodi der baad/);
+  _resetGoogleForTests();
+  mockGoogle(t, null, [], { tokenStatus: 502 });
+  const l3 = await login();
+  const qs3 = `?code=abc&state=${encodeURIComponent(l3.state)}`;
+  assert.match(await failedPage(await authRoute(get("/auth/callback" + qs3, l3.cookie), ENV, new URL(BASE + "/auth/callback" + qs3), SITE, fakeDeps()), "token_http_502", 503), /thodi der baad/);
+  const bad = await callback(t, { over: { aud: "other" } });
+  await failedPage(bad.res, "token");
+  assert.equal(bad.deps.audits.length, 0);
+  assert.deepEqual(logs, ["login_failed token_http_400", "login_failed token_http_401", "login_failed token_empty",
+    "login_failed token_net", "login_failed keys_net", "login_failed token_http_502", "login_failed token"]);
+});
+
+test("[C-P3] a non-member sees the escaped account email and a login link, the reason stays hidden, audit as before", async (t) => {
+  const odd = "x<b>y'z@example.test";
+  const { res, deps } = await callback(t, { member: null, over: { email: odd } });
+  assert.equal(res.status, 403);
+  const body = await res.text();
+  assert.ok(body.includes("x&lt;b&gt;y&#39;z@example.test") && !body.includes("<b>y"), body);
+  assert.ok(body.includes("ko access nahi hai — owner se baat karo") && body.includes('href="/auth/login"'));
+  assert.ok(!body.includes("not_member") && !body.includes("Login poora nahi hua"));
+  assert.deepEqual(deps.audits.map((a) => [a.action, a.detail, a.actor]), [["login_denied", "not_member", odd]]);
 });

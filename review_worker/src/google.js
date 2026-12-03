@@ -106,7 +106,34 @@ const page = (status, text, opts) =>
   reply(status, `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Sign in</title><p>${text}</p>`, opts);
 const redirect = (to, cookies) => reply(302, null, { cookies, headers: { Location: to } });
 export const cookie = (name, value, maxAge) => `${name}=${value}${FLAGS}; Max-Age=${maxAge}`;
-const denied = () => page(403, "Access nahi hai — owner se baat karo");
+const esc = (v) => String(v).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+/** C-P3: "Access nahi hai" only when Google told us the email and it is not let in; the email (escaped) shows which
+ * account was used, the reason (not_member / disabled / role) stays out of the page. */
+const denied = (email) => page(403, `Is Google account (<b>${esc(email)}</b>) ko access nahi hai — owner se baat karo. `
+  + '<a href="/auth/login">Dusre account se login karein</a>');
+/** C-P3: the sign-in broke before Google told us who it is: say so, why, and log the reason code. Nothing goes to D1:
+ * anyone can open a callback URL without signing in, so a D1 row would let them fill the table. Also used by the owner
+ * host's fixed callback (D14), which refuses a bad state with 404 and links back to the partner host when it knows it. */
+const GOOGLE_ERRORS = new Set(["access_denied", "admin_policy_enforced", "disallowed_useragent", "org_internal", "invalid_client",
+  "invalid_request", "invalid_scope", "unauthorized_client", "unsupported_response_type", "server_error", "temporarily_unavailable",
+  "interaction_required", "login_required", "consent_required", "account_selection_required"]);
+const FAILED = {
+  "google:access_denied": "aapne Google par Continue nahi dabaya (Cancel)", google: "Google ne login rok diya",
+  state: "login link adhoora ya badla hua tha", expired: "Google par 10 minute se zyada lag gaye",
+  host: "login kisi aur address se shuru hua tha",
+  cookie: "browser ne login cookie wapas nahi bheja (ya dusre tab me login pehle hi ho chuka) — site naye tab me kholein",
+  nonce: "ye purani ya dusre tab ki login koshish thi", code: "Google ne login code nahi bheja",
+  token: "Google ka jawab jaanch me sahi nahi nikla", token_http: "Google ne login code nahi maana (purana, pehle hi use ho chuka, ya setup galat)",
+  token_empty: "Google ka jawab adhoora tha", token_net: "Google se baat nahi ho payi — thodi der baad try karein",
+  keys_net: "Google se baat nahi ho payi — thodi der baad try karein",
+};
+const hintOf = (why) => FAILED[why] || (/^token_http_5/.test(why) ? FAILED.token_net : FAILED[why.replace(/_\d+$/, "")])
+  || FAILED[why.split(":")[0]];   // a Google 5xx is "try later", not a bad code
+export function loginFailed(why, { status = 403, login = "/auth/login" } = {}) {
+  console.log("login_failed", why);
+  const next = login ? ` <a href="${esc(login)}">Dobara login karein</a>` : " Apni company ke dashboard address se dobara login karein.";
+  return page(status, `Login poora nahi hua — dobara try karein.${next}<br><small>Wajah: ${esc(hintOf(why))} (${esc(why)})</small>`);
+}
 
 /** D14: the one owner host Google sends every sign-in / Connect back to (Google's redirect list has no API); null = none.
  * The FIRST real OWNER_HOSTS entry: keep the owner host (registered in Google) first in that list. */
@@ -195,11 +222,17 @@ export async function authRoute(request, env, url, site, deps) {
     }
 
     // /auth/callback
+    const gErr = url.searchParams.get("error");
+    if (gErr !== null) return loginFailed("google:" + (GOOGLE_ERRORS.has(gErr) ? gErr : "other"));   // never echo free text
     const st = await openSigned(env, "st1", url.searchParams.get("state"));
+    if (!st) return loginFailed("state");
+    if (typeof st.x !== "number" || !(st.x > nowS())) return loginFailed("expired");
+    if (st.h !== url.hostname) return loginFailed("host");
     const nonce = cookieOf(request, STATE_COOKIE);
+    if (!nonce) return loginFailed("cookie");
+    if (st.n !== nonce) return loginFailed("nonce");
     const code = url.searchParams.get("code");
-    if (url.searchParams.has("error") || !st || typeof st.x !== "number" || !(st.x > nowS()) || st.h !== url.hostname
-      || !nonce || st.n !== nonce || !code) return denied();
+    if (!code) return loginFailed("code");
 
     let tokenRes;
     try {
@@ -212,7 +245,7 @@ export async function authRoute(request, env, url, site, deps) {
         }).toString(),
       });
     } catch {
-      return page(503, "Abhi login nahi ho pa raha, thodi der baad try karo");
+      return loginFailed("token_net", { status: 503 });
     }
     let idToken;
     try {
@@ -220,14 +253,14 @@ export async function authRoute(request, env, url, site, deps) {
     } catch {
       idToken = null;
     }
-    if (!idToken) return page(503, "Abhi login nahi ho pa raha, thodi der baad try karo");
+    if (!idToken) return loginFailed(tokenRes.status === 200 ? "token_empty" : "token_http_" + tokenRes.status, { status: 503 });
 
     let email;
     try {
       email = await verifyIdToken(idToken, env);
     } catch (e) {
-      if (e && e.status === 503) return page(503, "Abhi login nahi ho pa raha, thodi der baad try karo");
-      return denied();
+      if (e && e.status === 503) return loginFailed("keys_net", { status: 503 });
+      return loginFailed("token");
     }
 
     const tenantId = site.tenant.id;
@@ -239,7 +272,7 @@ export async function authRoute(request, env, url, site, deps) {
         : !SIGNIN_ROLES.has(m.role) ? "role" : null;   // AM5: staff assigned to this tenant may sign in too
     if (why) {
       await deps.audit({ actor: email, tenant_id: tenantId, action: "login_denied", detail: why });
-      return denied();
+      return denied(email);
     }
     await deps.audit({ actor: email, tenant_id: tenantId, action: "login", detail: owner ? "owner" : m.role });
     const v = await signSession(env, { email, host: url.hostname, tenant: tenantId, exp: nowS() + SESSION_TTL_S });
