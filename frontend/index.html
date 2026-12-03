@@ -25375,7 +25375,7 @@ async function puClick(ev){ const t=ev.target&&ev.target.closest?ev.target.close
     const r=await puApi('POST','users/delete',{email:em}); if(!puOk(r)) puFail(r); puEnsure(); return; }
   if(t.hasAttribute('data-pu-tadd')){ const v=id=>document.getElementById(id).value.trim();
     const r=await puApi('POST','tenants',{id:v('pu-tid'),name:v('pu-tname'),host:v('pu-thost')});
-    if(puOk(r)){ bToast('✅ Partner added'); PU.tf={}; } else puFail(r); puEnsure(); return; }
+    if(puOk(r)){ bToast(r.data.domain==='attached'?'✅ Partner added — address juda (DNS/SSL me kuch minute)':'✅ Partner added — address abhi Cloudflare me haath se jodna hai'); PU.tf={}; } else puFail(r); puEnsure(); return; }
   if(t.hasAttribute('data-pu-save')){ puRead(); const F=PU.form;
     const r=await puApi('POST','users',{email:F.email,role:F.role,tenants:F.tenants});
     if(puOk(r)){ bToast('✅ Saved'); PU.form={email:'',role:'partner_viewer',tenants:[]}; } else puFail(r); puEnsure(); } }

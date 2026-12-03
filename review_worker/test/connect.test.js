@@ -384,7 +384,7 @@ test("[C-D10] no client id, client secret or SESSION_KEY → start and callback 
 
 // ── C-D11: exactly the ticked products' permissions ──────────────────────────────────────────
 
-test("[C-D11] start asks exactly the ticked products' scopes, no openid or email, offline, PKCE S256, same-host redirect", async (tc) => {
+test("[C-D11][C-P2] start asks exactly the ticked products' scopes, no openid or email, offline, PKCE S256; a partner host's redirect is the owner host's fixed callback", async (tc) => {
   const t = await setupPartner();
   mockGoogle(tc);
   const ck = await adminA(t);
@@ -400,13 +400,15 @@ test("[C-D11] start asks exactly the ticked products' scopes, no openid or email
       assert.doesNotMatch(r.headers.get("location"), /openid|email|login_hint|include_granted_scopes|userinfo/);
       assert.deepEqual([q.get("client_id"), q.get("response_type"), q.get("access_type"), q.get("prompt"), q.get("code_challenge_method")],
         ["cid-test", "code", "offline", "consent select_account", "S256"]);
-      assert.equal(q.get("redirect_uri"), `https://${host}/api/connect/callback`);
+      const back = host === "localhost" ? host : "owner.example.test";
+      assert.equal(q.get("redirect_uri"), `https://${back}/api/connect/callback`);
       const [c] = r.headers.getSetCookie();
       assert.match(c, /^__Host-hc_st=[A-Za-z0-9_-]{22}\.[A-Za-z0-9_-]{43}; Path=\/; HttpOnly; Secure; SameSite=Lax; Max-Age=600$/);
       const verifier = c.split(";")[0].split("=")[1].split(".")[1];
       assert.equal(q.get("code_challenge"), b64url(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier))));
       const st = JSON.parse(Buffer.from(q.get("state").split(".")[0], "base64url").toString());
-      assert.deepEqual(Object.keys(st).sort(), ["n", "p", "t", "v", "x"], "no email and no host in the state");
+      assert.deepEqual(Object.keys(st).sort(), ["h", "n", "p", "t", "v", "x"], "no email in the state");
+      assert.equal(st.h, host, "the state names the host Connect started on");
     }
   }
 });
@@ -1325,8 +1327,8 @@ test("[C-L1] a validly signed callback state cannot cross tenants", async (tc) =
   const before = dump(t);
   const n = "nonce-test-0000000001", v = "verifier-test-000000000000000000000000001";
   const cookie = `${CONNECT_COOKIE}=${n}.${v}`;
-  const signed = async (p) => {
-    const q = b64url(JSON.stringify({ v: 1, n, x: Math.floor(Date.now() / 1000) + 300, ...p }));
+  const signed = async (p, h = "alpha.example.test") => {
+    const q = b64url(JSON.stringify({ v: 1, n, h, x: Math.floor(Date.now() / 1000) + 300, ...p }));
     return encodeURIComponent(q + "." + (await sign(t.env, "cn1", q)));
   };
   const loc = (r) => r.headers.get("location");
@@ -1334,7 +1336,7 @@ test("[C-L1] a validly signed callback state cannot cross tenants", async (tc) =
   const i = await t.raw("GET", "/api/connect/callback?code=c&state=" + (await signed({ t: "beta", p: ["admob"] })), { ...pa(ck), cookie: ck + "; " + cookie });
   assert.equal(loc(i), "/?cn_err=state");
   // (ii) row mode: tenant alpha, a beta row, on the owner host
-  const ii = await t.raw("GET", "/api/connect/callback?code=c&state=" + (await signed({ t: "alpha", r: betaRow })), { ...own(t), cookie });
+  const ii = await t.raw("GET", "/api/connect/callback?code=c&state=" + (await signed({ t: "alpha", r: betaRow }, "localhost")), { ...own(t), cookie });
   assert.equal(loc(ii), "/?cn_err=state");
   // (iii) the same row-mode state on alpha's host
   const iii = await t.raw("GET", "/api/connect/callback?code=c&state=" + (await signed({ t: "alpha", r: betaRow })), { ...pa(ck), cookie: ck + "; " + cookie });

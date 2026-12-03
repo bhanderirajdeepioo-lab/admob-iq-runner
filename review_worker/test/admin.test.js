@@ -171,7 +171,7 @@ test("[C-D4][C-L1] tenants: the owner adds partners; bad or taken values are 400
   const add = (body) => owner(t, "POST", "/tenants", body);
   const ok = { id: "gamma", name: " Gamma Demo ", host: "Gamma.Example.test" };
   const r = await add(ok);
-  assert.deepEqual([r.status, r.json], [200, { ok: true, tenant: { id: "gamma", name: "Gamma Demo", host: "gamma.example.test" } }]);
+  assert.deepEqual([r.status, r.json], [200, { ok: true, tenant: { id: "gamma", name: "Gamma Demo", host: "gamma.example.test" }, domain: "manual" }]);
   const n = t.db.q("SELECT COUNT(*) AS n FROM tenants")[0].n;
   for (const [field, body] of [["id", { ...ok, id: "Bad Id" }], ["id", { ...ok, id: "gamma", host: "new.example.test" }], ["id", { ...ok, id: 5 }],
     ["name", { ...ok, id: "d", name: "" }], ["name", { ...ok, id: "d", name: "x".repeat(81) }],
@@ -183,7 +183,7 @@ test("[C-D4][C-L1] tenants: the owner adds partners; bad or taken values are 400
   assert.equal(t.db.q("SELECT COUNT(*) AS n FROM tenants")[0].n, n);
   // each partner is served its own tree: a second tenant is added
   const second = await add({ id: "delta", name: "Delta Demo", host: "delta.example.test" });
-  assert.deepEqual([second.status, second.json], [200, { ok: true, tenant: { id: "delta", name: "Delta Demo", host: "delta.example.test" } }]);
+  assert.deepEqual([second.status, second.json], [200, { ok: true, tenant: { id: "delta", name: "Delta Demo", host: "delta.example.test" }, domain: "manual" }]);
   assert.equal(t.db.q("SELECT COUNT(*) AS n FROM tenants")[0].n, n + 1);
   // one AdMob account = one tenant
   assert.equal((await owner(t, "POST", "/tenant_accounts", { tenant: "gamma", accounts: [pub(5)] })).status, 200);

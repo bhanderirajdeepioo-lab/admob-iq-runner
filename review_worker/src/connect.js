@@ -8,7 +8,7 @@
 // index.js and this file import each other: json / readJsonBody are only used at call time.
 
 import { ApiError, b64urlBytes } from "./auth.js";
-import { GOOGLE, b64url, keyOk, sign, openSigned, cookieOf, cookie, reply } from "./google.js";
+import { GOOGLE, fixedHost, b64url, keyOk, sign, openSigned, cookieOf, cookie, reply } from "./google.js";
 import { identify, dbReady, TENANT_ID_RE } from "./tenant.js";
 import { REG } from "./sections.js";
 import { json, readJsonBody } from "./index.js";
@@ -497,7 +497,8 @@ async function rowOf(c, id, field, { start = false, tenant = c.partner ? c.rc.si
 
 // ── routes ─────────────────────────────────────────────────────────────────────────────────────
 
-const redirectUri = (url) => `https://${url.hostname}/api/connect/callback`;
+// D14: a partner host's consent comes back through the owner host's fixed callback (relayed here by index.js)
+const redirectUri = (c) => { const host = (c.partner && fixedHost(c.env)) || c.url.hostname; return `https://${host}/api/connect/callback`; };
 const back = (q, cookies = [cookie(CONNECT_COOKIE, "", 0)]) => reply(302, null, { cookies, headers: { Location: "/?" + q } });
 
 async function hStart(c) {
@@ -513,18 +514,18 @@ async function hStart(c) {
     scopes = scopeUnion(parse(row.products, []));
     if (!scopes.length) throw bad("row");
     if (!row.disconnected) extra = "&include_granted_scopes=true";   // Update: the new permission on top of the old
-    payload = { v: 1, n, t: row.tenant_id, r: row.id, x };
+    payload = { v: 1, n, h: url.hostname, t: row.tenant_id, r: row.id, x };
   } else {
     if (!ps.length || !ps.every(own)) throw bad("product");
     const p = inReg(ps);
-    payload = { v: 1, n, t: await tenantOf(c), p, x };
+    payload = { v: 1, n, h: url.hostname, t: await tenantOf(c), p, x };
     scopes = scopeUnion(p);
   }
   const q = b64url(JSON.stringify(payload));
   const state = q + "." + (await sign(env, "cn1", q));   // label cn1: a login state (st1) cannot be replayed here
   const challenge = b64url(await crypto.subtle.digest("SHA-256", enc.encode(verifier)));
   const to = `${GOOGLE.AUTH_URL}?client_id=${encodeURIComponent(env.GOOGLE_SIGNIN_CLIENT_ID)}`
-    + `&redirect_uri=${encodeURIComponent(redirectUri(url))}&response_type=code&scope=${encodeURIComponent(scopes.join(" "))}`
+    + `&redirect_uri=${encodeURIComponent(redirectUri(c))}&response_type=code&scope=${encodeURIComponent(scopes.join(" "))}`
     + `&access_type=offline&prompt=${encodeURIComponent("consent select_account")}&state=${encodeURIComponent(state)}`
     + `&code_challenge=${challenge}&code_challenge_method=S256${extra}`;
   return reply(302, null, { cookies: [cookie(CONNECT_COOKIE, n + "." + verifier, STATE_TTL_S)], headers: { Location: to } });
@@ -539,7 +540,7 @@ async function hCallback(c) {
   const [nonce, verifier] = String(cookieOf(c.request, CONNECT_COOKIE) || "").split(".");
   const code = url.searchParams.get("code");
   if (!st || typeof st.x !== "number" || !(st.x > nowS()) || !nonce || !verifier || st.n !== nonce || !code
-    || typeof st.t !== "string" || !TENANT_ID_RE.test(st.t)) return back("cn_err=state");
+    || st.h !== url.hostname || typeof st.t !== "string" || !TENANT_ID_RE.test(st.t)) return back("cn_err=state");
   // the tenant comes from the signed state only, and must be this host's (partner) or exist (owner)
   if (c.partner ? st.t !== c.rc.site.tenant.id : !(await db.prepare("SELECT 1 AS x FROM tenants WHERE id = ?").bind(st.t).first())) {
     return back("cn_err=state");
@@ -559,7 +560,7 @@ async function hCallback(c) {
 
   let res;
   try {
-    res = await gfetch(GOOGLE.TOKEN_URL, tokenForm(env, { code, redirect_uri: redirectUri(url), grant_type: "authorization_code", code_verifier: verifier }));
+    res = await gfetch(GOOGLE.TOKEN_URL, tokenForm(env, { code, redirect_uri: redirectUri(c), grant_type: "authorization_code", code_verifier: verifier }));
   } catch (e) {
     console.error("connect: exchange", errType(e));
     return back("cn_err=google");

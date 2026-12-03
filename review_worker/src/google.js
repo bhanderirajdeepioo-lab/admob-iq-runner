@@ -108,6 +108,11 @@ const redirect = (to, cookies) => reply(302, null, { cookies, headers: { Locatio
 export const cookie = (name, value, maxAge) => `${name}=${value}${FLAGS}; Max-Age=${maxAge}`;
 const denied = () => page(403, "Access nahi hai — owner se baat karo");
 
+/** D14: the one owner host Google sends every sign-in / Connect back to (Google's redirect list has no API); null = none.
+ * The FIRST real OWNER_HOSTS entry: keep the owner host (registered in Google) first in that list. */
+export const fixedHost = (env) => String((env && env.OWNER_HOSTS) || "").split(",").map((h) => h.trim().toLowerCase())
+  .find((h) => /^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(h)) || null;
+
 const safeReturn = (r) => (typeof r === "string" && RETURN_RE.test(r) && !r.startsWith("/auth/") ? r : "/");
 
 async function jwksKey(kid) {
@@ -177,10 +182,11 @@ export async function authRoute(request, env, url, site, deps) {
     if (path !== "/auth/login" && path !== "/auth/callback") return page(404, "Not found");
     if (!env.GOOGLE_SIGNIN_CLIENT_ID || !env.GOOGLE_SIGNIN_CLIENT_SECRET || !keyOk(env)) return page(500, "Misconfigured");
 
-    const redirectUri = `https://${url.hostname}/auth/callback`;
+    const back = fixedHost(env) || url.hostname;   // D14: one fixed callback on the owner host, relayed back here
+    const redirectUri = `https://${back}/auth/callback`;
     if (path === "/auth/login") {
       const nonce = b64url(crypto.getRandomValues(new Uint8Array(16)));
-      const q = b64url(JSON.stringify({ v: 1, n: nonce, r: safeReturn(url.searchParams.get("r")), x: nowS() + STATE_TTL_S }));
+      const q = b64url(JSON.stringify({ v: 1, n: nonce, h: url.hostname, r: safeReturn(url.searchParams.get("r")), x: nowS() + STATE_TTL_S }));
       const state = q + "." + (await sign(env, "st1", q));
       const to = `${GOOGLE.AUTH_URL}?client_id=${encodeURIComponent(env.GOOGLE_SIGNIN_CLIENT_ID)}`
         + `&redirect_uri=${encodeURIComponent(redirectUri)}&response_type=code&scope=openid%20email`
@@ -192,7 +198,7 @@ export async function authRoute(request, env, url, site, deps) {
     const st = await openSigned(env, "st1", url.searchParams.get("state"));
     const nonce = cookieOf(request, STATE_COOKIE);
     const code = url.searchParams.get("code");
-    if (url.searchParams.has("error") || !st || typeof st.x !== "number" || !(st.x > nowS())
+    if (url.searchParams.has("error") || !st || typeof st.x !== "number" || !(st.x > nowS()) || st.h !== url.hostname
       || !nonce || st.n !== nonce || !code) return denied();
 
     let tokenRes;

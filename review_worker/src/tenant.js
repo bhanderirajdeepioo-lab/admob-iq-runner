@@ -117,7 +117,7 @@ export async function dbReady(env) {
 
 const fresh = (c, ttl = TTL_MS) => c && Date.now() - c.at < ttl;
 
-function ownerHosts(env) {
+export function ownerHosts(env) {
   return String((env && env.OWNER_HOSTS) || "").split(",").map((s) => s.trim().toLowerCase())
     .filter((h) => h === "localhost" || HOST_RE.test(h));
 }
@@ -341,6 +341,31 @@ async function offOf(db, tenantId) {
   return { id: tenantId, off: inRegOrder(off), eff_off: inRegOrder(effectiveOff(off)) };
 }
 
+// D14: Save attaches the partner host to this Worker as a Cloudflare Workers Custom Domain (DNS + certificate by Cloudflare).
+// Secret CF_DOMAINS_TOKEN (Workers custom domains of the owner's zone only) + vars CF_ACCOUNT_ID, WORKER_NAME. No token →
+// "manual" (saved, the owner attaches by hand as before). The host must sit in the owner host's zone. Never logs the token.
+export const CF_API = "https://api.cloudflare.com/client/v4";   // public API host, not owner data
+const zoneOf = (env) => { const h = ownerHosts(env).find((x) => x !== "localhost"); return h ? h.slice(h.indexOf(".") + 1) : null; };
+async function attachDomain(env, host) {
+  if (!env.CF_DOMAINS_TOKEN) return "manual";
+  const zone = zoneOf(env);
+  if (!zone || !host.endsWith("." + zone) || !env.CF_ACCOUNT_ID || !env.WORKER_NAME) throw bad("host");
+  let ok = false;
+  try {
+    const r = await fetch(`${CF_API}/accounts/${encodeURIComponent(env.CF_ACCOUNT_ID)}/workers/domains`, {
+      method: "PUT", redirect: "manual", signal: AbortSignal.timeout(15000),
+      headers: { Authorization: "Bearer " + env.CF_DOMAINS_TOKEN, "Content-Type": "application/json" },
+      body: JSON.stringify({ hostname: host, service: env.WORKER_NAME, environment: "production", zone_name: zone }),
+    });
+    ok = r.status === 200 && (await r.json()).success === true;
+    if (!ok) console.error("tenant: domain", r.status);
+  } catch (e) {
+    console.error("tenant: domain", errType(e));
+  }
+  if (!ok) throw new ApiError(502, "domain_failed", { msg: "Partner ka address Cloudflare pe nahi juda — kuch save nahi hua. Us address ka purana DNS record ho to hatao, phir dobara Add dabao" });
+  return "attached";
+}
+
 const ADMIN = {
   async "GET tenants"({ db, env, url }) {
     const [t, o, a] = await db.batch([
@@ -376,11 +401,12 @@ const ADMIN = {
     if (host.length > 253 || !HOST_RE.test(host) || ownerHosts(env).includes(host)) throw bad("host");
     if (await db.prepare("SELECT 1 AS x FROM tenants WHERE id = ?").bind(id).first()) throw bad("id");
     if (await db.prepare("SELECT 1 AS x FROM tenants WHERE host = ?").bind(host).first()) throw bad("host");
+    const domain = await attachDomain(env, host);   // first: a failed attach saves nothing, so Add can simply be pressed again
     await db.batch([
       db.prepare("INSERT INTO tenants (id, name, host, created_at) VALUES (?,?,?,?)").bind(id, name, host, now),
       auditStmt(db, now, who.email, id, "tenant_add", { name, host }),
     ]);
-    return { ok: true, tenant: { id, name, host } };
+    return { ok: true, tenant: { id, name, host }, domain };
   },
 
   async "POST tenant_accounts"({ db, env, url, body: b, who, now }) {

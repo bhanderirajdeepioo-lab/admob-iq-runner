@@ -41,7 +41,9 @@ test("privacy: no publisher/app ids, long hex ids, UUIDs, real domains or real e
     // the read-only Google APIs of one-click connect "Kya mila" (connect.js): not owner data
     h === "admob.googleapis.com" || h === "analyticsadmin.googleapis.com" || h === "googleads.googleapis.com" ||
     // GitHub's public OIDC issuer of the partner job's token (runner.js): not owner data
-    h === "token.actions.githubusercontent.com";
+    h === "token.actions.githubusercontent.com" ||
+    // Cloudflare's public API: D14 attaches a partner host as a Workers Custom Domain (tenant.js)
+    h === "api.cloudflare.com";
   const allowedGhOwner = (o) => /^(example-[a-z-]+|owner|\$\{[A-Za-z_.]+\}|repos)$/.test(o);
   for (const f of files) {
     const rel = relative(ROOT, f);
