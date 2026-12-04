@@ -175,11 +175,11 @@ def test_names_and_selection_send_only_what_changed(rep):
     assert [b["content"] for b in saves(f)] == [{"v": 1, "ops": [{"path": ["pub-1111111111"], "value": "Main"}]},
                                                 {"v": 1, "ops": [{"path": ["pub-2222222222"], "value": None}]}]
     assert "Koi naam nahi badla" in f["toasts"]              # a second Save with nothing typed sends nothing
-    f = F(rep, "app_pick")
-    assert saves(f) == [{"file": "selected_apps", "content": CHANGE}]
+    f = F(rep, "app_pick")                                  # the picker also names the rows it leaves unticked (off, D17b)
+    assert saves(f) == [{"file": "selected_apps", "content": {"v": 1, "ops": [{**CHANGE["ops"][0], "off": [A2]}]}}]
     assert f["toasts"][-1] == "Selection me kuch nahi badla"
     f = F(rep, "app_pick_none")                             # "none" then Save: that account, nothing selected
-    assert [b["content"] for b in saves(f)] == [{"v": 1, "ops": [{"path": ["accounts", P1], "value": {"decided": True, "selected": []}}]}]
+    assert [b["content"] for b in saves(f)] == [{"v": 1, "ops": [{"path": ["accounts", P1], "value": {"decided": True, "selected": []}, "off": [A1, A2]}]}]
 
 
 def test_a_failed_save_keeps_the_change_for_the_next_save(rep):
@@ -195,7 +195,7 @@ def test_selection_is_not_changed_or_saved_when_its_load_failed(rep):
     assert saves(f) == []
     assert f["toasts"] == [NOLOAD, NOLOAD, NO_CHANGE, NO_CHANGE]             # the tick and Select all on the guess: refused
     g = f["ret"]["guess"]                                                   # nothing built on the guess, nothing kept for a reload
-    assert g["sel"] == {} and g["dirty"] == [] and json.loads(g["stored"]) == {"accounts": {}, "dirty": []}
+    assert g["sel"] == {} and g["dirty"] == [] and json.loads(g["stored"]) == {"accounts": {}, "dirty": [], "off": {}}
     assert f["ret"]["shown"] == {P1: {"decided": True, "selected": [A2]}}  # after the reload: the saved choice, not the guess
 
 
@@ -207,7 +207,7 @@ def test_saves_of_one_file_go_in_click_order(rep):
 
 def test_the_load_keeps_only_the_still_pending_accounts(rep):
     f = F(rep, "appsel_load_rewrites")
-    assert f["ret"]["stored"] == {"accounts": {P1: {"decided": True, "selected": [A1]}}, "dirty": [P1]}   # caught-up P2: gone
+    assert f["ret"]["stored"] == {"accounts": {P1: {"decided": True, "selected": [A1]}}, "dirty": [P1], "off": {}}   # caught-up P2: gone
     assert f["ret"]["shown"] == {P1: {"decided": True, "selected": [A1]}, P2: {"decided": True, "selected": [B1, B2]}}
     assert [paths(b) for b in saves(f)] == [[["accounts", P1]]]           # another device's P2 save is never sent over
     assert f["ret"]["last"] is None                                         # nothing pending after the build caught up
@@ -228,13 +228,13 @@ def test_a_reload_never_sends_back_an_account_this_device_did_not_change(rep):
 def test_this_devices_selection_survives_two_reloads(rep):
     f = F(rep, "appsel_unsaved_twice")                                     # failed, reload, failed, reload: still sent
     a, b, c = saves(f)
-    assert a == b == c and a["content"]["ops"] == [{"path": ["accounts", P1], "value": {"decided": True, "selected": [A1]}}]
+    assert a == b == c and a["content"]["ops"] == [{"path": ["accounts", P1], "value": {"decided": True, "selected": [A1]}, "off": [A2]}]
     f = F(rep, "appsel_saved_two_reloads")                                 # saved, build not caught up: still shown
     assert f["ret"] == {P1: {"decided": True, "selected": [A1]}}
     f = F(rep, "appsel_old_overlay")                                       # an older page's overlay: dropped
     assert f["ret"] == {P2: {"decided": True, "selected": [B1, B2]}}
     assert saves(f) == [] and f["toasts"][-1] == "Selection me kuch nahi badla"
-    assert json.loads(f["after"]) == {"accounts": {}, "dirty": []}       # and not written back
+    assert json.loads(f["after"]) == {"accounts": {}, "dirty": [], "off": {}}   # and not written back
 
 
 def test_a_change_made_during_its_own_save_is_sent_next(rep):
@@ -245,7 +245,7 @@ def test_a_change_made_during_its_own_save_is_sent_next(rep):
     assert [b["content"]["ops"][0]["value"] for b in saves(f)] == [{"decided": True, "selected": [A1]},
                                                                    {"decided": True, "selected": []}]
     assert f["toasts"] == [SAVING, SEL_OK, MORE, SAVING, SEL_OK]
-    assert f["after"] == {"accounts": {P1: {"decided": True, "selected": []}}, "dirty": []}
+    assert f["after"] == {"accounts": {P1: {"decided": True, "selected": []}}, "dirty": [], "off": {P1: [A1, A2]}}
     for name in ("acc_names", "app_pick"):                                  # nothing changed during the save: no such toast
         assert MORE not in F(rep, name)["toasts"], name
 

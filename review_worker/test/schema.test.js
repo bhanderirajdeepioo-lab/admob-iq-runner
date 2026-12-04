@@ -5,7 +5,8 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { FakeD1 } from "./fake_d1.js";
 import {
-  SCHEMA, SCHEMA_VERSION, MIGRATIONS, CONFIG_LOG_DDL, MARKS_DDL, RANGES_DDL, LV_LOG_DDL, TENANT_DDL, ensureSchema, splitSql, addDays,
+  SCHEMA, SCHEMA_VERSION, MIGRATIONS, CONFIG_LOG_DDL, MARKS_DDL, RANGES_DDL, LV_LOG_DDL, TENANT_DDL, CONNECT_GMAIL_DDL, RUNS_DDL, TENANT_APPS_DDL, ensureSchema,
+  splitSql, addDays,
   _resetSchemaForTests, STORE_DDL, storeDb, ensureStore,
 } from "../src/db.js";
 import { readdirSync } from "node:fs";
@@ -34,11 +35,11 @@ test("splitSql: 28 statements; a ';' inside a trailing comment does not split", 
   for (const p of parts) assert.match(p, /^(CREATE|INSERT)/);
 });
 
-test("ensureSchema creates every table + index, schema_version = 7, and is idempotent", async () => {
+test("ensureSchema creates every table + index, schema_version = 8, and is idempotent", async () => {
   _resetSchemaForTests();
   const db = new FakeD1();
-  assert.equal(await ensureSchema(db), 7);
-  assert.equal(SCHEMA_VERSION, 7);
+  assert.equal(await ensureSchema(db), 8);
+  assert.equal(SCHEMA_VERSION, 8);
   assert.ok(hasLvLog(db));
   assert.deepEqual(objects(db, "table"), TABLES);
   assert.ok(hasConfigLog(db));
@@ -50,9 +51,9 @@ test("ensureSchema creates every table + index, schema_version = 7, and is idemp
   assert.equal(db.batches, batches, "second call in the same isolate does nothing");
   _resetSchemaForTests();                          // a new isolate on the same database
   db.sqlite.exec("INSERT INTO rv_state (day, app, st, who, at) VALUES ('2026-10-01','a1a1a1a1a1a1','ok','x@example.test','t')");
-  assert.equal(await ensureSchema(db), 7);
+  assert.equal(await ensureSchema(db), 8);
   assert.deepEqual(objects(db, "table"), TABLES);
-  assert.deepEqual(db.q("SELECT k, v FROM rv_meta"), [{ k: "schema_version", v: "7" }]);
+  assert.deepEqual(db.q("SELECT k, v FROM rv_meta"), [{ k: "schema_version", v: "8" }]);
   assert.equal(db.q("SELECT COUNT(*) AS n FROM rv_state")[0].n, 1, "existing data kept");
 });
 
@@ -61,26 +62,26 @@ test("ensureSchema: a failure is not cached (next call retries); separate databa
   const db = new FakeD1();
   db.failNext = new Error("temporary");
   await assert.rejects(ensureSchema(db), /temporary/);
-  assert.equal(await ensureSchema(db), 7);
+  assert.equal(await ensureSchema(db), 8);
   const other = new FakeD1();
-  assert.equal(await ensureSchema(other), 7);
+  assert.equal(await ensureSchema(other), 8);
   assert.deepEqual(objects(other, "table"), TABLES);
 });
 
 test("MIGRATIONS run in order in one batch each and bump schema_version", async () => {
   _resetSchemaForTests();
   const db = new FakeD1();
-  MIGRATIONS[8] = ["ALTER TABLE rv_notes ADD COLUMN edited_at TEXT"];
-  MIGRATIONS[9] = ["CREATE INDEX IF NOT EXISTS rv_notes_who ON rv_notes(who)"];
+  MIGRATIONS[9] = ["ALTER TABLE rv_notes ADD COLUMN edited_at TEXT"];
+  MIGRATIONS[10] = ["CREATE INDEX IF NOT EXISTS rv_notes_who ON rv_notes(who)"];
   try {
-    assert.equal(await ensureSchema(db), 9);
-    assert.deepEqual(db.q("SELECT v FROM rv_meta WHERE k = 'schema_version'"), [{ v: "9" }]);
+    assert.equal(await ensureSchema(db), 10);
+    assert.deepEqual(db.q("SELECT v FROM rv_meta WHERE k = 'schema_version'"), [{ v: "10" }]);
     assert.ok(db.q("PRAGMA table_info(rv_notes)").some((c) => c.name === "edited_at"));
     _resetSchemaForTests();
-    assert.equal(await ensureSchema(db), 9, "already migrated → nothing re-run");
+    assert.equal(await ensureSchema(db), 10, "already migrated → nothing re-run");
   } finally {
-    delete MIGRATIONS[8];
     delete MIGRATIONS[9];
+    delete MIGRATIONS[10];
     _resetSchemaForTests();
   }
 });
@@ -93,26 +94,26 @@ const V1_FLAGS = `CREATE TABLE IF NOT EXISTS rv_flags (
   decision TEXT CHECK (decision IN ('theek','kaam','band')), dec_note TEXT, dec_by TEXT, dec_at TEXT,
   done_note TEXT, done_by TEXT, done_at TEXT, wd_by TEXT, wd_at TEXT)`;
 
-test("a schema_version 1 database is migrated to 7 (rv_flags gets dec_day / done_day, config_log, the marks + compare tables, lv_log; data kept); a new one starts at 7", async () => {
+test("a schema_version 1 database is migrated to 8 (rv_flags gets dec_day / done_day, config_log, the marks + compare tables, lv_log; data kept); a new one reaches 8", async () => {
   _resetSchemaForTests();
   const db = new FakeD1();
   db.sqlite.exec("CREATE TABLE rv_meta (k TEXT PRIMARY KEY, v TEXT NOT NULL); INSERT INTO rv_meta VALUES ('schema_version', '1');");
   db.sqlite.exec(V1_FLAGS);
   db.sqlite.exec("INSERT INTO rv_flags (day, app, raised_by, raised_at) VALUES ('2026-10-01', 'a1a1a1a1a1a1', 'x@example.test', 't')");
-  assert.equal(await ensureSchema(db), 7);
+  assert.equal(await ensureSchema(db), 8);
   const cols = db.q("PRAGMA table_info(rv_flags)").map((c) => c.name);
   assert.ok(cols.includes("dec_day") && cols.includes("done_day"));
   assert.ok(hasConfigLog(db));
   assert.ok(hasMarks(db));
   assert.ok(hasRanges(db));
-  assert.deepEqual(db.q("SELECT v FROM rv_meta WHERE k = 'schema_version'"), [{ v: "7" }]);
+  assert.deepEqual(db.q("SELECT v FROM rv_meta WHERE k = 'schema_version'"), [{ v: "8" }]);
   assert.equal(db.q("SELECT COUNT(*) AS n FROM rv_flags")[0].n, 1, "existing flag kept");
   assert.ok(hasConnections(db));
   _resetSchemaForTests();
-  assert.equal(await ensureSchema(db), 7, "migrated once; a new isolate does not re-run it");
+  assert.equal(await ensureSchema(db), 8, "migrated once; a new isolate does not re-run it");
   _resetSchemaForTests();
   const fresh = new FakeD1();
-  assert.equal(await ensureSchema(fresh), 7);
+  assert.equal(await ensureSchema(fresh), 8);
   assert.ok(fresh.q("PRAGMA table_info(rv_flags)").some((c) => c.name === "dec_day"));
   assert.ok(hasConfigLog(fresh));
   assert.ok(hasMarks(fresh));
@@ -120,7 +121,7 @@ test("a schema_version 1 database is migrated to 7 (rv_flags gets dec_day / done
   _resetSchemaForTests();
 });
 
-test("a schema_version 2 database is migrated to 7: config_log, the marks and the compare tables, lv_log added, review data untouched", async () => {
+test("a schema_version 2 database is migrated to 8: config_log, the marks and the compare tables, lv_log added, review data untouched", async () => {
   _resetSchemaForTests();
   const db = new FakeD1();
   const v2 = splitSql(SCHEMA).filter((s) => !s.includes("config_log") && !s.includes("cmp_marks") && !s.includes("cmp_ranges") && !s.includes("lv_log") && !NEW7.test(s) && !s.startsWith("INSERT"));
@@ -129,13 +130,13 @@ test("a schema_version 2 database is migrated to 7: config_log, the marks and th
   db.sqlite.exec("INSERT INTO rv_state (day, app, st, who, at) VALUES ('2026-10-01','a1a1a1a1a1a1','ok','x@example.test','t')");
   assert.equal(hasConfigLog(db), false);
   const batches = db.batches;
-  assert.equal(await ensureSchema(db), 7);
-  assert.equal(db.batches, batches + 6, "the schema batch + one batch per migration (3, 4, 5, 6, 7)");
+  assert.equal(await ensureSchema(db), 8);
+  assert.equal(db.batches, batches + 7, "the schema batch + one batch per migration (3, 4, 5, 6, 7, 8)");
   assert.ok(hasLvLog(db));
   assert.ok(hasConfigLog(db));
   assert.ok(hasMarks(db));
   assert.ok(hasRanges(db));
-  assert.deepEqual(db.q("SELECT v FROM rv_meta WHERE k = 'schema_version'"), [{ v: "7" }]);
+  assert.deepEqual(db.q("SELECT v FROM rv_meta WHERE k = 'schema_version'"), [{ v: "8" }]);
   assert.equal(db.q("SELECT COUNT(*) AS n FROM rv_state")[0].n, 1, "existing review state kept");
   assert.ok(hasConnections(db));
   const cols = db.q("PRAGMA table_info(config_log)").map((c) => c.name);
@@ -255,7 +256,7 @@ test("addDays: calendar arithmetic across month / year ends", () => {
   assert.equal(addDays("2028-02-22", 7), "2028-02-29");
 });
 
-test("a schema_version 5 database is migrated to 7: lv_log added (the level-action audit), everything else untouched", async () => {
+test("a schema_version 5 database is migrated to 8: lv_log added (the level-action audit), everything else untouched", async () => {
   _resetSchemaForTests();
   const db = new FakeD1();
   const v5 = splitSql(SCHEMA).filter((s) => !s.includes("lv_log") && !NEW7.test(s) && !s.startsWith("INSERT"));
@@ -263,7 +264,7 @@ test("a schema_version 5 database is migrated to 7: lv_log added (the level-acti
   db.sqlite.exec("INSERT INTO rv_meta VALUES ('schema_version', '5')");
   db.sqlite.exec("INSERT INTO config_log (who, at, file, bytes, result) VALUES ('x@example.test', 't', 'app_names', 2, 'ok')");
   assert.equal(hasLvLog(db), false);
-  assert.equal(await ensureSchema(db), 7);
+  assert.equal(await ensureSchema(db), 8);
   assert.ok(hasLvLog(db));
   assert.deepEqual(db.q("PRAGMA table_info(lv_log)").map((c) => c.name),
     ["id", "at", "who", "act", "app", "fam", "action_id", "result", "commit_sha"]);
@@ -274,18 +275,18 @@ test("a schema_version 5 database is migrated to 7: lv_log added (the level-acti
   _resetSchemaForTests();
 });
 
-test("a schema_version 6 database is migrated to 7: the 6 tenant tables and connections added, old rows kept", async () => {
+test("a schema_version 6 database is migrated to 8: the 6 tenant tables and connections added, old rows kept", async () => {
   _resetSchemaForTests();
   const db = new FakeD1();
   for (const s of splitSql(SCHEMA).filter((s) => !NEW7.test(s) && !s.startsWith("INSERT"))) db.sqlite.exec(s);
   db.sqlite.exec("INSERT INTO rv_meta VALUES ('schema_version', '6')");
   db.sqlite.exec("INSERT INTO lv_log (at, who, act, result) VALUES ('t', 'x@example.test', 'a', 'ok')");
-  assert.equal(await ensureSchema(db), 7);
+  assert.equal(await ensureSchema(db), 8);
   for (const n of ["tenants", "users", "user_tenants", "section_off", "audit_log", "tenant_accounts", "connections"]) {
     assert.equal(db.q("SELECT COUNT(*) AS n FROM sqlite_master WHERE type = 'table' AND name = ?", n)[0].n, 1, n);
   }
   assert.equal(db.q("SELECT COUNT(*) AS n FROM lv_log")[0].n, 1, "existing rows kept");
-  assert.deepEqual(db.q("SELECT v FROM rv_meta WHERE k = 'schema_version'"), [{ v: "7" }]);
+  assert.deepEqual(db.q("SELECT v FROM rv_meta WHERE k = 'schema_version'"), [{ v: "8" }]);
   assert.deepEqual(MIGRATIONS[7], TENANT_DDL);
   _resetSchemaForTests();
 });
@@ -298,7 +299,37 @@ test("MIGRATIONS[7] creates the same connections table as SCHEMA (Phase 2: the r
   assert.equal(inDdl.length, 1);
   assert.equal(norm(inSchema[0]), norm(inDdl[0]));
   assert.doesNotMatch(inDdl[0], /--/);
-  assert.equal(SCHEMA_VERSION, 7, "appended to the undeployed migration 7, no version bump");
+  assert.equal(SCHEMA_VERSION, 8, "migration 7 is live: D17's Gmail columns are their own migration 8");
+});
+
+test("[C-P7][C-P9][C-P10] MIGRATIONS[8] (D17) adds google_sub + google_email to connections (ALTER only), the partner_runs and tenant_apps tables; a live version 7 database keeps its rows; a new one gets the same", async () => {
+  assert.deepEqual(MIGRATIONS[8], [...CONNECT_GMAIL_DDL, RUNS_DDL, TENANT_APPS_DDL]);
+  assert.deepEqual(CONNECT_GMAIL_DDL, ["ALTER TABLE connections ADD COLUMN google_sub TEXT", "ALTER TABLE connections ADD COLUMN google_email TEXT"]);
+  assert.match(RUNS_DDL, /^CREATE TABLE IF NOT EXISTS partner_runs \(/);
+  assert.match(TENANT_APPS_DDL, /^CREATE TABLE IF NOT EXISTS tenant_apps \(/);
+  assert.equal(SCHEMA.includes("google_") || SCHEMA.includes("partner_runs") || SCHEMA.includes("tenant_apps"), false, "SCHEMA stays at version 7: every database gets these through migration 8");
+  const cols = (db) => db.q("PRAGMA table_info(connections)").map((c) => c.name);
+  _resetSchemaForTests();
+  const v7 = new FakeD1();
+  for (const s of splitSql(SCHEMA)) v7.sqlite.exec(s);   // a live version 7 database (SCHEMA ends with its version row)
+  v7.sqlite.exec("INSERT INTO connections (id, tenant_id, products, skipped, granted, enc_token, iv, owner_made, created_at, consent_by, consent_at) "
+    + "VALUES ('cn_x', 'beta', '[\"admob\"]', '[]', '', 'e', 'i', 0, 't', 'x@example.test', 't')");
+  const before = v7.q("SELECT * FROM connections");
+  const batches = v7.batches;
+  assert.equal(await ensureSchema(v7), 8);
+  assert.equal(v7.batches, batches + 2, "the schema batch + migration 8");
+  assert.deepEqual(cols(v7).slice(-2), ["google_sub", "google_email"]);
+  assert.deepEqual(v7.q("SELECT * FROM connections"), before.map((r) => ({ ...r, google_sub: null, google_email: null })), "row kept, no Gmail yet");
+  assert.deepEqual(v7.q("PRAGMA table_info(partner_runs)").map((c) => c.name), ["tenant_id", "run", "started_at", "state", "step", "updated_at"]);
+  assert.deepEqual(v7.q("PRAGMA table_info(tenant_apps)").map((c) => c.name), ["tenant_id", "app_id", "account_id", "name", "state", "found_at", "ticked_by", "ticked_at"]);
+  _resetSchemaForTests();
+  assert.equal(await ensureSchema(v7), 8, "a new isolate does not run the ALTER again");
+  _resetSchemaForTests();
+  const fresh = new FakeD1();
+  assert.equal(await ensureSchema(fresh), 8);
+  assert.deepEqual(cols(fresh), cols(v7));
+  for (const n of ["partner_runs", "tenant_apps"]) assert.equal(fresh.q("SELECT sql FROM sqlite_master WHERE name = ?", n)[0].sql, v7.q("SELECT sql FROM sqlite_master WHERE name = ?", n)[0].sql);
+  _resetSchemaForTests();
 });
 
 // ── Δ2: a partner's store = named copies of the rv_ / cmp_ tables ──────────────────────────────
@@ -342,8 +373,8 @@ test("[C-L2] a partner store is its own copy of the rv_/cmp_ tables", async () =
   assert.equal(db.statements.slice(from).filter((s) => s.includes('"t_beta__')).length, 17);
   assert.equal(db.batches, batches + 2, "the schema batch + the store batch");
   assert.equal(beta().length, 17, "the table is back");
-  assert.equal(SCHEMA_VERSION, 7);
-  assert.deepEqual(db.q("SELECT v FROM rv_meta WHERE k = 'schema_version'"), [{ v: "7" }]);
+  assert.equal(SCHEMA_VERSION, 8);
+  assert.deepEqual(db.q("SELECT v FROM rv_meta WHERE k = 'schema_version'"), [{ v: "8" }]);
   // the copy keeps its partial unique index; the root table is separate
   const flag = (tbl) => db.sqlite.exec(`INSERT INTO ${tbl} (day, app, raised_by, raised_at) VALUES ('2026-10-01', 'a1a1a1a1a1a1', 'x@example.test', 't')`);
   flag(`"t_beta__rv_flags"`);

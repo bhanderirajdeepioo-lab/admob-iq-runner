@@ -357,7 +357,8 @@ def test_settings_saves_from_all_only_the_changed_companys_file_through_its_own_
     assert r["app"] == [{"t": "beta", "file": "app_names", "content": ops(([f"ca-app-{P2}~202"], "Notes Pro"))}], "the N3 suffix never written back"
     assert r["appr"] == [{"t": None, "file": "approved_ranges", "content": ops((["placements", f"ca-app-{P1}/1011", "metrics", "ctr", "range"], [0, 3]))}], \
         "the root: no t; no other company's units"
-    assert r["sel"] == [{"t": "beta", "file": "selected_apps", "content": ops((["accounts", P2], {"decided": True, "selected": [f"ca-app-{P2}~201", f"ca-app-{P2}~202"]}))}]
+    assert r["sel"] == [{"t": "beta", "file": "selected_apps", "content": {"v": 1, "ops": [{"path": ["accounts", P2],     # + the rows it unticks (D17b)
+        "value": {"decided": True, "selected": [f"ca-app-{P2}~201", f"ca-app-{P2}~202"]}, "off": [f"ca-app-{P2}~203"]}]}}]
     assert r["fc"] == [{"t": "beta", "file": "forecast_starts", "content": ops(([f"ca-app-{P2}~203"], "2026-11-10"))}], "the app's company's own starts"
     assert r["fx"] == [{"t": "beta", "file": "fx_month", "content": {"v": 1, "op": {"m": "2026-10", "rate": 91.25}}}], "💱: the picked company"
     assert r["none"] == [], "nothing changed: nothing sent"

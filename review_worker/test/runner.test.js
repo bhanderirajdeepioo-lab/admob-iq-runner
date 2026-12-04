@@ -220,7 +220,8 @@ test("[C-L1][C-L3] manifest(beta) holds no alpha row id, account, property or cu
   await t.seed({ tenant: "beta", products: ["admob"], disconnected: true, found: { admob: admobFound([[pub(3), ["com.example.beta"]]]) } });
   const r = await t.manifest(await t.keyOf("beta"));
   assert.equal(r.status, 200, r.text);
-  assert.deepEqual(Object.keys(r.json).sort(), ["admob", "ads", "ads_logins", "ga4", "ga4_props", "ok", "tenant", "ticket"]);
+  assert.deepEqual(Object.keys(r.json).sort(), ["admob", "ads", "ads_logins", "ga4", "ga4_props", "new_apps", "ok", "tenant", "ticket"]);
+  assert.deepEqual(r.json.new_apps, [], "no 🆕 app (D17b)");
   assert.deepEqual(r.json.ads_logins, [{ refresh_token: pm, login_customer_id: "9876500001" }], "the owner-made row's Ads never");
   assert.deepEqual(r.json.admob, [{ account_id: pub(3), refresh_token: pm }, { account_id: pub(4), refresh_token: om }]);
   for (const e of r.json.admob) assert.deepEqual(Object.keys(e).sort(), ["account_id", "refresh_token"]);
@@ -517,6 +518,69 @@ test("[C-L1] D1 errors after the schema check → 503, never 500: tenants and ma
   assert.equal(LOGS.some((x) => x.includes(MK)), false, "D1 error text in the console");
   assert.ok(LOGS.some((x) => x === "runner: d1 Error"), "the capture saw the d1 line");
   assert.ok(LOGS.some((x) => x === "runner: token Error"), "the capture saw the token route's line");
+});
+
+test("[C-P10] the manifest call starts the partner's run (D1); /api/runner/progress takes only this run's ticket (no OIDC): a stage clock name while it builds, then built / pushed / failed; a wrong, expired or older run's ticket, an unknown name, two fields or a late report → refused, nothing saved; a failed start write never stops the manifest", async (tc) => {
+  tc.mock.timers.enable({ apis: ["Date"], now: Date.now() });
+  const t = await broker(tc);
+  await t.seed({ tenant: "beta", products: ["admob"], found: { admob: admobFound([[pub(3), ["com.example.beta"]]]) } });
+  const k = await t.keyOf("beta");
+  const run = () => t.db.q("SELECT tenant_id, state, step, started_at, updated_at FROM partner_runs");
+  const iso = () => new Date().toISOString();
+  const post = (ticket, body, o = {}) => t.call("POST", "/api/runner/progress", { token: null, origin: null, raw: true,
+    ct: "application/x-www-form-urlencoded", headers: ticket === null ? {} : { Authorization: "Bearer " + ticket }, body, ...o });
+  assert.deepEqual(run(), []);
+  const m1 = (await t.manifest(k)).json, s1 = iso();
+  assert.deepEqual(run(), [{ tenant_id: "beta", state: "running", step: null, started_at: s1, updated_at: s1 }]);
+  tc.mock.timers.tick(60000);
+  const jwks = t.g.calls.length;
+  let r = await post(m1.ticket, "step=admob_fetch");
+  assert.deepEqual([r.status, r.json], [200, { ok: true }]);
+  assert.deepEqual(run(), [{ tenant_id: "beta", state: "running", step: "admob_fetch", started_at: s1, updated_at: iso() }]);
+  assert.equal(t.g.calls.length, jwks, "no GitHub OIDC check");
+  // the next hour's run: its manifest starts afresh; the older run's ticket (not yet expired) is refused
+  tc.mock.timers.tick(3600000);
+  const m2 = (await t.manifest(k)).json, s2 = iso();
+  assert.deepEqual(run(), [{ tenant_id: "beta", state: "running", step: null, started_at: s2, updated_at: s2 }]);
+  let snap = JSON.stringify(run());
+  assert.deepEqual([(r = await post(m1.ticket, "step=ga4")).status, r.json.error], [409, "not_this_run"]);
+  // refused before D1: no or a bad ticket (401), an unknown name or an odd form (400), not a form (415), too long (413)
+  const [q] = m2.ticket.split(".");
+  const payload = JSON.parse(Buffer.from(q, "base64url").toString());
+  const forge = async (p, label = "rt1") => { const x = b64url(JSON.stringify(p)); return x + "." + (await sign(t.env, label, x)); };
+  const n = t.db.statements.length;
+  const bad = [[null, "step=ga4", 401], ["junk", "step=ga4", 401], [await forge({ ...payload, x: Math.floor(Date.now() / 1000) - 1 }), "step=ga4", 401],
+    [await forge(payload, "rk1"), "step=ga4", 401], [await t.keyOf("beta"), "step=ga4", 401],
+    [m2.ticket, "step=not_a_stage", 400], [m2.ticket, "step=", 400], [m2.ticket, "state=running", 400], [m2.ticket, "step=ga4&state=built", 400],
+    [m2.ticket, "step=ga4&step=tabs", 400], [m2.ticket, "step=ga4&x=1", 400], [m2.ticket, "", 400], [m2.ticket, "python_start", 400]];
+  for (const [tk, body, status] of bad) assert.equal((await post(tk, body)).status, status, body + " " + status);
+  assert.equal((await post(m2.ticket, "step=ga4", { ct: "application/json" })).status, 415);
+  assert.equal((await post(m2.ticket, "step=ga4&" + "p=x&".repeat(80))).status, 413);
+  assert.equal(t.db.statements.length, n, "nothing asked of D1");
+  // another partner's ticket (a valid one): only its own row could change, and it has none
+  assert.deepEqual([(r = await post(await forge({ ...payload, t: "gamma" }), "state=failed")).status, r.json.error], [409, "not_this_run"]);
+  assert.equal(JSON.stringify(run()), snap, "nothing saved");
+  // this run to its end: a stage, built (a late stage refused), pushed (a late fail refused)
+  const steps = [["step=ga4", 200], ["state=built", 200], ["step=tabs", 409], ["state=pushed", 200], ["state=failed", 409], ["step=ga4", 409]];
+  for (const [body, status] of steps) {
+    tc.mock.timers.tick(60000);
+    assert.equal((await post(m2.ticket, body)).status, status, body);
+  }
+  assert.deepEqual(run(), [{ tenant_id: "beta", state: "pushed", step: "ga4", started_at: s2, updated_at: new Date(Date.now() - 2 * 60000).toISOString() }], "the pushed report (2 refused after it)");
+  // a run that fails while it builds
+  const m3 = (await t.manifest(k)).json;
+  assert.equal((await post(m3.ticket, "state=failed")).status, 200);
+  assert.equal((await post(m3.ticket, "state=built")).status, 409);
+  assert.equal(run()[0].state, "failed");
+  // the start write fails: the manifest still answers (the build is what matters), one fixed log line
+  const prep = t.db.prepare.bind(t.db);
+  t.db.prepare = (sql) => { if (/INSERT INTO partner_runs/.test(sql)) throw new Error("D1_ERROR: MK_RUN"); return prep(sql); };
+  const before = LOGS.length;
+  const m4 = await t.manifest(k);
+  assert.deepEqual([m4.status, typeof m4.json.ticket], [200, "string"]);
+  assert.deepEqual(LOGS.slice(before), ["runner: run Error"]);
+  t.db.prepare = prep;
+  assert.equal((await post(m4.json.ticket, "step=ga4")).status, 409, "its run never started: nothing to report into");
 });
 
 test("[C-D10] the broker never returns or logs a refresh token: token reply keys are exactly access_token/expires_in/token_type; manifest has no token, name, email or found; console output across the file holds no seeded token, ticket or row id", async (tc) => {

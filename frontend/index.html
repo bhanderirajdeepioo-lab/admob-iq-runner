@@ -15352,16 +15352,24 @@ function appNameReset(){ const i=document.getElementById('ad-nameinput'); if(i)i
 // we keep a local entry ONLY while it still differs from served (genuinely pending), and drop it the
 // moment served catches up — so stale local edits can never hide freshly-detected apps/accounts.
 const APPSEL_VER=3;   // bump to invalidate older local copies whose semantics changed (3: only this device's accounts, not all of APPSEL)
-let APPSELDIRTY={}, APPSELMINE={}, APPSELOK=false;   // changed since the last save (only these are sent) · changed on this device · served file loaded
+let APPSELDIRTY={}, APPSELMINE={}, APPSELOK=false, APPSELOFF={};   // changed since the last save (only these are sent) · changed on this device · served file loaded · the rows each one unticks
+// D17b: the app rows of account a that v leaves unticked (a 🆕 app is no row) — a save removes only these; the Worker keeps
+// every other app the file selects (a 🆕 tick made since this page's build)
+const selDec=o=>!!(o&&o.decided===true&&Array.isArray(o.selected));
+const selOff=(a,v)=>((typeof DATA!=='undefined'&&DATA&&DATA.apps_catalog)||[]).filter(x=>x.account_id===a&&x.new!==true&&!v.selected.includes(x.app_id)).map(x=>x.app_id);
 // only the accounts this device changed: an account another device saved since must never come back from here
-function appSelStore(){ try{ const m={}; for(const a in APPSELMINE) if(APPSEL.accounts[a]) m[a]=APPSEL.accounts[a];
-  localStorage.setItem(selK(), JSON.stringify({accounts:m, dirty:Object.keys(APPSELDIRTY)})); localStorage.setItem(selK()+'_v', String(APPSEL_VER)); }catch(e){} }
+function appSelStore(){ try{ const m={}, off={}; for(const a in APPSELMINE) if(APPSEL.accounts[a]){ m[a]=APPSEL.accounts[a]; if(APPSELOFF[a]) off[a]=APPSELOFF[a]; }
+  localStorage.setItem(selK(), JSON.stringify({accounts:m, dirty:Object.keys(APPSELDIRTY), off})); localStorage.setItem(selK()+'_v', String(APPSEL_VER)); }catch(e){} }
 function appSelLocal(){ try{ if(localStorage.getItem(selK()+'_v')!==String(APPSEL_VER)){ localStorage.removeItem(selK()); return null; } const s=localStorage.getItem(selK()); const o=s?JSON.parse(s):null; return (o&&o.accounts)?o:null; }catch(e){ return null; } }
 function loadAppSel(){ APPSELOK=false; dfetch('selected_apps.json?t='+Date.now()).then(r=>r.ok?r.json():null).then(j=>{
     APPSELOK=!!(j&&j.accounts); const served=APPSELOK?j:{accounts:{}}; const local=appSelLocal();
     const acc={...(served.accounts||{})}; const pending={};
+    const key=o=>selDec(o)?JSON.stringify([...o.selected].sort()):JSON.stringify(o||null);
     if(local&&local.accounts){ for(const a in local.accounts){
-      if(JSON.stringify(local.accounts[a])!==JSON.stringify((served.accounts||{})[a]||null)){ acc[a]=local.accounts[a]; pending[a]=local.accounts[a]; } } }
+      const L=local.accounts[a], S=(served.accounts||{})[a], off=(local.off||{})[a];
+      // the Worker's merge on what is served now: this copy + what the file selects that it does not untick (D17b)
+      const M=Array.isArray(off)&&selDec(L)&&selDec(S)?{decided:true, selected:[...L.selected, ...S.selected.filter(x=>!off.includes(x)&&!L.selected.includes(x))]}:L;
+      if(key(M)!==key(S)){ acc[a]=M; pending[a]=M; if(Array.isArray(off)) APPSELOFF[a]=off; } } }
     APPSEL={accounts:acc};                              // served base + still-pending local overlay
     const unsaved=(local&&local.dirty)||[]; Object.keys(pending).forEach(a=>{ APPSELMINE[a]=1; if(unsaved.includes(a)) APPSELDIRTY[a]=1; });   // never saved: sent on the next save
     if(Object.keys(pending).length) appSelStore(); else try{ localStorage.removeItem(selK()); }catch(e){}
@@ -15617,15 +15625,25 @@ function appSelUnloaded(acc){ const f=acc!=null&&isAll()&&ALLN>1&&(ALLSRV['selec
 function appPickToggle(acc,pid){ if(appSelUnloaded(acc)){ rerenderSettings(); return; }   // (the redraw puts back the tick the browser flipped)
   APPSEL.accounts=APPSEL.accounts||{};
   let a=APPSEL.accounts[acc]; if(!a||!a.decided){ a=APPSEL.accounts[acc]={decided:true, selected:((DATA.apps_catalog||[]).filter(x=>x.account_id===acc).map(x=>x.app_id))}; }
-  const i=(a.selected||[]).indexOf(pid); if(i>=0)a.selected.splice(i,1); else (a.selected=a.selected||[]).push(pid); APPSELDIRTY[acc]=APPSELMINE[acc]=1; appSelStore(); rerenderSettings(); }
-function appPickAll(acc,on){ if(appSelUnloaded(acc)) return; APPSEL.accounts=APPSEL.accounts||{}; const ids=(DATA.apps_catalog||[]).filter(x=>x.account_id===acc).map(x=>x.app_id); APPSEL.accounts[acc]={decided:true, selected:on?ids.slice():[]}; APPSELDIRTY[acc]=APPSELMINE[acc]=1; appSelStore(); rerenderSettings(); }
+  const i=(a.selected||[]).indexOf(pid); if(i>=0)a.selected.splice(i,1); else (a.selected=a.selected||[]).push(pid); APPSELDIRTY[acc]=APPSELMINE[acc]=1; APPSELOFF[acc]=selOff(acc,a); appSelStore(); rerenderSettings(); }
+function appPickAll(acc,on){ if(appSelUnloaded(acc)) return; APPSEL.accounts=APPSEL.accounts||{}; const ids=(DATA.apps_catalog||[]).filter(x=>x.account_id===acc).map(x=>x.app_id); APPSEL.accounts[acc]={decided:true, selected:on?ids.slice():[]}; APPSELDIRTY[acc]=APPSELMINE[acc]=1; APPSELOFF[acc]=selOff(acc,APPSEL.accounts[acc]); appSelStore(); rerenderSettings(); }
 async function appPickSave(){ appSelStore(); if(typeof DATA!=='undefined'&&DATA)rerender(); const ks=Object.keys(APPSELDIRTY);
   if(!ks.length){ bToast('Selection me kuch nahi badla'); return; }
   if(appSelUnloaded()) return;   // the picker shows a guess, not the saved choice
   const sent={}; ks.forEach(a=>{ sent[a]=JSON.stringify(APPSEL.accounts[a]??null); });   // a snapshot: a tick during the save must not ride along unrecorded
-  if(await cfgOps('config/selected_apps.json',ks.map(a=>({path:['accounts',a],value:JSON.parse(sent[a])})),o=>o.path[1])){
+  const op=a=>{ const v=JSON.parse(sent[a]); if(!selDec(v)) return {path:['accounts',a],value:v}; return {path:['accounts',a],value:v,off:selOff(a,v)}; };
+  if(await cfgOps('config/selected_apps.json',ks.map(op),o=>o.path[1])){
     ks.forEach(a=>{ if(JSON.stringify(APPSEL.accounts[a]??null)===sent[a]) delete APPSELDIRTY[a]; }); appSelStore();   // changed during the save: still dirty
     if(Object.keys(APPSELDIRTY).length) bToast(CFG_TXT.more); } }
+// D17b: a 🆕 app's tick (POST /api/connect/tick; the owner names the company open here). Kept on this device until the next
+// build drops the 🆕; the Worker adds it to a decided account's selection, and a later Selection save keeps it there (off)
+const newTickK=()=>selK()+':ticked';
+function newTicked(){ try{ return new Set(JSON.parse(localStorage.getItem(newTickK())||'[]')); }catch(e){ return new Set(); } }
+async function appNewTick(ev,acc,app){ const b=ev.target; b.disabled=true;
+  const r=await cnApi('POST','tick'+(onPartner()?'':'?tenant='+encodeURIComponent(tBase()||'')),{app});
+  if(!puOk(r)){ b.checked=false; b.disabled=false; puFail(r); return; }
+  const s=newTicked(); s.add(app); try{ localStorage.setItem(newTickK(),JSON.stringify([...s])); }catch(e){}
+  bToast('✅ Tick ho gaya — agle run se dashboard pe dikhegi'); rerenderSettings(); }
 function rerenderSettings(){ const old=document.querySelector('.screen[data-screen=settings]'); if(old){const f=renderSettings(); if(old.classList.contains('on'))f.classList.add('on'); old.replaceWith(f);} }
 // ── Settings saves (config/<file>.json in the private repo) ──────────────────────────────────────
 // Only through the dashboard Worker (POST /api/config/save): it checks the Access login (admins only) and commits with
@@ -25451,7 +25469,9 @@ function cnBlock(tid){ const L=cnAllowed()&&CNS.by[tid]; if(!L||typeof L!=='obje
     // the owner's click on a partner-made row would put the owner's browser Gmail into the partner's row: text only there
     const link=!own||c.owner_made, a=w=>link?'<a href="'+puE('/api/connect/start?row='+encodeURIComponent(c.id))+'">'+w+'</a>':w;
     let r='<div style="margin:6px 0;padding-top:6px;border-top:1px solid var(--line)"><b>'+puE(items.map(it=>name(it.product)).join(' + '))+'</b>'
+      +(c.gmail?' · '+puE(c.gmail):'')   // D17 (C-P9): the Google account of this line (a partner host: only its own lines carry it)
       +(own?' <span class="faint">'+puE(c.consent_by)+' · '+puE(String(c.consent_at||'').slice(0,10))+'</span>':'');
+    if(c.gmail===null) r+='<div>Gmail pata nahi → '+a('🔄 Gmail jodo')+'</div>';   // D17 e2: a line from before D17 (a working one too)
     if(c.disconnected) r+='<div>Disconnected → '+a('Reconnect')+'</div>';
     else{ r+=items.map(it=>'<div>'+puE(name(it.product)+': '+(CNS.busy[c.id+'|'+it.product]?'Jod raha hai…':it.text))+(it.truncated&&!it.found?' +':'')+cnFound(it,R,c.id+'|'+it.product,!c.owner_made&&Array.isArray(L.accounts)?new Set(L.accounts):null)+'</div>').join('');
       if(Array.isArray(c.needs_update)&&c.needs_update.length) r+='<div>Naye feature ke liye permission chahiye → '+a('Update')+'</div>'; }
@@ -25485,6 +25505,7 @@ function cnBoot(stay){ let q; try{ q=new URLSearchParams(location.search||''); }
 // ---------- SETTINGS ----------
 function renderSettings(){
   const s=screenDiv('settings');const accts=DATA.accounts||[];
+  const PH=onPartner();   // D17 (C-P6): a partner host gets no owner wording (tick + save, the robot, "add an account")
   // /api/config/status: a non-admin cannot save (buttons off)
   const cfgLock=!!(CFGST&&CFGST.reach&&CFGST.admin===false);
   const cfgLockNote=`<span data-cfg="admin-only" class="faint" style="font-size:11.5px">🔒 ${CFG_TXT.admin_only}</span>`;
@@ -25492,26 +25513,35 @@ function renderSettings(){
     <div data-rw style="margin-top:12px"><div class="muted" style="font-size:11.5px;margin-bottom:5px">Account name <span class="faint">— jin apps ke naam same hain unpe ye tag lagega</span></div>
       <input id="accname-${hAttr(a.account_id)}" type="text" value="${(ACCNAMES[a.account_id]||'').replace(/"/g,'&quot;')}" data-rw placeholder="e.g.: Main Studio" oninput="accNameSet('${a.account_id}',this.value)"
              style="width:100%;background:var(--panel2);border:1px solid var(--line2);border-radius:9px;padding:9px 11px;color:var(--ink);font-size:13px;font-family:inherit"></div>
-    <div class="muted" style="font-size:12px;margin-top:12px">🔄 Auto-sync — GitHub ka robot chalata hai</div></div>`).join('')
-    +`<div class="card" data-rw style="display:flex;align-items:center;gap:12px;flex-wrap:wrap"><div style="flex:1;min-width:200px"><div class="appname">✏️ Account naam save karo</div><div class="muted" style="font-size:12px;margin-top:3px">Robot agle run me apply karega — phir alerts/tables me <b>pub-6124…</b> ki jagah tumhara naam dikhega.</div></div>${cfgLock?`${cfgLockNote}<span class="abtn pri" aria-disabled="true" title="${CFG_TXT.admin_only}" style="opacity:.45;cursor:not-allowed">💾 Save names</span>`:`<span class="abtn pri" data-rw style="cursor:pointer" onclick="accNameSave()">💾 Save names</span>`}</div>`;
+    ${PH?'':'<div class="muted" style="font-size:12px;margin-top:12px">🔄 Auto-sync — GitHub ka robot chalata hai</div>'}</div>`).join('')
+    +`<div class="card" data-rw style="display:flex;align-items:center;gap:12px;flex-wrap:wrap"><div style="flex:1;min-width:200px"><div class="appname">✏️ Account naam save karo</div>${PH?'':`<div class="muted" style="font-size:12px;margin-top:3px">Robot agle run me apply karega — phir alerts/tables me <b>pub-6124…</b> ki jagah tumhara naam dikhega.</div>`}</div>${cfgLock?`${cfgLockNote}<span class="abtn pri" aria-disabled="true" title="${CFG_TXT.admin_only}" style="opacity:.45;cursor:not-allowed">💾 Save names</span>`:`<span class="abtn pri" data-rw style="cursor:pointer" onclick="accNameSave()">💾 Save names</span>`}</div>`;
   // per-account app picker (checkbox = keep; unticked = hide + fetch band). From apps_catalog.
   const byAcc=appCatByAccount(); const accLabel={}; accts.forEach(a=>accLabel[a.account_id]=a.label||a.account_id);
   const appRow=(acc,x,on)=>`<label style="display:flex;align-items:center;gap:11px;padding:8px 4px;border-top:1px solid var(--line);cursor:pointer">
         <input type="checkbox" data-rw ${on?'checked':''} onchange="appPickToggle('${acc}','${x.app_id}')" style="width:17px;height:17px;accent-color:var(--cyan);cursor:pointer">
         ${appIconId(x.app_id,x.app_name,18)}<span style="flex:1;color:${on?'#fff':'var(--ink2)'};font-size:13px">${x.app_name}</span>
         <span class="faint" style="font-size:11px">rev ${money(x.rev)}</span></label>`;
-  const pick=Object.keys(byAcc).sort().map(acc=>{ const apps=byAcc[acc].slice().sort((a,b)=>b.rev-a.rev);
-    const decided=((APPSEL.accounts||{})[acc]||{}).decided;
+  // D17b: a 🆕 app (found after its account's first listing) stays off the dashboard until the company's partner admin (its
+  // host) or the owner (that company open) ticks it; everyone else sees it without a box
+  const newOk=PH?!!(ME&&ME.role==='partner_admin'&&ME.tenant):!!(ME&&ME.admin_api&&tBase()&&!isAll()), ticked=newTicked();
+  const newRow=(acc,x)=>{ const done=ticked.has(x.app_id); return `<label style="display:flex;align-items:center;gap:11px;padding:8px 4px;border-top:1px solid var(--line)">
+        ${newOk||done?`<input type="checkbox" ${done?'checked disabled':''} onchange="appNewTick(event,'${acc}','${x.app_id}')" style="width:17px;height:17px;accent-color:var(--cyan)${done?'':';cursor:pointer'}">`:''}
+        ${appIconId(x.app_id,x.app_name,18)}<span style="flex:1;color:var(--ink2);font-size:13px">${x.app_name} <span style="font-size:10.5px;font-weight:700;color:#fbbf24">🆕 Nayi</span></span>
+        <span class="faint" style="font-size:11px">${done?'✅ agle run se dashboard pe':'rev '+money(x.rev)}</span></label>`; };
+  const pick=Object.keys(byAcc).sort().map(acc=>{ const all=byAcc[acc].slice().sort((a,b)=>b.rev-a.rev);
+    const decided=((APPSEL.accounts||{})[acc]||{}).decided, nw=all.filter(x=>x.new===true), apps=all.filter(x=>x.new!==true);
     const vis=apps.filter(x=>appSelVisible(acc,x.app_id)); const hid=apps.filter(x=>!appSelVisible(acc,x.app_id));
+    const newBlock=nw.length?`<div style="font-size:11.5px;font-weight:700;color:#fbbf24;margin:9px 0 1px">🆕 Nayi — ${nw.length}${newOk?' <span class="faint" style="font-weight:400">(dashboard pe nahi — tick karo to agle run se aayegi)</span>':' <span class="faint" style="font-weight:400">(dashboard pe nahi)</span>'}</div>`
+      + nw.map(x=>newRow(acc,x)).join(''):'';
     const visBlock=`<div style="font-size:11.5px;font-weight:700;color:#4ade80;margin:9px 0 1px">✓ Visible — ${vis.length}</div>`
       + (vis.length?vis.map(x=>appRow(acc,x,true)).join(''):'<div class="faint" style="font-size:11.5px;padding:5px 4px">koi app select nahi — sab hidden hain</div>');
-    const hidBlock=hid.length?`<div style="font-size:11.5px;font-weight:700;color:#ff9a9a;margin:14px 0 1px">🚫 Hidden — ${hid.length} <span class="faint" style="font-weight:400">(dashboard + fetch se bahar; tick karke wapas laao)</span></div>`
+    const hidBlock=hid.length?`<div style="font-size:11.5px;font-weight:700;color:#ff9a9a;margin:14px 0 1px">🚫 Hidden — ${hid.length}${PH?'':' <span class="faint" style="font-weight:400">(dashboard + fetch se bahar; tick karke wapas laao)</span>'}</div>`
       + hid.map(x=>appRow(acc,x,false)).join(''):'';
     return `<div class="card" style="margin-bottom:14px">
-      <div class="ct"><h3>🏢 ${accLabel[acc]||acc}</h3><span class="faint" style="font-size:11.5px">${vis.length}/${apps.length} visible${decided?'':' · all for now (undecided)'}</span></div>
+      <div class="ct"><h3>🏢 ${accLabel[acc]||acc}</h3><span class="faint" style="font-size:11.5px">${vis.length}/${all.length} visible${decided?'':' · all for now (undecided)'}</span></div>
       <div data-rw style="display:flex;gap:8px;margin:2px 0 2px"><button data-rw onclick="appPickAll('${acc}',true)" style="border:1px solid var(--line2);background:var(--panel);color:var(--ink2);font:inherit;font-size:11.5px;padding:4px 10px;border-radius:7px;cursor:pointer">Select all</button><button data-rw onclick="appPickAll('${acc}',false)" style="border:1px solid var(--line2);background:var(--panel);color:var(--ink2);font:inherit;font-size:11.5px;padding:4px 10px;border-radius:7px;cursor:pointer">Clear all</button></div>
-      ${visBlock}${hidBlock}</div>`;}).join('');
-  s.innerHTML=`<h2 class="sc">Accounts &amp; Apps</h2>${ME&&ME.tenant?'<p class="scd"><a href="/auth/logout">Logout</a></p>':''}${puCard()}${cnCard()}<p class="scd">Neeche har account ki apps me se jo chahiye wahi <b>tick</b> karo — untick wali dashboard se hat jaayengi aur aage fetch bhi band (purana data delete nahi hoga). Save karne ke baad robot agle run me poora apply karega.</p>
+      ${newBlock}${visBlock}${hidBlock}</div>`;}).join('');
+  s.innerHTML=`<h2 class="sc">Accounts &amp; Apps</h2>${ME&&ME.tenant?'<p class="scd"><a href="/auth/logout">Logout</a></p>':''}${puCard()}${cnCard()}${PH?'':'<p class="scd">Neeche har account ki apps me se jo chahiye wahi <b>tick</b> karo — untick wali dashboard se hat jaayengi aur aage fetch bhi band (purana data delete nahi hoga). Save karne ke baad robot agle run me poora apply karega.</p>'}
     <div class="row c2" style="margin-bottom:14px">${cards}</div>
     ${fxmCard(cfgLock)}
     <div class="card" data-rw style="margin-bottom:14px;display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:11px 13px">
@@ -25519,7 +25549,7 @@ function renderSettings(){
       ${cfgLock?`<span style="margin-left:auto">${cfgLockNote}</span><button disabled aria-disabled="true" title="${CFG_TXT.admin_only}" style="border:1px solid #4ade80;background:rgba(74,222,128,.14);color:#fff;font:inherit;font-weight:650;font-size:12.5px;padding:6px 14px;border-radius:8px;opacity:.45;cursor:not-allowed">💾 Selection save</button>`
         :`<button data-rw onclick="appPickSave()" style="border:1px solid #4ade80;background:rgba(74,222,128,.14);color:#fff;font:inherit;font-weight:650;font-size:12.5px;padding:6px 14px;border-radius:8px;cursor:pointer;margin-left:auto">💾 Selection save</button>`}</div>
     ${pick||'<div class="card"><div class="muted" style="font-size:13px">Apps abhi load nahi hui — robot run ke baad yahan aayengi.</div></div>'}
-    <div class="card" style="margin-top:6px;border-style:dashed;border-color:var(--line2)"><div class="muted" style="font-size:13px">➕ <b style="color:var(--ink)">Naya AdMob account add karna hai?</b> Mujhe bolo — step-by-step guide kar dunga (OAuth token → GitHub secret). Naya account add hote hi uski apps yahan selection ke liye aa jaayengi.</div></div>`;
+    ${PH?'':'<div class="card" style="margin-top:6px;border-style:dashed;border-color:var(--line2)"><div class="muted" style="font-size:13px">➕ <b style="color:var(--ink)">Naya AdMob account add karna hai?</b> Mujhe bolo — step-by-step guide kar dunga (OAuth token → GitHub secret). Naya account add hote hi uski apps yahan selection ke liye aa jaayengi.</div></div>'}`;
   return s;
 }
 
@@ -27544,6 +27574,13 @@ return {sync, paint, retry, on:()=>ON, ready:()=>!!FILE, view:SV, want,
 })();
 /* ==== RS:END ==== */
 
+// D17 (C-P8): a locked page asks /api/me again every minute: the run's real status (the Worker's lines: next run, start +
+// minutes, step, publish / fail, last update; never an estimate) is redrawn, and the page reloads once the data is in —
+// never while a Connect scan runs
+const LOCK_TXT='Ye page har 1 minute me khud dobara dekhta hai; data aate hi dashboard khul jayega.';
+const lockRun=()=>ME&&ME.run&&Array.isArray(ME.run.lines)?ME.run.lines.map(puE).join('<br>'):'';
+function lockWait(){ setInterval(async()=>{ if(Object.keys(CNS.busy).length) return; const m=await loadMe(); if(m&&m.locked===false){ location.reload(); return; }
+  const el=document.getElementById('lock-run'); if(el) el.innerHTML=lockRun(); },60000); }
 async function load(){
   try{
     if(!DATA){
@@ -27575,10 +27612,10 @@ async function load(){
     window.addEventListener('pagehide', _navSave);   // save view before unload / mobile tab-discard
     document.addEventListener('visibilitychange', function(){ if(document.visibilityState==='hidden') _navSave(); });
   }
-  catch(e){ if(ME&&ME.locked){
+  catch(e){ if(ME&&ME.locked){ lockWait();
       // D15: a partner_admin connects its own Google right here (a new partner has no data until then); others wait for the owner
-      if(cnAllowed()&&!ME.admin_api){ cnBoot(true); document.getElementById('content').innerHTML='<div class="note">🔒 Data abhi ready nahi — neeche '+CN_T+' se apna Google account jodo; data agle run ke baad (lagbhag 1 ghanta) aa jayega</div>'+cnCard(); cnEnsure(); return; }
-      document.getElementById('content').innerHTML='<div class="note">🔒 Data abhi ready nahi — owner se baat karo</div>'; return; }
+      if(cnAllowed()&&!ME.admin_api){ cnBoot(true); document.getElementById('content').innerHTML='<div class="note">🔒 Data abhi ready nahi — neeche '+CN_T+' se apna Google account jodo. '+LOCK_TXT+'<div id="lock-run">'+lockRun()+'</div></div>'+cnCard(); cnEnsure(); return; }
+      document.getElementById('content').innerHTML='<div class="note">🔒 Data abhi ready nahi — owner se baat karo. '+LOCK_TXT+'<div id="lock-run">'+lockRun()+'</div></div>'; return; }
     document.getElementById('content').innerHTML=onPartner()?'<div class="note">Data abhi load nahi ho paya — thodi der baad page reload karo</div>'
       :'<div class="note">Data load nahi ho paya (dashboard.json / '+API_BASE+'/dashboard). Robot chalne ke baad yahan aapka data aa jayega.</div>'; }
 }

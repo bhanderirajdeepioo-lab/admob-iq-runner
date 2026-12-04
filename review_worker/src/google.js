@@ -174,6 +174,30 @@ async function jwksKey(kid) {
 
 /** Lower-cased verified email of a Google id_token. Throws: .status 503 (Google unreachable), else treated as 403. */
 async function verifyIdToken(token, env) {
+  return (await idPayload(token, env)).email.toLowerCase();
+}
+
+const SUB_RE = /^[A-Za-z0-9_-]{1,255}$/;
+/**
+ * D17: the Google account a Connect consent came from — {sub, email} of the id_token the token endpoint sent with it,
+ * checked exactly as a sign-in's — or null (none sent, or a failed check: the callback then saves nothing, D17 e3).
+ * Only the two claims leave this function; the id_token itself is never stored or logged.
+ */
+export async function connectIdentity(token, env) {
+  try {
+    const p = await idPayload(token, env);
+    if (typeof p.sub !== "string" || !SUB_RE.test(p.sub)) throw new Error("sub");
+    return { sub: p.sub, email: p.email.toLowerCase() };
+  } catch (e) {
+    // a fixed check name (or the error's type), never a claim or a piece of the token
+    console.error("connect: idtoken", e && ID_CHECKS.has(e.message) ? e.message : (e && e.constructor && e.constructor.name) || "error");
+    return null;
+  }
+}
+const ID_CHECKS = new Set(["token", "header", "sig", "kid", "jwks", "aud", "iss", "exp", "iat", "unverified", "email", "sub"]);
+
+/** The checked claims of a Google id_token: signature (Google's keys), audience, issuer, time, verified email. */
+async function idPayload(token, env) {
   if (typeof token !== "string" || token.length > MAX_TOKEN_LEN) throw new Error("token");
   const parts = token.split(".");
   if (parts.length !== 3 || parts.some((x) => !x)) throw new Error("token");
@@ -195,7 +219,7 @@ async function verifyIdToken(token, env) {
   if (typeof payload.iat !== "number" || !(payload.iat <= now + SKEW_S)) throw new Error("iat");
   if (payload.email_verified !== true) throw new Error("unverified");
   if (typeof payload.email !== "string" || !EMAIL_RE.test(payload.email)) throw new Error("email");
-  return payload.email.toLowerCase();
+  return payload;
 }
 
 /** /auth/login, /auth/callback, /auth/logout for a partner host. See deps in the spec. */

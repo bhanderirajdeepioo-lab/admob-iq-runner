@@ -434,3 +434,71 @@ def test_partner_clean_leaves_no_markup_chars(tmp_path, monkeypatch):
         partner_clean.clean_site(site)
     # the accepted collision (§14.14): two keys differing only by a mapped character become one, the later wins
     assert partner_clean.clean({"a'b": 1, "a’b": 2}) == {"a’b": 2}
+
+
+# ── C-P7 (D17b): a 🆕 app — off every view until ticked, listed unticked ────────────────────────────────────────────
+
+def _site_hits(sh, needle, but=None):
+    """The site files holding `needle`; `but`: a top-level key of a JSON file not looked in."""
+    site, out = sh.cwd / "site", []
+    for p in sorted(site.rglob("*")):
+        b = _bytes(p) if p.is_file() else b""
+        if but and p.name.endswith((".json", ".json.gz")):
+            o = json.loads(b)
+            b = json.dumps({k: v for k, v in o.items() if k != but} if isinstance(o, dict) else o, ensure_ascii=False).encode()
+        if needle.encode() in b:
+            out.append(str(p.relative_to(site)))
+    return out
+
+
+def _new_apps_build(tmp_path, monkeypatch, new_apps):
+    tmp_path.mkdir(exist_ok=True)
+    sh = Sh(tmp_path)
+    sh.commit({"wrangler.toml": WRANGLER, "t/beta/data/b.json": "{}"})
+    r = pull_partner(sh, dict(BETA_MAN, **({} if new_apps is None else {"new_apps": new_apps})))
+    assert r.returncode == 0, r.stdout + r.stderr
+    return sh, _mock_build(sh, monkeypatch)
+
+
+@pytest.mark.check("C-P7")
+def test_partner_build_keeps_a_new_app_off_every_view_and_lists_it_unticked(tmp_path, monkeypatch):
+    # control: the mock's two apps, both in their views (the manifest of an older Worker: no new_apps)
+    sh0, d0 = _new_apps_build(tmp_path / "a", monkeypatch, None)
+    assert {c["app_id"] for c in d0["apps_catalog"]} == {"app~puzzle", "app~photo"}
+    assert all("new" not in c and c["selected"] for c in d0["apps_catalog"])
+    assert len(_site_hits(sh0, "Photo Editor Pro")) > 1
+    quiet = "ca-app-%s~9" % pub(5)
+    sh, d = _new_apps_build(tmp_path / "b", monkeypatch, [{"app_id": "app~photo", "account_id": pub(5), "name": "Photo Editor Pro"},
+                                                           {"app_id": quiet, "account_id": pub(5), "name": "MK_QUIET_APP"}])
+    cat = {c["app_id"]: c for c in d["apps_catalog"]}
+    assert (cat["app~photo"]["new"], cat["app~photo"]["selected"]) == (True, False) and cat["app~photo"]["rev"] > 0
+    assert "new" not in cat["app~puzzle"] and cat["app~puzzle"]["selected"] is True
+    assert cat[quiet] == {"account_id": pub(5), "app_id": quiet, "app_name": "MK_QUIET_APP", "rev": 0.0, "selected": False,
+                          "account_decided": False, "new": True}                     # no traffic yet: listed too
+    # the 🆕 app's name is in the picker's list only (the dashboard and the partner core carry it); the other app's views
+    # are as in the control
+    assert _site_hits(sh, "Photo Editor Pro") == ["dashboard.json.gz", "sec/_core.json.gz"]
+    assert _site_hits(sh, "Photo Editor Pro", but="apps_catalog") == [] and _site_hits(sh0, "Photo Editor Pro", but="apps_catalog")
+    assert _site_hits(sh, "Puzzle Blast") == _site_hits(sh0, "Puzzle Blast")
+
+
+@pytest.mark.check("C-P7")
+def test_new_apps_env_is_read_strictly(monkeypatch, capsys):
+    monkeypatch.delenv("PARTNER_NEW_APPS", raising=False)
+    assert build_static._new_apps() == {}                                           # the root build
+    monkeypatch.setenv("PARTNER_NEW_APPS", "[]")
+    assert build_static._new_apps() == {}
+    monkeypatch.setenv("PARTNER_NEW_APPS", json.dumps([{"app_id": "a~1", "account_id": pub(5), "name": "x" * 90},
+                                                       {"app_id": 3, "account_id": pub(5)}, {"app_id": "a~2", "account_id": pub(5)}]))
+    assert build_static._new_apps() == {"a~1": {"account_id": pub(5), "name": "x" * 80}, "a~2": {"account_id": pub(5), "name": "a~2"}}
+    capsys.readouterr()
+    for bad in ("{bad", "[1]"):
+        monkeypatch.setenv("PARTNER_NEW_APPS", bad)
+        assert build_static._new_apps() == {}
+        assert "new apps skipped: " in capsys.readouterr().err                       # the health banner's line
+
+    class Repo:
+        def fetch_network(self):
+            return [{"app_id": "a~1", "account_id": pub(5)}, {"app_id": "a~3", "account_id": pub(5)}]
+    assert build_static._hidden_app_ids(Repo(), "/nonexistent/data", {"a~1"}) == {"a~1"}   # no selection file: the 🆕 one only
+    assert build_static._hidden_app_ids(Repo(), "/nonexistent/data") == set()

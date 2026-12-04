@@ -1,6 +1,7 @@
 // Multi-publisher Phase 3: the token broker of the public runner's partner job (/api/runner/*, owner host only).
-// tenants + manifest: proven by the job's GitHub OIDC token (repo id, workflow file, branch pinned; no stored secret).
-// token: google-auth's token_uri; the proof is the manifest's ticket (google-auth cannot send OIDC). Refresh tokens
+// tenants + manifest + rescan (D17): proven by the job's GitHub OIDC token (repo id, workflow file, branch pinned; no stored secret).
+// token: google-auth's token_uri; the proof is the manifest's ticket (google-auth cannot send OIDC). progress (D17): the
+// build step's stage clock and the run's end, for the partner's lock page; the same ticket (that step has no OIDC). Refresh tokens
 // never leave the vault: the job gets 1-hour access tokens for its own tenant's live rows only. FAILS CLOSED.
 // Nothing here logs a token, ticket, row id, claim, email or a Google body (error type only).
 //
@@ -8,8 +9,9 @@
 
 import { ApiError, b64urlBytes, b64urlJson, jwkMap, importJwk } from "./auth.js";
 import { b64url, keyOk, sign, openSigned } from "./google.js";
-import { dbReady, TENANT_ID_RE, buildAccounts, tenantRows } from "./tenant.js";
-import { openToken, refresh, refreshScopes, configOk } from "./connect.js";
+import { dbReady, TENANT_ID_RE, buildAccounts, tenantRows, RUN_STEPS, RUN_ENDS } from "./tenant.js";
+import { openToken, refresh, refreshScopes, configOk, rescanDue } from "./connect.js";
+
 import { json, readCapped } from "./index.js";
 
 export const RUNNER = { AUD: "helsy-runner", CLIENT: "helsy-runner", ISS: "https://token.actions.githubusercontent.com",
@@ -18,7 +20,7 @@ export const FEEDS = ["admob", "ga4", "ads"];
 
 const GH_JWKS = RUNNER.ISS + "/.well-known/jwks";
 const PREFIX = "/api/runner/";
-const ROUTES = { tenants: "POST", manifest: "POST", token: "POST" };
+const ROUTES = { tenants: "POST", manifest: "POST", token: "POST", rescan: "POST", progress: "POST" };
 const JWKS_TTL_MS = 10 * 60 * 1000;
 const REFETCH_MIN_MS = 30 * 1000;
 const SKEW_S = 60;
@@ -119,17 +121,18 @@ async function verifyOidc(request, env) {
 
 const keyOf = (env, t) => sign(env, "rk1", t);   // 43 chars, no tenant id inside
 
-async function ticketOf(env, t) {
-  const q = b64url(JSON.stringify({ v: 1, t, x: nowS() + RUNNER.TICKET_S }));
+async function ticketOf(env, t, x) {
+  const q = b64url(JSON.stringify({ v: 1, t, x }));
   return q + "." + (await sign(env, "rt1", q));
 }
 
-/** The ticket's tenant id, or null (bad signature, shape or expired). */
-async function ticketTenant(env, ticket) {
+/** The ticket's {t, x} (tenant id, expiry: also its run's mark), or null (bad signature, shape or expired). */
+async function ticketOpen(env, ticket) {
   if (!keyOk(env)) return null;
   const p = await openSigned(env, "rt1", ticket);
-  return p && typeof p.t === "string" && TENANT_ID_RE.test(p.t) && typeof p.x === "number" && p.x > nowS() ? p.t : null;
+  return p && typeof p.t === "string" && TENANT_ID_RE.test(p.t) && typeof p.x === "number" && p.x > nowS() ? p : null;
 }
+const ticketTenant = async (env, ticket) => ((await ticketOpen(env, ticket)) || {}).t || null;
 
 // ── tenants, manifest ──────────────────────────────────────────────────────────────────────────
 
@@ -160,6 +163,11 @@ async function eligible(env, url) {
 async function hTenants(c) {
   const keys = await Promise.all((await eligible(c.env, c.url)).map((t) => keyOf(c.env, t.id)));
   return json(200, { ok: true, keys: keys.sort() });
+}
+
+/** D17: the job's first call — the due Connect items of every partner looked at again (counts only; nothing else returned). */
+async function hRescan(c) {
+  return json(200, { ok: true, ...(await rescanDue(c.env, c.url, c.ctx)) });
 }
 
 const products = (r) => parse(r.products, []);
@@ -222,11 +230,23 @@ async function hManifest(c) {
       }
     }
   }
+  // D17b: the 🆕 apps of these accounts (not ticked yet): the build keeps them off every view and lists them unticked
+  const newApps = (await d1(() => db.prepare("SELECT app_id, account_id, name FROM tenant_apps WHERE tenant_id = ? AND state = 'new' "
+    + "AND account_id IN (SELECT value FROM json_each(?)) ORDER BY account_id, app_id").bind(tenant.id, JSON.stringify(used.map((u) => u.acc))).all())).results;
+  // D17 (C-P10): this run starts here (the partner's lock page shows it); a failed write never stops the build
+  const x = nowS() + RUNNER.TICKET_S, at = new Date().toISOString();
+  try {
+    await db.prepare("INSERT INTO partner_runs (tenant_id, run, started_at, state, step, updated_at) VALUES (?,?,?,'running',NULL,?) ON CONFLICT (tenant_id) "
+      + "DO UPDATE SET run = excluded.run, started_at = excluded.started_at, state = 'running', step = NULL, updated_at = excluded.updated_at")
+      .bind(tenant.id, x, at, at).run();
+  } catch (e) {
+    console.error("runner: run", errType(e));
+  }
   return json(200, {
-    ok: true, tenant: tenant.id, ticket: await ticketOf(env, tenant.id),
+    ok: true, tenant: tenant.id, ticket: await ticketOf(env, tenant.id, x),
     admob: used.map(({ acc, row }) => ({ account_id: acc, refresh_token: row.id })),
     ga4, ga4_props: [...props].sort((x, y) => x.length - y.length || (x < y ? -1 : x > y ? 1 : 0)),
-    ads: adsLogins[0] || null, ads_logins: adsLogins,
+    ads: adsLogins[0] || null, ads_logins: adsLogins, new_apps: newApps,
   });
 }
 
@@ -276,17 +296,43 @@ async function hToken(c) {
   return fail(400, "invalid_grant");
 }
 
-const HANDLERS = { tenants: hTenants, manifest: hManifest, token: hToken };
+// ── progress (D17, C-P10): a build stage or the run's end, for this run only ────────────────────────
 
-/** /api/runner/{tenants,manifest,token} POST — the owner host only (a partner host classifies it owner → 404). */
-export async function runnerApi(request, env, url, rc) {
+// what a report may follow: a stage only while the run builds; built after that; pushed or failed after either
+const AFTER = { step: "'running'", built: "'running'", pushed: "'running','built'", failed: "'running','built'" };
+
+async function hProgress(c) {
+  const { env, request } = c;
+  const a = request.headers.get("Authorization") || "";
+  const tk = a.startsWith("Bearer ") ? await ticketOpen(env, a.slice(7)) : null;
+  if (!tk) throw unauthorized();
+  if (ctOf(request) !== "application/x-www-form-urlencoded") throw new ApiError(415, "unsupported_media_type");
+  const buf = await readCapped(request, 256);
+  if (buf === null) throw new ApiError(413, "payload_too_large");
+  const f = new URLSearchParams(new TextDecoder().decode(buf));
+  const step = f.get("step"), state = f.get("state");
+  // exactly one field: a stage clock name or an end, nothing else
+  // (RUN_STEPS read at call time: tenant.js and this file import each other through index.js)
+  const kind = [...f.keys()].length !== 1 ? null : RUN_STEPS.some((x) => x[0] === step) ? "step" : RUN_ENDS.includes(state) ? state : null;
+  if (!kind) throw new ApiError(400, "bad_request");
+  const db = await dbReady(env);
+  const r = await d1(() => db.prepare(`UPDATE partner_runs SET ${kind === "step" ? "step" : "state"} = ?, updated_at = ? WHERE tenant_id = ? AND run = ? `
+    + `AND state IN (${AFTER[kind]})`).bind(kind === "step" ? step : state, new Date().toISOString(), tk.t, tk.x).run());
+  if (!r.meta.changes) throw new ApiError(409, "not_this_run");   // an older run's ticket, or after its end: nothing saved
+  return json(200, { ok: true });
+}
+
+const HANDLERS = { tenants: hTenants, manifest: hManifest, token: hToken, rescan: hRescan, progress: hProgress };
+
+/** /api/runner/{tenants,manifest,token,rescan,progress} POST — the owner host only (a partner host classifies it owner → 404). */
+export async function runnerApi(request, env, url, rc, ctx) {
   if (rc.site.mode !== "owner") throw new ApiError(404, "not_found");   // before any D1 or env read
   const name = url.pathname.slice(PREFIX.length);
   if (!Object.hasOwn(ROUTES, name)) throw new ApiError(404, "not_found");
   if (request.method !== ROUTES[name]) throw new ApiError(405, "method_not_allowed", { allow: ROUTES[name] });
-  if (name !== "token") {
+  if (name !== "token" && name !== "progress") {
     if (typeof env.RUNNER_REPO_ID !== "string" || !REPO_ID_RE.test(env.RUNNER_REPO_ID) || !keyOk(env)) throw new ApiError(500, "misconfigured");
     await verifyOidc(request, env);
   }
-  return HANDLERS[name]({ request, env, url });
+  return HANDLERS[name]({ request, env, url, ctx });
 }

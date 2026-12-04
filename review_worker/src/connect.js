@@ -8,8 +8,9 @@
 // index.js and this file import each other: json / readJsonBody are only used at call time.
 
 import { ApiError, b64urlBytes } from "./auth.js";
-import { GOOGLE, fixedHost, b64url, keyOk, sign, openSigned, cookieOf, cookie, reply } from "./google.js";
-import { identify, dbReady, TENANT_ID_RE, buildAccounts, baseOf } from "./tenant.js";
+import { GOOGLE, fixedHost, b64url, keyOk, sign, openSigned, cookieOf, cookie, reply, connectIdentity } from "./google.js";
+import { identify, dbReady, TENANT_ID_RE, buildAccounts, baseOf, tenantBases, lockedOf } from "./tenant.js";
+import { CTRL_RE, githubConfig, selectApp } from "./config.js";
 import { REG } from "./sections.js";
 import { json, readJsonBody } from "./index.js";
 
@@ -20,14 +21,20 @@ export const CONNECT_COOKIE = "__Host-hc_st";
 // one GA4 scan's (= 199 properties at 2 each; Workers Paid allows 10,000 subrequests and 1,000 D1 queries per request, the
 // GA4 Admin API 600 requests a minute per user). shortcut: past it the rest are listed unread and the Connect card says
 // "GA4: N of M properties read"; upgrade = the resumable scan (scale map R10) when a Gmail has more properties
+// RESCAN_MAX / RESCAN_MS: one partner-job re-scan call (D17) starts at most this many item scans, none after this long;
+// the rest wait for the next hourly call (the 24 h due rule leaves room for ~280 items a day)
 export const LIMITS = { FETCHES: 36, GA4_FETCHES: 400, APPS_KEPT: 300, CLAIM_MS: 120000, DUE_OK_MS: 86400000, DUE_ERR_MS: 3600000,
-                        LIST_FOUND_MAX: 400000 };
+                        LIST_FOUND_MAX: 400000, RESCAN_MAX: 12, RESCAN_MS: 60000 };
+// D17: every consent also names its Google account (the id_token's sub + verified email), as the partner sign-in already does
+export const ID_SCOPES = ["openid", "email"];
+export const RESCAN_ACTOR = "partner-job";   // the audit actor of a D15 claim the partner job's re-scan makes
 // the item texts; the two row lines ("Disconnected → Reconnect", the Update line) are drawn by the frontend
 export const STATUS_TEXT = { pending: "Jod raha hai…", ok: "Jud gaya ✅", error: "Fail ❌", skipped: "Nahi juda (Google pe Allow nahi hua)" };
 export const REASONS = {
   denied: "aapne Allow nahi kiya",
   state: "link purana ho gaya — dobara Connect dabao",
   google: "Google se jawab nahi mila — thodi der baad dobara try karo",
+  gmail: "Wahi Gmail chuno jo line pe likha hai; naya Gmail jodna hai to upar Connect dabao",   // D17 e1
   project: "Google project me setup baaki — owner se baat karo",
   no_access: "is Google account ko access nahi mila",
   none_found: "is Google account pe koi account nahi mila",
@@ -37,16 +44,18 @@ export const REASONS = {
 const HINT = { admob: "AdMob↔Firebase link baaki ho sakta hai", ga4: "GA4 property ka Firebase link baaki" };
 
 const PREFIX = "/api/connect/";
-const ROUTES = { start: "GET", callback: "GET", list: "GET", scan: "POST", delete: "POST" };
+const ROUTES = { start: "GET", callback: "GET", list: "GET", scan: "POST", delete: "POST", tick: "POST" };
 const ID_RE = /^cn_[A-Za-z0-9_-]{16}$/;
 const PUB_RE = /^pub-\d{10,20}$/;
+const APP_RE = /^ca-app-pub-(\d{10,20})~\d{1,24}$/;
+const CTRL_G = new RegExp(CTRL_RE.source, "g");
 const PROP_RE = /^properties\/\d{1,20}$/;
 const ADS_RE = /^customers\/(\d{1,12})$/;
 const ADS_ID_RE = /^\d{1,12}$/;
 const STATE_TTL_S = 600;
 const TIMEOUT_MS = 10000;
 const BODY_MAX = 8192;
-const LIST_SQL = "SELECT id, products, skipped, granted, disconnected, found_json, owner_made, consent_by, consent_at "
+const LIST_SQL = "SELECT id, products, skipped, granted, disconnected, found_json, owner_made, consent_by, consent_at, google_email "
   + "FROM connections WHERE tenant_id = ? ORDER BY created_at, id";
 const SET_ENTRY = "UPDATE connections SET found_json = json_set(found_json, '$.' || ?, json(?)), scan_at = ";
 
@@ -226,7 +235,7 @@ async function scanAdmob(token, b, at) {
     if (ap.err || au.err) o.err = ap.err || au.err;
     if (!ap.err) {
       const apps = list(ap.j.apps);
-      if (ap.j.nextPageToken || apps.length > LIMITS.APPS_KEPT) e.truncated = true;
+      if (ap.j.nextPageToken || apps.length > LIMITS.APPS_KEPT) e.truncated = o.cut = true;   // o.cut: this account's apps list (D17b)
       o.apps_total = apps.length;
       o.apps = apps.slice(0, LIMITS.APPS_KEPT).map((x) => {
         const l = (x && x.linkedAppInfo) || {}, m = (x && x.manualAppInfo) || {};
@@ -429,6 +438,8 @@ function rowOut(c, r, statusOnly, cut) {
   const out = { id: r.id, owner_made: !!r.owner_made, disconnected, needs_update: needsUpdate(r) };
   // an owner-made row on a partner host: status only (what the owner's login found never reaches the partner, LD7)
   if (statusOnly) return { row: { ...out, items: items.map(({ product, state, error, text }) => ({ product, state, error, text })) }, found: null };
+  // D17: the Gmail the consent came from (the owner's own Gmail never reaches a partner host: status only above)
+  out.gmail = typeof r.google_email === "string" && r.google_email ? r.google_email : null;
   if (!c.partner) Object.assign(out, { consent_by: r.consent_by, consent_at: r.consent_at });
   return { row: { ...out, items }, found: cut ? null : sent };
 }
@@ -514,7 +525,6 @@ async function hStart(c) {
     const row = await rowOf(c, url.searchParams.get("row"), "row", { start: true });
     scopes = scopeUnion(parse(row.products, []));
     if (!scopes.length) throw bad("row");
-    if (!row.disconnected) extra = "&include_granted_scopes=true";   // Update: the new permission on top of the old
     payload = { v: 1, n, h: url.hostname, t: row.tenant_id, r: row.id, x };
   } else {
     if (!ps.length || !ps.every(own)) throw bad("product");
@@ -522,11 +532,14 @@ async function hStart(c) {
     payload = { v: 1, n, h: url.hostname, t: await tenantOf(c), p, x };
     scopes = scopeUnion(p);
   }
+  // D17: any consent may join the line its Gmail already has (an Update: the new permission on top of the old), whose
+  // earlier products the new token must still cover
+  extra = "&include_granted_scopes=true";
   const q = b64url(JSON.stringify(payload));
   const state = q + "." + (await sign(env, "cn1", q));   // label cn1: a login state (st1) cannot be replayed here
   const challenge = b64url(await crypto.subtle.digest("SHA-256", enc.encode(verifier)));
   const to = `${GOOGLE.AUTH_URL}?client_id=${encodeURIComponent(env.GOOGLE_SIGNIN_CLIENT_ID)}`
-    + `&redirect_uri=${encodeURIComponent(redirectUri(c))}&response_type=code&scope=${encodeURIComponent(scopes.join(" "))}`
+    + `&redirect_uri=${encodeURIComponent(redirectUri(c))}&response_type=code&scope=${encodeURIComponent([...scopes, ...ID_SCOPES].join(" "))}`
     + `&access_type=offline&prompt=${encodeURIComponent("consent select_account")}&state=${encodeURIComponent(state)}`
     + `&code_challenge=${challenge}&code_challenge_method=S256${extra}`;
   return reply(302, null, { cookies: [cookie(CONNECT_COOKIE, n + "." + verifier, STATE_TTL_S)], headers: { Location: to } });
@@ -574,7 +587,19 @@ async function hCallback(c) {
   }
   const rt = j && typeof j.refresh_token === "string" ? j.refresh_token : "";
   if (!rt) return back("cn_err=google");
-  // a product is joined only when every registry scope of it was granted now; earlier grants Google returns are ignored
+  // D17 e3: the Google account of this consent; none confirmed → nothing saved (never a line without its Gmail)
+  const gid = await connectIdentity(j.id_token, env);
+  if (!gid) return back("cn_err=google");
+  // stored once per consent: an owner consent is owner-made (status only on the partner host), a partner one is not
+  const ownerMade = c.partner ? 0 : 1;
+  // D17 e1: a Reconnect / Update of this side's own line keeps its Gmail: another Gmail saves nothing
+  if (row && (row.owner_made ? 1 : 0) === ownerMade && row.google_sub && row.google_sub !== gid.sub) return back("cn_err=gmail");
+  // D17: one line per Gmail in a company, per side (partner / owner): its line (the oldest) takes this consent; a line
+  // consented again (a Reconnect, an Update, "Gmail jodo") is then joined into it and removed (e2)
+  const same = await db.prepare("SELECT * FROM connections WHERE tenant_id = ? AND owner_made = ? AND google_sub = ? AND id != ? "
+    + "ORDER BY created_at, id LIMIT 1").bind(st.t, ownerMade, gid.sub, row ? row.id : "").first();
+  // a ticked product is joined only when the token covers every registry scope of it; an unticked one never is, whatever
+  // earlier grants the token also carries
   const granted = new Set(String(j.scope || "").split(" ").filter(Boolean));
   let products, skipped;
   if (row) {
@@ -585,32 +610,46 @@ async function hCallback(c) {
   } else {
     products = ticked.filter((p) => scopesOf(p).every((s) => granted.has(s)));
     skipped = ticked.filter((p) => !products.includes(p));
-    if (!products.length) return back("cn_err=denied");
+    if (!products.length) return back("cn_err=denied");   // a matching line stays as it was
   }
+  if (same) {
+    // its earlier products stay while the new token still covers them (as a Reconnect keeps a row's); the rest: Nahi juda
+    const sp = inReg(parse(same.products, []));
+    products = inReg([...sp.filter((p) => scopesOf(p).some((s) => granted.has(s))), ...products]);
+    skipped = inReg([...parse(same.skipped, []), ...skipped, ...sp]).filter((p) => !products.includes(p));
+  }
+  const into = same || row;   // the line this consent updates; none → a new line
+  const gone = same && row;   // e2: the line consented again, joined into its Gmail's line
   const keep = scopeUnion(products).filter((s) => granted.has(s)).join(" ");
-  const id = row ? row.id : "cn_" + b64url(rand(12));
+  const id = into ? into.id : "cn_" + b64url(rand(12));
   const sealed = await sealToken(env, `cn1|${st.t}|${id}`, rt);
   const at = new Date().toISOString(), actor = c.who.email;
-  // stored once per consent: an owner consent is owner-made (status only on the partner host), a partner one is not
-  const ownerMade = c.partner ? 0 : 1;
-  const P = JSON.stringify(products), S = JSON.stringify(skipped), detail = JSON.stringify({ row: id, products });
-  if (row) {
-    // tied to the row as read: a Reconnect that landed during the exchange (e.g. the owner's) is never overwritten
+  const P = JSON.stringify(products), S = JSON.stringify(skipped), detail = JSON.stringify({ row: id, products, ...(gone ? { joined: gone.id } : {}) });
+  if (into) {
+    // tied to the rows as read: a Reconnect that landed during the exchange (e.g. the owner's) is never overwritten, a
+    // joined line is removed only with this update (the new token in place)
+    const both = gone ? " AND EXISTS (SELECT 1 FROM connections WHERE id = ? AND enc_token = ?)" : "";
     const r = await db.batch([
       db.prepare("UPDATE connections SET products=?, skipped=?, granted=?, enc_token=?, iv=?, disconnected=0, found_json='{}', scan_at=NULL, "
-        + "owner_made=?, consent_by=?, consent_at=? WHERE id=? AND tenant_id=? AND enc_token=?")
-        .bind(P, S, keep, sealed.enc, sealed.iv, ownerMade, actor, at, id, st.t, row.enc_token),
+        + "owner_made=?, consent_by=?, consent_at=?, google_sub=?, google_email=? WHERE id=? AND tenant_id=? AND enc_token=?" + both)
+        .bind(P, S, keep, sealed.enc, sealed.iv, ownerMade, actor, at, gid.sub, gid.email, id, st.t, into.enc_token, ...(gone ? [gone.id, gone.enc_token] : [])),
+      ...(gone ? [db.prepare("DELETE FROM connections WHERE id = ? AND tenant_id = ? AND enc_token = ? AND EXISTS "
+        + "(SELECT 1 FROM connections WHERE id = ? AND enc_token = ?)").bind(gone.id, st.t, gone.enc_token, id, sealed.enc)] : []),
       db.prepare("INSERT INTO audit_log (at, actor, tenant_id, action, detail) SELECT ?,?,?,?,? WHERE EXISTS "
         + "(SELECT 1 FROM connections WHERE id = ? AND enc_token = ?)").bind(at, actor, st.t, "connect", detail, id, sealed.enc),
     ]);
     if (!r[0].meta.changes) return back("cn_err=state");
   } else {
-    await db.batch([
+    // a line of this Gmail that landed during the exchange (another tab's consent) → nothing saved; the retry updates it
+    const r = await db.batch([
       db.prepare("INSERT INTO connections (id, tenant_id, products, skipped, granted, enc_token, iv, disconnected, found_json, owner_made, "
-        + "created_at, consent_by, consent_at) VALUES (?,?,?,?,?,?,?,0,'{}',?,?,?,?)")
-        .bind(id, st.t, P, S, keep, sealed.enc, sealed.iv, ownerMade, at, actor, at),
-      db.prepare("INSERT INTO audit_log (at, actor, tenant_id, action, detail) VALUES (?,?,?,?,?)").bind(at, actor, st.t, "connect", detail),
+        + "created_at, consent_by, consent_at, google_sub, google_email) SELECT ?,?,?,?,?,?,?,0,'{}',?,?,?,?,?,? WHERE NOT EXISTS "
+        + "(SELECT 1 FROM connections WHERE tenant_id = ? AND owner_made = ? AND google_sub = ?)")
+        .bind(id, st.t, P, S, keep, sealed.enc, sealed.iv, ownerMade, at, actor, at, gid.sub, gid.email, st.t, ownerMade, gid.sub),
+      db.prepare("INSERT INTO audit_log (at, actor, tenant_id, action, detail) SELECT ?,?,?,?,? WHERE EXISTS "
+        + "(SELECT 1 FROM connections WHERE id = ? AND enc_token = ?)").bind(at, actor, st.t, "connect", detail, id, sealed.enc),
     ]);
+    if (!r[0].meta.changes) return back("cn_err=state");
   }
   return back("cn=ok");
 }
@@ -648,21 +687,131 @@ async function claimAccounts(c, row, entry, at) {
   ]);
 }
 
+/**
+ * D17b: the apps an AdMob scan listed for the accounts this company holds (a partner company: the root's build is not the
+ * partner job's). Only an account whose apps list is whole: an app missing from a cut or failed one is not new (another
+ * account cut in the same scan — its ad units, the budget — does not stop the rest). An account's first
+ * listing, and every listing while the company has no data yet (its lock), keep its apps as they are ('ok'); an app first
+ * listed after that is 🆕 ('new'): its build hides it until a partner admin of the company or the owner ticks it. Each
+ * listed account also gets its own row (app_id = the account id), so an empty first listing counts as one.
+ */
+async function noteApps(cx, row, entry, at) {
+  const root = await buildAccounts(cx.env, cx.url);
+  if (!root) return;
+  const held = new Set((await cx.db.prepare("SELECT account_id FROM tenant_accounts WHERE tenant_id = ?").bind(row.tenant_id).all()).results
+    .map((x) => x.account_id));
+  if (baseOf(root, row.tenant_id, held) === "") return;
+  // shortcut: an account with more than APPS_KEPT apps (its list cut) is not tracked — its new apps come without a tick; upgrade: page the apps list
+  const accts = list(entry.accounts).filter((a) => a && !a.err && !a.cut && held.has(a.id) && Array.isArray(a.apps));
+  if (!accts.length) return;
+  const { locked } = await lockedOf(cx.env, cx.url, row.tenant_id, held);
+  const seen = new Set((await cx.db.prepare("SELECT DISTINCT account_id FROM tenant_apps WHERE tenant_id = ?").bind(row.tenant_id).all()).results
+    .map((x) => x.account_id));
+  const rows = [];
+  for (const a of accts) {
+    const state = locked || !seen.has(a.id) ? "ok" : "new";
+    rows.push({ app: a.id, acct: a.id, name: "", state: "ok" });
+    for (const x of a.apps) {
+      const m = x && typeof x.id === "string" ? APP_RE.exec(x.id) : null;
+      if (m && "pub-" + m[1] === a.id) rows.push({ app: x.id, acct: a.id, name: String(x.name || "").replace(CTRL_G, "").trim().slice(0, 80) || x.id, state });
+    }
+  }
+  // one statement (a batch statement each would count against the Worker's D1 query limit, ~300 apps an account)
+  await cx.db.prepare("INSERT OR IGNORE INTO tenant_apps (tenant_id, app_id, account_id, name, state, found_at) SELECT ?, json_extract(value, '$.app'), "
+    + "json_extract(value, '$.acct'), json_extract(value, '$.name'), json_extract(value, '$.state'), ? FROM json_each(?)").bind(row.tenant_id, at, JSON.stringify(rows)).run();
+}
+
+/**
+ * D17b: POST tick {app} — a 🆕 app of this company goes on its dashboard from the next build: the partner admin (its own
+ * host) or the owner (?tenant=). An app of a decided account (its Settings selection saved) joins that selection first,
+ * in the company's Settings file: a failed commit ticks nothing, and a retry adds nothing twice. Not this company's → 404.
+ */
+async function hTick(c) {
+  const t = await tenantOf(c);
+  const app = c.body.app;
+  if (typeof app !== "string" || !APP_RE.test(app)) throw bad("app");
+  const r = await c.db.prepare("SELECT account_id, state FROM tenant_apps WHERE tenant_id = ? AND app_id = ?").bind(t, app).first();
+  if (!r) throw notFound();
+  if (r.state !== "new") return json(200, { ok: true, ticked: 0 });
+  const at = new Date().toISOString(), who = c.who.email;
+  const sha = await selectApp({ ...githubConfig(c.env), dir: "t/" + t + "/config" }, r.account_id, app, `selected_apps — new app ticked by ${who} via dashboard`);
+  const w = await c.db.batch([
+    c.db.prepare("INSERT INTO audit_log (at, actor, tenant_id, action, detail) SELECT ?,?,?,'app_tick',? WHERE EXISTS "
+      + "(SELECT 1 FROM tenant_apps WHERE tenant_id = ? AND app_id = ? AND state = 'new')")
+      .bind(at, who, t, JSON.stringify({ app, account: r.account_id, ...(sha ? { commit: sha } : {}) }), t, app),
+    c.db.prepare("UPDATE tenant_apps SET state = 'ok', ticked_by = ?, ticked_at = ? WHERE tenant_id = ? AND app_id = ? AND state = 'new'")
+      .bind(who, at, t, app),
+  ]);
+  return json(200, { ok: true, ticked: w[1].meta.changes ? 1 : 0 });
+}
+
 async function hScan(c) {
-  const { env, db, body } = c;
+  const { env, body } = c;
   const row = await rowOf(c, body.id, "id");
   const p = body.product;
   if (!own(p) || !discovers(p) || !parse(row.products, []).includes(p) || hidden(c, p)) throw bad("product");
   needConfig(env);
-  const nowMs = Date.now(), at = new Date(nowMs).toISOString();
   // the API quota is the project's, shared with the live runner: a scan the page would not send is refused (LD3a)
-  if (!dueOf(row, p, entryOf(parse(row.found_json, {}), p), nowMs)) throw new ApiError(409, "not_due");
-  const done = async () => json(200, await listOut(c, row.tenant_id, row.id));
+  if (!dueOf(row, p, entryOf(parse(row.found_json, {}), p), Date.now())) throw new ApiError(409, "not_due");
+  await scanItem(c, row, p, c.who.email);
+  return json(200, await listOut(c, row.tenant_id, row.id));
+}
+
+/**
+ * D17: the partner job's hourly look (POST /api/runner/rescan, before its tenants list): every due item of every live row
+ * of a partner company — what a page load there would scan — oldest look first, one at a time, at most RESCAN_MAX item
+ * scans or RESCAN_MS per call; the rest wait for the next call. Never the root company's rows (its build is not the
+ * partner job's). No root list → nothing (fails closed, as a D15 claim does). One item's failure never stops the rest.
+ */
+export async function rescanDue(env, url, ctx) {
+  needConfig(env);
+  const db = await dbReady(env);
+  if (!(await buildAccounts(env, url))) throw new ApiError(503, "root_unavailable");   // without it every company would look a partner
+  const partners = new Set((await tenantBases(env, url)).filter((t) => t.base).map((t) => t.id));
+  // the partner page's rule (hidden): a product whose section the owner turned off for that company is never scanned
+  const off = new Set((await db.prepare("SELECT tenant_id, section FROM section_off").all()).results.map((x) => x.tenant_id + "|" + x.section));
+  const shown = (t, p) => typeof REG.connect[p].section !== "string" || !off.has(t + "|" + REG.connect[p].section);
+  const due = [], now = Date.now();
+  for (const r of (await db.prepare("SELECT * FROM connections WHERE disconnected = 0").all()).results) {
+    if (!partners.has(r.tenant_id)) continue;
+    const found = parse(r.found_json, {});
+    for (const p of inReg(parse(r.products, [])).filter((x) => discovers(x) && shown(r.tenant_id, x))) {
+      const e = entryOf(found, p);
+      if (dueOf(r, p, e, now)) due.push({ id: r.id, p, at: e ? Date.parse(e.at) || 0 : -1 });   // never looked at → first
+    }
+  }
+  due.sort((a, b) => a.at - b.at || cmp(a.id, b.id) || cmp(a.p, b.p));
+  const t0 = Date.now(), cx = { env, db, url, ctx };
+  let tried = 0, done = 0, failed = 0;
+  for (const d of due) {
+    if (tried >= LIMITS.RESCAN_MAX || Date.now() - t0 >= LIMITS.RESCAN_MS) break;
+    tried++;
+    try {
+      // read again: an earlier item of the same row changed its found_json (a claim is tied to the row as read)
+      const r = await db.prepare("SELECT * FROM connections WHERE id = ? AND disconnected = 0").bind(d.id).first();
+      if (r && parse(r.products, []).includes(d.p) && dueOf(r, d.p, entryOf(parse(r.found_json, {}), d.p), Date.now())
+        && (await scanItem(cx, r, d.p, RESCAN_ACTOR))) done++;
+    } catch (e) {
+      failed++;
+      console.error("connect: rescan", errType(e));
+    }
+  }
+  return { due: due.length, done, failed, left: due.length - tried };
+}
+
+/**
+ * One product scan of one row (the page's scan route and the partner job's re-scan): claim → refresh → read → save →
+ * D15 claim, whose audit actor is `actor`. `cx` = {env, db, url, ctx?}. false: not claimed (another scan holds the row,
+ * or it changed since it was read).
+ */
+async function scanItem(cx, row, p, actor) {
+  const { env, db } = cx;
+  const nowMs = Date.now(), at = new Date(nowMs).toISOString();
   // one scan of a row at a time, tied to the row as read (a scan that read it before another scan's claim, end write or
-  // token-dead write never claims, so the due check above cannot be raced); a killed scan simply lists as "stopped"
+  // token-dead write never claims, so the caller's due check cannot be raced); a killed scan simply lists as "stopped"
   const claim = await db.prepare(SET_ENTRY + "? WHERE id = ? AND enc_token = ? AND found_json = ? AND disconnected = 0 AND (scan_at IS NULL OR scan_at < ?)")
     .bind(p, JSON.stringify({ at, error: "stopped" }), nowMs, row.id, row.enc_token, row.found_json, nowMs - LIMITS.CLAIM_MS).run();
-  if (!claim.meta.changes) return done();
+  if (!claim.meta.changes) return false;
   // token dead: the found_json read goes back (the claim's "stopped" never lists under the Disconnected line)
   const dead = () => db.prepare("UPDATE connections SET disconnected = 1, scan_at = NULL, found_json = ? WHERE id = ? AND enc_token = ? AND scan_at = ?")
     .bind(row.found_json, row.id, row.enc_token, nowMs).run();
@@ -679,12 +828,16 @@ async function hScan(c) {
     const w = await db.prepare(SET_ENTRY + "NULL WHERE id = ? AND enc_token = ? AND scan_at = ?")
       .bind(p, JSON.stringify(entry), row.id, row.enc_token, nowMs).run();
     // the scan is saved either way; a failed claim is logged and the next due scan tries again
-    if (p === "admob" && !row.owner_made && !entry.error && w.meta.changes) await claimAccounts(c, row, entry, at).catch((e) => console.error("connect: claim", errType(e)));
+    if (p === "admob" && !row.owner_made && !entry.error && w.meta.changes) {
+      await claimAccounts({ ...cx, who: { email: actor } }, row, entry, at).catch((e) => console.error("connect: claim", errType(e)));
+    }
+    // D17b: after the claim (an account it just took is the company's now); the owner's line lists the company's apps too
+    if (p === "admob" && !entry.error && w.meta.changes) await noteApps(cx, row, entry, at).catch((e) => console.error("connect: apps", errType(e)));
   })();
-  // a closed tab does not stop the scan whose fetches already went out (LD3b); a direct call has no ctx
-  if (c.ctx && typeof c.ctx.waitUntil === "function") c.ctx.waitUntil(work);
+  // a closed tab (or a dropped job call) does not stop the scan whose fetches already went out (LD3b); a direct call has no ctx
+  if (cx.ctx && typeof cx.ctx.waitUntil === "function") cx.ctx.waitUntil(work);
   await work;
-  return done();
+  return true;
 }
 
 async function hDelete(c) {
@@ -700,9 +853,9 @@ async function hDelete(c) {
   return json(200, { ok: true, deleted: r[1].meta.changes ? 1 : 0, ...(await listOut(c, row.tenant_id)) });
 }
 
-const HANDLERS = { start: hStart, callback: hCallback, list: hList, scan: hScan, delete: hDelete };
+const HANDLERS = { start: hStart, callback: hCallback, list: hList, scan: hScan, delete: hDelete, tick: hTick };
 
-/** /api/connect/{start,callback,list} GET · {scan,delete} POST — the owner (owner host) or a partner_admin (its host). */
+/** /api/connect/{start,callback,list} GET · {scan,delete,tick} POST — the owner (owner host) or a partner_admin (its host). */
 export async function connectApi(request, env, url, rc, ctx) {
   if (rc.site.mode === "legacy") throw notFound();   // before any D1 or env read
   const name = url.pathname.slice(PREFIX.length);

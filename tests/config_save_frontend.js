@@ -152,14 +152,14 @@ ctx.ctx_setup = () => run(`
   BASELINE = {data_range:{last:'2026-09'}, units:[{id:'${U1}', name:'Banner', appr_by_metric:{},
     range:{ctr:[0.01,0.02], match:[0.9,0.95], show:[0.8,0.9], ecpm:[null,null]}}]};
   APPR = {placements:{}}; APPROK = true; APPNAMES = {}; ACCNAMES = {}; ACCDIRTY = {};
-  APPSEL = {accounts:{}}; APPSELDIRTY = {}; APPSELMINE = {}; APPSELOK = true;   // loaded: no decision saved for any account yet
+  APPSEL = {accounts:{}}; APPSELDIRTY = {}; APPSELMINE = {}; APPSELOFF = {}; APPSELOK = true;   // loaded: no decision saved for any account yet
   BGEO = ${J(GEOJ)}; BGLOADING = false; BGWAIT = [];
   rerender = function () {}; rerenderSettings = function () {}; bRerender = function () {};
   fetchGzJson = function () { return new Promise(function (resolve, reject) { __geo.push({resolve, reject}); }); };`);
 ctx.__geo = []; ctx.__held = []; ctx.__release = (...a) => ctx.__held.shift()(...a); ctx.__ELS = ELS; ctx.setImmediate = setImmediate;
 ctx.tick = async () => { for (let i = 0; i < 20; i++) await new Promise(r => setImmediate(r)); };
 // a reload: the page's own state back to how the script starts it (localStorage stays)
-ctx.reload = () => run(`APPSEL = {accounts:{}}; APPSELDIRTY = {}; APPSELMINE = {}; APPSELOK = false;`);
+ctx.reload = () => run(`APPSEL = {accounts:{}}; APPSELDIRTY = {}; APPSELMINE = {}; APPSELOFF = {}; APPSELOK = false;`);
 const posts = f => f.calls.filter(c => c.url === '/api/config/save');
 
 (async () => {

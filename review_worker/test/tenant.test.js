@@ -9,7 +9,7 @@ import {
 } from "./harness.js";
 import { signJwt, claims, jwksOf, TEAM, TEAMMATE, OWNER } from "./jwt.js";
 import { REG } from "../src/sections.js";
-import { classify, effectiveOff, meView } from "../src/tenant.js";
+import { classify, effectiveOff, meView, LOCK_REFRESH_S } from "../src/tenant.js";
 
 const A = HOST.alpha, B = HOST.beta, O = HOST.owner;
 const VIEWER_A = "viewer-a@example.test", ADMIN_A = "admin-a@example.test", VIEWER_B = "viewer-b@example.test";
@@ -570,6 +570,64 @@ test("console output never holds an email, even when D1 fails", async (tc) => {
   assert.equal(g.res.status, 403);
   assert.ok(lines.length >= 1);
   assert.equal(/@|example\.test/.test(lines.join("\n")), false);
+});
+
+test("[C-P8] the lock page and a locked partner's /api/me: asked again every minute (meta refresh 60, no-store); the run's real status — next run, start + minutes, step i/n + label, publish / fail, last update — the partner's own only; no estimate words", async (tc) => {
+  tc.mock.timers.enable({ apis: ["Date"], now: Date.UTC(2026, 11, 4, 9, 47, 30) });   // 15:17:30 IST
+  const t = await setupPartner();
+  const c = await partners(t);
+  t.db.sqlite.exec("DELETE FROM tenant_accounts WHERE tenant_id = 'alpha'");
+  t.db.sqlite.prepare("INSERT INTO tenant_accounts (tenant_id, account_id) VALUES ('alpha', ?)").run(ACCOUNTS[0]);
+  t.resetCaches();
+  const page = async () => {
+    const r = await raw(t, A, "/", c.a, { accept: "text/html" });
+    assert.deepEqual([r.status, r.headers.get("cache-control")], [503, "no-store"]);
+    return Buffer.from(r.bytes).toString("utf8");
+  };
+  const both = async (lines) => {
+    const m = await me(t, A, c.a);
+    assert.equal(m.locked, true);
+    assert.deepEqual(m.run, { lines });
+    assert.ok((await page()).endsWith("<p>" + lines.join("<br>") + "</p>"), lines[0]);
+    assert.deepEqual((await me(t, A, c.admin)).run, { lines }, "partner_admin: the same");
+  };
+  const p0 = await page();
+  assert.equal(LOCK_REFRESH_S, 60);
+  assert.match(p0, /<meta http-equiv="refresh" content="60">/);
+  assert.match(p0, /Data abhi ready nahi — owner se baat karo/);
+  assert.match(p0, /Ye page har 1 minute me khud dobara dekhta hai; data aate hi dashboard khul jayega\./);
+  const NEXT = "Agla run: 15:30 IST (har ghante :30 IST pe)";
+  await both(["Abhi tak koi run nahi chala.", NEXT]);
+  // the run: its manifest at 15:01 IST, the job's last report at 15:16 IST
+  const set = (state, step) => t.db.sqlite.prepare("INSERT OR REPLACE INTO partner_runs (tenant_id, run, started_at, state, step, updated_at) VALUES "
+    + "('alpha', 1, '2026-12-04T09:31:10.000Z', ?, ?, '2026-12-04T09:46:05.000Z')").run(state, step);
+  set("running", null);
+  await both(["Run chal raha hai — 15:01 IST se (16 min)", "Aakhri update 15:16 IST"]);
+  set("running", "ga4");
+  await both(["Run chal raha hai — 15:01 IST se (16 min)", "Step 15/30: Reading GA4", "Aakhri update 15:16 IST"]);
+  tc.mock.timers.tick(5 * 60000);   // live: the minutes move on, the rest is what the job sent
+  await both(["Run chal raha hai — 15:01 IST se (21 min)", "Step 15/30: Reading GA4", "Aakhri update 15:16 IST"]);
+  for (const s of ["built", "pushed"]) {
+    set(s, "teardown");
+    await both(["Data aa gaya — dashboard publish ho raha hai.", "Aakhri update 15:16 IST"]);
+  }
+  set("failed", "ga4");
+  await both(["Pichhla run poora nahi hua.", NEXT, "Aakhri update 15:16 IST"]);
+  tc.mock.timers.tick(15 * 60000);   // 15:37 IST: the next run is the one after
+  await both(["Pichhla run poora nahi hua.", "Agla run: 16:30 IST (har ghante :30 IST pe)", "Aakhri update 15:16 IST"]);
+  // only its own run: beta's never reaches alpha; the owner host and an unlocked partner get none
+  t.db.sqlite.exec("UPDATE partner_runs SET tenant_id = 'beta'");
+  await both(["Abhi tak koi run nahi chala.", "Agla run: 16:30 IST (har ghante :30 IST pe)"]);
+  assert.equal("run" in (await me(t, B, c.b)), false, "beta is not locked: no run");
+  assert.equal("run" in (await t.call("GET", "/api/me", {})).json, false, "the owner host");
+  // no estimate, anywhere
+  const all = (await page()) + JSON.stringify(await me(t, A, c.a));
+  assert.doesNotMatch(all, /lagbhag|kuchh ghante|%|bacha|\bETA\b/);
+  // D1 cannot answer: the lock page and /api/me still answer, with no status
+  const prep = t.db.prepare.bind(t.db);
+  t.db.prepare = (sql) => { if (/FROM partner_runs/.test(sql)) throw new Error("D1_ERROR: test"); return prep(sql); };
+  assert.equal("run" in (await me(t, A, c.a)), false);
+  assert.match(await page(), /khul jayega\.<\/p>$/);
 });
 
 test("no Access-Control-* header on any response seen in this file", () => {

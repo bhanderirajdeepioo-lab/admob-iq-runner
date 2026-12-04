@@ -35,6 +35,15 @@ jobs:
           jwt=$(curl -fsS -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=helsy-runner" 2>/dev/null | jq -r '.value // empty' 2>/dev/null) || jwt=""
           [ -n "$jwt" ] || { echo "::error::no OIDC token"; exit 1; }
           echo "::add-mask::$jwt"
+          # D17: first the Worker looks at every partner's due Connect items again (a new partner's AdMob account joins its
+          # company here, so the list below already has it); counts only, and a failed or slow answer never stops the job
+          n=$(curl -fsS --max-time 150 -X POST -H "Authorization: Bearer $jwt" "https://$host/api/runner/rescan" 2>/dev/null \
+              | jq -re 'select(.ok == true and ([.due, .done, .failed, .left] | all(type == "number"))) | "\(.due) due, \(.done) done, \(.failed) failed, \(.left) left"' 2>/dev/null) \
+            && echo "rescan: $n" || echo "::warning::rescan skipped"
+          # a fresh token for the list: the one above may be near its 5-minute end after a long re-scan
+          jwt=$(curl -fsS -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=helsy-runner" 2>/dev/null | jq -r '.value // empty' 2>/dev/null) || jwt=""
+          [ -n "$jwt" ] || { echo "::error::no OIDC token"; exit 1; }
+          echo "::add-mask::$jwt"
           keys=$(curl -fsS -X POST -H "Authorization: Bearer $jwt" "https://$host/api/runner/tenants" 2>/dev/null \
                  | jq -ce 'select(.ok == true) | .keys | select(type == "array" and all(.[]; test("^[A-Za-z0-9_-]{43}$") and length == 43))' 2>/dev/null) \
             || { echo "::error::runner api unreachable"; exit 1; }
@@ -85,6 +94,7 @@ jobs:
             "https://$host/api/runner/manifest" -o "$M" 2>/dev/null && jq -e '.ok == true and (.ticket | type == "string")' "$M" > /dev/null 2>&1 \
             || { echo "::error::partner manifest refused"; exit 1; }
           jq -r '[.. | strings] | .[]' "$M" 2>/dev/null | while IFS= read -r v; do echo "::add-mask::$v"; done
+          jq -r .ticket "$M" > "$RUNNER_TEMP/tk" 2>/dev/null || true   # D17: this run's ticket, for its push / failed reports
           T=$(jq -r .tenant "$M" 2>/dev/null); [[ "$T" =~ ^[a-z0-9][a-z0-9_-]{0,31}$ ]] || { echo "::error::partner manifest refused"; exit 1; }
           echo "t=$T" >> "$GITHUB_OUTPUT"     # a step output: the build step cannot change it (masked, never printed)
           # blob:none: the checkout fetches its blobs now, so the header goes with this command too
@@ -249,13 +259,25 @@ jobs:
           export GOOGLE_ADS_REFRESH_TOKEN="$(jq -r '.ads.refresh_token // ""' "$M" 2>/dev/null)"           # [ADS]
           export GOOGLE_ADS_LOGIN_CUSTOMER_ID="$(jq -r '.ads.login_customer_id // ""' "$M" 2>/dev/null)"   # [ADS]
           export GOOGLE_ADS_LOGINS="$(jq -c '.ads_logins // []' "$M" 2>/dev/null)"   # [ADS] D16: every matching login (2+ = all asked)
+          export PARTNER_NEW_APPS="$(jq -c '.new_apps // []' "$M" 2>/dev/null)"   # D17b: the 🆕 apps: off every view, listed unticked
           rm -f "$M"
+          # D17 (C-P10): the open build stage (admob_iq/stage_clock.py) goes to the Worker every ~60 s with this run's ticket,
+          # for the partner's lock page; nothing of it in this log, and it can never fail the build (a failed run: last step)
+          export STAGE_NOW_FILE="$RUNNER_TEMP/stage_now"
+          { while sleep 60; do s=$(cut -d/ -f1 "$STAGE_NOW_FILE" 2>/dev/null) || s=""
+              [ -z "$s" ] || curl -fsS --max-time 10 -X POST -H "Authorization: Bearer $GOOGLE_CLIENT_SECRET" --data-urlencode "step=$s" \
+                "https://$host/api/runner/progress" > /dev/null 2>&1 || true; done; } > /dev/null 2>&1 &
+          pl=$!
           # partner_clean: the partner's own names reach the owner's origin; no byte of them may form markup (§8a).
           # No file over Cloudflare's 25 MiB: one would make the shared deploy fail for every tenant, the root tenant too (§14.20).
           if python -m admob_iq.build_static > /tmp/build.log 2>&1 && python -m admob_iq.partner_clean site >> /tmp/build.log 2>&1 \
              && [ -z "$(find site -type f -size +26214400c 2>/dev/null)" ]
-          then echo "partner build complete"
-          else echo "::error::partner build failed (details kept off the public log)"; exit 1; fi
+          then ok=1; else ok=0; fi
+          kill "$pl" > /dev/null 2>&1 || true; wait "$pl" > /dev/null 2>&1 || true   # wait: bash's "Terminated" line stays off the log
+          [ "$ok" = 1 ] || { echo "::error::partner build failed (details kept off the public log)"; exit 1; }
+          echo "partner build complete"
+          curl -fsS --max-time 10 -X POST -H "Authorization: Bearer $GOOGLE_CLIENT_SECRET" --data "state=built" \
+            "https://$host/api/runner/progress" > /dev/null 2>&1 || true
       - name: Push this partner's data + site to the PRIVATE repo (its folders only)
         env:
           DATA_REPO: ${{ secrets.DATA_REPO }}
@@ -292,3 +314,17 @@ jobs:
             echo "push attempt $i rejected — retrying on latest main"; sleep $((5 + RANDOM % 26))   # spread retries off the root tenant's push
           done
           [ "$pushed" = 1 ] || { echo "::error::push to the private repo failed after 5 attempts"; exit 1; }
+          # D17 (C-P10): pushed → the lock page says "publish ho raha hai" until the deploy opens the dashboard (quiet, never fails)
+          tk=$(cat "$RUNNER_TEMP/tk" 2>/dev/null) || tk=""
+          host=$(cat "$RUNNER_TEMP/host" 2>/dev/null) || host=""
+          curl -fsS --max-time 10 -X POST -H "Authorization: Bearer $tk" --data "state=pushed" \
+            "https://$host/api/runner/progress" > /dev/null 2>&1 || true
+      - name: Tell the partner's lock page this run failed (D17)
+        if: failure() || cancelled()
+        run: |
+          set -uo pipefail
+          [ -s "$RUNNER_TEMP/tk" ] || exit 0          # no manifest yet: no run of this partner started
+          tk=$(cat "$RUNNER_TEMP/tk" 2>/dev/null) || tk=""
+          host=$(cat "$RUNNER_TEMP/host" 2>/dev/null) || host=""
+          curl -fsS --max-time 10 -X POST -H "Authorization: Bearer $tk" --data "state=failed" \
+            "https://$host/api/runner/progress" > /dev/null 2>&1 || true

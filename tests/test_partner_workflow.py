@@ -90,7 +90,7 @@ def eval_env(env):
 
 
 CLEAR = ROOT_SECRETS + ["REPORT_TIMEZONE", "DEVICE_STAGED_DIR", "SCREENS_STAGED_DIR", "GA4_PROPERTY_ALLOW",
-                        "GOOGLE_TOKEN_URI", "PARTNER_BUILD"]
+                        "GOOGLE_TOKEN_URI", "PARTNER_BUILD", "PARTNER_NEW_APPS"]
 
 
 def apply_env(monkeypatch, env):
@@ -239,6 +239,8 @@ def bad_log_segments(text):
     for seg in segments(text):
         while seg.startswith(KEYWORDS):
             seg = seg.split(" ", 1)[1].strip()
+        if seg.endswith(" &"):          # a background command prints to the same log: checked like any other
+            seg = seg[:-2].rstrip()
         if seg in ("then", "else", "do", "done", "fi") or seg.startswith("for "):
             continue
         if seg.startswith("{ ") and seg.endswith("}"):
@@ -323,8 +325,17 @@ def say(body):
         sys.stdout.write(body)
 if url.startswith("https://oidc.example.test/"):
     say('{"value":"fake.jwt.x"}')
+elif url.endswith("/api/runner/rescan"):
+    v = os.environ.get("SHIM_RESCAN", '{"ok":true,"due":0,"done":0,"failed":0,"left":0}')
+    if v == "fail":
+        sys.exit(22)
+    say(v)
 elif url.endswith("/api/runner/tenants"):
     say(os.environ.get("SHIM_TENANTS", ""))
+elif url.endswith("/api/runner/progress"):
+    if os.environ.get("SHIM_PROGRESS") == "fail":
+        sys.exit(22)
+    say('{"ok":true}')
 elif url.endswith("/api/runner/manifest"):
     say(open(os.environ["SHIM_MANIFEST"]).read())
 elif "api.github.com/repos/" in url:
@@ -430,7 +441,7 @@ def partner_exports(sh):
     assert r.returncode == 0, r.stderr
     env = json.loads(dump.read_text())
     dump.unlink()
-    names = re.findall(r"^\s*export (\w+)=", run, re.M)
+    names = re.findall(r"^\s*export (\w+)=", pre, re.M)
     return {k: env[k] for k in names}
 
 
@@ -458,11 +469,12 @@ def test_partner_job_keeps_the_manifest_off_env_outputs_and_log(tmp_path):
            "refresh_token": "cn_AAAAAAAAAAAAAAAA"}], "ga4": {"cn_BBBBBBBBBBBBBBBB": "cn_BBBBBBBBBBBBBBBB"},
            "ga4_props": ["123"], "ads": {"refresh_token": "cn_BBBBBBBBBBBBBBBB", "login_customer_id": "9876500001"}}
     man["ads_logins"] = [man["ads"], {"refresh_token": "cn_CCCCCCCCCCCCCCCC", "login_customer_id": "9876500002"}]   # D16
+    man["new_apps"] = [{"app_id": "ca-app-%s~3" % pub(5), "account_id": pub(5), "name": "MK_NEW_APP"}]                 # D17b
     r = pull_partner(sh, man)
     assert r.returncode == 0, r.stdout + r.stderr
     masks = {ln[len("::add-mask::"):] for ln in r.stdout.splitlines() if ln.startswith("::add-mask::")}
     vals = {"beta", "MK_TICKET_q.sig", pub(5), "cn_AAAAAAAAAAAAAAAA", "cn_BBBBBBBBBBBBBBBB", "123", "9876500001",
-            "cn_CCCCCCCCCCCCCCCC", "9876500002"}
+            "cn_CCCCCCCCCCCCCCCC", "9876500002", "ca-app-%s~3" % pub(5), "MK_NEW_APP"}
     assert vals <= masks and "owner.example.test" in masks and "fake.jwt.x" in masks
     plain = "\n".join(ln for ln in (r.stdout + r.stderr).splitlines() if not ln.startswith("::add-mask::"))
     assert [v for v in vals | {"owner.example.test", "fake.jwt.x"} if v in plain] == []
@@ -476,6 +488,11 @@ def test_partner_job_keeps_the_manifest_off_env_outputs_and_log(tmp_path):
     assert json.loads(ex["GA4_REFRESH_TOKENS"]) == man["ga4"]
     assert (ex["GOOGLE_ADS_REFRESH_TOKEN"], ex["GOOGLE_ADS_LOGIN_CUSTOMER_ID"]) == ("cn_BBBBBBBBBBBBBBBB", "9876500001")
     assert json.loads(ex["GOOGLE_ADS_LOGINS"]) == man["ads_logins"]
+    assert json.loads(ex["PARTNER_NEW_APPS"]) == man["new_apps"]
+    # an older Worker's manifest (no new_apps): no 🆕 app
+    r = pull_partner(sh, {k: v for k, v in man.items() if k != "new_apps"})
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert partner_exports(sh)["PARTNER_NEW_APPS"] == "[]"
 
 
 def test_partner_push_step_hygiene():
@@ -575,6 +592,7 @@ def test_partner_job_log_is_fixed_lines():
     # the rule is not vacuous: a tenant echo, a raw command and a late mask are all caught
     assert bad_log_segments('echo "tenant $T"') and bad_log_segments("git push origin main")
     assert bad_log_segments('jq . "$M"') and not bad_log_segments('echo "pushed on attempt $i"')
+    assert bad_log_segments("git push origin main &") and not bad_log_segments("{ git push origin main; } > /dev/null 2>&1 &")
     assert masked_before_use([{"run": 'host=$(x 2>/dev/null)\ncurl "https://$host/a"\necho "::add-mask::$host"'}])
 
 
@@ -611,7 +629,8 @@ def test_partner_job_never_deploys_or_schedules(tmp_path):
     r = sh.run(plan)
     assert r.returncode == 0, r.stdout + r.stderr
     assert sh.outputs() == "keys=%s\n" % json.dumps([KEY43]) and "partners: 1" in r.stdout
-    assert [c[-1] for c in sh.curl_calls()] == ["https://oidc.example.test/?x=1&audience=helsy-runner",
+    oidc = "https://oidc.example.test/?x=1&audience=helsy-runner"
+    assert [c[-1] for c in sh.curl_calls()] == [oidc, "https://owner.example.test/api/runner/rescan", oidc,
                                                 "https://owner.example.test/api/runner/tenants"]
     # a key that is 43 characters plus a final newline ($ matches before it in jq) is refused
     for bad in (KEY43 + "\n", KEY43[:-1] + "\n"):
@@ -619,6 +638,32 @@ def test_partner_job_never_deploys_or_schedules(tmp_path):
         sh.out.write_text("")
         r = sh.run(plan, SHIM_TENANTS=json.dumps({"ok": True, "keys": [bad]}))
         assert r.returncode == 1 and "::error::runner api unreachable" in r.stdout and sh.outputs() == "", repr(bad)
+
+
+@pytest.mark.check("C-P7")
+def test_partner_plan_asks_the_worker_to_rescan_first_logs_counts_only_and_never_stops_on_it(tmp_path):
+    plan = plan_run()
+    assert plan.index("/api/runner/rescan") < plan.index("/api/runner/tenants")
+    sh = Sh(tmp_path)
+    sh.commit({"wrangler.toml": WRANGLER})
+    r = sh.run(plan, SHIM_RESCAN=json.dumps({"ok": True, "due": 14, "done": 11, "failed": 1, "left": 2}))
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert [ln for ln in r.stdout.splitlines() if not ln.startswith("::add-mask::")] == \
+        ["rescan: 14 due, 11 done, 1 failed, 2 left", "partners: 1"]
+    oidc = "https://oidc.example.test/?x=1&audience=helsy-runner"
+    calls = sh.curl_calls()
+    assert [c[-1] for c in calls] == [oidc, "https://owner.example.test/api/runner/rescan", oidc, "https://owner.example.test/api/runner/tenants"]
+    assert calls[1][calls[1].index("--max-time") + 1] == "150" and calls[1][calls[1].index("-X") + 1] == "POST"
+    assert sh.outputs() == "keys=%s\n" % json.dumps([KEY43])
+    # refused, unreachable or an odd answer: one warning line, no number from it, and the list still goes out
+    for bad in ("fail", "{}", "not json", json.dumps({"ok": True, "due": "3", "done": 0, "failed": 0, "left": 0}),
+                json.dumps({"ok": False, "due": 3, "done": 0, "failed": 0, "left": 0})):
+        shutil.rmtree(sh.cwd / "_private")
+        sh.out.write_text("")
+        r = sh.run(plan, SHIM_RESCAN=bad)
+        assert r.returncode == 0, (bad, r.stdout + r.stderr)
+        assert [ln for ln in r.stdout.splitlines() if not ln.startswith("::add-mask::")] == ["::warning::rescan skipped", "partners: 1"], bad
+        assert sh.outputs() == "keys=%s\n" % json.dumps([KEY43]), bad
 
 
 # ── C-L2: the root tenant's finance month rates, its sheet months under them (plan §8, 30 Nov; O6) ───────────────────
@@ -696,6 +741,110 @@ def test_partner_pull_copies_only_the_root_month_rates(tmp_path):
         assert_pull_log_fixed(r, bad)
         assert (sh.cwd / "data" / "fx_finance.json").read_text() == prev, bad
     assert "data/fx_finance.json" not in sh.tree()
+
+
+# ── C-P10: the partner's lock page hears where this run is (D17) ──────────────────────────────────────────────────────
+
+PROGRESS = "https://owner.example.test/api/runner/progress"
+FAKE_BUILD = r'''
+import os, sys, time
+# the build step's `python`: build_static opens two stages as admob_iq/stage_clock.py does (STAGE_NOW_FILE holds the
+# open path, replaced atomically) and waits until each one reached the Worker; partner_clean does nothing
+if sys.argv[1:3] == ["-m", "admob_iq.build_static"]:
+    f = os.environ["STAGE_NOW_FILE"]
+    for path in ("admob_fetch/admob_network", "ga4/ga4_cube/ga4_cube_q"):
+        with open(f + ".tmp", "w") as t:
+            t.write(path)
+        os.replace(f + ".tmp", f)
+        for _ in range(1000):
+            if '"step=%s"' % path.split("/")[0] in open(os.environ["SHIM_LOG"]).read():
+                break
+            time.sleep(0.01)
+    sys.exit(int(os.environ.get("SHIM_BUILD_RC", "0")))
+'''
+
+
+def _shim(sh, name, body):
+    p = sh.tmp / "shim" / name
+    p.write_text(body)
+    p.chmod(0o755)
+
+
+def _posts(sh):
+    """[(the Authorization header, the posted field)] of every progress call, in order."""
+    return [(c[c.index("-H") + 1], c[c.index("--data-urlencode" if "--data-urlencode" in c else "--data") + 1])
+            for c in sh.curl_calls() if c[-1] == PROGRESS]
+
+
+@pytest.mark.check("C-P10")
+def test_partner_job_tells_the_lock_page_where_its_run_is_and_never_logs_or_fails_on_it(tmp_path):
+    wf = load()
+    for d in ("refused", "run"):
+        (tmp_path / d).mkdir()
+    ref = Sh(tmp_path / "refused")
+    ref.commit({"wrangler.toml": WRANGLER})
+    r = pull_partner(ref, {"ok": False})
+    assert r.returncode == 1 and "::error::partner manifest refused" in r.stdout and not (ref.rt / "tk").exists()
+    sh = Sh(tmp_path / "run")
+    sh.commit({"wrangler.toml": WRANGLER, "t/beta/data/a.json": "{}"})
+    r = pull_partner(sh, BETA_MAN)
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert (sh.rt / "tk").read_text() == "MK_TICKET_q.sig\n"
+    _shim(sh, "python", "#!" + sys.executable + "\n" + FAKE_BUILD)
+    _shim(sh, "sleep", "#!/bin/sh\nexec /bin/sleep 0.05\n")                  # the loop's 60 s
+    build = build_step(wf)["run"].replace("/tmp/build.log", str(sh.rt / "build.log"))
+    auth = "Authorization: Bearer MK_TICKET_q.sig"
+
+    def build_run(**env):
+        sh.log.write_text("")
+        (sh.rt / "m.json").write_text(json.dumps(BETA_MAN))   # the Pull's manifest (the step deletes it)
+        (sh.rt / "stage_now").unlink(missing_ok=True)          # a fresh runner has none
+        return sh.run(build, **env)
+
+    # every ~minute the open top-level stage with this run's ticket, then "built"; a Worker that refuses or is down
+    # changes nothing: no log line (bash's own "Terminated" line included), no failed build
+    for env in ({}, {"SHIM_PROGRESS": "fail"}):
+        r = build_run(**env)
+        assert (r.returncode, r.stdout, r.stderr) == (0, "partner build complete\n", ""), env
+        p = _posts(sh)
+        assert {a for a, _ in p} == {auth}, env
+        seen = [d for _, d in p if d.startswith("step=")]
+        assert [d for i, d in enumerate(seen) if i == 0 or seen[i - 1] != d] == ["step=admob_fetch", "step=ga4"], env
+        assert [d for _, d in p if not d.startswith("step=")] == ["state=built"], env
+        assert [d for _, d in p].index("state=built") > [d for _, d in p].index("step=ga4"), env
+    # a failed build: its one error line, never "built"
+    r = build_run(SHIM_BUILD_RC="1")
+    assert (r.returncode, r.stdout, r.stderr) == (1, "::error::partner build failed (details kept off the public log)\n", "")
+    assert "state=built" not in [d for _, d in _posts(sh)] and _posts(sh)
+    for name in ("python", "sleep"):
+        (sh.tmp / "shim" / name).unlink()
+
+    # pushed → "pushed" with the ticket; a refused report never fails the push
+    for env in ({}, {"SHIM_PROGRESS": "fail"}):
+        shutil.rmtree(sh.rt / "push", ignore_errors=True)
+        sh.log.write_text("")
+        r = sh.run(push_run(wf), T="beta", **env)
+        lines = [ln for ln in r.stdout.splitlines() if not ln.startswith("::add-mask::")]
+        assert r.returncode == 0 and r.stderr == "" and lines in (["nothing to commit"], ["pushed on attempt 1"]), \
+            (env, r.stdout + r.stderr)
+        assert _posts(sh) == [(auth, "state=pushed")], env
+
+    # any failed or cancelled step: the last step says "failed", silently; with no ticket (no manifest yet) it sends nothing
+    last = step(wf, "build", "Tell the partner's lock page")
+    assert last["if"] == "failure() || cancelled()" and steps(wf, "build")[-1] is last
+    for env in ({}, {"SHIM_PROGRESS": "fail"}):
+        sh.log.write_text("")
+        r = sh.run(last["run"], **env)
+        assert (r.returncode, r.stdout, r.stderr) == (0, "", ""), env
+        assert _posts(sh) == [(auth, "state=failed")], env
+    for tk in ("", None):
+        if tk is None:
+            (sh.rt / "tk").unlink()
+        else:
+            (sh.rt / "tk").write_text(tk)
+        sh.log.write_text("")
+        r = sh.run(last["run"])
+        assert (r.returncode, r.stdout, r.stderr, sh.curl_calls()) == (0, "", "", []), repr(tk)
 
 
 # ── C-G1: the root tenant's refresh.yml ──────────────────────────────────────────────────────────────────────────────
@@ -922,6 +1071,7 @@ MIRRORED = {"Install": "Install", "Pull data + config from the PRIVATE repo": "P
             "Push refreshed data + site back to the PRIVATE repo": "Push this partner's data"}
 ROOT_ONLY_STEPS = ("Extra swap", "Build time per stage", "Time zone check", "Build health", "Deploy guard report",
                    "Data files under GitHub's file size limit", "Deploy the pushed site", "Compact the private repo")
+PARTNER_ONLY_STEPS = ["Tell the partner's lock page this run failed (D17)"]   # after the mirrored steps; builds nothing
 INPUT_D = re.compile(r"^\$\{\{\s*github\.event\.inputs\.\w+\s*\|\|\s*'([^']*)'\s*\}\}$")
 
 
@@ -942,7 +1092,8 @@ def _vars_guard(refresh_text, partner_text):
     for n in names:
         assert n in MIRRORED or n.startswith(ROOT_ONLY_STEPS), n
     pn = [s.get("name") for s in steps(P, "build")]
-    assert pn[:2] == [None, None] and pn[2:] == [next(x for x in pn if x and x.startswith(MIRRORED[k])) for k in MIRRORED]
+    assert pn[:2] == [None, None] and pn[2:] == [next(x for x in pn if x and x.startswith(MIRRORED[k])) for k in MIRRORED] \
+        + PARTNER_ONLY_STEPS
     assert [n for n in names if n in MIRRORED] == list(MIRRORED)
     assert [s["uses"] for s in steps(R, "refresh") if "uses" in s] == [s["uses"] for s in steps(P, "build") if "uses" in s]
     assert BUILD_CMD in rb["run"] and BUILD_CMD in pb["run"]

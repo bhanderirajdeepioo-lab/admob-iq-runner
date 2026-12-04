@@ -1351,23 +1351,40 @@ def _app_names(data_dir):
     return {}
 
 
-def _hidden_app_ids(repo, data_dir):
+def _new_apps():
+    """D17b: the partner job's 🆕 apps (env PARTNER_NEW_APPS, from its manifest: found after their account's first
+    listing, not ticked yet) → {app_id: {"account_id", "name"}}: kept off every built view, listed unticked in the
+    picker. Not set (the root build) → {}."""
+    raw = os.environ.get("PARTNER_NEW_APPS")
+    if not raw:
+        return {}
+    try:
+        return {a["app_id"]: {"account_id": a["account_id"], "name": str(a.get("name") or a["app_id"])[:80]}
+                for a in json.loads(raw) if isinstance(a.get("app_id"), str) and isinstance(a.get("account_id"), str)}
+    except Exception as e:
+        print(f"new apps skipped: {type(e).__name__}", file=sys.stderr)
+        return {}
+
+
+def _hidden_app_ids(repo, data_dir, new=()):
     """The set of app_ids to EXCLUDE from every built view. An UNSELECTED app in a decided account,
     OR any app of a brand-NEW account (not in config/known_accounts.json) — the latter defaults to
-    hidden so a freshly-added account can't auto-bloat the build; the user opts its apps in. Empty
-    when nothing is configured (no selection AND no known-accounts file)."""
+    hidden so a freshly-added account can't auto-bloat the build; the user opts its apps in — OR a
+    🆕 app (`new`, D17b) until it is ticked. Empty when nothing is configured (no selection, no
+    known-accounts file, no 🆕 app)."""
+    new = set(new)
     try:
         from .engine.app_select import load_selection, app_visible, load_known_accounts
         cfg = os.path.join(os.path.dirname(data_dir) or ".", "config")
         sel = load_selection(os.path.join(cfg, "selected_apps.json"))
         known = load_known_accounts(os.path.join(cfg, "known_accounts.json"))
         if not (sel.get("accounts") or {}) and known is None:
-            return set()
-        return {r["app_id"] for r in repo.fetch_network()
-                if r.get("app_id") and not app_visible(sel, r.get("account_id"), r.get("app_id"), known)}
+            return new
+        return new | {r["app_id"] for r in repo.fetch_network()
+                      if r.get("app_id") and not app_visible(sel, r.get("account_id"), r.get("app_id"), known)}
     except Exception as e:
         print(f"hidden-app filter skipped: {e}", file=sys.stderr)
-        return set()
+        return new
 
 
 def _backfill_missing_accounts_ac(accounts, repo, today, *, mode, client_id, client_secret,
@@ -1901,6 +1918,7 @@ def build(out_dir="site", data_dir="data", today=None, mode=None):
     _sc.step("dashboard_build")
     baseline_payload = None
     hidden = set()                                         # the hidden-app filter's app ids (also the version files')
+    new_apps = _new_apps()                                 # D17b: the partner's 🆕 apps (hidden + listed unticked)
     acm_cm = None                                          # (live) the ad-unit × country history's whole months (ROI)
     daily_files = None                                     # (live) the Mediation / Deductions daily files: _daily_prep
     if repo.has_data():
@@ -1909,7 +1927,7 @@ def build(out_dir="site", data_dir="data", today=None, mode=None):
         # Make duplicate app names unique BEFORE anything is built, so every view (and the apps
         # catalog below) reads the same unambiguous name — including historical rows.
         repo = _DisambiguatedRepo(repo, _account_names(data_dir), _app_names(data_dir))
-        hidden = _hidden_app_ids(repo, data_dir)
+        hidden = _hidden_app_ids(repo, data_dir, new_apps)
         frepo = _AppFilteredRepo(repo, hidden) if hidden else repo
         dashboard = build_from_db(frepo, today=today)   # real data (today = the live/partial day)
         # 🧠 Memory: the two daily files are computed now (written at their own steps below), then the history tables
@@ -1995,9 +2013,15 @@ def build(out_dir="site", data_dir="data", today=None, mode=None):
                 e["name"] = r.get("app_name") or e["name"]
             catalog = [{"account_id": k[0], "app_id": k[1], "app_name": v["name"] or k[1],
                         "rev": round(v["rev"] / 1e6, 2),
-                        "selected": app_visible(_sel, k[0], k[1], _known),
-                        "account_decided": account_decided(_sel, k[0])}
+                        "selected": app_visible(_sel, k[0], k[1], _known) and k[1] not in new_apps,
+                        "account_decided": account_decided(_sel, k[0]),
+                        **({"new": True} if k[1] in new_apps else {})}
                        for k, v in _cat.items()]
+            # D17b: a 🆕 app with no traffic yet is listed too (unticked, by its AdMob name)
+            _seen = {k[1] for k in _cat}
+            catalog += [{"account_id": a["account_id"], "app_id": pid, "app_name": a["name"], "rev": 0.0, "selected": False,
+                         "account_decided": account_decided(_sel, a["account_id"]), "new": True}
+                        for pid, a in sorted(new_apps.items()) if pid not in _seen]
             catalog.sort(key=lambda x: (x["account_id"] or "", -x["rev"]))
             dashboard["apps_catalog"] = catalog
         except Exception as e:

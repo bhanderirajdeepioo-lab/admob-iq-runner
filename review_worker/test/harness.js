@@ -240,13 +240,18 @@ export async function setupPartner(o = {}) {
 }
 
 let GKEY = null;
+/** The fake Google id_token signing key (kid kid-google-test), served at GOOGLE.JWKS_URL by googleLogin and mockGoogle. */
+export async function googleKey() {
+  GKEY ||= await makeKey("kid-google-test");
+  return GKEY;
+}
 /**
  * A full Google sign-in on a partner host with fetch mocked (token + JWKS only; any other fetch throws).
  * Returns {cookie (the session Cookie header value or null), res (the callback response), n (D1 statements of the
  * callback; with `cold` the isolate caches are dropped first)}.
  */
 export async function googleLogin(t, tc, { host, email, cold = false, r = "/" }) {
-  GKEY ||= await makeKey("kid-google-test");
+  await googleKey();
   const now = Math.floor(Date.now() / 1000);
   const idToken = await signJwt(GKEY, {
     iss: GOOGLE.ISS[0], aud: PARTNER_ENV.GOOGLE_SIGNIN_CLIENT_ID, email, email_verified: true, iat: now, exp: now + 3600,
@@ -343,13 +348,26 @@ export const adsFailure = (status, category, value, { message = "", wrap = false
  * Google Ads API prefixes (routes.api(key, rec) → JSON value or Response; undefined = unexpected; key = the url, for a
  * searchStream `url|<table after FROM in its query>`). Anything else is recorded in `unexpected` and throws. Every Google
  * call is recorded as {url, method, headers, body, form, redirect}. `access: true` also answers the Access team JWKS
- * (counted in `access`, not in `calls`). Defaults: the code grant mints a fake refresh + access token (both kept
- * in `minted`) and grants `g.grant`; the refresh grant mints a fake access token.
+ * (counted in `access`, not in `calls`); Google's id_token JWKS is always answered (counted in `jwks`), and `gh` (a
+ * GitHub OIDC key) answers the partner job's JWKS too. Defaults: the code grant mints a fake refresh + access token (both
+ * kept in `minted`), grants `g.grant` and, with `g.ident` set, adds an id_token; the refresh grant mints an access token.
  */
-export function mockGoogle(tc, routes = {}, { access = false } = {}) {
-  const g = { calls: [], unexpected: [], minted: [], access: 0, grant: null, routes: { api: apiOf(fixture()), ...routes } };
+let autoN = 0;   // the default Google accounts: new in every mock of the process (a test may make several)
+export function mockGoogle(tc, routes = {}, { access = false, gh = null } = {}) {
+  const g = { calls: [], unexpected: [], minted: [], access: 0, jwks: 0, grant: null, ident: null, auto: null, idTokens: [],
+    routes: { api: apiOf(fixture()), ...routes } };
   const mint = (kind) => { const v = fakeToken(kind); g.minted.push(v); return v; };
-  g.routes.code ||= () => ({ access_token: mint("at"), refresh_token: mint("rt"), scope: g.grant ?? "", token_type: "Bearer", expires_in: 3599 });
+  // D17: every code exchange also sends an id_token (kept in idTokens) of a Google account: g.ident = {sub, email, …claims}
+  // when a test sets one (false: none sent), else g.auto (connectFlow: a Reconnect's own Gmail), else a new account each time
+  const idToken = async () => {
+    const now = Math.floor(Date.now() / 1000), n = ++autoN;
+    const who = g.ident || g.auto || { sub: "2000000000000000" + String(n).padStart(4, "0"), email: `auto.${n}@example.test` };
+    const v = await signJwt(await googleKey(), { iss: GOOGLE.ISS[0], aud: PARTNER_ENV.GOOGLE_SIGNIN_CLIENT_ID, email_verified: true, iat: now, exp: now + 3600, ...who });
+    g.idTokens.push(v);
+    return v;
+  };
+  g.routes.code ||= async () => ({ access_token: mint("at"), refresh_token: mint("rt"), scope: g.grant ?? "", token_type: "Bearer", expires_in: 3599,
+    ...(g.ident === false ? {} : { id_token: await idToken() }) });
   g.routes.refresh ||= () => ({ access_token: mint("at"), token_type: "Bearer", expires_in: 3599 });
   const certs = `https://${TEAM}/cdn-cgi/access/certs`;
   const asRes = (v) => (v instanceof Response ? v : Response.json(v));
@@ -359,6 +377,11 @@ export function mockGoogle(tc, routes = {}, { access = false } = {}) {
       g.access += 1;
       return Response.json(jwksOf(await testKey()));
     }
+    if (url === GOOGLE.JWKS_URL) {   // the id_token keys (counted, not in calls)
+      g.jwks += 1;
+      return Response.json(jwksOf(await googleKey()));
+    }
+    if (gh && url === GH_JWKS_URL) return Response.json(jwksOf(gh));   // `gh`: the partner job's OIDC key (runner routes)
     const body = typeof init.body === "string" ? init.body : null;
     const rec = { url, method: init.method || "GET", headers: Object.fromEntries(new Headers(init.headers || {})), body,
       form: body ? Object.fromEntries(new URLSearchParams(body)) : null, redirect: init.redirect };
@@ -402,8 +425,12 @@ export async function connectFlow(t, tc, o = {}) {
   out.stCookie = out.start.headers.getSetCookie().find((c) => c.startsWith(CONNECT_COOKIE + "=")).split(";")[0];
   g.grant = o.grant !== undefined ? o.grant : out.loc.searchParams.get("scope");
   const before = new Set(connRows(t.db).map((r) => r.id));
+  // D17: a Reconnect / Update picks its line's own Gmail (e1), unless the test set g.ident
+  const mine = o.row ? t.db.q("SELECT google_sub AS sub, google_email AS email FROM connections WHERE id = ?", o.row)[0] : null;
+  g.auto = mine && mine.sub ? { sub: mine.sub, email: mine.email } : null;
   out.callback = await t.raw("GET", "/api/connect/callback?code=c-test&state=" + encodeURIComponent(out.loc.searchParams.get("state")),
     { base, token: auth.token, cookie: [auth.cookie, out.stCookie].filter(Boolean).join("; ") });
+  g.auto = null;
   out.ids = o.row ? [o.row] : connRows(t.db).map((r) => r.id).filter((id) => !before.has(id));
   if (o.scan === false) return out;
   const lq = o.cookie ? "" : "?tenant=" + (o.tenant || "alpha");

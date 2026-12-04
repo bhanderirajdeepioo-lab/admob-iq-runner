@@ -243,15 +243,17 @@ const EMPTY = { account_names: "{}", app_names: "{}", forecast_starts: "{}", sel
   approved_ranges: '{"placements":{}}' };          // a file that does not exist yet
 
 /** The change for the other five files: {v: 1, ops: [{path: [key, … 1–6], value: JSON | null = delete that key,
- *  keep?: true = set only when the key is not there yet}]}. A whole file (an old cached page) is refused: written over
- *  the newest file it would undo every save since its build. */
-function vOps(c) {
+ *  keep?: true = set only when the key is not there yet; off?: see mergeOps}]}. A whole file (an old cached page) is refused:
+ *  written over the newest file it would undo every save since its build. */
+function vOps(c, file) {
   const ops = isObj(c) && c.v === 1 && Object.keys(c).length === 2 && Array.isArray(c.ops) ? c.ops : null;
   if (!ops) throw invalid(CFG_MSG.old_page);
   if (!ops.length || ops.length > OPS_MAX) throw invalid(`Ek save me 1–${OPS_MAX} badlav`);
   for (const op of ops) {
     const ks = isObj(op) ? Object.keys(op).sort().join(",") : "";
-    const p = ks === "path,value" || (ks === "keep,path,value" && op.keep === true && op.value !== null) ? op.path : null;
+    const off = ks === "off,path,value" && file === "selected_apps" && Array.isArray(op.path) && op.path.length === 2 && isObj(op.value)
+      && Array.isArray(op.off) && op.off.every((x) => typeof x === "string" && APP_RE.test(x));
+    const p = ks === "path,value" || off || (ks === "keep,path,value" && op.keep === true && op.value !== null) ? op.path : null;
     if (!Array.isArray(p) || !p.length || p.length > 6
         || !p.every((k) => typeof k === "string" && k.length >= 1 && k.length <= 200 && !PATH_BAD.has(k))) {
       throw invalid(`Galat badlav: ${show(JSON.stringify(isObj(op) ? op.path : op) ?? "")}`);
@@ -263,6 +265,8 @@ function vOps(c) {
 /**
  * The file as it is in the repo now (readConfig's text; null = none yet) with the ops applied in order (null = delete
  * that key; missing objects on the way are made) → the text to commit; everything the ops do not name stays as it is.
+ * D17b `off` (a partner's selected_apps account: the app rows that page shows unticked): an app the file selects now and
+ * the page did not untick stays selected — a 🆕 app ticked after the page's build was never a row there.
  * @throws {ApiError} 409 config_broken (the file there fails its own check: nothing is written) · 400 (the result
  *   fails it) · 413 (the result is over CONFIG_MAX_BYTES)
  */
@@ -274,7 +278,7 @@ export function mergeOps(file, text, ops) {
   } catch {
     throw new ApiError(409, "config_broken", { msg: `config/${file}.json ${CFG_MSG.broken}` });
   }
-  for (const { path, value, keep } of ops) {
+  for (const { path, value, keep, off } of ops) {
     let o = cur;
     for (const k of path.slice(0, -1)) {
       if (!Object.hasOwn(o, k)) {
@@ -290,7 +294,9 @@ export function mergeOps(file, text, ops) {
     if (o === null) continue;
     const last = path[path.length - 1];
     if (value === null) delete o[last];
-    else if (!(keep && Object.hasOwn(o, last))) o[last] = value;   // keep: a range saved since this page loaded stays
+    else if (off && isObj(o[last]) && o[last].decided === true && Array.isArray(o[last].selected) && value.decided === true && Array.isArray(value.selected)) {
+      o[last] = { ...value, selected: [...value.selected, ...o[last].selected.filter((x) => !off.includes(x) && !value.selected.includes(x))] };
+    } else if (!(keep && Object.hasOwn(o, last))) o[last] = value;   // keep: a range saved since this page loaded stays
   }
   VALIDATORS[file](cur);
   const out = JSON.stringify(cur, null, 1);
@@ -311,7 +317,7 @@ export function validateSave(body) {
   if (typeof file !== "string" || !Object.prototype.hasOwnProperty.call(VALIDATORS, file)) {
     throw new ApiError(400, "bad_request", { field: "file", msg: "Galat file — " + CONFIG_FILES.join(" / ") + " me se ek" });
   }
-  return file === "fx_month" ? { file, op: vFxOp(body.content) } : { file, ops: vOps(body.content) };
+  return file === "fx_month" ? { file, op: vFxOp(body.content) } : { file, ops: vOps(body.content, file) };
 }
 
 // ── GitHub contents API ─────────────────────────────────────────────────────────────────────────
@@ -368,6 +374,27 @@ export async function commitSave(cfg, v, message) {
     const text = v.op ? mergeFxMonth(cur.text, v.op) : mergeOps(v.file, cur.text, v.ops);
     try {
       return { ...(await putConfig(cfg, v.file, text, message, cur.sha)), bytes: new TextEncoder().encode(text).length };
+    } catch (e) {
+      if (e instanceof ApiError && e.error === "github_conflict" && attempt < GH_RETRIES) continue;
+      throw e;
+    }
+  }
+}
+
+/**
+ * D17b: a ticked 🆕 app joins its account's `selected` list in this Settings dir when that account is decided (an
+ * undecided one already shows every app that is not 🆕): the Settings file as it is now, never a page's copy; nothing to
+ * add → no commit. A 409 / 422 (someone saved in between) reads it again, as commitSave does.
+ * @returns {Promise<string|null>} the commit sha, or null when nothing was written
+ */
+export async function selectApp(cfg, account, app, message) {
+  for (let attempt = 0; ; attempt++) {
+    const cur = await readConfig(cfg, "selected_apps");
+    const a = JSON.parse(mergeOps("selected_apps", cur.text, [])).accounts[account];   // mergeOps: the file's own check first
+    if (!a || !a.decided || a.selected.includes(app)) return null;
+    const text = mergeOps("selected_apps", cur.text, [{ path: ["accounts", account, "selected"], value: [...a.selected, app] }]);
+    try {
+      return (await putConfig(cfg, "selected_apps", text, message, cur.sha)).sha;
     } catch (e) {
       if (e instanceof ApiError && e.error === "github_conflict" && attempt < GH_RETRIES) continue;
       throw e;

@@ -226,6 +226,7 @@ def _cn_world():
 
 
 BASES = [{"id": "alpha", "name": "Alpha Demo", "base": ""}, {"id": "beta", "name": "Beta Demo", "base": "/t/beta"}]
+LOCK_RUN = {"lines": ["Abhi tak koi run nahi chala.", "Agla run: 15:30 IST (har ghante :30 IST pe)"]}   # a locked partner's /api/me (D17 C-P8)
 
 
 @pytest.fixture(scope="module")
@@ -245,7 +246,7 @@ def report(tmp_path_factory):
         "me": {"owner": _me(reg, [], role="owner", tenant=None, ro=False, admin=True, admin_api=True),
                "partner_no_value": _me(reg, ["value"]), "partner_all": _me(reg, []),
                "staff_partner_host": _me(reg, [], role="staff"),
-               "partner_locked": _me(reg, [], locked=True, sections=[], sec=[]),
+               "partner_locked": _me(reg, [], locked=True, sections=[], sec=[], run=LOCK_RUN),
                "partner_no_deductions": _me(reg, ["deductions"]),
                "partner_admin": _me(reg, [], role="partner_admin"),
                "owner_staff": _me(reg, [], role="staff", tenant=None, ro=False, admin=False, admin_api=False),
@@ -369,6 +370,98 @@ def test_a_locked_partner_gets_the_small_page_and_no_data_request(report):
     r = O(report, "locked")
     assert r["rejected"] is True and r["fetched"] == [] and r["owner_files"] == []
     assert "Data abhi ready nahi — owner se baat karo" in r["note"]
+
+
+@needs_node
+@pytest.mark.check("C-P8")
+def test_a_locked_page_checks_every_minute_shows_the_runs_real_status_and_opens_once_the_data_is_in(report):
+    r = O(report, "lock_poll")
+    for n in ("admin", "viewer"):
+        o = r[n]
+        assert o["polls"] == 1, n
+        assert (o["locked"], o["net"], o["busy"], o["open"]) == (0, 0, 0, 1), n   # reloads so far, after each 1-minute check
+        assert "har 1 minute me khud dobara dekhta hai" in o["note"], n
+        assert '<div id="lock-run">Abhi tak koi run nahi chala.<br>Agla run: 15:30 IST (har ghante :30 IST pe)</div>' in o["note"], n
+        # each check redraws the Worker's lines (escaped), nothing of its own
+        assert o["run"] == "Run chal raha hai — 15:01 IST se (16 min)<br>Step 15/30: Reading GA4<br>&lt;b&gt;x", n
+        for w in ("lagbhag", "kuchh ghante", "%", "bacha"):                  # no estimate (D17 d)
+            assert w not in o["note"], (n, w)
+    assert "🔗 Connect" in r["admin"]["note"]
+    assert "Data abhi ready nahi — owner se baat karo" in r["viewer"]["note"]
+
+
+OWNER_WORDING = ("wahi <b>tick</b> karo", "GitHub ka robot", "tick karke wapas laao", "Naya AdMob account add karna hai", "Robot agle run me apply karega")
+
+
+@needs_node
+@pytest.mark.check("C-P6")
+def test_a_partner_hosts_accounts_page_has_none_of_the_owners_wording(report):
+    r = O(report, "settings_texts")
+    for t in OWNER_WORDING:
+        assert t in r["owner"], t                                       # the owner host: as before
+    for p in ("partner_admin", "partner_all", "staff_partner_host"):    # partner_all: a viewer, and the owner signed in there (D13)
+        for t in OWNER_WORDING:
+            assert t not in r[p], (p, t)
+        assert "Demo One" in r[p] and "Demo Two" in r[p] and "🚫 Hidden — 1" in r[p], p   # the apps and what is hidden still show
+
+
+@needs_node
+@pytest.mark.check("C-P7")
+def test_a_new_app_is_listed_unticked_and_only_its_admins_can_tick_it(report):
+    r = O(report, "new_apps")
+    box = 'appNewTick(event,'
+    for p, can in (("owner", True), ("owner_all", False), ("owner_root", False), ("partner_admin", True), ("partner_all", False),
+                   ("staff_partner_host", False)):
+        h = r[p]
+        assert "🆕 Nayi — 1" in h and "Demo Three" in h and "1/2 visible" in h, p
+        assert "✓ Visible — 1" in h and "🚫 Hidden" not in h, p          # its own group: neither visible nor hidden
+        assert (box in h) is can and ("tick karo" in h) is can, p
+        assert 'data-rw' not in h[h.index("🆕 Nayi"):h.index("✓ Visible")], p   # a partner's read-only page still shows the box
+    for k, sent in (("tick_partner", ["POST /api/connect/tick"]), ("tick_owner", ["POST /api/connect/tick?tenant=alpha"])):
+        t = r[k]
+        assert t["sent"] == sent and t["body"] == {"app": "a3"}, k
+        assert json.loads(t["box"]) == {"checked": True, "disabled": True} and json.loads(t["selected"]) == ["a1"], k   # the Worker adds it, not the page
+        assert t["toast"] == "✅ Tick ho gaya — agle run se dashboard pe dikhegi", k
+        assert "✅ agle run se dashboard pe" in t["html"] and "checked disabled" in t["html"], k
+    t = r["tick_refused"]
+    assert json.loads(t["box"]) == {"checked": False, "disabled": False} and json.loads(t["selected"]) == ["a1"]
+    assert t["toast"] == "MK_REFUSED" and "✅ agle run" not in t["html"]
+    sv, acc = r["save_off"], report["world"]["appsel"]["alpha_acc"]
+    assert sv["fetched"] == ["POST /api/config/save?t=alpha"]
+    assert [b["content"]["ops"] for b in sv["bodies"]] == [[{"path": ["accounts", acc], "value": {"decided": True, "selected": []}, "off": ["a1"]}]]
+
+
+@needs_node
+@pytest.mark.check("C-P7")
+def test_a_saved_selection_copy_gives_way_to_the_served_file_with_its_save_and_a_tick(report):
+    r, A = O(report, "sel_merge"), _pub(1)
+    assert r["sent"] == [[{"path": ["accounts", A], "value": {"decided": True, "selected": ["a1"]}, "off": ["a2"]}]]
+    assert r["stored"]["accounts"] == {A: {"decided": True, "selected": ["a1"]}} and r["stored"]["off"] == {A: ["a2"]}
+    assert r["before_build"] == ["a1"]                                    # served is older than the save: this device's copy
+    assert r["after_build"] == ["aN", "a1"] and r["after_store"] is None  # served = the save + aN (ticked elsewhere): copy gone
+    assert r["dirty"] == ["aN", "aM"] and r["dirty_keys"] == [A]          # an unsaved edit stays on top, with the new tick
+    assert r["all_off"] == {A: ["a1", "a2", "aN", "aM"]}                  # "none": every row unticked
+
+
+@needs_node
+@pytest.mark.check("C-P9")
+def test_each_connect_line_names_its_gmail(report):
+    r = O(report, "cn_gmail")
+    assert "<b>AdMob</b> · gmail.1@example.test" in r["partner"]
+    assert r["partner"].count("</b> · ") == 1                            # the owner's line on a partner host: no Gmail (the Worker sends none)
+    assert "</b> · " not in r["none"]
+    # (e2) a line from before D17: "Gmail pata nahi → 🔄 Gmail jodo" (the row's own consent link), a working line too
+    jodo = 'Gmail pata nahi → <a href="/api/connect/start?row=cn_p2">🔄 Gmail jodo</a>'
+    assert jodo in r["none"]
+    assert "row=cn_p4\">🔄 Gmail jodo</a>" in r["none_off"] and "Disconnected → <a" in r["none_off"]
+    assert "Gmail pata nahi" not in r["partner"]                         # a known Gmail, and the owner's line (no gmail key)
+    # the owner host: a link on its own line, text only on the partner's (the owner's Gmail never goes into a partner line)
+    assert '<a href="/api/connect/start?row=cn_o2">🔄 Gmail jodo</a>' in r["owner_none"]
+    assert "Gmail pata nahi → 🔄 Gmail jodo</div>" in r["owner_none"] and "row=cn_p2" not in r["owner_none"]
+    assert "Gmail pata nahi" not in r["owner"]
+    assert "&lt;i&gt;x@example.test" in r["escaped"] and "<i>x@" not in r["escaped"]
+    for g in ("<b>AdMob</b> · gmail.1@example.test", "<b>AdMob</b> · gmail.2@example.test"):
+        assert g in r["owner"], g                                       # the owner host: every line
 
 
 @needs_node

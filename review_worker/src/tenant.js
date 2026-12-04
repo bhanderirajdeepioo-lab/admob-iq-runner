@@ -215,7 +215,7 @@ export async function tenantBases(env, url) {
 }
 
 /** A tree is locked while it holds an account that is not the tenant's (the root tenant: today's rule). */
-async function lockedOf(env, url, id, accounts) {
+export async function lockedOf(env, url, id, accounts) {
   const base = baseOf(await buildAccounts(env, url), id, accounts);
   return { base, locked: base !== "" && isLocked(await buildAccounts(env, url, base), accounts) };
 }
@@ -228,9 +228,84 @@ export async function partnerView(env, url, site, who) {
   return { ...(await lockedOf(env, url, site.tenant.id, site.accounts)), off: who.role === "staff" ? new Set() : site.off };
 }
 
-export function lockPage() {
-  return reply(503, '<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Data</title>'
-    + "<p>Data abhi ready nahi — owner se baat karo</p>");
+// D17 (C-P8, C-P10): a partner job run's real status, for a locked partner's lock note and lock page, in place of any
+// estimate: the next run (cron-worker's fixed rule), this run's start (its manifest call) and minutes, the build stage it
+// is on (/api/runner/progress), publish / fail, the last update. Only what the job sent; never a guess of the time left.
+
+/**
+ * The build's top-level stages (admob_iq/build_static.py `_sc.step`, in build order), each with a simple English label.
+ * "step i/n" is a stage's place in this list (a partner build skips some). test/runstatus.test.js keeps it equal to the build's.
+ */
+export const RUN_STEPS = [
+  ["setup", "Getting ready"],
+  ["admob_fetch", "Reading AdMob"],
+  ["admob_backfill_accounts", "Reading past AdMob data"],
+  ["admob_backfill_apps", "Reading past app data"],
+  ["admob_backfill_mu", "Reading past ad unit data"],
+  ["repo_flush", "Saving the data"],
+  ["version_fetch", "Reading app versions"],
+  ["dashboard_build", "Building the dashboard"],
+  ["baseline_report", "Comparing with earlier days"],
+  ["data_quality", "Checking the data"],
+  ["apps_catalog", "Listing the apps"],
+  ["app_icons", "Getting app icons"],
+  ["google_ads", "Reading Google Ads"],
+  ["usd_inr", "Getting the dollar rate"],
+  ["ga4", "Reading GA4"],
+  ["tabs", "Building the tabs"],
+  ["version_files", "Writing version data"],
+  ["intraday", "Reading today's hours"],
+  ["dashboard_write", "Writing the dashboard"],
+  ["baseline_write", "Saving the comparison"],
+  ["mediation_daily", "Reading mediation"],
+  ["mediation_units", "Reading mediation ad units"],
+  ["deductions_daily", "Reading deductions"],
+  ["static_files", "Writing the website files"],
+  ["review", "Building the daily review"],
+  ["review_studio", "Building the review pages"],
+  ["headers", "Writing website settings"],
+  ["alerts", "Checking alerts"],
+  ["deploy_guard", "Final checks"],
+  ["teardown", "Finishing"],
+];
+/** What the job reports after its build stages: build ok, push ok, the run failed (build or push). */
+export const RUN_ENDS = ["built", "pushed", "failed"];
+
+const H = 3600000;
+/** cron-worker starts partner.yml on every :00 UTC tick (its every-30-minutes cron, minute < 30): the first one after `ms`. */
+export const nextRunAt = (ms) => (Math.floor(ms / H) + 1) * H;
+const hm = (ms) => new Date(ms + 19800000).toISOString().slice(11, 16) + " IST";   // the website's clock (IST has no DST)
+
+/** A partner's last run row (null: none yet) → its status lines at `now`. Fixed words, times and labels only (no escaping needed). */
+export function runLines(r, now) {
+  const next = "Agla run: " + hm(nextRunAt(now)) + " (har ghante :30 IST pe)";
+  if (!r) return ["Abhi tak koi run nahi chala.", next];
+  const last = "Aakhri update " + hm(Date.parse(r.updated_at));
+  if (r.state === "failed") return ["Pichhla run poora nahi hua.", next, last];
+  if (r.state !== "running") return ["Data aa gaya — dashboard publish ho raha hai.", last];   // built / pushed
+  const start = Date.parse(r.started_at), i = RUN_STEPS.findIndex((s) => s[0] === r.step);
+  return ["Run chal raha hai — " + hm(start) + " se (" + Math.max(0, Math.floor((now - start) / 60000)) + " min)",
+    ...(i < 0 ? [] : [`Step ${i + 1}/${RUN_STEPS.length}: ${RUN_STEPS[i][1]}`]), last];
+}
+
+/** D17 (C-P8): a locked partner's own run status lines (runLines), or null when D1 cannot say (then none, never an error). */
+export async function lockLines(env, tenantId) {
+  try {
+    const db = await dbReady(env);
+    return runLines(await db.prepare("SELECT state, step, started_at, updated_at FROM partner_runs WHERE tenant_id = ?").bind(tenantId).first(), Date.now());
+  } catch (e) {
+    console.error("tenant: run", errType(e));
+    return null;
+  }
+}
+
+/** D17 (C-P8): the page asks again every minute, so the dashboard opens by itself once the data is in (no-store); `lines`: the run status. */
+export const LOCK_REFRESH_S = 60;
+export function lockPage(lines) {
+  return reply(503, '<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width">'
+    + `<meta http-equiv="refresh" content="${LOCK_REFRESH_S}"><title>Data</title>`
+    + "<p>Data abhi ready nahi — owner se baat karo</p><p>Ye page har 1 minute me khud dobara dekhta hai; data aate hi dashboard khul jayega.</p>"
+    + (lines ? "<p>" + lines.join("<br>") + "</p>" : ""));   // runLines: fixed words, times and labels only
 }
 
 // ── who is asking ──────────────────────────────────────────────────────────────────────────────
@@ -302,6 +377,11 @@ export async function hMe(request, env, url, rc) {
     email: who.email, role: who.role, tenant: who.tenant, ro: who.ro, admin: who.admin, admin_api: who.admin && rc.site.mode !== "legacy",
     locked: !!rc.locked, ...meView(REG, off),
   };
+  // D17 (C-P8): a locked partner gets its own run's status (never another partner's, nor on the owner host)
+  if (rc.site.mode === "partner" && rc.locked) {
+    const lines = await lockLines(env, rc.site.tenant.id);
+    if (lines) out.run = { lines };
+  }
   // owner host: the partner dropdown, only while some tenant covers the root (else nobody is moved); never a 503
   if (rc.site.mode === "owner") {
     out.stores = true;   // this Worker reads ?t= on the store APIs, so a /t/<id>/ page may write

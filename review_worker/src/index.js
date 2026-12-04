@@ -29,7 +29,7 @@ import { CFG_MSG, CONFIG_MAX_BYTES, serverSaveReady, githubConfig, validateSave,
 import { levelsList, levelsAct, auditLevel, _resetLevelsForTests } from "./levels.js";
 import { authRoute, loginFailed, openSigned, _resetGoogleForTests } from "./google.js";
 import {
-  classify, resolveSite, identify, partnerWho, partnerView, lockPage, authDeps, hMe as meApi, adminApi, assetHeaders, CODE_FILES, TENANT_ID_RE, ALL_ID,
+  classify, resolveSite, identify, partnerWho, partnerView, lockPage, lockLines, authDeps, hMe as meApi, adminApi, assetHeaders, CODE_FILES, TENANT_ID_RE, ALL_ID,
   tenantBases, _resetTenantForTests,
 } from "./tenant.js";
 import { connectApi, _resetConnectForTests } from "./connect.js";
@@ -45,7 +45,7 @@ const MARKS_PATH = "/api/marks";
 const MARKS_ROUTES = { "": ["GET", "POST"], "/delete": ["POST"] };   // /api/marks · /api/marks/delete
 const LEVELS_PATH = "/api/levels";
 const LEVELS_ROUTES = { "": "GET", "/act": "POST" };                    // /api/levels · /api/levels/act
-const CONNECT_WRITES = new Set(["/api/connect/scan", "/api/connect/delete"]);   // the only partner writes (D8: own connections)
+const CONNECT_WRITES = new Set(["/api/connect/scan", "/api/connect/delete", "/api/connect/tick"]);   // the only partner writes (D8: own connections; D17b: a 🆕 app's tick)
 const MAX_BODY = 8192;
 const CONFIG_MAX_BODY = CONFIG_MAX_BYTES + 8192;   // {file, content}: the change (one Approve all ≈ 100 KiB) + the envelope
 const NOTE_MAX = 600;
@@ -493,6 +493,7 @@ async function hConfigSave(c) {
   // ?t=<id>: a partner's own Settings files (t/<id>/config/), saved from its /t/<id>/ page
   const t = c.url.searchParams.get("t");
   if (t !== null && (!TENANT_ID_RE.test(t) || !(await db.prepare("SELECT 1 AS x FROM tenants WHERE id = ?").bind(t).first()))) throw bad("t");
+  if (!t && v.ops) v.ops = v.ops.map(({ off, ...op }) => op);   // D17b's `off`: partner files only (the root's has no 🆕 tick)
   const row = { who: c.email, at: c.now, file: t ? t + "/" + v.file : v.file, bytes: 0, result: "ok", commit_sha: null };
   const audit = () => auditSave(db, row, (e) => console.error("config-api: audit", errType(e)));
   let r;
@@ -677,7 +678,7 @@ async function route(request, env, ctx) {
     Object.assign(rc, await partnerView(env, url, site, who));   // {locked, base, off}
     // D15: a partner_admin still gets the page code and Connect while locked: a new partner has no data until its own Connect
     if (rc.locked && p !== "/api/me" && !(who.role === "partner_admin" && (CODE_FILES.has(p) || p.startsWith("/api/connect/")))) {
-      if ((p === "/" || p === "/index.html") && (request.method === "GET" || request.method === "HEAD")) return lockPage();
+      if ((p === "/" || p === "/index.html") && (request.method === "GET" || request.method === "HEAD")) return lockPage(await lockLines(env, site.tenant.id));
       throw new ApiError(404, "not_found");
     }
     const cls = classify(p);
@@ -691,7 +692,7 @@ async function route(request, env, ctx) {
       throw e.status === 401 ? e : new ApiError(404, "not_found");
     }
   }
-  if (p.startsWith("/api/runner/")) return runnerApi(request, env, url, rc);
+  if (p.startsWith("/api/runner/")) return runnerApi(request, env, url, rc, ctx);
   if (p === "/api/me") return meApi(request, env, url, rc);
   if (p.startsWith("/api/admin/")) return adminApi(request, env, url, rc);
   if (p.startsWith("/api/connect/")) return connectApi(request, env, url, rc, ctx);

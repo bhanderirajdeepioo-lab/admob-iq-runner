@@ -64,6 +64,7 @@ test("every endpoint stays under the D1 Free budget of 50 queries per request (c
 
 test("bulk_ok uses the same number of D1 statements for 2 apps and for 60 apps", async () => {
   const t = await setup({ index: bigIndex() });
+  await t.get("me");   // a new database's first request runs the pending migration (8) once: compare after it
   const two = await cost(t, () => t.act({ act: "bulk_ok", apps: KEYS.slice(0, 2) }));
   const sixty = await cost(t, () => t.act({ act: "bulk_ok", apps: KEYS }));
   assert.equal(two.r.status, 200);

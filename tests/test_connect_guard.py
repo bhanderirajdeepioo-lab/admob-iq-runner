@@ -62,7 +62,10 @@ def test_registry_scopes_are_the_plan_scopes():
     assert reg["ga4"]["scopes"] == [_py_const("admob_iq/fetch/authorize.py", "GA4_SCOPES")[0]]
     js = (ROOT / CONNECT).read_text()
     runner = (ROOT / RUNNER).read_text()          # the Phase 3 token broker asks Google for registry scopes only, too
-    for name, text in (("registry", json.dumps(reg)), (CONNECT, js), (RUNNER, runner)):
+    # D17 (C-D11): + the Gmail of a consent (openid email, as the sign-in asks) from this one line of connect.js only
+    id_line = 'export const ID_SCOPES = ["openid", "email"];'
+    assert js.count(id_line) == 1
+    for name, text in (("registry", json.dumps(reg)), (CONNECT, js.replace(id_line, "")), (RUNNER, runner)):
         assert not re.search(r"openid|userinfo|[\"'`]email[\"'`]", text), name
     assert "https://www.googleapis.com/auth/" not in js
     assert "https://www.googleapis.com/auth/" not in runner

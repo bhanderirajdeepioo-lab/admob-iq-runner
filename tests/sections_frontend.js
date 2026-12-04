@@ -49,7 +49,7 @@ const document = new Proxy({
   getElementById: id => ELS[id] || null, createElement: mk, body: BODY, cookie: '', head: mk('head'), documentElement: DOC_ROOT,
   querySelector: () => null, querySelectorAll: sel => QSA[sel] || [], addEventListener() {}, removeEventListener() {},
 }, { get: (t, k) => (k in t ? t[k] : any) });
-['tb-title', 'tb-sub', 'nav-alert', 'fresh-txt', 'tab-alert', 'screens', 'content', 'banner', 'pu-root', 'cn-root', 'tpick'].forEach(id => { const e = mk('div'); e.setAttribute('id', id); });
+['tb-title', 'tb-sub', 'nav-alert', 'fresh-txt', 'tab-alert', 'screens', 'content', 'banner', 'pu-root', 'cn-root', 'tpick', 'lock-run'].forEach(id => { const e = mk('div'); e.setAttribute('id', id); });
 // #pu-root: `sets` counts its full rebuilds (each one replaces every input of the panel: value, focus and caret gone);
 // '#pu-root [data-cn-t]' are the connect wrappers in its HTML, and one's innerHTML replaces only that wrapper's inside
 const PUR = ELS['pu-root']; let puHtml = ''; PUR.sets = 0;
@@ -108,6 +108,7 @@ async function fetchStub(url, opt) {
       SC.flying--; }
     if (n === 'scan' && cn.scan) { SC.scanned = true; if (SC.onScan) SC.onScan(); return resp(cn.scanStatus || 200, (cn.scanBy || {})[JSON.parse(opt.body).product] || cn.scan); }   // after: the lists once a scan was sent; onScan: what the viewer does meanwhile; scanBy: a reply per product
     if (n === 'delete' && cn.del) return resp(200, cn.del);
+    if (n === 'tick') return resp(cn.tickStatus || 200, cn.tick || { ok: true, ticked: 1 });   // D17b: a 🆕 app's tick
   }
   return resp(404, null);
 }
@@ -237,6 +238,25 @@ const RENDER_STUBS = `['renderOverview','renderPlacements','renderReport','rende
     const fetched = FETCHED.filter(u => u.indexOf('/api/me') < 0);
     await run('load()');
     return { rejected: !!e && e.locked === true, fetched, owner_files: noOwnerFiles(), note: ELS.content.innerHTML }; });
+
+  // ── C-P8 (D17): a locked page asks /api/me every 5 minutes; locked false → one reload; never while a Connect scan runs ───
+  await step('lock_poll', async () => {
+    const IV = [], si = ctx.setInterval, rl = ctx.location.reload, r = {}; let reloads = 0;
+    const wait = async () => { for (let i = 0; i < 20; i++) await new Promise(q => setImmediate(q)); };
+    const tick = async () => { for (const i of IV) if (i.ms === 60000) await i.fn(); await wait(); return reloads; };
+    ctx.setInterval = (fn, ms) => IV.push({ fn, ms }); ctx.location.reload = () => { reloads++; };
+    try {
+      for (const [n, m] of [['admin', Object.assign({}, W.me.partner_admin, { locked: true, sections: [], sec: [], run: W.me.partner_locked.run })], ['viewer', W.me.partner_locked]]) {
+        IV.length = 0; reloads = 0; fresh({ me: me(m), files: 'partner' }); await run('load()'); await wait();
+        const o = r[n] = { note: ELS.content.innerHTML, polls: IV.filter(i => i.ms === 60000).length };
+        SC.me = me(Object.assign({}, m, { run: { lines: ['Run chal raha hai — 15:01 IST se (16 min)', 'Step 15/30: Reading GA4', '<b>x'] } }));
+        o.locked = await tick(); o.run = ELS['lock-run'].innerHTML;        // /api/me still says locked → stays, the status redrawn
+        SC.me = { net: true }; o.net = await tick();                       // no answer → stays
+        SC.me = me(Object.assign({}, W.me.partner_all, { locked: false }));
+        run("CNS.busy={'r1|admob':1}"); o.busy = await tick();             // a Connect scan running → no reload yet
+        run('CNS.busy={}'); o.open = await tick(); }                       // the data is in → exactly one reload
+    } finally { ctx.setInterval = si; ctx.location.reload = rl; }
+    return r; });
 
   // ── C-D2a / C-D2b: a partner without value ──────────────────────────────────────────────────────────────────────────
   await step('partner_no_value', async () => {
@@ -423,6 +443,62 @@ const RENDER_STUBS = `['renderOverview','renderPlacements','renderReport','rende
   //    per-dashboard localStorage keys) ──
   const at = p => { ctx.location.pathname = p; ctx.location.replaced = undefined; };
   const tp = () => ({ display: ELS.tpick.style.display, html: ELS.tpick.innerHTML });
+  // ── C-P6 (D17a): the owner's wording never on a partner host's Accounts & Apps page; the owner host as before ─────────
+  await step('settings_texts', async () => {
+    const acc = W.appsel.alpha_acc, r = {};
+    const D = { accounts: [{ account_id: acc, label: 'Main', token: 'ok', apps: [{}, {}], last_sync: '2026-12-04' }],
+      apps_catalog: [{ account_id: acc, app_id: 'a1', app_name: 'Demo One', rev: 5 }, { account_id: acc, app_id: 'a2', app_name: 'Demo Two', rev: 1 }] };
+    // partner_all = a viewer, and also what the owner signed in on a partner host gets (D13)
+    for (const [p, files] of [['owner', 'owner'], ['partner_admin', 'partner'], ['partner_all', 'partner'], ['staff_partner_host', 'partner']]) {
+      await settle(); fresh({ me: me(W.me[p]), files }); await run('loadMe()');
+      run('DATA=' + JSON.stringify(D) + '; HUB.on=false; APPSEL={accounts:{' + JSON.stringify(acc) + ':{decided:true,selected:["a1"]}}};');
+      r[p] = run('renderSettings()').innerHTML; }
+    run('APPSEL={accounts:{}}');
+    return r; });
+  // ── C-P7 (D17b): a 🆕 app in the ⚙️ list: its own group, unticked; a box only for the company's partner admin (its host)
+  // and the owner with that company open; the tick → POST /api/connect/tick (the owner: ?tenant=); a refused one: box back ──
+  await step('new_apps', async () => {
+    const acc = W.appsel.alpha_acc, r = {};
+    const D = { accounts: [{ account_id: acc, label: 'Main', token: 'ok', apps: [{}, {}], last_sync: '2026-12-04' }],
+      apps_catalog: [{ account_id: acc, app_id: 'a1', app_name: 'Demo One', rev: 5 }, { account_id: acc, app_id: 'a3', app_name: 'Demo Three', rev: 0, selected: false, new: true }] };
+    const open = async (persona, files, path, cn) => { at(path); await settle(); fresh({ me: me(W.me[persona]), files, cn }); await run('loadMe()');
+      run('DATA=' + JSON.stringify(D) + '; HUB.on=false; APPSEL={accounts:{' + JSON.stringify(acc) + ':{decided:true,selected:["a1"]}}};'); };
+    const tick = async () => { run('__box={checked:true,disabled:false}'); await run(`appNewTick({target:__box},${JSON.stringify(acc)},'a3')`); await settle();
+      return { box: run('JSON.stringify(__box)'), sent: FETCHED.filter(u => u.indexOf('/api/connect/tick') >= 0), body: BODIES.slice(-1)[0] || null,
+        selected: run(`JSON.stringify(APPSEL.accounts[${JSON.stringify(acc)}].selected)`), toast: (document.getElementById('btoast') || {}).textContent || '',
+        html: run('renderSettings()').innerHTML }; };
+    try {
+      for (const [n, persona, files, path] of [['owner', 'owner', 'owner', '/t/alpha/'], ['owner_all', 'owner', 'owner', '/t/all/'], ['owner_root', 'owner', 'owner', '/'],
+        ['partner_admin', 'partner_admin', 'partner', '/'], ['partner_all', 'partner_all', 'partner', '/'], ['staff_partner_host', 'staff_partner_host', 'partner', '/']]) {
+        await open(persona, files, path); r[n] = run('renderSettings()').innerHTML; }
+      await open('partner_admin', 'partner', '/'); r.tick_partner = await tick();
+      await open('owner', 'owner', '/t/alpha/'); r.tick_owner = await tick();
+      await open('partner_admin', 'partner', '/', { tickStatus: 403, tick: { ok: false, error: 'forbidden', msg: 'MK_REFUSED' } }); r.tick_refused = await tick();
+      // the owner's Selection save names the rows it leaves unticked (off), never a 🆕 app: the Worker keeps a ticked one selected
+      at('/t/alpha/'); await settle(); fresh({ me: me(W.me.owner), files: 'owner', cfgOk: true }); await run('loadMe()');
+      run('DATA=' + JSON.stringify(D) + '; HUB.on=false; APPSEL={accounts:{' + JSON.stringify(acc) + ':{decided:true,selected:["a1"]}}}; APPSELOK=true; APPSELDIRTY={}; APPSELMINE={}; CFGST=null; CFGST_P=null;');
+      run(`appPickToggle(${JSON.stringify(acc)},'a1')`);
+      BODIES.length = 0; FETCHED.length = 0; await run('appPickSave()'); await settle();
+      r.save_off = { bodies: BODIES.slice(), fetched: FETCHED.filter(u => u.indexOf('/api/config/save') >= 0) };
+    } finally { at('/'); }
+    return r; });
+  // ── C-P9 (D17e): each Connect line names its Gmail (the Worker sends it: the owner host every line, a partner host its own) ──
+  await step('cn_gmail', async () => {
+    const L = cs => ({ ok: true, tenant: 'alpha', products: C.products, connections: cs, match: { apps: [], hints: [], partial: false }, reasons: C.reasons });
+    const line = (id, o) => Object.assign({ id, owner_made: false, disconnected: false, needs_update: [],
+      items: [{ product: 'admob', state: 'ok', error: null, text: 'Jud gaya ✅', due: false }] }, o);
+    const at = '2026-12-04T00:00:00.000Z', r = {};
+    await boot('partner_admin', {});
+    r.partner = block('alpha', L([line('cn_p1', { gmail: 'gmail.1@example.test' }), line('cn_o1', { owner_made: true })]));
+    r.none = block('alpha', L([line('cn_p2', { gmail: null })]));
+    r.none_off = block('alpha', L([line('cn_p4', { gmail: null, disconnected: true })]));
+    r.escaped = block('alpha', L([line('cn_p3', { gmail: '<i>x@example.test' })]));
+    await boot('owner', {}, 'owner');
+    r.owner = block('alpha', L([line('cn_p1', { gmail: 'gmail.1@example.test', consent_by: 'admin-a@example.test', consent_at: at }),
+      line('cn_o1', { owner_made: true, gmail: 'gmail.2@example.test', consent_by: 'owner@example.test', consent_at: at })]));
+    r.owner_none = block('alpha', L([line('cn_p2', { gmail: null, consent_by: 'admin-a@example.test', consent_at: at }),
+      line('cn_o2', { owner_made: true, gmail: null, consent_by: 'owner@example.test', consent_at: at })]));
+    return r; });
   await step('tpick_owner', async () => {
     const r = {};
     try {
@@ -519,6 +595,25 @@ const RENDER_STUBS = `['renderOverview','renderPlacements','renderReport','rende
       at('/t/beta/'); run('_navRestore0()'); r.nav_beta_app2 = run('APP');
       at('/'); run('_navRestore0()'); r.nav_root_app2 = run('APP');
     } finally { at('/'); run('APP=""'); }
+    return r; });
+  // ── C-P7 (D17b): a saved account's copy on this device gives way once the served file holds the save — also when the
+  //    Worker kept a 🆕 app ticked elsewhere (served = sent + what the file selects that the copy does not untick) ──
+  await step('sel_merge', async () => {
+    const A = W.appsel.alpha_acc, r = {}, sel = () => JSON.parse(run(`JSON.stringify((APPSEL.accounts[${JSON.stringify(A)}]||{}).selected||null)`));
+    const cat = ids => ids.map(id => ({ account_id: A, app_id: id }));
+    const page = async (selected, ids) => { SC.appsel = { accounts: { [A]: { decided: true, selected } } };
+      run(`APPSELDIRTY={}; APPSELMINE={}; APPSELOFF={}; DATA.apps_catalog=${JSON.stringify(cat(ids))}; loadAppSel()`); await settle(); };
+    try {
+      at('/t/alpha/'); fresh({ me: me(W.me.owner), files: 'owner', cfgOk: true }); await run('loadMe()'); run(RENDER_STUBS); run('CFGST=null; CFGST_P=null;');
+      await page(['a1', 'a2'], ['a1', 'a2']);
+      run(`appPickToggle(${JSON.stringify(A)},'a2')`); BODIES.length = 0; await run('appPickSave()'); await settle();
+      r.sent = BODIES.map(b => b.content.ops); r.stored = JSON.parse(LS.get('app_sel:alpha') || 'null');
+      await page(['a1', 'a2'], ['a1', 'a2']); r.before_build = sel();                      // the build before the save: the copy stays
+      await page(['aN', 'a1'], ['a1', 'a2', 'aN']); r.after_build = sel(); r.after_store = LS.get('app_sel:alpha') || null;   // + aN ticked elsewhere (any order)
+      run(`appPickToggle(${JSON.stringify(A)},'a1')`);                                       // an unsaved edit, then a build with aM ticked
+      await page(['a1', 'aN', 'aM'], ['a1', 'a2', 'aN', 'aM']); r.dirty = sel(); r.dirty_keys = run('Object.keys(APPSELDIRTY)');
+      run(`appPickAll(${JSON.stringify(A)},false)`); r.all_off = JSON.parse(LS.get('app_sel:alpha') || 'null').off;
+    } finally { at('/'); }
     return r; });
 
   process.stdout.write(JSON.stringify({ errors, out }));

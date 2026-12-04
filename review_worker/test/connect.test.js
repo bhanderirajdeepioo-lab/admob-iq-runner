@@ -11,7 +11,7 @@ import {
 import { signJwt, claims } from "./jwt.js";
 import { REG } from "../src/sections.js";
 import { GOOGLE, sign, b64url } from "../src/google.js";
-import { API, CONNECT_COOKIE, LIMITS, STATUS_TEXT, REASONS, openToken, sealToken, matchFound } from "../src/connect.js";
+import { API, CONNECT_COOKIE, LIMITS, STATUS_TEXT, REASONS, ID_SCOPES, openToken, sealToken, matchFound } from "../src/connect.js";
 import { b64urlBytes } from "../src/auth.js";
 
 const A = HOST.alpha, B = HOST.beta, O = HOST.owner;
@@ -384,7 +384,7 @@ test("[C-D10] no client id, client secret or SESSION_KEY → start and callback 
 
 // ── C-D11: exactly the ticked products' permissions ──────────────────────────────────────────
 
-test("[C-D11][C-P2] start asks exactly the ticked products' scopes, no openid or email, offline, PKCE S256; a partner host's redirect is the owner host's fixed callback", async (tc) => {
+test("[C-D11][C-P2] start asks exactly the ticked products' scopes + openid email (D17: the line's Gmail), include_granted_scopes, offline, PKCE S256; a partner host's redirect is the owner host's fixed callback", async (tc) => {
   const t = await setupPartner();
   mockGoogle(tc);
   const ck = await adminA(t);
@@ -396,8 +396,9 @@ test("[C-D11][C-P2] start asks exactly the ticked products' scopes, no openid or
       const loc = new URL(r.headers.get("location"));
       const q = loc.searchParams;
       assert.equal(loc.origin + loc.pathname, GOOGLE.AUTH_URL);
-      assert.equal(q.get("scope"), ALL.filter((p) => ps.includes(p)).map(SC).join(" "));
-      assert.doesNotMatch(r.headers.get("location"), /openid|email|login_hint|include_granted_scopes|userinfo/);
+      assert.equal(q.get("scope"), [...ALL.filter((p) => ps.includes(p)).map(SC), "openid", "email"].join(" "));
+      assert.equal(q.get("include_granted_scopes"), "true", "a Gmail that connects again: its line's earlier products stay covered");
+      assert.doesNotMatch(r.headers.get("location"), /login_hint|userinfo|profile/);
       assert.deepEqual([q.get("client_id"), q.get("response_type"), q.get("access_type"), q.get("prompt"), q.get("code_challenge_method")],
         ["cid-test", "code", "offline", "consent select_account", "S256"]);
       const back = host === "localhost" ? host : "owner.example.test";
@@ -593,11 +594,12 @@ test("[C-D12] status texts are exactly the D12 strings", async (tc) => {
   assert.equal(STATUS_TEXT.error, "Fail \u274C");
   assert.equal(STATUS_TEXT.skipped, "Nahi juda (Google pe Allow nahi hua)");
   assert.deepEqual(Object.keys(STATUS_TEXT), ["pending", "ok", "error", "skipped"], "the two row lines are the frontend's");
-  // spec \u00a77, the 8 codes (stopped: LD3b)
+  // spec \u00a77, the 8 codes (stopped: LD3b) + D17 e1's gmail (the plan's words)
   assert.deepEqual(REASONS, {
     denied: "aapne Allow nahi kiya",
     state: "link purana ho gaya \u2014 dobara Connect dabao",
     google: "Google se jawab nahi mila \u2014 thodi der baad dobara try karo",
+    gmail: "Wahi Gmail chuno jo line pe likha hai; naya Gmail jodna hai to upar Connect dabao",
     project: "Google project me setup baaki \u2014 owner se baat karo",
     no_access: "is Google account ko access nahi mila",
     none_found: "is Google account pe koi account nahi mila",
@@ -636,7 +638,8 @@ test("[C-D12] invalid_grant → Disconnected → Reconnect; Reconnect replaces t
   assert.equal(dump(t), snap, "row and audit_log byte-identical");
   g.routes.refresh = () => ({ access_token: "at-PLAIN-reco", token_type: "Bearer" });
   const r = await connectFlow(t, tc, { g, row: id, tenant: "alpha" });
-  assert.equal(r.loc.searchParams.has("include_granted_scopes"), false);
+  // D17: a Reconnect too (its consent may join its Gmail's other line, whose products the token must still cover)
+  assert.equal(r.loc.searchParams.get("include_granted_scopes"), "true");
   assert.equal(r.callback.headers.get("location"), "/?cn=ok");
   const now = connRows(t.db);
   assert.equal(now.length, 1);
@@ -658,7 +661,7 @@ test("[C-D12] a Reconnect where a product is unticked on Google's screen lists i
   t.db.sqlite.exec("UPDATE connections SET disconnected = 1");
   const n = g.calls.length;
   const r = await connectFlow(t, tc, { g, row: id, tenant: "alpha", grant: SC("admob") });
-  assert.equal(r.loc.searchParams.get("scope"), [SC("admob"), SC("ga4")].join(" "));
+  assert.equal(r.loc.searchParams.get("scope"), [SC("admob"), SC("ga4"), ...ID_SCOPES].join(" "));
   const [row] = connRows(t.db);
   assert.deepEqual([row.id, JSON.parse(row.products), JSON.parse(row.skipped), row.granted], [id, ["admob"], ["ga4"], SC("admob")]);
   const c = r.list.connections[0];
@@ -684,7 +687,7 @@ test("[C-D12] a replaced registry scope shows Update, not Nahi juda", async (tc)
   assert.deepEqual([s.status, s.json.error], [409, "not_due"]);
   assert.equal(g.calls.length, n, "nothing to refresh with: no Google call");
   const r = await connectFlow(t, tc, { g, row: id, tenant: "alpha", scan: false });
-  assert.equal(r.loc.searchParams.get("scope"), NEW);
+  assert.equal(r.loc.searchParams.get("scope"), [NEW, ...ID_SCOPES].join(" "));
   assert.equal(r.loc.searchParams.get("include_granted_scopes"), "true");
   assert.equal(r.callback.headers.get("location"), "/?cn=ok");
   const [row] = connRows(t.db);
@@ -1209,7 +1212,7 @@ test("[C-D12] a registry scope change flags needs_update; Update replaces the to
   assert.equal(g.refreshes().at(-1).form.scope, orig.join(" "), "the refresh never asks the not-yet-granted scope");
   const old = connRows(t.db)[0];
   const r = await connectFlow(t, tc, { g, row: id, tenant: "alpha", scan: false });
-  assert.equal(r.loc.searchParams.get("scope"), [...orig, EXTRA].join(" "));
+  assert.equal(r.loc.searchParams.get("scope"), [...orig, EXTRA, ...ID_SCOPES].join(" "));
   assert.equal(r.loc.searchParams.get("include_granted_scopes"), "true");
   const [row] = connRows(t.db);
   assert.deepEqual([row.id, row.granted], [id, [...orig, EXTRA].join(" ")]);
@@ -1463,4 +1466,219 @@ test("[C-D2a] roas OFF for alpha → the Ads Kya mila never reaches alpha's host
     assert.deepEqual(L1.json.match, L0.match);
     assert.equal(L1.text.includes("N".repeat(50)), false);
   }
+});
+
+// ── C-P9 (D17e): the Gmail of a line ─────────────────────────────────────────────────────────────
+
+/** A synthetic Google account of an id_token: sub + an email (mixed case: the Worker lower-cases it); `o` adds / replaces claims. */
+const GM = (n, o = {}) => ({ sub: "1000000000000000000" + n, email: `Gmail.${n}@Example.test`, ...o });
+const gm = (n) => `gmail.${n}@example.test`;
+const bodyOf = (r) => (r.text || Buffer.from(r.bytes || []).toString("latin1")) + JSON.stringify([...r.headers]);
+
+test("[C-P9] a line shows the Gmail of its consent (the id_token checked like a sign-in): the owner host every line, a partner host only its own; only sub + Gmail kept, the id_token never stored, sent or logged", async (tc) => {
+  const t = await setupPartner();
+  const lines = [];
+  for (const k of ["log", "error", "warn", "info"]) tc.mock.method(console, k, (...a) => lines.push(a.map(String).join(" ")));
+  const g = mockGoogle(tc);
+  const ck = await adminA(t);
+  g.ident = GM(1);
+  const p = await connectFlow(t, tc, { g, base: A, cookie: ck, products: ["admob"] });   // the partner's own line
+  g.ident = GM(2);
+  const o = await connectFlow(t, tc, { g, tenant: "alpha", products: ["ga4"] });          // the owner's line for alpha
+  assert.deepEqual([p.callback.headers.get("location"), o.callback.headers.get("location")], ["/?cn=ok", "/?cn=ok"]);
+  const bySide = (a, b) => a[0] - b[0];
+  assert.deepEqual(connRows(t.db).map((r) => [r.owner_made, r.google_sub, r.google_email]).sort(bySide), [[0, GM(1).sub, gm(1)], [1, GM(2).sub, gm(2)]]);
+  assert.deepEqual((await ownerList(t)).connections.map((c) => [+c.owner_made, c.gmail]).sort(bySide), [[0, gm(1)], [1, gm(2)]]);
+  const pl = await t.call("GET", "/api/connect/list", pa(ck));
+  assert.deepEqual(pl.json.connections.map((c) => [+c.owner_made, c.gmail]).sort(bySide), [[0, gm(1)], [1, undefined]]);
+  assert.equal(pl.text.includes("gmail.2"), false, "the owner's Gmail never reaches the partner host");
+  // the id_token: nowhere in the database, a response, a header or a log line (neither whole nor its claims or signature part)
+  assert.equal(g.idTokens.length, 2);
+  const seen = [dump(t), lines.join("\n"), pl.text, ...[p, o].flatMap((f) => [f.start, f.callback, ...f.scans].map(bodyOf))].join("\n");
+  for (const v of g.idTokens) for (const part of [v, ...v.split(".").slice(1)]) assert.equal(seen.includes(part), false);
+  assert.equal(g.jwks, 1, "Google's keys fetched once, then cached");
+  assert.deepEqual(g.unexpected, []);
+});
+
+test("[C-P9] the same Gmail connecting again updates its own line (one line, products joined, new token, looked at again); another Gmail, the other side or another company gets a new line; a denied consent changes nothing", async (tc) => {
+  const t = await setupPartner();
+  const g = mockGoogle(tc);
+  const ck = await adminA(t);
+  const ID = ID_SCOPES.join(" ");
+  g.ident = GM(1);
+  await connectFlow(t, tc, { g, base: A, cookie: ck, products: ["admob"] });
+  const [r1] = connRows(t.db);
+  // GA4 ticked now; Google also returns the earlier AdMob grant (include_granted_scopes)
+  const f = await connectFlow(t, tc, { g, base: A, cookie: ck, products: ["ga4"], grant: [SC("admob"), SC("ga4"), ID].join(" "), scan: false });
+  assert.equal(f.callback.headers.get("location"), "/?cn=ok");
+  let rows = connRows(t.db);
+  assert.equal(rows.length, 1, "one line");
+  assert.deepEqual([rows[0].id, rows[0].created_at, JSON.parse(rows[0].products), JSON.parse(rows[0].skipped), rows[0].google_email, rows[0].found_json],
+    [r1.id, r1.created_at, ["admob", "ga4"], [], gm(1), "{}"]);
+  assert.notEqual(rows[0].enc_token, r1.enc_token, "the new consent's token");
+  const items = (await t.call("GET", "/api/connect/list", pa(ck))).json.connections[0].items;
+  assert.deepEqual(items.map((x) => [x.product, x.due]), [["admob", true], ["ga4", true]], "both looked at again with the new token");
+  assert.deepEqual(audits(t, "connect").map((a) => JSON.parse(a.detail)), [{ row: r1.id, products: ["admob"] }, { row: r1.id, products: ["admob", "ga4"] }]);
+  // an earlier product the new token no longer covers: Nahi juda (as a Reconnect)
+  await connectFlow(t, tc, { g, base: A, cookie: ck, products: ["ga4"], grant: [SC("ga4"), ID].join(" "), scan: false });
+  rows = connRows(t.db);
+  assert.deepEqual([rows.length, JSON.parse(rows[0].products), JSON.parse(rows[0].skipped)], [1, ["ga4"], ["admob"]]);
+  // nothing granted for what was ticked: denied, the matching line stays as it was
+  const snap = dump(t);
+  const d = await connectFlow(t, tc, { g, base: A, cookie: ck, products: ["ads"], grant: ID, scan: false });
+  assert.equal(d.callback.headers.get("location"), "/?cn_err=denied");
+  assert.equal(dump(t), snap);
+  // another Gmail; the owner's side with the same Gmail; another company → each its own new line; the owner again → its line
+  g.ident = GM(2);
+  await connectFlow(t, tc, { g, base: A, cookie: ck, products: ["admob"], scan: false });
+  g.ident = GM(1);
+  await connectFlow(t, tc, { g, tenant: "alpha", products: ["admob"], scan: false });
+  await connectFlow(t, tc, { g, tenant: "beta", products: ["admob"], scan: false });
+  await connectFlow(t, tc, { g, tenant: "alpha", products: ["ga4"], grant: [SC("admob"), SC("ga4"), ID].join(" "), scan: false });
+  const sum = connRows(t.db).map((r) => JSON.stringify([r.tenant_id, r.owner_made, r.google_email, JSON.parse(r.products)])).sort();
+  assert.deepEqual(sum, [["alpha", 0, gm(1), ["ga4"]], ["alpha", 0, gm(2), ["admob"]], ["alpha", 1, gm(1), ["admob", "ga4"]], ["beta", 1, gm(1), ["admob"]]]
+    .map((x) => JSON.stringify(x)));
+});
+
+test("[C-P9] two consents of one Gmail landing together (two tabs) never make two lines: the one that finds the other's line already there saves nothing (cn_err=state), its retry updates that line", async (tc) => {
+  const t = await setupPartner();
+  const g = mockGoogle(tc);
+  const ck = await adminA(t);
+  g.ident = GM(1);
+  // the other tab's line (same company, side and Gmail) lands after this callback looked for one, before its write
+  const batch = t.db.batch.bind(t.db);
+  let other = null;
+  tc.mock.method(t.db, "batch", async (stmts) => {
+    if (!other && stmts[0]._sql.startsWith("INSERT INTO connections")) {
+      other = await seedRow(t, { products: ["ga4"] });
+      t.db.sqlite.prepare("UPDATE connections SET google_sub = ?, google_email = ? WHERE id = ?").run(GM(1).sub, gm(1), other);
+    }
+    return batch(stmts);
+  });
+  const f = await connectFlow(t, tc, { g, base: A, cookie: ck, products: ["admob"], scan: false });
+  assert.equal(f.callback.headers.get("location"), "/?cn_err=state");
+  assert.deepEqual(connRows(t.db).map((r) => r.id), [other], "one line");
+  assert.deepEqual(audits(t, "connect"), []);
+  const again = await connectFlow(t, tc, { g, base: A, cookie: ck, products: ["admob"], scan: false });
+  assert.equal(again.callback.headers.get("location"), "/?cn=ok");
+  const rows = connRows(t.db);
+  assert.deepEqual([rows.length, rows[0].id, rows[0].google_email, JSON.parse(rows[0].products)], [1, other, gm(1), ["admob"]]);
+  assert.deepEqual(audits(t, "connect").map((a) => JSON.parse(a.detail).row), [other]);
+});
+
+test("[C-P9] (e3) no id_token, or one that fails a check (audience, unverified email, expired, bad sub) → cn_err=google and nothing saved, for a new Connect, a Reconnect and a Gmail jodo: never a line without its Gmail; only a fixed check name is logged", async (tc) => {
+  const t = await setupPartner();
+  const lines = [];
+  for (const k of ["log", "error", "warn", "info"]) tc.mock.method(console, k, (...a) => lines.push(a.map(String).join(" ")));
+  const g = mockGoogle(tc);
+  g.ident = GM(1);
+  const id = (await connectFlow(t, tc, { g, tenant: "alpha", products: ["admob"], scan: false })).ids[0];
+  t.db.sqlite.prepare("UPDATE connections SET disconnected = 1 WHERE id = ?").run(id);
+  const old = await seedRow(t, { products: ["ga4"] });   // a line from before D17: no Gmail
+  const snap = dump(t);
+  const cases = [[false, ["connect: idtoken token"]], [GM(1, { aud: "other-client" }), ["connect: idtoken aud"]],
+    [GM(1, { email_verified: false }), ["connect: idtoken unverified"]], [GM(1, { exp: 1000 }), ["connect: idtoken exp"]],
+    [GM(1, { sub: "not a sub!" }), ["connect: idtoken sub"]]];
+  for (const [ident, logged] of cases) {
+    for (const o of [{ products: ["admob"] }, { row: id }, { row: old }]) {
+      g.ident = ident;
+      lines.length = 0;
+      const f = await connectFlow(t, tc, { g, tenant: "alpha", ...o, scan: false });
+      assert.equal(f.callback.headers.get("location"), "/?cn_err=google", JSON.stringify(o));
+      assert.deepEqual(lines, logged);
+    }
+  }
+  assert.equal(dump(t), snap, "rows and audit_log byte-identical");
+  assert.match(REASONS.google, /dobara try karo$/);
+});
+
+test("[C-P9] (e1) a Reconnect or an Update of this side's own line with another Gmail → cn_err=gmail (the plan's message), nothing saved; its own Gmail → the same line, new token: a line's Gmail never changes", async (tc) => {
+  const t = await setupPartner();
+  const g = mockGoogle(tc);
+  const ck = await adminA(t);
+  g.ident = GM(1);
+  const id = (await connectFlow(t, tc, { g, tenant: "alpha", products: ["admob"], scan: false })).ids[0];      // the owner's line
+  g.ident = GM(2);
+  const pid = (await connectFlow(t, tc, { g, base: A, cookie: ck, products: ["ga4"], scan: false })).ids[0];   // the partner's line
+  t.db.sqlite.exec("UPDATE connections SET disconnected = 1");
+  const snap = dump(t);
+  g.ident = GM(2);
+  const o = await connectFlow(t, tc, { g, row: id, tenant: "alpha", scan: false });
+  g.ident = GM(1);
+  const p = await connectFlow(t, tc, { g, row: pid, base: A, cookie: ck, scan: false });
+  assert.deepEqual([o.callback.headers.get("location"), p.callback.headers.get("location")], ["/?cn_err=gmail", "/?cn_err=gmail"]);
+  assert.equal(dump(t), snap, "nothing saved");
+  assert.equal(REASONS.gmail, "Wahi Gmail chuno jo line pe likha hai; naya Gmail jodna hai to upar Connect dabao");
+  // its own Gmail: the same line, a new token, no longer Disconnected
+  const row = () => connRows(t.db).find((x) => x.id === id);
+  const tok0 = row().enc_token;
+  g.ident = GM(1);
+  assert.equal((await connectFlow(t, tc, { g, row: id, tenant: "alpha", scan: false })).callback.headers.get("location"), "/?cn=ok");
+  assert.deepEqual([row().disconnected, row().google_sub, row().google_email], [0, GM(1).sub, gm(1)]);
+  assert.notEqual(row().enc_token, tok0, "the new consent's token");
+  // an Update (a new registry scope): another Gmail refused the same way, its own taken
+  const orig = REG.connect.admob.scopes;
+  tc.after(() => { REG.connect.admob.scopes = orig; });
+  REG.connect.admob.scopes = [...orig, "https://www.googleapis.com/auth/admob.example-extra"];
+  const snap2 = dump(t);
+  g.ident = GM(3);
+  const u = await connectFlow(t, tc, { g, row: id, tenant: "alpha", scan: false });
+  assert.equal(u.loc.searchParams.get("include_granted_scopes"), "true");
+  assert.equal(u.callback.headers.get("location"), "/?cn_err=gmail");
+  assert.equal(dump(t), snap2);
+  g.ident = GM(1);
+  assert.equal((await connectFlow(t, tc, { g, row: id, tenant: "alpha", scan: false })).callback.headers.get("location"), "/?cn=ok");
+  assert.deepEqual([connRows(t.db).length, row().google_email, row().granted.includes("admob.example-extra")], [2, gm(1), true]);
+});
+
+test("[C-P9] (e2) a line from before D17 (no Gmail) takes the Gmail of its Gmail jodo / Reconnect; that Gmail's line on the same side → one line (products joined, the other row removed, audit); a partner's Reconnect of the owner's closed line joins the partner's line of that Gmail, else becomes the partner's with it", async (tc) => {
+  const t = await setupPartner();
+  const g = mockGoogle(tc);
+  const ck = await adminA(t);
+  const ID = ID_SCOPES.join(" ");
+  const old1 = await seedRow(t, { products: ["admob"], created_at: "2026-10-01T00:00:01.000Z" });   // the partner's, working
+  const old2 = await seedRow(t, { products: ["admob"], created_at: "2026-10-01T00:00:02.000Z" });   // the partner's, working
+  const own1 = await seedRow(t, { products: ["admob"], owner_made: true, disconnected: true, created_at: "2026-10-01T00:00:03.000Z" });
+  const own2 = await seedRow(t, { products: ["ga4"], owner_made: true, disconnected: true, created_at: "2026-10-01T00:00:04.000Z" });
+  // no Gmail: null on its own side's list (the owner host: every line; a partner host: only the partner's own)
+  const gmails = (L) => Object.fromEntries(L.connections.map((c) => [c.id, c.gmail]));
+  assert.deepEqual(gmails(await ownerList(t)), { [old1]: null, [old2]: null, [own1]: null, [own2]: null });
+  assert.deepEqual(gmails((await t.call("GET", "/api/connect/list", pa(ck))).json), { [old1]: null, [old2]: null, [own1]: undefined, [own2]: undefined });
+
+  // Gmail jodo on a working line, a Gmail with no line yet: the line keeps its id and products, takes the Gmail
+  g.ident = GM(1);
+  const j = await connectFlow(t, tc, { g, row: old1, base: A, cookie: ck, scan: false });
+  assert.equal(j.loc.searchParams.get("scope"), [SC("admob"), ID].join(" "));
+  assert.equal(j.callback.headers.get("location"), "/?cn=ok");
+  const by = () => Object.fromEntries(connRows(t.db).map((r) => [r.id, r]));
+  assert.deepEqual([by()[old1].google_email, JSON.parse(by()[old1].products), by()[old1].owner_made], [gm(1), ["admob"], 0]);
+
+  // the partner's GA4 line of Gmail 2, then Gmail jodo on old2 with Gmail 2 (Google returns both grants): one line
+  g.ident = GM(2);
+  const p2 = (await connectFlow(t, tc, { g, base: A, cookie: ck, products: ["ga4"], scan: false })).ids[0];
+  const k = await connectFlow(t, tc, { g, row: old2, base: A, cookie: ck, grant: [SC("admob"), SC("ga4"), ID].join(" "), scan: false });
+  assert.equal(k.callback.headers.get("location"), "/?cn=ok");
+  assert.equal(old2 in by(), false, "the line consented again is removed");
+  assert.deepEqual([JSON.parse(by()[p2].products), JSON.parse(by()[p2].skipped), by()[p2].google_email, by()[p2].found_json], [["admob", "ga4"], [], gm(2), "{}"]);
+  assert.deepEqual(JSON.parse(audits(t, "connect").at(-1).detail), { row: p2, products: ["admob", "ga4"], joined: old2 });
+
+  // the partner reconnects the owner's closed AdMob line with Gmail 2: joined into the partner's Gmail-2 line
+  const r1 = await connectFlow(t, tc, { g, row: own1, base: A, cookie: ck, grant: [SC("admob"), SC("ga4"), ID].join(" "), scan: false });
+  assert.equal(r1.callback.headers.get("location"), "/?cn=ok");
+  assert.equal(own1 in by(), false);
+  assert.deepEqual([JSON.parse(by()[p2].products), by()[p2].owner_made], [["admob", "ga4"], 0]);
+  assert.deepEqual(JSON.parse(audits(t, "connect").at(-1).detail), { row: p2, products: ["admob", "ga4"], joined: own1 });
+  // … and the owner's closed GA4 line with Gmail 5 (no partner line of it): the line becomes the partner's, with Gmail 5
+  g.ident = GM(5);
+  assert.equal((await connectFlow(t, tc, { g, row: own2, base: A, cookie: ck, scan: false })).callback.headers.get("location"), "/?cn=ok");
+  assert.deepEqual([by()[own2].owner_made, by()[own2].disconnected, by()[own2].google_email, JSON.parse(by()[own2].products)], [0, 0, gm(5), ["ga4"]]);
+
+  // the owner side is its own: the owner's Gmail-2 Connect is a new owner line, the partner's line untouched
+  g.ident = GM(2);
+  const before = by()[p2];
+  await connectFlow(t, tc, { g, tenant: "alpha", products: ["admob"], scan: false });
+  assert.deepEqual(by()[p2], before);
+  const sum = connRows(t.db).map((r) => [r.owner_made, r.google_email, JSON.parse(r.products)]);
+  assert.deepEqual(sum, [[0, gm(1), ["admob"]], [0, gm(5), ["ga4"]], [0, gm(2), ["admob", "ga4"]], [1, gm(2), ["admob"]]]);
+  assert.deepEqual(g.unexpected, []);
 });

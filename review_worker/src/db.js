@@ -13,7 +13,7 @@ import { ApiError } from "./auth.js";
 
 export const FEATS = ["kamai", "uninstall", "active", "value", "update", "ads", "deduct", "mediation", "health", "setup"];
 
-export const SCHEMA_VERSION = 7;
+export const SCHEMA_VERSION = 8;
 
 // The exact DDL of the spec (§B.5). review_worker/schema.sql must stay equal to this (a test checks).
 export const SCHEMA = `CREATE TABLE IF NOT EXISTS rv_meta (k TEXT PRIMARY KEY, v TEXT NOT NULL);
@@ -91,7 +91,7 @@ CREATE TABLE IF NOT EXISTS connections (                -- Phase 2: one Google c
 INSERT OR IGNORE INTO rv_meta (k, v) VALUES ('schema_version', '7');`;
 
 // Schema changes: MIGRATIONS[n] = [sql, …] upgrades version n-1 → n (run in order, one batch each). A NEW database
-// gets the current SCHEMA (and schema_version = SCHEMA_VERSION) directly; only an older database runs these.
+// gets SCHEMA (schema_version 7) and then MIGRATIONS[8] (see there); an older database runs every pending entry.
 // 2: the review day of a flag decision (dec_day) and of "kaam ho gaya" (done_day) — before 09:00 IST the open day is
 //    still yesterday, so the IST date of dec_at / done_at is not the day the decision belongs to.
 // 3: config_log, the audit of Settings saves (POST /api/config/save: who, at, file, bytes, result, commit sha).
@@ -145,6 +145,23 @@ export const TENANT_DDL = [
   enc_token TEXT NOT NULL, iv TEXT NOT NULL, disconnected INTEGER NOT NULL DEFAULT 0 CHECK (disconnected IN (0,1)),
   found_json TEXT NOT NULL DEFAULT '{}', scan_at INTEGER, owner_made INTEGER NOT NULL CHECK (owner_made IN (0,1)),
   created_at TEXT NOT NULL, consent_by TEXT NOT NULL, consent_at TEXT NOT NULL)`];
+// 8 (D17): the Google account a Connect consent came from (its id_token's sub + verified email), so a line shows its Gmail
+//    and the same Gmail connecting again updates its own line. Only here, never in SCHEMA: SCHEMA keeps the version 7
+//    connections table and version row, so a database of any age (a new one too) reaches 8 through this one ALTER pair.
+//    + partner_runs: each partner's last job run (its manifest call, the build stage it is on, built / pushed / failed),
+//    the real status of a locked partner's lock page (C-P10); `run` = its manifest ticket's expiry (ties a progress post
+//    to this run: an older run's ticket is refused).
+export const CONNECT_GMAIL_DDL = ["ALTER TABLE connections ADD COLUMN google_sub TEXT", "ALTER TABLE connections ADD COLUMN google_email TEXT"];
+export const RUNS_DDL = `CREATE TABLE IF NOT EXISTS partner_runs (
+  tenant_id TEXT PRIMARY KEY, run INTEGER NOT NULL, started_at TEXT NOT NULL,
+  state TEXT NOT NULL CHECK (state IN ('running','built','pushed','failed')), step TEXT, updated_at TEXT NOT NULL)`;
+//    + tenant_apps (D17b): each app a partner company's scan listed for an AdMob account the company holds; 'new' = found
+//    after that account's first complete listing while the company already has its data → not on its dashboard until a
+//    partner admin of the company or the owner ticks it ('ok').
+export const TENANT_APPS_DDL = `CREATE TABLE IF NOT EXISTS tenant_apps (
+  tenant_id TEXT NOT NULL, app_id TEXT NOT NULL, account_id TEXT NOT NULL, name TEXT NOT NULL,
+  state TEXT NOT NULL CHECK (state IN ('ok','new')), found_at TEXT NOT NULL, ticked_by TEXT, ticked_at TEXT,
+  PRIMARY KEY (tenant_id, app_id))`;
 export const MIGRATIONS = {
   2: ["ALTER TABLE rv_flags ADD COLUMN dec_day TEXT", "ALTER TABLE rv_flags ADD COLUMN done_day TEXT"],
   3: [CONFIG_LOG_DDL],
@@ -152,6 +169,7 @@ export const MIGRATIONS = {
   5: RANGES_DDL,
   6: [LV_LOG_DDL],
   7: TENANT_DDL,
+  8: [...CONNECT_GMAIL_DDL, RUNS_DDL, TENANT_APPS_DDL],
 };
 
 /** One statement per entry (a ';' inside a trailing comment is not a statement end). */
