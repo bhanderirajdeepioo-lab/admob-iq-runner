@@ -50,7 +50,7 @@ def test_the_versions_added_up_are_the_all_versions_rows_on_the_covered_days():
 
 def test_a_version_with_a_single_network_and_the_inr_month_rate():
     p = report()["p3"]
-    assert net_rows(p["vNone"]) == [["AdMob Network", "50%", "$10.00", "$0", "100%", "OK"]]    # 5 matched / 10 requests, $0.02
+    assert net_rows(p["vNone"]) == [["AdMob Network", "50%", "$10.00", "$0.02", "100%", "OK"]]    # 5 matched / 10 requests: $0.02 keeps its cents (money() below $1)
     assert net_rows(p["inr"])[0][3] == "₹3,168" and net_rows(p["inr"])[1][3] == "₹792"          # 4 days at ₹99: $32 / $8
 
 
