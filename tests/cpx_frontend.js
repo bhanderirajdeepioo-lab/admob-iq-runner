@@ -561,13 +561,17 @@ const rowJ = r => ({ id: r.id, st: r.st, since: r.since, wait: r.wait, fam: r.fa
     // the chart: a marker + printed label per level change inside the days; the proposal hollow; the tooltip names the level
     await lvTab({ TAB: 'ch', PER: 'all' }); const chH = SCREEN.innerHTML;
     out.lv.chart = { marks: (chH.match(/class="cpx-lvm"/g) || []).length, labels: [...chH.matchAll(/class="cpx-lvn"[^>]*>([^<]+)</g)].map(m => m[1]), hollow: (chH.match(/class="cpx-lvo"/g) || []).length };
-    out.lv.ticks = [...chH.matchAll(/class="cpx-ax">([^<]+)</g)].map(m => m[1]);
+    out.lv.ticks = [...chH.matchAll(/class="cpx-ax"[^>]*>([^<]+)</g)].map(m => m[1]);   // (a tick at the right edge carries text-anchor="end")
     // a chart wholly inside the reference year: the month ticks stay as short as before (no year on the first one)
     const cy = []; for (let d = new Date(Date.UTC(2026, 4, 1)); d <= Date.UTC(2026, 8, 1); d = new Date(+d + 864e5)) cy.push({ x: d.toISOString().slice(0, 10), v: 10, n: 10 });
-    out.lv.ticks_cur = [..._.chart('cx-y', 'T', cy, 'CPI', [], 'cpx-ok', null, false).matchAll(/class="cpx-ax">([^<]+)</g)].map(m => m[1]);
+    const cyH = _.chart('cx-y', 'T', cy, 'CPI', [], 'cpx-ok', null, false);
+    out.lv.ticks_cur = [...cyH.matchAll(/class="cpx-ax"[^>]*>([^<]+)</g)].map(m => m[1]);
+    // (D23) the last tick sits on the chart's right edge (1 Sep): drawn leftwards from its line, so it stays inside the chart
+    out.lv.ticks_cur_at = { w: +((cyH.match(/viewBox="0 0 ([\d.]+) /) || [])[1]),
+      ticks: [...cyH.matchAll(/<text x="([\d.]+)"[^>]*class="cpx-ax"([^>]*)>([^<]+)</g)].map(m => ({ t: m[3], x: +m[1], end: / text-anchor="end"/.test(m[2]) })) };
     // … and one that starts on 1 Jan of the reference year: no year on the January tick either
     const cj = []; for (let d = new Date(Date.UTC(2026, 0, 1)); d <= Date.UTC(2026, 3, 1); d = new Date(+d + 864e5)) cj.push({ x: d.toISOString().slice(0, 10), v: 10, n: 10 });
-    out.lv.ticks_jan = [..._.chart('cx-j', 'T', cj, 'CPI', [], 'cpx-ok', null, false).matchAll(/class="cpx-ax">([^<]+)</g)].map(m => m[1]);
+    out.lv.ticks_jan = [..._.chart('cx-j', 'T', cj, 'CPI', [], 'cpx-ok', null, false).matchAll(/class="cpx-ax"[^>]*>([^<]+)</g)].map(m => m[1]);
     const c1 = _.CHD['cpx-c1']; out.lv.tip = c1 ? strip(_.tipHtml(c1, c1.P.length - 1)) : null;
     // a country picked: its own three charts carry no app level marker / proposal and the tooltip names no app level;
     // back to All countries: the app's markers again

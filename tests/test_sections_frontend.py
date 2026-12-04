@@ -119,6 +119,7 @@ GA4_FOUND = {"at": AT, "error": None, "truncated": False, "accounts": [{"id": "a
         {"id": "properties/1/dataStreams/3", "platform": "ANDROID", "package": "com.example.alpha", "firebase_app": "1:111:android:aa"}]},
     {"id": "properties/2", "name": "Gamma prop", "firebase_project": None, "streams": [
         {"id": "properties/2/dataStreams/4", "platform": "ANDROID", "package": "com.example.gamma", "firebase_app": "1:222:android:bb"}]}]}]}
+ADMOB_WHOLE = dict(ADMOB_FOUND, accounts=[dict(ADMOB_FOUND["accounts"][0], apps=[x for x in ADMOB_FOUND["accounts"][0]["apps"] if x["store_id"]])])
 CUT_FOUND = {"at": AT, "error": None, "truncated": True, "accounts": [{"id": _pub(2), "apps_total": 7, "ad_units_total": 9, "apps": []}]}
 XSS = "<img src=x onerror=alert(1)>"          # an Ads name is the account owner's text: drawn escaped (SEC-ADS-03)
 ADS_FOUND = {"at": AT, "error": None, "truncated": False, "customers": [
@@ -199,6 +200,8 @@ def _cn_world():
                "del": dict(_list("alpha", ow[:2], MATCH_NO_ADS), deleted=1)},
         "ow_del": cid("oo1"),
         "partial": {"lists": {"alpha": _list("alpha", [pr[0]], dict(MATCH, partial=True))}},
+        "unnamed": {"lists": {"alpha": _list("alpha", [pr[0]], dict(MATCH, hints=[{"code": "ga4_no_firebase", "text": "GA4 property ka Firebase link baaki",
+                                                                                   "property": "properties/9"}]))}},
         "boot": {"lists": {"alpha": _list("alpha", boot)}, "scan": _list("alpha", [_row("b1", [_item("admob", "ok", found=ADMOB_FOUND)])])},
         "due": {"lists": {"alpha": _list("alpha", due)}, "scan": _list("alpha", [_row("d1", [_item("admob", "ok")], disconnected=True)] + due[1:])},
         "own_due": {"lists": {"alpha": _list("alpha", [own_due]), "beta": _list("beta", [])},
@@ -219,6 +222,69 @@ def _cn_world():
                        {"id": "properties/5", "firebase_project": "projects/555", "streams": []},
                        {"id": "properties/6", "err": "google"}, {"id": "properties/7"}]}])),
                    _item("ads", "ok", found=_found(customers=[{"id": "1234500009", "apps": [{"store_id": "com.example.one", "store": "GOOGLE_APP_STORE"}]}]))],
+        # D23: one login's products → its apps, one line each (C-U6); GA4 properties: read + linked, read + not linked, web only
+        # (streams: []), past the scan budget (no streams), failed — a Firebase pill only for a read app stream
+        "apps": [[_item("admob", "ok", found=_found(accounts=[{"id": _pub(3), "apps_total": 1, "ad_units_total": 2, "apps": [
+                      {"id": "ca-app-" + _pub(3) + "~1111111111", "platform": "ANDROID", "store_id": "com.example.one", "name": "One"}]}])),
+                  _item("ga4", "ok", found=_found(accounts=[{"id": "accounts/3", "name": "GA", "properties": [
+                      {"id": "properties/31", "name": "one-prop", "firebase_project": "projects/31", "streams": [{"platform": "ANDROID", "package": "com.example.one", "firebase_app": "1:31:android:aa"}]},
+                      {"id": "properties/32", "name": "two-prop", "firebase_project": None, "streams": [{"platform": "ANDROID", "package": "com.example.two"}]},
+                      {"id": "properties/33", "name": "web-prop", "firebase_project": None, "streams": []},
+                      {"id": "properties/34", "name": "unread-prop"}, {"id": "properties/35", "name": "failed-prop", "err": "google"}]}])),
+                  _item("ads", "ok", found=_found(customers=[{"id": "1234500009", "name": "Ads", "apps": [{"store_id": "com.example.two", "store": "GOOGLE_APP_STORE"},
+                                                                                                    {"store_id": "com.example.three", "store": "GOOGLE_APP_STORE"}]}]))],
+                 [_item("ga4", "ok", found=_found(accounts=[{"id": "accounts/3", "name": "GA", "properties": [
+                      {"id": "properties/41", "name": "four-prop", "firebase_project": None, "streams": [{"platform": "ANDROID", "package": "com.example.four"}]},
+                      {"id": "properties/42", "name": "five-prop", "firebase_project": "projects/42", "streams": [{"platform": "ANDROID", "package": "com.example.five"}]},
+                      {"id": "properties/43", "name": "seven-prop", "firebase_project": "projects/43", "streams": [
+                          {"platform": "ANDROID", "package": "com.example.seven", "firebase_app": "1:43:android:aa"}]},
+                      {"id": "properties/44", "name": "seven-old", "firebase_project": None, "streams": [{"platform": "ANDROID", "package": "com.example.seven"}]},
+                      {"id": "properties/45", "name": "six-prop", "firebase_project": None, "streams": [{"platform": "ANDROID", "package": "com.example.six"}]},
+                      {"id": "properties/46", "name": "six-link", "firebase_project": "projects/46", "streams": [{"platform": "ANDROID", "package": "com.example.six"}]}]}]))],
+                 # an Android AdMob app with no store link (it may be any package), and a property whose streams were read but its
+                 # Firebase link read failed (connect.js scanGa4 keeps the streams and sets err)
+                 [_item("admob", "ok", found=_found(accounts=[{"id": _pub(3), "apps_total": 1, "ad_units_total": 1, "apps": [
+                      {"id": "ca-app-" + _pub(3) + "~2222222222", "platform": "ANDROID", "store_id": None, "name": "No Store"}]}])),
+                  _item("ga4", "ok", found=_found(accounts=[{"id": "accounts/3", "name": "GA", "properties": [
+                      {"id": "properties/51", "name": "nolink-prop", "firebase_project": "projects/51", "streams": [{"platform": "ANDROID", "package": "com.example.nolink", "firebase_app": "1:51:android:aa"}]},
+                      {"id": "properties/52", "name": "linkfail-prop", "err": "google", "firebase_project": None, "streams": [{"platform": "ANDROID", "package": "com.example.lf"}]}]}])),
+                  _item("ads", "ok", found=_found(customers=[{"id": "1234500009", "name": "Ads", "apps": [{"store_id": "com.example.nolink", "store": "GOOGLE_APP_STORE"}]}]))],
+                 # iOS: AdMob / Ads know the app by its App Store id, GA4 by its bundle id — never joined, so never a ✗
+                 [_item("admob", "ok", found=_found(accounts=[{"id": _pub(3), "apps_total": 2, "ad_units_total": 1, "apps": [
+                      {"id": "ca-app-" + _pub(3) + "~3333333333", "platform": "IOS", "store_id": "1234567890", "name": "Eye"},
+                      {"id": "ca-app-" + _pub(3) + "~5555555555", "platform": "ANDROID", "store_id": "com.example.twin", "name": "Twin"}]}])),
+                  _item("ga4", "ok", found=_found(accounts=[{"id": "accounts/3", "name": "GA", "properties": [
+                      {"id": "properties/61", "name": "eye-prop", "firebase_project": "projects/61", "streams": [
+                          {"platform": "IOS", "package": "com.example.eye.ios", "firebase_app": "1:61:ios:aa"},
+                          {"platform": "IOS", "package": "com.example.twin", "firebase_app": "1:61:ios:bb"}]}]}])),
+                  _item("ads", "ok", found=_found(customers=[{"id": "1234500009", "name": "Ads", "apps": [{"store_id": "1234567890", "store": "APPLE_APP_STORE"}]}]))],
+                 # a manager whose child is a manager too (a sub-MCC: the scan reads one level down, its apps unread) — no Ads ✗
+                 [_item("admob", "ok", found=_found(accounts=[{"id": _pub(3), "apps_total": 1, "ad_units_total": 1, "apps": [
+                      {"id": "ca-app-" + _pub(3) + "~4444444444", "platform": "ANDROID", "store_id": "com.example.b", "name": "Bee"}]}])),
+                  _item("ads", "ok", found=_found(customers=[{"id": "1234500010", "name": "Top MCC", "manager": True, "children": [
+                      {"id": "1234500011", "name": "Sub MCC", "manager": True},
+                      {"id": "1234500012", "name": "Leaf", "manager": False, "apps": [{"store_id": "com.example.leaf", "store": "GOOGLE_APP_STORE"}]}]}]))]],
+        # D23: the Match's grey ✗ only for a product every login read whole (none_found = read whole; skipped: nothing of it to
+        # read; a disconnected login counts as it was read — the Worker's Match keeps its data); a failed read, a pending one, a
+        # property past the scan budget, a sub-MCC, an Android AdMob app with no store link or an owner's status-only row on this
+        # host: no ✗ — nor any ✗ when the list was cut for size (the Worker's Match left the cut lines out)
+        "mw": {k: _list("alpha", [_row("w1", [_item("admob", "ok", found=ADMOB_WHOLE), _item("ga4", "ok", found=GA4_FOUND),
+                                              _item("ads", "ok", found=ADS_FOUND)])] + more, m) for k, more, m in (
+            ("whole", [], MATCH),
+            ("ga4_failed", [_row("w2", [_item("ga4", "error", "google", found={"at": AT, "error": "google"})])], MATCH),
+            ("ga4_none", [_row("w2", [_item("ga4", "error", "none_found", found={"at": AT, "error": "none_found"})])], MATCH),
+            ("ga4_budget", [_row("w2", [_item("ga4", "ok", found=_found(accounts=[{"id": "accounts/9", "name": "GA", "properties": [
+                {"id": "properties/91", "name": "unread-prop", "firebase_project": None}]}]))])], MATCH),
+            ("ads_skipped", [_row("w2", [_item("admob", "ok", found=ADMOB_WHOLE), _item("ads", "skipped")])], MATCH),
+            ("ads_submcc", [_row("w2", [_item("ads", "ok", found=_found(customers=[{"id": "1234500020", "name": "Top MCC", "manager": True,
+                "children": [{"id": "1234500021", "name": "Sub MCC", "manager": True}]}]))])], MATCH),
+            ("admob_nostore", [_row("w2", [_item("admob", "ok", found=ADMOB_FOUND)])], MATCH),
+            ("owner_row", [_row("w2", [_item("ga4", "ok")], partner_view_of_owner_row=True)], MATCH),
+            ("admob_pending", [_row("w2", [_item("admob", "pending")])], MATCH),
+            ("gone", [_row("w2", [_item("ga4", "error", "google", found={"at": AT, "error": "google"})], disconnected=True)], MATCH),
+            ("gone_whole", [_row("w2", [_item("ga4", "ok", found=GA4_FOUND)], disconnected=True)], MATCH),
+            ("gone_unread", [_row("w2", [_item("admob", "pending")], disconnected=True)], MATCH),
+            ("cut", [_row("w2", [_item("admob", "ok", found=ADMOB_WHOLE)])], dict(MATCH, hints=[], partial=True)))},
         "due409": {"lists": {"alpha": _list("alpha", due[:1])}, "scanStatus": 409,
                    "scan": {"error": "not_due", "msg": "Server me dikkat — thodi der baad try karo"},
                    "after": {"alpha": _list("alpha", [_row("d1", [_item("admob", "ok", found=ADMOB_FOUND)])])}},
@@ -449,9 +515,9 @@ def test_a_saved_selection_copy_gives_way_to_the_served_file_with_its_save_and_a
 @pytest.mark.check("C-P9")
 def test_each_connect_line_names_its_gmail(report):
     r = O(report, "cn_gmail")
-    assert "<b>AdMob</b> · gmail.1@example.test" in r["partner"]
-    assert r["partner"].count("</b> · ") == 1                            # the owner's line on a partner host: no Gmail (the Worker sends none)
-    assert "</b> · " not in r["none"]
+    nm = lambda h: re.findall(r'<span class="ac-nm">([^<]*)</span>', h)    # (D23) each login row's name: its Gmail, else its products
+    assert nm(r["partner"]) == ["gmail.1@example.test", "AdMob"]         # the owner's line on a partner host: no Gmail (the Worker sends none)
+    assert nm(r["none"]) == ["AdMob"] and "🔄 Gmail jodo</span>" in r["none"]   # no Gmail: its products + the "Gmail jodo" pill on the row
     # (e2) a line from before D17: "Gmail pata nahi → 🔄 Gmail jodo" (the row's own consent link), a working line too
     jodo = 'Gmail pata nahi → <a href="/api/connect/start?row=cn_p2">🔄 Gmail jodo</a>'
     assert jodo in r["none"]
@@ -462,8 +528,7 @@ def test_each_connect_line_names_its_gmail(report):
     assert "Gmail pata nahi → 🔄 Gmail jodo</div>" in r["owner_none"] and "row=cn_p2" not in r["owner_none"]
     assert "Gmail pata nahi" not in r["owner"]
     assert "&lt;i&gt;x@example.test" in r["escaped"] and "<i>x@" not in r["escaped"]
-    for g in ("<b>AdMob</b> · gmail.1@example.test", "<b>AdMob</b> · gmail.2@example.test"):
-        assert g in r["owner"], g                                       # the owner host: every line
+    assert nm(r["owner"]) == ["gmail.1@example.test", "gmail.2@example.test"]   # the owner host: every line
 
 
 @needs_node
@@ -570,7 +635,12 @@ def test_the_owner_path_has_no_merge_and_the_page_has_no_owner_fallback_for_part
 
 # ── Connect (D9-D12) ─────────────────────────────────────────────────────────────────────────────────────────────────
 def _text(h):
-    return unescape(re.sub(r"<[^>]+>", "", h))
+    return _sp(unescape(re.sub(r"<[^>]+>", "", h)))
+
+
+def _sp(h):
+    """(D23) A Kya mila count is one unit on screen ("5\\xa0Firebase\\xa0projects"): read here with plain spaces."""
+    return h.replace("\xa0", " ")
 
 
 def _forms(h):
@@ -590,13 +660,27 @@ def _get_url(form):
 
 def _line(h, word, row):
     """The Disconnected / Update line of a row: (its textContent, whether the word is a link to start?row=<row>)."""
-    m = re.search(r"<div>((?:Disconnected|Naye feature ke liye permission chahiye) → (?:<a [^>]*>)?%s(?:</a>)?)</div>" % word, h)
+    m = re.search(r'<div class="cn-do">((?:Disconnected|Naye feature ke liye permission chahiye) → (?:<a [^>]*>)?%s(?:</a>)?)</div>' % word, h)
     return (_text(m.group(1)), '<a href="/api/connect/start?row=%s">%s</a>' % (row, word) in m.group(1)) if m else (None, False)
+
+
+def _match(h):
+    """(D23) The Match row of a Connect block: its <details> (no fold inside it)."""
+    return h.split('data-cn-k="alpha|m"', 1)[1].split("</details>", 1)[0]
+
+
+def _mrow(m, pkg):
+    """(D23) One app line of the Match: (its name, its pills [(class, text)], its hint lines)."""
+    m = m.replace("<wbr>", "")
+    row = next(x for x in m.split('<div class="cn-app">')[1:] if ">%s<" % pkg in x or '"cn-pk">%s<' % pkg in x)
+    row = row.split('<div class="cn-app">')[0]
+    return (unescape(re.search(r'<span class="cn-nm">([^<]*)</span>', row).group(1)),
+            re.findall(r'<span class="pill ([^"]+)">([^<]*)</span>', row), re.findall(r'<span class="cn-warn">([^<]*)</span>', row))
 
 
 ALLOWED_CN_HANDLERS = {("onclick", "cnClick(event)"), ("onchange", "cnTick(event,&quot;alpha&quot;)"),
                        ("onsubmit", "return !!this.querySelector('input[name=p]:checked')"),
-                       ("ontoggle", "cnOpen(this)")}      # a Kya mila / Match <details>: its open state, kept in the page only
+                       ("ontoggle", "cnOpen(this)")}      # a login / IDs / Match <details>: its open state, kept in the page only
 
 
 @needs_node
@@ -675,21 +759,34 @@ def test_connect_status_and_kya_mila_render(report):
     # Google Ads Kya mila: customers + a manager's listed children, their apps; names escaped
     g, gh = _text(P[cid("ph")]), P[cid("ph")]
     assert "Kya mila: 3 Google Ads accounts · 2 apps" in g and "Alpha MCC" in g and "manager" in g
-    assert all(i in g for i in ("1234500001", "1234500002", "1234500003")) and "com.example.epsilon · GOOGLE_APP_STORE" in g
+    assert all(i in g for i in ("1234500001", "1234500002", "1234500003")) and "com.example.epsilon" in g and "GOOGLE_APP_STORE" not in g
+    assert all('<span class="tid">%s</span>' % i in gh for i in ("1234500001", "1234500002", "1234500003"))   # (D23) ids only as chips
+    # (D23 design) an IDs row's logo sits in the row's gutter (never alone on a line); its chips in a box of their own after
+    # the name (a chip that wraps stays in their column)
+    assert gh.count('<div class="cn-idr">') == gh.count('<div class="cn-idr"><span class="cn-ic">') == gh.count('</span><span class="cn-idv"><span class="tid">') >= 3
     assert "&lt;img" in gh and "<img" not in gh
+    # (D23 design) an id chip breaks only after its ':' '~' '/' (a <wbr>), never 1-3 characters alone on a line
+    f_ = P[cid("pf")]
+    assert '<span class="tid">1:<wbr>111:<wbr>android:<wbr>aa</span>' in f_ and '<span class="tid">properties/<wbr>1</span>' in f_
+    assert '<span class="tid">ca-app-%s~<wbr>%s</span>' % (_pub(1), "1" * 10) in P[cid("pa")]
+    # the Data check app chip on a phone: its name from the left, "12 din" never split
+    assert ".banner.dcheck .dc-go{text-align:left}" in _page() and "opacity:.85;white-space:nowrap}" in _page()
     # a row the list cut for size: its text + " +", then list?row=<id> is fetched and its Kya mila drawn
     assert "AdMob: " + TXT["ok"] + " +" in _text(B[cid("pg")]) and "Kya mila" not in B[cid("pg")]
     assert "GET /api/connect/list?row=" + cid("pg") in r["fetched"]
     assert "Kya mila: 1+ accounts · 7 apps · 9 ad units" in _text(P[cid("pg")])
     # the Match: a column per product the match has (Google Ads too when it carries ads), the hints whole
-    m = r["partner"]
-    assert "<table><tr><th>App</th><th>AdMob</th><th>Firebase + GA4</th><th>Google Ads</th></tr>" in m   # "App": a header word the page has
-    assert "<tr><td>com.example.alpha</td><td>✓</td><td>✓</td><td>✓</td></tr>" in m
-    assert "<tr><td>com.example.beta</td><td>✓</td><td>✗</td><td>✗</td></tr>" in m
-    # a match without ads keys (roas OFF / no Ads data): no Google Ads column
-    assert "<th>AdMob</th><th>Firebase + GA4</th></tr>" in r["ownerPanel"] and "Google Ads</th>" not in r["ownerPanel"]
-    t = _text(m)
-    assert "AdMob↔Firebase link baaki ho sakta hai (com.example.beta)" in t and "GA4 property ka Firebase link baaki (properties/2)" in t
+    m = _match(r["partner"])
+    assert _mrow(m, "com.example.alpha") == ("Alpha Studio", [("p-g", "AdMob ✓"), ("p-g", "Firebase + GA4 ✓"), ("p-g", "Google Ads ✓")], [])
+    # (D23 review) no grey ✗ here: a login's GA4 failed, another's AdMob is pending (the ✗ cases: test_match_cross_…)
+    assert _mrow(m, "com.example.beta") == ("Beta Run", [("p-g", "AdMob ✓")], ["⚠️ AdMob↔Firebase link baaki ho sakta hai"])   # a package hint: under its app
+    assert _mrow(m, "com.example.gamma")[0] == "Gamma prop"                                   # no AdMob app: the GA4 property's name
+    # a match without ads keys (roas OFF / no Ads data): no Google Ads pill
+    om = _match(r["ownerPanel"])
+    assert [p for _, p in _mrow(om, "com.example.alpha")[1]] == ["AdMob ✓", "Firebase + GA4 ✓"] and "Google Ads" not in om
+    assert "⚠️ GA4 property ka Firebase link baaki: Gamma prop" in _text(m)                   # a property hint: the property by its name
+    # (D23) a property no login names: its id as a chip, never loose text
+    assert '⚠️ GA4 property ka Firebase link baaki: <span class="tid">properties/9</span></div>' in r["unnamed"]
     # owner host: a partner-made row shows its lines + who / when, never a start?row link; an owner-made row has the links
     O_ = r["ownerRows"]
     assert _line(O_[cid("op1")], "Update", cid("op1")) == (TXT["update"], False)
@@ -697,14 +794,14 @@ def test_connect_status_and_kya_mila_render(report):
     for k in ("op1", "op2"):
         assert "start?row=" not in O_[cid(k)] and "by a@example.test · 29 Nov" in _text(O_[cid(k)]) and 'data-cn-del="%s"' % cid(k) in O_[cid(k)]
     assert _line(O_[cid("oo1")], "Update", cid("oo1")) == (TXT["update"], True) and 'data-cn-del="%s"' % cid("oo1") in O_[cid("oo1")]
-    assert "Partner ka apna Gmail use karein" in r["ownerPanel"] and "Kya mila: 1 account" in r["ownerPanel"]
+    assert "Partner ka apna Gmail use karein" in r["ownerPanel"] and "Kya mila: 1 account" in _sp(r["ownerPanel"])
     d = r["ownerDel"]
     assert (d["fetched"], d["bodies"]) == (["POST /api/connect/delete"], [{"id": cid("oo1")}])
     # the reply is drawn in the owner's panel: the deleted row gone, the other rows and beta's block still there
     assert 'data-cn-del="%s"' % cid("oo1") not in d["painted"] and 'data-cn-del="%s"' % cid("op1") in d["painted"]
     assert '<div data-cn-t="beta"' in d["painted"] and '<input type="hidden" name="tenant" value="beta">' in d["painted"]
     # a partial match: "Match +" and no hint guessed
-    assert "<summary>Match +</summary>" in r["partial"] and "link baaki" not in r["partial"]
+    assert '<span class="ac-nm">Match +</span>' in r["partial"] and "link baaki" not in r["partial"]
     # back from Google: ?cn=ok → Settings, the query dropped, the pending item looked at; ?cn_err=denied → the flash
     b = r["bootOk"]
     assert b["on"] == ["settings"] and b["repl"] == ["/"] and b["flash"] is None
@@ -722,7 +819,7 @@ def test_due_items_rescan_on_settings_open(report):
     # only the due item is looked at, without a click; the reply (token gone) shows Disconnected → Reconnect
     assert r["fetched"] == ["GET /api/connect/list", "POST /api/connect/scan"]
     assert r["bodies"] == [{"id": cid("d1"), "product": "admob"}]
-    assert '<div>Disconnected → <a href="/api/connect/start?row=%s">Reconnect</a></div>' % cid("d1") in r["html"]
+    assert '<div class="cn-do">Disconnected → <a href="/api/connect/start?row=%s">Reconnect</a></div>' % cid("d1") in r["html"]
     # once per page load: Settings opened again lists, scans nothing
     assert r["again"] == {"fetched": ["GET /api/connect/list"], "bodies": []}
     # 409 not_due (another tab scanned first): the list again, its result drawn, no toast and no second scan
@@ -743,7 +840,7 @@ def test_owner_add_partner_inputs_survive_the_automatic_scan_repaint(report):
     assert "AdMob: " + TXT["ok"] in _text(p) and TXT["pending"] not in _text(p)
     # the reply is drawn in the scanned partner's own block only
     a, b, od = r["blocks"]["alpha"], r["blocks"]["beta"], cid("od1")
-    assert 'data-cn-del="%s"' % od in a and "Kya mila: 1 account" in a
+    assert 'data-cn-del="%s"' % od in a and "Kya mila: 1 account" in _sp(a)
     assert od not in b and "data-cn-del" not in b and "Kya mila" not in b and '<input type="hidden" name="tenant" value="beta">' in b
     # R3-F-FOCUS: the list / busy / reply repaints touch only the [data-cn-t] blocks; #pu-root itself is built once (puEnsure),
     # so its inputs (value, focus, caret) are the same nodes, and the HTML outside the connect blocks is unchanged
@@ -791,15 +888,107 @@ def test_owner_connect_runs_one_at_a_time_so_no_due_item_is_left_unscanned(repor
 @needs_node
 @pytest.mark.check("C-D12")
 def test_kya_mila_counts_are_singular_only_for_exactly_one(report):
-    got = [re.search(r"<summary>Kya mila: (.*?)</summary>", h).group(1) for h in O(report, "cn_plural")]
+    got = [_sp(re.search(r'<div class="cn-km">Kya mila: (.*?)</div>', h).group(1)) for h in O(report, "cn_plural")]
+    # (D23 design) each count is one unit with its noun: a phone never breaks "5" from "Firebase projects"
+    assert "3+\xa0GA4\xa0properties · 0\xa0app\xa0streams · 1\xa0Firebase\xa0project" in O(report, "cn_plural")[4]
     assert got == ["1 account · 1 app · 1 ad unit", "2 accounts · 0 apps · 2 ad units",
                    "1 GA4 property · 1 app stream · 1 Firebase project", "2 GA4 properties · 0 app streams · 2 Firebase projects",
                    "3+ GA4 properties · 0 app streams · 1 Firebase project", "1 Google Ads account · 1 app"]
     # LP31: the GA4 line under Kya mila — how many properties the scan read (never a silent cut)
-    foot = [re.findall(r"</details>(.*)$", h) for h in O(report, "cn_plural")]
-    assert foot == [[""], [""], ['<div class="faint">GA4: 1 of 1 property read</div>'], ['<div class="faint">GA4: 2 of 2 properties read</div>'],
-                    ["<div>⚠️ GA4: 1 of 3+ properties read</div>"], [""]]
+    foot = [re.findall(r'<div class="cn-foot[^"]*">.*?</div>', _sp(h)) for h in O(report, "cn_plural")]
+    assert foot == [[], [], ['<div class="cn-foot">GA4: 1 of 1 property read</div>'], ['<div class="cn-foot">GA4: 2 of 2 properties read</div>'],
+                    ['<div class="cn-foot cn-cut">⚠️ GA4: 1 of 3+ properties read</div>'], []]
     assert _page().count("const cnN=") == 1 and len(re.findall(r"\bs=cnN\(", _page())) == 3     # the one helper, in all three summaries
+    # (D23 review) a GA4 property never read (past the budget), web only (streams: []) or failed: no Firebase pill, ✓ or ✗
+    assert not any("Firebase ✓" in h or "Firebase ✗" in h for h in O(report, "cn_plural"))
+
+
+def _lines(h):
+    """A login's Apps: [(name, package, [pills])] in order (a package's <wbr> break points left out)."""
+    h, out = h.replace("<wbr>", ""), []
+    for x in h.split('<div class="cn-app">')[1:]:
+        nm = re.search(r'<span class="cn-nm">(.*?)</span>', x).group(1)
+        pk = re.search(r'<span class="cn-pk">(.*?)</span>', x)
+        out.append((unescape(nm), pk.group(1) if pk else "", re.findall(r'<span class="pill ([^"]+)"[^>]*>([^<]*)</span>', x)))
+    return out
+
+
+@needs_node
+@pytest.mark.check("C-U6")
+def test_kya_mila_is_one_line_per_app_across_the_products(report):
+    one, two, nolink, ios, mcc = O(report, "cn_apps")
+    # a package breaks after its dots on a phone (a <wbr> after each), never mid-word with one letter left over
+    assert '<span class="cn-pk">com.<wbr>example.<wbr>one</span>' in one["apps"]
+    assert one["apps"].startswith('<div class="cn-sec cn-apps"><div class="cn-sh"><b>Apps</b>: 3</div>')
+    # an AdMob app is a line; a GA4 stream / Ads app joins the line of its package or starts its own; a ✓ per product that
+    # found it, a grey ✗ where that product read all it found — GA4 here did not (a property past the budget, one failed): no
+    # GA4 ✗ and no Firebase ✗ (another property may hold the app); Firebase ✓ = the stream's own Firebase app
+    assert _lines(one["apps"]) == [
+        ("One", "com.example.one", [("p-g", "AdMob ✓"), ("p-g", "Firebase ✓"), ("p-g", "GA4 ✓"), ("cn-no", "Google Ads ✗")]),
+        ("com.example.two", "", [("cn-no", "AdMob ✗"), ("p-g", "GA4 ✓"), ("p-g", "Google Ads ✓")]),
+        ("com.example.three", "", [("cn-no", "AdMob ✗"), ("p-g", "Google Ads ✓")])]
+    # an Android AdMob app with no store link may be any package: no ✗ on it, and no AdMob ✗ on another line; a property read
+    # with an error is its own line with the reason (its stream still a line: GA4 ✓, no Firebase pill)
+    assert _lines(nolink["apps"]) == [
+        ("No Store", "", [("p-g", "AdMob ✓"), ("p-y", "Store link nahi")]),
+        ("com.example.nolink", "", [("p-g", "Firebase ✓"), ("p-g", "GA4 ✓"), ("p-g", "Google Ads ✓")]),
+        ("com.example.lf", "", [("p-g", "GA4 ✓"), ("cn-no", "Google Ads ✗")])]
+    g = nolink["heads"][1]
+    assert [n for n, _, _ in _lines(g)] == ["linkfail-prop"] and '<span class="cn-why">google</span>' in g
+    assert '<div class="cn-foot cn-cut">⚠️ GA4: 1 of 2 properties read</div>' in _sp(g)
+    # iOS: the App Store id (AdMob, Ads) and the bundle id (GA4) are two lines, neither with a ✗; an iOS bundle id equal to
+    # an Android app's package is another app (the Worker joins Android only): its own line, the Android one keeps its ✗
+    assert _lines(ios["apps"]) == [
+        ("Eye", "1234567890", [("p-b", "iOS"), ("p-g", "AdMob ✓"), ("p-g", "Google Ads ✓")]),
+        ("Twin", "com.example.twin", [("p-g", "AdMob ✓"), ("cn-no", "GA4 ✗"), ("cn-no", "Google Ads ✗")]),
+        ("com.example.eye.ios", "", [("p-b", "iOS"), ("p-g", "Firebase ✓"), ("p-g", "GA4 ✓")]),
+        ("com.example.twin", "", [("p-b", "iOS"), ("p-g", "Firebase ✓"), ("p-g", "GA4 ✓")])]
+    # a pill's tooltip names the account an app was found in — never its raw id (an account with no name here: "AdMob account")
+    tips = [t for x in (one, nolink, ios, mcc) for t in re.findall(r' title="([^"]*)"', x["apps"])]
+    assert "AdMob: AdMob account" in tips and not [t for t in tips if "pub-" in t], tips
+    # a sub-MCC's apps were not read: no Google Ads ✗ (AdMob read whole: its ✗ on the Ads app's line)
+    assert _lines(mcc["apps"]) == [
+        ("Bee", "com.example.b", [("p-g", "AdMob ✓")]),
+        ("com.example.leaf", "", [("cn-no", "AdMob ✗"), ("p-g", "Google Ads ✓")])]
+    # the GA4 heading keeps only the properties that are no app's line: web only, not read, failed (its reason); no pill on them
+    g = one["heads"][1]
+    assert [n for n, _, _ in _lines(g)] == ["web-prop", "unread-prop", "failed-prop"] and "pill" not in g.split('<div class="cn-app">', 1)[1]
+    assert '<span class="cn-why">google</span>' in g and '<div class="cn-foot cn-cut">⚠️ GA4: 3 of 5 properties read</div>' in _sp(g)
+    # a login with GA4 alone, read whole: no AdMob / Ads pill (not joined there); a property with no Firebase link and a stream
+    # with no Firebase app: a grey ✗; a linked property whose stream names no Firebase app: no Firebase pill (not known); one
+    # package in two properties, one stream with its Firebase app: ✓; one package in an unlinked property and in a linked one
+    # whose stream names no Firebase app: no Firebase pill (the linked one may hold it)
+    assert _lines(two["apps"]) == [("com.example.four", "", [("cn-no", "Firebase ✗"), ("p-g", "GA4 ✓")]),
+                                   ("com.example.five", "", [("p-g", "GA4 ✓")]),
+                                   ("com.example.seven", "", [("p-g", "Firebase ✓"), ("p-g", "GA4 ✓")]),
+                                   ("com.example.six", "", [("p-g", "GA4 ✓")])]
+
+
+@needs_node
+@pytest.mark.check("C-U6")
+def test_match_cross_only_when_every_login_read_that_product_whole(report):
+    r = O(report, "cn_match_whole")
+    G, B, A = ("p-g", "Firebase + GA4 ✓"), ("cn-no", "Firebase + GA4 ✗"), ("cn-no", "Google Ads ✗")
+    whole = {"com.example.beta": [("p-g", "AdMob ✓"), B, A], "com.example.gamma": [("cn-no", "AdMob ✗"), G, A]}
+    no_ga4 = {"com.example.beta": [("p-g", "AdMob ✓"), A], "com.example.gamma": [("cn-no", "AdMob ✗"), G, A]}
+    no_admob = {"com.example.beta": [("p-g", "AdMob ✓"), B, A], "com.example.gamma": [G, A]}
+    want = {"whole": whole, "ga4_none": whole, "ads_skipped": whole, "gone_whole": whole,
+            "ga4_failed": no_ga4, "ga4_budget": no_ga4, "owner_row": no_ga4, "gone": no_ga4,
+            "admob_pending": no_admob, "admob_nostore": no_admob, "gone_unread": no_admob,
+            "ads_submcc": {"com.example.beta": [("p-g", "AdMob ✓"), B], "com.example.gamma": [("cn-no", "AdMob ✗"), G]},
+            "cut": {"com.example.beta": [("p-g", "AdMob ✓")], "com.example.gamma": [G]}}
+    assert set(r) == set(want)
+    for k, w in want.items():
+        assert {p: _mrow(_match(r[k]), p)[1] for p in w} == w, k
+
+
+@needs_node
+@pytest.mark.check("C-U6")
+def test_an_admob_account_with_no_name_is_named_never_by_its_id(report):
+    one, two = O(report, "cn_plural")[:2]
+    assert "<span>🏢 AdMob account</span>" in one and _pub(3) not in one
+    assert "<span>🏢 AdMob account 1</span>" in two and "<span>🏢 AdMob account 2</span>" in two
+    assert _pub(3) not in two and _pub(4) not in two
 
 
 @needs_node
@@ -821,8 +1010,8 @@ def test_owner_connect_block_has_the_partner_cards_connect_heading(report):
 def test_an_opened_kya_mila_or_match_stays_open_across_a_repaint(report):
     r = O(report, "cn_open")
     for k in r["keys"]:
-        assert '<details data-cn-k="%s" open ontoggle="cnOpen(this)">' % k in r["opened"], k
-        assert '<details data-cn-k="%s" ontoggle="cnOpen(this)">' % k in r["closed"], k
+        assert '<details class="ac-row cn-row" data-cn-k="%s" open ontoggle="cnOpen(this)">' % k in r["opened"], k
+        assert '<details class="ac-row cn-row" data-cn-k="%s" ontoggle="cnOpen(this)">' % k in r["closed"], k
     assert r["opened"].count(" open ontoggle=") == 2 and " open ontoggle=" not in r["closed"]
 
 
@@ -1006,7 +1195,7 @@ def test_d20b_design_fixes_in_the_owner_list_the_settings_texts_and_the_save_bar
     # 1: the root company has no Connect lines by design → no pill (a partner company keeps "Not connected" / "1 connected")
     assert r["root_pill"]["root"] == "" and "🔗 Not connected" in r["root_pill"]["beta"] and "🔗 1 connected" in r["beta_connected"]
     # 3: "by <who tapped Connect> · 4 Dec" — the Google account stays in front, the date is the page's own (no ISO)
-    assert "<b>AdMob</b> · gmail.1@example.test <span" in r["consent"] and "by admin-a@example.test · 4 Dec</span>" in r["consent"]
+    assert '<span class="ac-nm">gmail.1@example.test</span><span class="ac-sub">by admin-a@example.test · 4 Dec</span>' in r["consent"]
     assert "2026-12-04" not in r["consent"]
     # 7: hours and minutes under a day
     assert r["rel"] == ["30 min ago", "59 min ago", "1 h ago", "1 h 40 min ago", "2 h ago", "2 h 5 min ago", "23 h 59 min ago", "1 days ago", "2 days ago"]
@@ -1047,7 +1236,7 @@ def test_d20b_design_fixes_in_the_page_source():
     # 11 + 12: the lock page drops the "Not ready yet" subtitle and a partner host's lock page has Logout
     assert "u.textContent='Not ready yet'" not in h
     assert h.count("LOGOUT_H+lockCard(") == 2 and "LOGOUT_H+lockCard(" not in h.split("function ownerNoData")[1].split("async function load")[0]
-    # 13: a Kya mila row is a 36 px tap target
-    assert re.search(r"details>summary\{cursor:pointer;color:var\(--ink2\);font-weight:600;padding:7px 0\}", h)
+    # 13: a Connect fold is a tap target: a login / Match row is an .ac-row (48 px), the IDs fold 36 px (D23)
+    assert re.search(r"\.cn-ids>summary\{[^}]*min-height:36px", h) and "'ac-row cn-row'" in h
     # 6: the Overview "Needs attention" pill is neutral at 0
     assert "uni-pn':'p-r'" in h.replace('"', "'") or "'p-r':'uni-pn'" in h.replace('"', "'")

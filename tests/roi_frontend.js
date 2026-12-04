@@ -1986,6 +1986,13 @@ async function benchReload(VW, file, packs) {
     [out.cc_default_digest, out.cc_default_nobe, out.cc_default_nokpi, out.cc_default_kpis, out.cc_default_nok,
       out.cc_default_nokpi_nok, out.cc_default_nort] = defaultDigest();
     out.cc_src_null = U.cohortTable(appFile(), null) === U.cohortTable(appFile()) && U.cohortTable(appFile(), undefined) === U.cohortTable(appFile());
+    // (D23 design guard) the Day view's ROAS chart: where its 100% line's label sits, in the chart's own units
+    { const sv = (U.dayView(appFile()).match(/<svg[^>]*viewBox="0 0 [\d.]+ [\d.]+"[\s\S]*?<\/svg>/g) || []).find(x => x.includes('class="reft"'));
+      const t = sv && sv.match(/<text class="reft" x="([\d.]+)"[^>]*>([^<]*)</);
+      out.reft = t ? { w: +sv.match(/viewBox="0 0 ([\d.]+) /)[1], x: +t[1], t: t[2] } : null; }
+    // its room only when the 100% line is drawn: a chart whose values all sit above 100% (zero: false) keeps its plain margin
+    { const g = ref => U.lineChart(['a', 'b', 'c'], [{ name: 's', cls: 'c1', pts: [[0, 1.4], [1, 1.5], [2, 1.6]] }], { ref, zero: false, refl: 'Breakeven 100%' });
+      out.ref_out = { same: g(1) === g(null), none: !g(1).includes('class="reft"'), drawn: g(1.5).includes('class="reft"') }; }
     {
     // a made-up app with the country part: 8 named countries (6 chips + the rest in the list), GA4's "(not set)" and
     // Google Ads' "Not split"; two packs

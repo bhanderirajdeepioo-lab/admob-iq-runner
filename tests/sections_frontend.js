@@ -362,6 +362,7 @@ const RENDER_STUBS = `['renderOverview','renderPlacements','renderReport','rende
     r.ownerPanel = ELS['pu-root'].innerHTML; r.ownerRows = rowsOf('alpha', C.ow.lists.alpha);
     r.ownerDel = await clickDel(C.ow_del); r.ownerDel.painted = ELS['pu-root'].innerHTML;
     await boot('partner_admin', C.partial); await run('cnEnsure()'); r.partial = run("cnBlock('alpha')");
+    await boot('partner_admin', C.unnamed); await run('cnEnsure()'); r.unnamed = run("cnBlock('alpha')");
     const REPL = []; ctx.history.replaceState = (s, t, u) => { REPL.push(u); };
     try {
       Object.assign(ctx.location, { search: '?cn=ok', pathname: '/', hash: '' });
@@ -410,10 +411,10 @@ const RENDER_STUBS = `['renderOverview','renderPlacements','renderReport','rende
       r.added = { bodies: BODIES.slice(), painted: ELS['pu-root'].innerHTML };
     } finally { ids.forEach(id => { delete ELS[id]; }); }
     return r; });
-  await step('cn_open', async () => {      // an opened Kya mila / Match stays open across a repaint; closed again, it stays closed
+  await step('cn_open', async () => {      // an opened login / Match stays open across a repaint; closed again, it stays closed
     await boot('partner_admin', C.pr); await run('cnEnsure()');
     const tog = (key, open) => run('cnOpen')({ open, getAttribute: a => (a === 'data-cn-k' ? key : null) });
-    const keys = [C.pr.lists.alpha.connections[0].id + '|admob', 'alpha|m'];
+    const keys = [C.pr.lists.alpha.connections[0].id, 'alpha|m'];   // (D23) a login row, the Match
     keys.forEach(x => tog(x, true)); run('cnPaint()'); const opened = ELS['cn-root'].innerHTML;
     keys.forEach(x => tog(x, false)); run('cnPaint()');
     return { keys, opened, closed: ELS['cn-root'].innerHTML }; });
@@ -423,6 +424,14 @@ const RENDER_STUBS = `['renderOverview','renderPlacements','renderReport','rende
     run("cnTick({target:{checked:false,value:'ads'}},'constructor')");
     return { before: a, after: run("cnBlock('constructor')") }; });
   await step('cn_plural', async () => C.plural.map(it => run('cnFound')(it, {})));
+  // D23: a login's apps, one line each across its products (cnFound collects, cnApps draws)
+  await step('cn_apps', async () => C.apps.map(items => { const AP = { r: [], done: {} };
+    const heads = items.map(it => run('cnFound')(it, {}, null, null, null, AP));
+    return { heads, apps: run('cnApps')(AP, p => ({ id: null, name: String(p) }), x => ({ admob: 'AdMob', ga4: 'Firebase + GA4', ads: 'Google Ads' })[x] || x) }; }));
+  // D23: the Match's grey ✗ (cnBlock): one list per variant, drawn on the partner admin's host
+  await step('cn_match_whole', async () => { await boot('partner_admin', C.pr); const o = {};
+    for (const k of Object.keys(C.mw)) o[k] = block('alpha', C.mw[k]);
+    return o; });
   await step('cn_owner_serial', async () => {
     // Settings opened again (the partners already loaded): show() and puEnsure both start a Connect run; one row has two due items
     await boot('owner', C.btn, 'owner'); await run('puEnsure()');

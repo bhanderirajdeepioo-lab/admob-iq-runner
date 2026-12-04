@@ -1,8 +1,8 @@
 """⚙️ Accounts & Apps, redesigned (D20 · check C-U1), in a real browser. The engine's own mock build (built here in a temp
 folder, plus a made-up $ rate table and a longer app list) is served on 127.0.0.1 with made-up /api/* answers (Partner A /
-Partner B, *@example.test, pub-mock); headless Chrome opens tests/accounts_ui_check.js, which loads the dashboard in a
-same-origin iframe per case (the owner at 375 / 1000 / 1470 px, a partner admin at 375 / 1470), taps through the screen and
-reports. Checked:
+Partner B, *@example.test, a made-up 16-digit account id); headless Chrome opens tests/accounts_ui_check.js, which loads the dashboard in a
+same-origin iframe per case (the owner at 375 / 1000 / 1470 px, a partner admin at 375 / 1470, and a locked partner admin's
+"Data not ready" page — its data refused — at 375 / 1470), taps through the screen and reports. Checked:
   * no browser-default control: every visible input / select / button / checkbox has the dashboard's dark style;
   * one row per partner, per user and per AdMob account; a partner's details (OTP line, sections, Connect) and an account's
     apps only after a tap on its row;
@@ -11,7 +11,26 @@ reports. Checked:
     Logout on a partner's address — each POST checked as the local server received it;
   * nothing scrolls sideways at 375 / 1000 / 1470 with every fold open;
   * a tapped section switch and a tapped app tick stay where they were (≤ 3 px) after the screen is drawn again;
-  * the screen's name once (the top bar); on Alerts and Recommendations too (they drew it again under the bar).
+  * the screen's name once (the top bar); on Alerts and Recommendations too (they drew it again under the bar);
+  * (D23, check C-U6 — the design guard) Partner A's Connect list is as long as a real one (three logins in every state, long
+    names and packages, a Match with hints); with EVERY fold open — the inner ones too (each login, its IDs, the Match: the D20
+    check opened the rows only, so the raw "Kya mila" dump inside never met it) — and on every screen (each All-apps tab, each
+    tab of one app, each left-nav page, each drill screen a tap opens (Date-wise, an ad unit's Report card, 📡 Bid requests,
+    Countries) — with the button expanders tapped open too, and the panel the screen's first row opens: an app's drawer,
+    Review's full card; 375 + 1470 px, owner + partner admin): no raw technical id (or a Google Ads customer id a login found)
+    outside an id chip, no text dump, no app name without a logo in its own part of the screen, nothing — no element, no line of
+    text — past the screen's edge or cut off by a box, no panel scrolling sideways. Each login is one row (its Gmail + a pill
+    per product); its Kya mila is ONE line per app across AdMob / GA4 / Ads, each with its logo. The guard's rules are
+    tests/design_guard.js; the owner's All companies page (/t/all/ joins each company's own files) runs them in
+    tests/test_company_switch.py. The account id is a real-format one (the mock build's "pub-mock", swapped), so a raw account
+    id anywhere fails the guard. The designer's layout rules are measured too: on a phone each row's name alone on its line; an
+    IDs row's logo in its gutter, chips from the name's edge (one column on a wide screen); an id chip breaks only after its ':'
+    '~' '/'; a $ rate month on one line. The guard's id rule is itself checked on a known case (an id a <wbr> splits, outside a
+    chip). Not covered: a second app's tabs and other rows' panels (the same code), an accordion that keeps only its last
+    expander open, a partner viewer's screen (the same rows without Connect), a raw ad unit id (the mock's unit ids are "ca~…",
+    not real-format), and what the mock build has no data for (Audience, First open, Screens, CPI vs eCPM, Bid requests' table —
+    no mediation_daily.json: its empty state only — and an app's drawer): before a push the same rule file runs on a copy of
+    live data — _work/tools/d23_scan.
 Nothing leaves this Mac: Chrome resolves 127.0.0.1 only and runs on a throw-away profile. Skipped where Chrome is missing."""
 
 import gzip
@@ -23,7 +42,7 @@ import re
 import shutil
 import subprocess
 import threading
-from datetime import date
+from datetime import date, datetime, timezone
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
@@ -50,12 +69,110 @@ def eff_off(off):
     return [i for i in IDS if i in out]
 
 
+# (D23) a real-format account id for the mock build's "pub-mock" (swapped in its files): the guard's id rule meets it
+PUB_A, PUB_B = "pub-" + "3" * 16, "pub-" + "4" * 16
+
+
+def swap_pub(site, pub):
+    """The mock build's account id "pub-mock" → `pub` in every file of the built site (a .gz one unpacked first)."""
+    n = 0
+    for d, _, fs in os.walk(site):
+        for fn in fs:
+            p = os.path.join(d, fn)
+            raw = open(p, "rb").read()
+            gz = fn.endswith(".gz")
+            body = gzip.decompress(raw) if gz else raw
+            if b"pub-mock" in body:
+                body = body.replace(b"pub-mock", pub.encode())
+                open(p, "wb").write(gzip.compress(body) if gz else body)
+                n += 1
+    return n
+
+
 TENANTS = [
-    {"id": "partner-a", "name": "Partner A", "host": "a.example.test", "off": [], "eff_off": [], "accounts": ["pub-mock"],
+    {"id": "partner-a", "name": "Partner A", "host": "a.example.test", "off": [], "eff_off": [], "accounts": [PUB_A],
      "locked": False, "access": {"state": "ok", "at": "2026-07-22T09:00:00Z"}},
     {"id": "partner-b", "name": "Partner B", "host": "b.example.test", "off": ["roas"], "eff_off": eff_off({"roas"}), "accounts": [],
      "locked": True, "access": {"state": "none"}},
 ]
+# D23 (check C-U6): Partner A's Connect list as long as a real one — three Google logins in every state a row can be in, long
+# names and packages, a Match with hints — so the design guard meets what a reader meets. Made-up values; ids built at run time.
+def _pub16(d):
+    return "pub-" + str(d) * 16
+
+
+def _app16(d, n):
+    return "ca-app-" + _pub16(d) + "~" + str(n) * 10
+
+
+AT = "2026-07-22T09:00:00.000Z"
+LONG = [("Example Zorblax Notes & Sketchbook Organizer — Long Name", "com.example.zorblax.notes.sketchbook.organizer.longname"),
+        ("Example Quindle Glimmer Board & Tally Hub", "com.example.quindle.glimmer.tallyhub"),
+        ("Example Vorpal Brindle Tracker & Ledger Book", "com.example.vorpal.brindle.trackerledger.book"),
+        ("Example Snerkle Sum Box — Quix & Tally", "com.example.snerkle.sumbox.quix.tally"),
+        ("Example Flumox Ringer & Nudge Pad", "com.example.flumox.ringer.nudgepad")]
+
+
+def _it(product, state, text, found=None, error=None):
+    it = {"product": product, "state": state, "error": error, "text": text, "due": False}
+    if found is not None:
+        it["found"] = dict({"at": AT, "error": None, "truncated": False}, **found)
+    return it
+
+
+def _prop(n, name, pkg, fb=True, fa=True, err=None):
+    p = {"id": "properties/%d" % (4000000 + n), "name": name, "firebase_project": "projects/%d" % (9000000 + n) if fb else None,
+         "streams": [{"id": "properties/%d/dataStreams/%d" % (4000000 + n, 7000000 + n), "platform": "ANDROID", "package": pkg,
+                      # as long as a real one (a 12-digit project number): at 375 px it needs a second line
+                      "firebase_app": "1:%d:android:%s" % (900000000000 + n, "0123456789abcdef"[n % 16] * 22) if fa else None}]}
+    if err:
+        p = {"id": p["id"], "name": name, "err": err}
+    return p
+
+
+CN_ROWS = [
+    {"id": "cn_rowa0123456789ab", "owner_made": False, "disconnected": False, "needs_update": [], "gmail": "partner.admin.with.a.long.address@example.test",
+     "items": [
+         _it("admob", "ok", "Jud gaya ✅", {"accounts": [
+             {"id": _pub16(1), "apps_total": 4, "ad_units_total": 11, "apps": [
+                 {"id": _app16(1, 1), "platform": "ANDROID", "store_id": LONG[0][1], "name": LONG[0][0]},
+                 {"id": _app16(1, 2), "platform": "ANDROID", "store_id": LONG[1][1], "name": LONG[1][0]},
+                 {"id": _app16(1, 3), "platform": "IOS", "store_id": "1234567890", "name": "Example iOS Twin"},
+                 {"id": _app16(1, 4), "platform": "ANDROID", "store_id": None, "name": "Example App Without A Store Link"}]},
+             {"id": PUB_A, "apps_total": 0, "ad_units_total": 0, "apps": []}]}),
+         _it("ga4", "ok", "Jud gaya ✅", {"accounts": [
+             {"id": "accounts/31000001", "name": "Default Account for Firebase", "properties": [
+                 _prop(1, "example-zorblax---studio-with-a-long-name", LONG[0][1]), _prop(2, "example-quindle---studio", LONG[1][1], fa=False),
+                 _prop(3, "example-vorpal---studio", LONG[2][1], fb=False, fa=False), _prop(4, "example-snerkle---studio", LONG[3][1])]},
+             {"id": "accounts/31000002", "name": "Second Example GA Account", "properties": [_prop(5, "example-flumox---studio", LONG[4][1], err="google")]}]}),
+         _it("ads", "ok", "Jud gaya ✅", {"customers": [
+             {"id": "5550000001", "name": "Example Ads Manager Account With A Long Name", "manager": True, "children_total": 2, "children": [
+                 {"id": "5550000002", "name": "Example Ads Child One", "manager": False, "apps": [{"store_id": LONG[0][1], "store": "GOOGLE_APP_STORE"}]},
+                 {"id": "5550000003", "name": "Example Ads Child Two", "manager": False, "apps": [{"store_id": "1234567890", "store": "APPLE_APP_STORE"}]}]},
+             {"id": "5550000004", "name": "Example Ads Direct Account", "manager": False, "apps": [{"store_id": LONG[2][1], "store": "GOOGLE_APP_STORE"},
+                                                                                                    {"store_id": LONG[4][1], "store": "GOOGLE_APP_STORE"}]}]})]},
+    {"id": "cn_rowb0123456789ab", "owner_made": False, "disconnected": False, "needs_update": ["ads"], "gmail": "second.login.with.a.long.address@example.test",
+     "items": [_it("admob", "error", "Fail ❌ (is Google account ko access nahi mila)", error="no_access"),
+               _it("ga4", "skipped", "Nahi juda (Google pe Allow nahi hua)"), _it("ads", "pending", "Jod raha hai…")]},
+    {"id": "cn_rowc0123456789ab", "owner_made": False, "disconnected": True, "needs_update": [], "gmail": None,
+     "items": [_it("admob", "ok", "Jud gaya ✅")]}]
+CN_MATCH = {"apps": [{"package": LONG[0][1], "admob": [_app16(1, 1)], "ga4": ["properties/4000001"], "firebase": ["x"], "ads": ["5550000002"]},
+                     {"package": LONG[1][1], "admob": [_app16(1, 2)], "ga4": ["properties/4000002"], "firebase": [], "ads": []},
+                     {"package": LONG[2][1], "admob": [], "ga4": ["properties/4000003"], "firebase": [], "ads": ["5550000004"]},
+                     {"package": LONG[3][1], "admob": [], "ga4": ["properties/4000004"], "firebase": ["x"], "ads": []},
+                     {"package": LONG[4][1], "admob": [], "ga4": [], "firebase": [], "ads": ["5550000004"]}],
+            "hints": [{"code": "admob_no_firebase", "text": "AdMob↔Firebase link baaki ho sakta hai", "package": LONG[1][1]},
+                      {"code": "ga4_no_firebase", "text": "GA4 property ka Firebase link baaki", "property": "properties/4000003"},
+                      {"code": "admob_no_firebase", "text": "AdMob↔Firebase link baaki ho sakta hai", "package": "com.example.not.in.the.match.list"}],
+            "partial": False}
+CN_REASONS = {"no_access": "is Google account ko access nahi mila", "google": "Google se jawab nahi mila — thodi der baad dobara try karo"}
+
+
+def cn_rows(owner):
+    """Partner A's logins as the Worker sends them: the owner's host adds who tapped Connect and when."""
+    return [dict(r, consent_by="admin@example.test", consent_at=AT) if owner else r for r in CN_ROWS]
+
+
 USERS = [{"email": "viewer@example.test", "role": "partner_viewer", "disabled": False, "tenants": ["partner-a"]},
          {"email": "staff@example.test", "role": "staff", "disabled": False, "tenants": []}]
 
@@ -65,8 +182,10 @@ def me(case):
     if case.startswith("owner"):
         return {"email": "owner@example.test", "role": "owner", "tenant": None, "ro": False, "admin": True, "admin_api": True,
                 "locked": False, "stores": True, **view}
+    lock = case.startswith("partner_lock")      # a partner whose first build has not run: the lock card, Connect below it
     return {"email": "admin@example.test", "role": "partner_admin", "tenant": {"id": "partner-a", "name": "Partner A"}, "ro": True,
-            "admin": False, "admin_api": False, "locked": False, **view}
+            "admin": False, "admin_api": False, "locked": lock, **view,
+            **({"run": {"lines": ["Abhi tak koi run nahi chala.", "Agla run: 15:30 IST (har ghante :30 IST pe)"]}} if lock else {})}
 
 
 def api(method, path, query, case, body):
@@ -86,9 +205,10 @@ def api(method, path, query, case, body):
             return 200, {"used": 46, "limit": 50, "warn": True}
         if path == "/api/connect/list":
             tid = (query.get("tenant") or ["partner-a"])[0]
+            a = tid == "partner-a"
             return 200, {"ok": True, "tenant": tid, "accounts": next((t["accounts"] for t in TENANTS if t["id"] == tid), []),
-                         "products": [{"id": k, "label": v["label"]} for k, v in REG["connect"].items()], "connections": [],
-                         "match": {"apps": [], "hints": [], "partial": False}, "reasons": {}}
+                         "products": [{"id": k, "label": v["label"]} for k, v in REG["connect"].items()], "connections": cn_rows(owner) if a else [],
+                         "match": CN_MATCH if a else {"apps": [], "hints": [], "partial": False}, "reasons": CN_REASONS}
         return 404, {"ok": False, "error": "not_found"}
     answers = {
         "/api/admin/sections": lambda: {"ok": True, "tenant": {"id": body.get("tenant"), "off": [], "eff_off": []}},
@@ -103,6 +223,7 @@ def api(method, path, query, case, body):
 
 def serve(site, posts):
     check_js = open(os.path.join(ROOT, "tests", "accounts_ui_check.js"), "rb").read()
+    dg_js = open(os.path.join(ROOT, "tests", "design_guard.js"), "rb").read()   # the shared design guard (C-U6)
     lock = threading.Lock()
 
     class H(http.server.BaseHTTPRequestHandler):
@@ -131,9 +252,13 @@ def serve(site, posts):
                         posts.append({"case": case, "path": u.path, "query": u.query, "body": body})
                 return self.send(*api(method, u.path, parse_qs(u.query), case, body))
             if u.path == "/__cu1.html":
-                return self.send(200, b'<!doctype html><meta charset="utf-8"><body><script src="/__cu1.js"></script>', TYPES[".html"])
+                return self.send(200, b'<!doctype html><meta charset="utf-8"><body><script src="/__dg.js"></script><script src="/__cu1.js"></script>', TYPES[".html"])
             if u.path == "/__cu1.js":
                 return self.send(200, check_js, TYPES[".js"])
+            if u.path == "/__dg.js":
+                return self.send(200, dg_js, TYPES[".js"])
+            if case.startswith("partner_lock") and u.path.endswith((".json", ".json.gz")):
+                return self.send(403, {"ok": False, "error": "locked"})   # a locked partner's data: refused (the Worker's gate)
             f = os.path.normpath(os.path.join(site, u.path.lstrip("/") or "index.html"))
             if not f.startswith(site + os.sep) or not os.path.isfile(f):
                 return self.send(404, b"not found", "text/plain")
@@ -158,15 +283,27 @@ def run(tmp_path_factory):
     tmp = tmp_path_factory.mktemp("cu1")
     site = str(tmp / "site")
     build_static.build(out_dir=site, data_dir=str(tmp / "data"), today=date(2026, 7, 23), mode="mock")
+    assert swap_pub(site, PUB_A) >= 2
     p = os.path.join(site, "dashboard.json.gz")   # + a $ rate table and 24 more apps (a long picker: a tick mid-page)
     with gzip.open(p, "rt", encoding="utf-8") as f:
         d = json.load(f)
     d["fx_month"] = {"r": {"2026-05": 84.1, "2026-06": 85.2, "2026-07": 85.9}, "src": {"2026-05": "finance", "2026-06": "sheet", "2026-07": "auto"},
                      "prov": "2026-07", "fin_at": "2026-07-22T10:00:00Z", "cfg": {"manual": {}}}
-    d["apps_catalog"] += [{"account_id": "pub-mock", "app_id": "app~e%02d" % i, "app_name": "Example App %02d" % i, "rev": 100 - i,
+    d["apps_catalog"] += [{"account_id": PUB_A, "app_id": "app~e%02d" % i, "app_name": "Example App %02d" % i, "rev": 100 - i,
                            "selected": True, "account_decided": False} for i in range(1, 25)]
     with gzip.open(p, "wt", encoding="utf-8") as f:
         json.dump(d, f)
+    # D23 (C-U6): the Review screens with their cards — the engine's own review step on this build (the small-app line moved
+    # under its 2 apps, so they get cards), so the guard meets the Review cards and the full card a row opens
+    from admob_iq.review import apps as rv_apps
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setenv("REVIEW_ENABLED", "true")
+        mp.setenv("REVIEW_READY_IST", "00:00")
+        mp.delenv("REVIEW_REBUILD_DAY", raising=False)
+        mp.setattr(rv_apps, "CHHOTI", 0.01)
+        now = datetime(2026, 7, 23, 5, 0, tzinfo=timezone.utc)
+        assert build_static._review_step(d, str(tmp / "data"), site, now=now) == ["/review/*"]
+        assert build_static._review_studio_step(d, str(tmp / "data"), site, build_static.settings(), ran=True, now=now) == ["/review/*"]
     posts = []
     srv = serve(site, posts)
     prof = str(tmp / "chrome")
@@ -174,7 +311,7 @@ def run(tmp_path_factory):
         out = subprocess.run([CHROME, "--headless=new", "--disable-gpu", "--hide-scrollbars", "--no-first-run", "--no-default-browser-check",
                               "--disable-extensions", "--disable-background-networking", "--disable-component-update", "--disable-sync",
                               "--user-data-dir=" + prof, "--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE 127.0.0.1",
-                              "--window-size=1600,1000", "--virtual-time-budget=300000", "--dump-dom",
+                              "--window-size=1600,1000", "--virtual-time-budget=900000", "--dump-dom",   # (D23: + 29 screens × 4 cases)
                               "http://127.0.0.1:%d/__cu1.html" % srv.server_port], capture_output=True, text=True, timeout=300)
     finally:
         srv.shutdown()
@@ -210,14 +347,14 @@ def test_one_row_per_partner_user_and_account_details_on_a_tap(run):
         c = cases[k]
         assert [r["text"].split(" ")[0:2] for r in c["partners"]] == [["Partner", "A"], ["Partner", "B"]], k
         a, b = (r["text"] for r in c["partners"])
-        for want in ("a.example.test", "🔐 OTP on", "✅ Open", "🔗 Not connected", "1 account ·", "16/16 sections on"):
+        for want in ("a.example.test", "🔐 OTP on", "✅ Open", "🔗 2 connected", "1 account ·", "16/16 sections on"):   # (D23: 3 logins, 1 disconnected)
             assert want in a, (k, want, a)
         for want in ("b.example.test", "🔐 OTP off", "🔒 Locked", "🔗 Not connected", "0 accounts ·"):
             assert want in b, (k, want, b)
         assert [(u["text"].split(" ")[0], u["edit"], u["del"]) for u in c["users"]] == [
             ("viewer@example.test", True, True), ("staff@example.test", True, True)], k
         assert "Partner viewer · Partner A" in c["users"][0]["text"] and "Staff" in c["users"][1]["text"]
-        assert len(c["accounts"]) == 1 and "pub-mock" in c["accounts"][0]["text"] and "26/26 visible" in c["accounts"][0]["text"], k
+        assert len(c["accounts"]) == 1 and PUB_A in c["accounts"][0]["text"] and "26/26 visible" in c["accounts"][0]["text"], k
         assert c["closed"] == {"partner": True, "account": True}, k        # nothing of a row's details before its tap ...
         assert c["opened"] == {"partner": True, "account": True}, k        # ... all of it after
     for k in ("owner_1000", "owner_1470"):                                 # a wide screen: each row one line (a 2nd line ≥ 70 px)
@@ -247,7 +384,7 @@ def test_every_action_still_there_and_wired(run):
         assert rest[1][1] == {"email": "viewer@example.test", "role": "partner_viewer", "tenants": ["partner-a"]}
         assert rest[2][1] == {"email": "staff@example.test"} and rest[3][1] == {"tenant": "partner-b"}
         assert [b["file"] for _, b in rest[4:]] == ["account_names", "selected_apps", "fx_month"], k
-        assert rest[4][1]["content"]["ops"] == [{"path": ["pub-mock"], "value": "Main Demo"}]
+        assert rest[4][1]["content"]["ops"] == [{"path": [PUB_A], "value": "Main Demo"}]
         assert rest[6][1]["content"]["op"] == {"m": "2026-07", "rate": 86.4}
     for k in PARTNER:                                                       # a partner's address: Logout + its Connect card, read-only apps
         c = cases[k]
@@ -302,3 +439,83 @@ def test_the_control_strip_has_no_app_period_or_month_here_and_the_company_picke
         assert st["screen"] == "settings" and st["shown"] == [], (k, st)       # App / Period / custom / month / "Dates" are hidden
         tp = st["tpick"]
         assert tp["shown"] and 0 <= tp["left"] and tp["right"] <= tp["cw"] and st["tpick"]["barSW"] <= tp["barCW"], (k, tp)   # the picker is on screen, the strip does not scroll sideways
+
+
+# ── D23 (check C-U6): the design guard — Accounts & Apps with every fold open (the inner ones too), and every screen ─────────
+@pytest.mark.check("C-U6")
+def test_design_guard_accounts_and_apps_with_every_fold_open(run):
+    cases, _ = run
+    for k in OWNER + PARTNER:
+        c = cases[k]
+        assert c["folds"]["open"] == c["folds"]["all"] and c["folds"]["all"] >= (11 if k in OWNER else 6), (k, c["folds"])   # every fold, the inner ones too
+        assert c["design"] == {"ids": [], "dump": [], "noIcon": [], "wide": []}, (k, c["design"])
+        assert c["selfId"] == 1, (k, c["selfId"])   # the guard itself: an id split by a <wbr> outside a chip is caught, in a chip not
+
+
+@pytest.mark.check("C-U6")
+def test_connect_each_login_one_row_each_app_one_line_with_its_logo(run):
+    cases, _ = run
+    for k in OWNER + PARTNER:
+        cn = cases[k]["cn"]
+        assert [x["name"] for x in cn["logins"]] == ["partner.admin.with.a.long.address@example.test",
+                                                    "second.login.with.a.long.address@example.test", "AdMob"], k    # no Gmail: its products
+        assert [x["pills"] for x in cn["logins"]] == [["AdMob ✓", "Firebase + GA4 ✓", "Google Ads ✓"],
+                                                     ["AdMob ✗", "Firebase + GA4 —", "Google Ads …", "Update"],
+                                                     ["Disconnected", "🔄 Gmail jodo"]], k
+        assert cn["appsNoLogo"] == [] and cn["chips"] >= 20, (k, cn)
+        # each login's Kya mila: ONE line per app across AdMob / GA4 / Ads (plan D23) — no app twice, every line its logo; a grey
+        # ✗ only on an Android line with its package where the product read all it found (GA4 here did not: one property failed
+        # — so no GA4 ✗ and no Firebase ✗; AdMob neither: an app with no store link may be any package); Firebase ✓ only from the
+        # stream's own Firebase app (a linked property whose stream names none: no pill)
+        assert cn["lines"] == [[
+            LONG[0][0] + " | " + LONG[0][1] + " | AdMob ✓ Firebase ✓ GA4 ✓ Google Ads ✓",
+            LONG[1][0] + " | " + LONG[1][1] + " | AdMob ✓ GA4 ✓ Google Ads ✗",
+            "Example iOS Twin | 1234567890 | iOS AdMob ✓ Google Ads ✓",
+            "Example App Without A Store Link |  | AdMob ✓ Store link nahi",
+            "example-vorpal---studio | " + LONG[2][1] + " | GA4 ✓ Google Ads ✓",
+            "example-snerkle---studio | " + LONG[3][1] + " | Firebase ✓ GA4 ✓ Google Ads ✗",
+            LONG[4][1] + " |  | Google Ads ✓"], [], []], (k, cn["lines"])
+        assert len(cn["match"]) == 5 and cn["match"][0].endswith("| AdMob ✓ Firebase + GA4 ✓ Google Ads ✓"), (k, cn["match"])
+    for k in ("owner_1470", "partner_admin_1470"):                                                       # a wide screen: a login is one line
+        assert all(x["h"] <= 56 for x in cases[k]["cn"]["logins"]), (k, cases[k]["cn"]["logins"])
+
+
+@pytest.mark.check("C-U6")
+def test_design_guard_on_a_locked_partners_data_not_ready_page(run):
+    cases, _ = run
+    for k in ("partner_lock_375", "partner_lock_1470"):    # what a new partner meets first: the lock card, Connect below it
+        c, L = cases[k], cases[k]["lock"]
+        assert c["folds"]["open"] == c["folds"]["all"] >= 4, (k, c["folds"])
+        assert c["design"] == {"ids": [], "dump": [], "noIcon": [], "wide": []}, (k, c["design"])
+        assert L["card"] == "Abhi tak koi run nahi chala. Agla run: 15:30 IST (har ghante :30 IST pe)" and L["pill"] == "Data not ready", (k, L)
+        assert L["connect"] and L["logout"] and L["logins"] >= 3 and L["sw"] <= L["cw"], (k, L)
+
+
+@pytest.mark.check("C-U6")
+def test_the_designers_layout_rules_hold_on_the_real_layout(run):
+    cases, _ = run
+    for k in OWNER + PARTNER:
+        L = cases[k]["lay"]
+        assert len(L["idr"]) >= 10 and all(a and b and d and e for a, b, _, d, e in L["idr"]), (k, L["idr"])   # the logo in the gutter, chips from the name's edge, in their box, the name on the 1st chip's line
+        assert L["chipSplit"] == [] and L["gh"] == ["500"], (k, L["chipSplit"], L["gh"])     # an id breaks only at a <wbr>; a quiet account line
+        assert not any(L["fxMonth"]), (k, L["fxMonth"])                                      # a $ rate month on one line
+        if k.endswith("_375"):        # a phone: each row's name (its "by" / count line too) alone on its line
+            assert {sel: bad for sel, (n, bad) in L["alone"].items() if bad} == {}, (k, L["alone"])
+            assert L["alone"][".cn-row>summary .ac-nm"][0] >= 3 and L["alone"][".cn-idn"][0] >= 10, (k, L["alone"])
+        else:                         # a wide screen: every row's chips in one column (a chip that wraps too)
+            assert len({x for _, _, x, _, _ in L["idr"]}) == 1, (k, L["idr"])
+    assert all(cases[k]["lay"]["fxMonth"] for k in OWNER), [cases[k]["lay"]["fxMonth"] for k in OWNER]
+    assert cases["owner_375"]["lay"]["alone"][".ac-urow>.ac-nm"][0] >= 2, cases["owner_375"]["lay"]["alone"]
+    assert cases["owner_375"]["named"] == [1, []], cases["owner_375"]["named"]     # a named account: its name alone, its id chip after it
+
+
+@pytest.mark.check("C-U6")
+def test_design_guard_every_screen(run):
+    cases, _ = run
+    for k in ("owner_375", "owner_1470", "partner_admin_375", "partner_admin_1470"):
+        S = cases[k]["screens"]
+        assert len(S) >= 20 and {"page/alerts", "drill/datewise", "drill/datewise-app", "drill/reportcard", "drill/bidreq", "drill/countries"} <= set(S), (k, sorted(S))
+        # the panel a row opens, as a reader sees it (here Review's full card: the mock has no rows for the app drawers)
+        assert sorted(p for p in S if p.endswith(" · panel")) == ["page/review · panel"], (k, sorted(S))
+        bad = {p: {r: v for r, v in x.items() if v} for p, x in S.items() if any(x.values())}
+        assert bad == {}, (k, bad)

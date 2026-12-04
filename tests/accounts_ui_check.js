@@ -6,7 +6,8 @@
   const OUT = { cases: {}, errors: [] };
   const sleep = ms => new Promise(r => setTimeout(r, ms));
   const until = async (f, n = 150) => { for (let i = 0; i < n; i++) { try { const v = f(); if (v) return v; } catch (e) {} await sleep(100); } return null; };
-  const CASES = [['owner', 375, 812], ['owner', 1000, 900], ['owner', 1470, 900], ['partner_admin', 375, 812], ['partner_admin', 1470, 900]];
+  const CASES = [['owner', 375, 812], ['owner', 1000, 900], ['owner', 1470, 900], ['partner_admin', 375, 812], ['partner_admin', 1470, 900],
+    ['partner_lock', 375, 812], ['partner_lock', 1470, 900]];   // (D23) a locked partner admin: its "Data not ready" page
   for (const [who, w, h] of CASES) {
     const name = who + '_' + w, R = OUT.cases[name] = { errors: [] };
     document.cookie = 'cu1=' + name + '; path=/';
@@ -28,11 +29,22 @@
 
   async function run(f, who, w, R) {
     const W = f.contentWindow, ev = s => (W.__iqEval || W.eval)(s);   // the page's own top-level names (const / let too): D22 runs them inside one function, read through __iqEval
-    if (!await until(() => ev("typeof DATA!=='undefined'&&!!DATA&&!!document.querySelector('.screen')"))) throw new Error('no dashboard');
+    const lock = who === 'partner_lock';   // its data refused: the lock card with Connect below it, no dashboard
+    if (!await until(() => lock ? W.document.querySelector('#cn-root .cn-row') : ev("typeof DATA!=='undefined'&&!!DATA&&!!document.querySelector('.screen')"))) throw new Error('no dashboard');
     const D = W.document;   // (taken once the page is in: before its load the frame holds an empty about:blank document)
     const vis = e => !!e && e.checkVisibility({ visibilityProperty: true });   // (a closed <details> keeps its content laid out, unseen)
     const txt = e => (e ? (e.innerText || e.textContent) : '').replace(/\s+/g, ' ').trim();   // innerText: a row's parts apart
     const S = () => D.querySelector('.screen.on[data-screen=settings]');
+    const { facts, design, openAll, screens } = window.__DG(W, sleep);   // the D23 design guard (check C-U6): tests/design_guard.js
+    if (lock) {   // (C-U6) the locked partner's page, every fold open: the guard, the lock card's run lines, Connect, Logout
+      const C = D.getElementById('content'); await sleep(500); await openAll(C);
+      R.ready = true; R.folds = { all: C.querySelectorAll('details').length, open: C.querySelectorAll('details[open]').length };
+      R.design = design(C, facts());
+      R.lock = { card: txt(D.getElementById('lock-run')), pill: txt(C.querySelector('.ac-hd .pill')), connect: vis(C.querySelector('#cn-root form button[type=submit]')),
+        logins: C.querySelectorAll('#cn-root details.cn-row').length, logout: vis(D.querySelector('a[href="/cdn-cgi/access/logout"]')),
+        sw: D.documentElement.scrollWidth, cw: D.documentElement.clientWidth };
+      return;
+    }
     const q = s => S() && S().querySelector(s);
     const tap = async (e, ms = 400) => { e.click(); await sleep(ms); };
     const type = (e, v) => { e.value = v; e.dispatchEvent(new W.Event('input', { bubbles: true })); };
@@ -62,13 +74,56 @@
       partner: !!firstT && firstT.open && vis(firstT.querySelector('.ac-grid')) && vis(firstT.querySelector('[data-pu-acc]')) && vis(firstT.querySelector('[data-cn-t] form')),
       account: firstA.open && vis(firstA.querySelector('.ac-app')),
     };
-    // every other fold open (forms, the second partner, the $ rate table), and a $ rate row in Edit
-    for (const d of S().querySelectorAll('details[data-ac-k]')) if (!d.open) await tap(d.querySelector('summary'), 150);
+    // every other fold open — the forms, the second partner, the $ rate table, and (D23) the folds inside them too: each Connect
+    // login, its IDs, the Match (the D20 check opened the rows only, so the raw Kya mila inside never met it) — and a $ rate row in Edit
+    for (const d of S().querySelectorAll('details')) if (!d.open) await tap(d.querySelector('summary'), 150);
     const fxEd = q('[data-fxm-ed]');
     R.fxEdit = !!fxEd;
     if (fxEd) await tap(fxEd);
     R.fxInput = vis(q('#fxm-in'));
     await sleep(300);
+    R.folds = { all: S().querySelectorAll('details').length, open: S().querySelectorAll('details[open]').length };
+    R.design = design(S(), facts());
+    // the guard's own id rule on a known case: an id a <wbr> splits outside a chip is one finding; the same id inside a chip none
+    const pr = D.createElement('div'), pid = 'properties/<wbr>' + '7'.repeat(9);
+    pr.innerHTML = '<p>' + pid + '</p><p><span class="tid">' + pid + '</span></p>'; S().appendChild(pr);
+    R.selfId = design(pr, facts()).ids.length; pr.remove();
+    // (C-U6) Connect: each Google login one row (its name + a pill per product), each app one line with its logo, every id in a chip
+    const cn = [...S().querySelectorAll('[data-cn-t],#cn-root')].find(x => x.querySelector('.cn-row'));
+    R.cn = cn ? {
+      logins: [...cn.querySelectorAll('details.cn-row:not([data-cn-k$="|m"])')].map(d => ({ name: txt(d.querySelector('summary .ac-nm')),
+        pills: [...d.querySelector('summary').querySelectorAll('.pill')].map(txt), h: Math.round(d.querySelector('summary').getBoundingClientRect().height) })),
+      apps: cn.querySelectorAll('.cn-app').length, appsNoLogo: [...cn.querySelectorAll('.cn-app')].filter(a => !a.querySelector(':scope > .aicon')).map(txt),
+      // each login's Apps: one line per app — its name | its package | its pills
+      lines: [...cn.querySelectorAll('details.cn-row:not([data-cn-k$="|m"])')].map(d => [...d.querySelectorAll('.cn-apps .cn-app')].map(a =>
+        [txt(a.querySelector('.cn-nm')), txt(a.querySelector('.cn-pk')), [...a.querySelectorAll('.pill')].map(txt).join(' ')].join(' | '))),
+      chips: cn.querySelectorAll('.tid').length, match: [...cn.querySelectorAll('details[data-cn-k$="|m"] .cn-app')].map(a => txt(a.querySelector('.cn-nm')) + ' | ' + [...a.querySelectorAll('.pill')].map(txt).join(' ')),
+    } : null;
+
+    // (D23 design, C-U6) the designer's layout rules, measured on the real layout (every fold open)
+    const rect = e => e.getBoundingClientRect(), flow = s => W.getComputedStyle(s).position !== 'absolute';
+    const beside = e => { const r = rect(e); return [...e.parentElement.children].filter(s => s !== e && vis(s) && flow(s) && rect(s).width)
+      .filter(s => { const q = rect(s); return q.bottom > r.top + 1 && q.top < r.bottom - 1; }); };   // the in-flow siblings on its line
+    const split = e => [...e.childNodes].some(n => { if (n.nodeType !== 3 || !n.textContent.trim()) return false;   // a text run on 2+ lines
+      const g = D.createRange(); g.selectNodeContents(n); const Q = [...g.getClientRects()].filter(x => x.width); return Q.some(x => x.top >= Q[0].bottom - 1); });
+    const ALONE = ['.cn-row>summary .ac-nm', '.cn-row>summary .ac-sub', '.ac-sm:has(>.tid)>.ac-nm', '.ac-sm:has(.pill)>.ac-sub:last-child', '.ac-urow>.ac-nm', '.cn-idn'];
+    const yMid = r => (r.top + r.bottom) / 2, line1 = e => { const g = D.createRange(); g.selectNodeContents(e); return [...g.getClientRects()].find(x => x.width) || rect(e); };
+    R.lay = {
+      // a phone: a row's name (its "by" / count line too) alone on its line, whatever the text's length
+      alone: w <= 480 ? Object.fromEntries(ALONE.map(sel => { const E = [...S().querySelectorAll(sel)].filter(vis);
+        return [sel, [E.length, E.filter(e => beside(e).length).map(e => txt(e).slice(0, 40))]]; })) : null,
+      // an IDs row: [its logo left of the name, its chips' box from the name's left edge (never under the logo), that box's x,
+      // every chip inside that box (a chip that wraps stays in the chips' column), the name on its first chip's line (beside
+      // it: the middles of the first lines of the name and the chip ≤ 4 px apart — not in the middle of 2+ chip lines; on a
+      // phone the name has its own line)]
+      idr: [...S().querySelectorAll('.cn-idr')].filter(vis).map(r => { const ic = r.querySelector(':scope>.cn-ic'), n = r.querySelector(':scope>.cn-idn'), g = r.querySelector(':scope>.cn-idv'), c = [...r.querySelectorAll('.tid')];
+        return [!!ic && rect(ic).right <= rect(n).left + 1, !!g && rect(g).left >= rect(n).left - 1, g ? Math.round(rect(g).left - rect(r).left) : null,
+          !!g && c.length > 0 && c.every(x => rect(x).left >= rect(g).left - 1),
+          !c.length || rect(c[0]).top >= rect(n).bottom - 1 || Math.abs(yMid(line1(n)) - yMid(line1(c[0]))) <= 4]; }),
+      chipSplit: [...S().querySelectorAll('.tid')].filter(vis).filter(split).map(txt),        // an id breaks only at its <wbr>
+      fxMonth: [...S().querySelectorAll('tr[data-fxm]>td.nm')].filter(vis).map(split),        // a $ rate month on one line
+      gh: [...new Set([...S().querySelectorAll('.cn-gh')].filter(vis).map(e => W.getComputedStyle(e).fontWeight))],   // a quiet account line
+    };
 
     // no browser-default control: a light box, black text, an outset / inset border, or a checkbox the browser draws
     const rgb = s => { const m = /rgba?\(([\d.]+),\s*([\d.]+),\s*([\d.]+)(?:,\s*([\d.]+))?\)/.exec(s); return m ? [+m[1], +m[2], +m[3], m[4] == null ? 1 : +m[4]] : null; };
@@ -114,6 +169,7 @@
     tp.style.display = 'none';
 
     if (!owner) {
+      if (w !== 1000) R.screens = await screens();
       R.logout = vis(D.querySelector('a[href="/cdn-cgi/access/logout"]'));
       R.connect = vis(q('#cn-root form button[type=submit]'));
       R.puRoot = !!D.getElementById('pu-root');
@@ -167,6 +223,10 @@
     if (!q('#fxm-in') && q('[data-fxm-ed]')) await tap(q('[data-fxm-ed]'));
     if (q('#fxm-in')) { q('#fxm-in').value = '86.40'; await tap(q('button[onclick^="fxmSave"]'), 1200); }
 
+    if (w <= 480) {   // the account named above, drawn again: its name alone on line 1, its id chip after it
+      ev("typeof hubNavPage==='function'?hubNavPage('settings'):show('settings')"); await sleep(800);
+      const E = [...S().querySelectorAll('.ac-sm:has(>.tid)>.ac-nm')].filter(vis); R.named = [E.length, E.filter(e => beside(e).length).map(txt)]; }
+    if (w !== 1000) R.screens = await screens();
     if (w === 1470) {   // the two other left-nav screens that drew their name again under the top bar: no longer
       R.hub = {};
       for (const p of ['alerts', 'reco']) {

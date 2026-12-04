@@ -123,6 +123,19 @@ def test_every_app_is_rendered_in_every_view(report):
         assert t in H["root"], t
 
 
+@pytest.mark.check("C-U6")
+def test_the_top_cards_name_each_app_with_its_logo(report):
+    # D23 design guard: an app's name always with its logo — the Flags / All clear lines, the biggest change, the six movers
+    h, logo = report["html"]["hero"], '<span class="rs-av rs-xs" '
+    lines = re.findall(r'<span class="(rs-li|rs-mvn)">(.{0,40})', h)                   # a Flags / All clear line, a mover
+    big = re.findall(r'<div class="rs-mvbig">.*?</span><span class="rs-ln">(.{0,40})', h)   # the biggest change's app line
+    assert {k for k, _ in lines} == {"rs-li", "rs-mvn"} and len(big) == 1, (lines, big)
+    assert all(x.startswith(logo) for _, x in lines) and big[0].startswith(logo), (lines, big)
+    # the logo inside a line of text is a 16 px square: it never pushes the line's own text (a mover's amount) out of its box
+    page = open(os.path.join(ROOT, "frontend", "index.html"), encoding="utf-8").read()
+    assert ":is(#rs-root,#rs-layer) .rs-av.rs-xs{display:inline-grid;width:16px;height:16px;" in page
+
+
 def test_every_box_says_what_it_is(report):
     H = report["html"]
     boxes = re.findall(r'<button type="button" class="rs-hc [^"]+"[^>]*>(.*?)</button>', H["map"])

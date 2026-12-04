@@ -47,6 +47,17 @@ def test_tiles_chart_and_tables(out):
     assert [x.strip() for x in out["sort_er"]] == ["unit_open", "unit_banner"]
 
 
+@pytest.mark.check("C-U6")
+def test_an_ad_unit_with_no_name_shows_its_id_as_an_id_chip(out):
+    assert out["unit_id_chip"] and out["unit_id_bare"]    # D23 design guard: never a bare ca-app-pub id in the table
+
+
+@pytest.mark.check("C-U6")
+def test_the_ad_unit_column_sorts_by_the_units_own_name(out):
+    # (D23 review) an id chip's markup ("<span …") would sort first; the unit's own text sorts A→Z
+    assert out["sort_name"] == ["banner_extra", "ca-app-" + "pub-" + "0" * 16 + "/" + "9" * 10, "unit_banner"]
+
+
 def test_periods_custom_and_currency(out):
     assert out["periods"] == {"today": "2 Nov 2026 · GA4", "yday": "1 Nov 2026 · GA4", "7": "25 Oct 2026 – 31 Oct 2026 · GA4",
                               "tm": "1 Nov 2026 – 2 Nov 2026 · GA4", "lm": "1 Oct 2026 – 31 Oct 2026 · GA4",

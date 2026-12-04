@@ -16,7 +16,8 @@
     s => s.replace(/(animation[a-z-]*|transition[a-z-]*|will-change)\s*:[^;"]*;?/gi, '')];
   const norm = s => RULES.reduce((t, r) => r(t), s).replace(/\s+/g, ' ').trim();
   const ON = EventTarget.prototype.addEventListener;   // this page's own: the dashboard's shell takes back what its own pages add
-  const CASES = [['chain', '/', 1300], ['phone', '/', 375], ['inflight', '/', 1300], ['backsave', '/', 1300], ['gc', '/', 1300], ['ectitle', '/', 1300]];
+  const CASES = [['chain', '/', 1300], ['phone', '/', 375], ['inflight', '/', 1300], ['backsave', '/', 1300], ['gc', '/', 1300], ['ectitle', '/', 1300],
+    ['guard_all', '/t/all/', 375], ['guard_all_w', '/t/all/', 1470]];   // (D23: the design guard over All companies)
   const loads = async c => (await (await fetch('/__count?case=' + c)).json()).loads;
 
   function frame(f, R) {   // the helpers for one iframe (its document changes on a refresh; the window handle stays)
@@ -80,6 +81,14 @@
   async function run(f, name, w, R) {
     const F = frame(f, R), { W, ev } = F;
     F.watch();
+    if (name.startsWith('guard')) {   // D23 (C-U6): the design guard (tests/design_guard.js) over All companies — A and B joined in the page
+      if (!await F.ready('/t/all/')) throw new Error('All never loaded');
+      await F.settle();
+      R.allN = ev("typeof ALLN==='number'?ALLN:null"); R.apps = [...ev('(DATA.apps||[]).map(a=>a.name)')].sort();
+      R.screens = await window.__DG(W, sleep).screens();
+      R.kyaMila = W.document.querySelectorAll('.screen.on [data-cn-t] .cn-app').length;   // (screens() ends on Accounts & Apps, every fold open)
+      return;
+    }
     if (name === 'inflight') {   // A's data file is still on its way when B is picked: it arrives after B's screen and writes nothing
       R.waited = await (await fetch('/__wait?case=inflight')).json();   // the server holds A's dashboard request (no timer runs meanwhile)
       R.t0 = W.performance.timeOrigin;

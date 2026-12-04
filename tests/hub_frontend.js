@@ -294,13 +294,16 @@ const fresh = async (opt) => { opt = opt || {};   // a new page load: history, U
     const small = parse(run(`hubCardsHtml('Puzzle Quest')`));
     run(`HUB.rv.files={}; HUB.rv.idx=null; HUB.rv.loading=false;`); const none = parse(run(`hubCardsHtml('Demo Gallery')`));
     const head = run(`hubOvHtml('Demo Gallery')`).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
+    // D23 (C-U6): the account line — an account with no name goes by its pub id (an id chip), a named one by its name
+    const headRaw = run(`hubOvHtml('Demo Gallery')`);
+    run(`ACCNAMES['pub-0000000000000001']='Example Studio'`); const headNamed = run(`hubOvHtml('Demo Gallery')`); run(`delete ACCNAMES['pub-0000000000000001']`);
     // Google Ads spend (made up): $4.00 on each of the 7 days before yesterday, $5.00 yesterday
     run(`DATA.roas={configured:true,by_app:{'Demo Gallery':{daily:Object.fromEntries(gAxis().filter(d=>d!==DATA.today_date).slice(-8).map((d,k)=>[d,k===7?5e6:4e6]))}}}`);
     const headSp = run(`hubOvHtml('Demo Gallery')`).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' '), rowSp = run(`hubOvHtml('Demo Gallery')`).includes('class="row c5 hub-kp"');
     run(`delete DATA.roas`);
     const ov = run(`(()=>{ const s=document.createElement('section'); const r=hubOv(s); return {same:r===s, kids:s.children.length, id:s.children[0]&&s.children[0].id}; })()`);
     run(`APP=''`); const ovAll = run(`(()=>{ const s=document.createElement('section'); hubOv(s); return s.children.length; })()`);
-    return { usd, inr, small, none, head, headSp, rowSp, ov, ovAll, day: LAST }; });
+    return { usd, inr, small, none, head, headRaw, headNamed, headSp, rowSp, ov, ovAll, day: LAST }; });
 
   // ── 💰 Marketing ROAS follows the 📉 CPI vs eCPM verdict (one verdict everywhere): a made-up CPI pointer with an Alarm for
   // the big app — the Review card says N/A (frozen before) → the 📉 status + line; the Review card says the same → its own line;

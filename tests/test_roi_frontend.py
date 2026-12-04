@@ -337,17 +337,32 @@ def test_forecast_view(out):
 # fa39df20e85ec92db68880a4c4ed1b1aac09f0a0d68bd4f2e869f83b769bac14.
 # 👥 Not changed on 22 Oct 2026 by the small numbers' ≈ (cd "uu" runs for a country, late "u" "qou" for All): the default
 # view's files (appFile, lateFile) carry neither field (rt_uu_golden_fx) — every golden as before.
-GOLDEN_DEFAULT = "9ef76c49a61c84d77011d7fbe1339efbdb0c8f0b122173bcfd417828cf4dabff"
-GOLDEN_RET_CUT = "7d5fed94def3685a4ae814cfffb302da846cbc23db35abe196b45ffa5be4a9ad"
-GOLDEN_DEFAULT_NOK = "8ea8ca3eb5c377e83fec7ce75a4ad64e74429daec4c1a87690161261e7fccd13"
-GOLDEN_DEFAULT_NOKPI = "98ae0afdcb42a1e9d258ef5fe660fba126dad93f9b7b6c83e4f801eca78514eb"
-GOLDEN_PRE_KPI = "fb638f026d2a902459c3287cb620536bbb6474fecb17809c9799ba6264ac0a86"
-GOLDEN_NO_BE = "acabb725b05aa314e38c4f97b7880196122d333a0bdd823a0db9c1bc7d1d23b6"
+# 📐 Changed ON PURPOSE on 5 Dec 2026 (D23 design guard): the Day view's ROAS chart widens its right margin to hold its 100%
+# line's label — "Breakeven 100%" ran 38 units past the chart's 720-unit edge (cut off; test_the_100_line_label_fits).
+# Only that chart's SVG moved: every part byte for byte the same with each <svg> cut out (checked). The six goldens before:
+# DEFAULT 9ef76c49a61c84d77011d7fbe1339efbdb0c8f0b122173bcfd417828cf4dabff · RET_CUT 7d5fed94def3685a4ae814cfffb302da846cbc23db35abe196b45ffa5be4a9ad
+# · NOK 8ea8ca3eb5c377e83fec7ce75a4ad64e74429daec4c1a87690161261e7fccd13 · NOKPI 98ae0afdcb42a1e9d258ef5fe660fba126dad93f9b7b6c83e4f801eca78514eb
+# · PRE_KPI fb638f026d2a902459c3287cb620536bbb6474fecb17809c9799ba6264ac0a86 · NO_BE acabb725b05aa314e38c4f97b7880196122d333a0bdd823a0db9c1bc7d1d23b6
+GOLDEN_DEFAULT = "7351c1c376de52b905bbed9166b158b3b4681b8fcb42c91858485656e232e449"
+GOLDEN_RET_CUT = "ca8be6851c1c449852348c4bec1270cc3c1b5425966aafb31853970b522a6e87"
+GOLDEN_DEFAULT_NOK = "df3ce4174b1957cd2324397717e76188b62b0136eccc978ca6b65380caabefbb"
+GOLDEN_DEFAULT_NOKPI = "1a14a5be75d9edaa8afcf34abac97e35f0edca24d39ad76b027e95be74cd20e8"
+GOLDEN_PRE_KPI = "03fd3c391fd92091fd1a66519ace26ff8e4d785feb3c418af91a6a9d8c825c43"
+GOLDEN_NO_BE = "e37a5ce56e52a2c3c415c8059244655443d6c98892146f8d2b31b9dd26d0ff8c"
 # 🧪 Not changed on 22 Oct 2026 by the Benchmark card right under the cohort card: the Day view's parts are taken with
 # exactly that card's HTML cut out (tests/roi_frontend.js noBench — it must sit once, right after the cohort card's), and
 # every golden above is the same — the cohort card and the rest of the page byte for byte as before. GOLDEN_BENCH = the
 # Benchmark card itself: both default files × every grain × mode, its first HTML and the whole table once every row is in.
 GOLDEN_BENCH = "269e25d5aba75236d2db5833e904d9a3dd8ee2d98a21c7bb11dbe5348581e044"
+
+
+@pytest.mark.check("C-U6")
+def test_the_100_line_label_fits(out):
+    """(D23 design guard) the Day view's ROAS chart: its 100% line's label ("Breakeven 100%", ~6.6 units a letter at
+    10.5px bold) ends inside the chart — it ran 38 units past the right edge (cut off) before."""
+    r = out["reft"]
+    assert r and r["t"] == "Breakeven 100%" and r["x"] + len(r["t"]) * 6.6 <= r["w"], r
+    assert out["ref_out"] == {"same": True, "none": True, "drawn": True}, out["ref_out"]   # its room only when the line is drawn
 
 
 def test_breakeven_column(out):

@@ -12,6 +12,12 @@ bar's picker the way a tap does and reports. Checked (C-U5):
     it — also when that company's data arrives after the pick (it writes nothing);
   - All companies: an open app shows its company in the picker, the list shows "All companies"; "All companies" picked with an
     app open = All's list, in the same page.
+And (D23, check C-U6) the design guard of tests/design_guard.js over All companies at 375 and 1470 px — each All-apps tab, one
+app's tabs, each left-nav page (Alerts too), each drill screen a tap opens (Date-wise, an ad unit's Report card, 📡 Bid
+requests, Countries), every fold open — with A's Connect logins from the Accounts test's long example data. The companies'
+account ids are real-format ones (the mock build's "pub-mock" swapped), so a raw account id fails. All
+draws no row here that opens a panel (the one-company test opens Review's full card; app drawers, and what the mock has no
+data for, are checked on a copy of live data before a push: _work/tools/d23_scan).
 Nothing leaves this Mac. Skipped where Chrome is missing."""
 
 import gzip
@@ -28,12 +34,12 @@ from urllib.parse import parse_qs, urlsplit
 
 import pytest
 
-from tests.test_accounts_ui import CHROME, IDS, REG, TYPES, eff_off
+from tests.test_accounts_ui import CHROME, CN_MATCH, CN_REASONS, IDS, PUB_A, PUB_B, REG, TYPES, USERS, cn_rows, eff_off, swap_pub
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 A, B = "partner-a", "partner-b"
 SWAP = [("Puzzle Blast", "Rocket Racer"), ("Photo Editor Pro", "Chess Master"), ("app~puzzle", "app~rocket"), ("app~photo", "app~chess"),
-        ("pub-mock", "pub-bmock")]   # company B: the mock build's names, ids and account swapped (and its fractional values ×3)
+        (PUB_A, PUB_B)]   # company B: the mock build's names, ids and account swapped (and its fractional values ×3)
 NAMES_A, NAMES_B = sorted(["Puzzle Blast", "Photo Editor Pro"]), sorted(["Rocket Racer", "Chess Master"])
 BASES = [{"id": "all", "name": "All companies", "base": "/t/all"}, {"id": A, "name": "Partner A", "base": ""},
          {"id": B, "name": "Partner B", "base": "/t/" + B}]
@@ -70,23 +76,34 @@ def make_b(site_a, site_b):
     return n
 
 
-def api(method, path):
+def api(method, path, query=None):
     view = {"sections": IDS, "sec": [s["id"] for s in REG["sections"] if s.get("keys")], "tabs_off": []}
     if method == "GET" and path == "/api/me":
         return 200, {"email": "owner@example.test", "role": "owner", "tenant": None, "ro": False, "admin": True, "admin_api": True,
                      "locked": False, "stores": True, **view, "bases": BASES}
     if method == "GET" and path == "/api/config/status":
         return 200, {"server_save": True, "admin": True}
+    if method == "GET" and path == "/api/admin/users":   # (Accounts & Apps draws its partners and Connect once these two come)
+        return 200, {"users": USERS}
+    if method == "GET" and path == "/api/admin/seats":
+        return 200, {"used": 46, "limit": 50, "warn": True}
+    if method == "GET" and path == "/api/connect/list":   # D23 (C-U6): A's logins = the Accounts test's long example data, B none
+        tid = ((query or {}).get("tenant") or [A])[0]
+        a = tid == A
+        return 200, {"ok": True, "tenant": tid, "accounts": [PUB_A if a else PUB_B],
+                     "products": [{"id": k, "label": v["label"]} for k, v in REG["connect"].items()], "connections": cn_rows(True) if a else [],
+                     "match": CN_MATCH if a else {"apps": [], "hints": [], "partial": False}, "reasons": CN_REASONS}
     if method == "GET" and path == "/api/admin/tenants":
         return 200, {"tenants": [{"id": t, "name": n, "host": h, "off": [], "eff_off": eff_off(set()), "accounts": [pub], "locked": False,
                                   "access": {"state": "ok", "at": "2026-12-04T09:00:00Z"}}
-                                 for t, n, h, pub in ((A, "Partner A", "a.example.test", "pub-mock"), (B, "Partner B", "b.example.test", "pub-bmock"))],
+                                 for t, n, h, pub in ((A, "Partner A", "a.example.test", PUB_A), (B, "Partner B", "b.example.test", PUB_B))],
                      "sections": [{"id": s["id"], "label": s["label"], "needs": s["needs"]} for s in REG["sections"]]}
     return 404, {"ok": False, "error": "not_found"}
 
 
 def serve(site_a, site_b, log):
     check_js = open(os.path.join(ROOT, "tests", "company_switch_check.js"), "rb").read()
+    dg_js = open(os.path.join(ROOT, "tests", "design_guard.js"), "rb").read()   # the shared design guard (C-U6)
     loads, got, release = {}, threading.Event(), threading.Event()
     case_of = lambda h: (re.search(r"(?:^|;\s*)cu5=([^;]*)", h.headers.get("Cookie") or "") or [None, ""])[1]
 
@@ -116,13 +133,15 @@ def serve(site_a, site_b, log):
                 release.set()
                 return self.send(200, {"ok": True})
             if u.path == "/__cu5.html":
-                return self.send(200, b'<!doctype html><meta charset="utf-8"><body><script src="/__cu5.js"></script>', TYPES[".html"])
+                return self.send(200, b'<!doctype html><meta charset="utf-8"><body><script src="/__dg.js"></script><script src="/__cu5.js"></script>', TYPES[".html"])
             if u.path == "/__cu5.js":
                 return self.send(200, check_js, TYPES[".js"])
+            if u.path == "/__dg.js":
+                return self.send(200, dg_js, TYPES[".js"])
             if u.path.startswith("/api/"):
                 if method == "POST":
                     self.rfile.read(int(self.headers.get("Content-Length") or 0))
-                return self.send(*api(method, u.path))
+                return self.send(*api(method, u.path, parse_qs(u.query)))
             if u.path.endswith("/") or u.path.endswith("index.html"):
                 loads[case] = loads.get(case, 0) + 1
             m = re.match(r"^/t/([a-z0-9-]+)(/.*)$", u.path)
@@ -167,6 +186,7 @@ def run(tmp_path_factory):
     tmp = tmp_path_factory.mktemp("cu5")
     site_a, site_b = str(tmp / "site"), str(tmp / "site_b")
     build_static.build(out_dir=site_a, data_dir=str(tmp / "data"), today=date(2026, 7, 23), mode="mock")
+    assert swap_pub(site_a, PUB_A) >= 2   # (D23) a real-format account id: a raw one on any screen fails the guard
     assert make_b(site_a, site_b) >= 2
     log = []
     srv = serve(site_a, site_b, log)
@@ -380,3 +400,20 @@ def test_the_old_company_is_gone_from_memory_after_a_switch(run):
     assert c["aFreed"] == [True, True], c      # A's data and code, with B on screen
     assert c["bFreed"] == [True, True], c      # B's, with All companies on screen
     assert c["loads"] == 1, c                  # one page load the whole time
+
+
+@pytest.mark.check("C-U6")
+def test_design_guard_on_all_companies(run):
+    """D23: the design guard (tests/design_guard.js) over All companies — A and B joined in the page — at 375 and 1470 px: each
+    All-apps tab, one app's tabs, each left-nav page (Alerts too), each drill screen a tap opens, every fold open (no row here
+    opens a panel)"""
+    cases, _ = run
+    for k in ("guard_all", "guard_all_w"):
+        c = cases[k]
+        assert c["allN"] == 2 and c["apps"] == sorted(NAMES_A + NAMES_B), (k, c["allN"], c["apps"])
+        assert c["kyaMila"] >= 7, (k, c["kyaMila"])   # A's logins' "Kya mila" lines, on All's Accounts & Apps
+        S = c["screens"]
+        assert len(S) >= 20 and {"page/alerts", "drill/datewise", "drill/datewise-app", "drill/reportcard", "drill/bidreq", "drill/countries"} <= set(S), (k, sorted(S))
+        assert [p for p in S if p.endswith(" · panel")] == [], (k, sorted(S))   # (as the docstring says: no row here opens a panel)
+        bad = {p: {r: v for r, v in x.items() if v} for p, x in S.items() if any(x.values())}
+        assert bad == {}, (k, bad)

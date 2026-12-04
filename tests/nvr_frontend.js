@@ -31,7 +31,9 @@ const day = i => iso(Date.parse(D0 + 'T00:00:00Z') + i * DAY);
 // 63 days 1 Sep … 2 Nov (final till 31 Oct); 11 Sep not read yet. A day: first session $2 / 1,000 impressions, returning
 // $3 / 3,000 (not set $0.01 / 2); sessions 100 / 500, users 90 / 300; ad units: App open, Banner + 18 tiny ones; XA ($2 / $1
 // eCPM), XB ($4 / $0.50), none named
-const UNITS = [['unit_open', 'App open'], ['unit_banner', 'Banner']].concat(Array.from({ length: 18 }, (_, i) => ['unit_tiny_' + i, 'Native']));
+// (D23, C-U6: the last tiny one has no name — AdMob gives its ad unit id, which the table shows as an id chip; built at run time)
+const UID = 'ca-app-' + 'pub-' + '0'.repeat(16) + '/' + '9'.repeat(10);
+const UNITS = [['unit_open', 'App open'], ['unit_banner', 'Banner']].concat(Array.from({ length: 18 }, (_, i) => [i === 17 ? UID : i === 16 ? 'banner_extra' : 'unit_tiny_' + i, 'Native']));
 const F = { v: 1, key: '000000000009', app_id: 'id-x', first_day: D0, last_day: day(62), final_till: day(60), units: UNITS,
   days: Array.from({ length: 63 }, (_, i) => i === 10 ? null : [day(i), [2, 1000, 3, 3000, 0.01, 2], [100, 90, 500, 300],
     Object.assign({ 0: [1.5, 600, 0.5, 500], 1: [0.5, 400, 2.5, 2500] }, ...UNITS.slice(2).map((u, j) => ({ [j + 2]: [0.001, 1, 0, 0] }))),
@@ -90,6 +92,12 @@ const tbl = (title) => { const i = h().indexOf(`<h3>${title}</h3>`); return i < 
     tap('[data-nvr-sort]', { nvrSort: 'u:rev' });
     tap('[data-nvr-all]', { nvrAll: 'u' });
     out.units_all = [...tbl('Ad units').matchAll(/<tr><td class="roi-nm">/g)].length;
+    out.unit_id_chip = tbl('Ad units').includes('<tr><td class="roi-nm"><span class="tid">' + UID + '</span> <small>Native</small></td>');
+    out.unit_id_bare = tbl('Ad units').split(UID).length - 1 === 1;   // its id once: in the chip
+    // the Ad unit column's sort: by the unit's own name (A→Z), never by its id chip's markup; then back to revenue
+    tap('[data-nvr-sort]', { nvrSort: 'u:lab' });
+    out.sort_name = [...tbl('Ad units').matchAll(/<tr><td class="roi-nm">(.*?) <small>/g)].map(m => m[1].replace(/<[^>]+>/g, '')).slice(0, 3);
+    tap('[data-nvr-sort]', { nvrSort: 'u:rev' });
     // the periods (the tapped control kept: no scroll needed when nothing above it moved)
     const per = k => { tap('[data-nvr-per]', { nvrPer: k }); return (h().match(/<h3>👥 First session vs Returning · eCPM<\/h3><span class="roi-note">([^<]*)<\/span>/) || [])[1]; };
     out.periods = { today: per('today'), yday: per('yday'), '7': per('7'), tm: per('tm'), lm: per('lm'), all: per('all') };

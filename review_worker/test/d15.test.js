@@ -91,15 +91,19 @@ test("[C-P4] the owner's Connect for a partner assigns nothing; a re-scan never 
 
 test("[C-P4] Kya mila marks each AdMob account: this company's ✅ or another company's; an owner-made row shows no mark", () => {
   const html = readFileSync(new URL("../../frontend/index.html", import.meta.url), "utf8");
-  const src = html.slice(html.indexOf("function cnFound("), html.indexOf("function cnBlock("));
-  const ctx = { puE: (v) => String(v), cnN: (n, one, many) => n + " " + (n === 1 ? one : many), cnHas: (o, k) => !!o && k in o, cnDet: (k, s) => "<details>" + s };
+  // (D23) cnFound + the helpers drawn before it (pills, app lines, names); an account the page has no name for is "AdMob account"
+  // (numbered when the login has 2+), its id only in the login's IDs fold
+  const src = html.slice(html.indexOf("const cnP="), html.indexOf("function cnBlock("));
+  const ctx = { puE: (v) => String(v), cnN: (n, one, many) => n + " " + (n === 1 ? one : many), cnHas: (o, k) => !!o && k in o,
+    appIconId: () => "<i></i>", appIcon: () => "<i></i>", CNS: { rows: {} } };
   vm.runInNewContext(src + ";this.cnFound=cnFound;", ctx);
   const it = { product: "admob", found: { error: null, truncated: false, accounts: [{ id: pub(9), apps_total: 0, ad_units_total: 0, apps: [] },
     { id: pub(3), apps_total: 0, ad_units_total: 0, apps: [] }] } };
-  const out = ctx.cnFound(it, {}, "k", new Set([pub(9)]));
-  assert.match(out, new RegExp(pub(9) + "</b> ✅ is company me juda"));
-  assert.match(out, new RegExp(pub(3) + "</b>.*is company me nahi juda \\(kisi aur company ka account\\)"));
-  assert.doesNotMatch(ctx.cnFound(it, {}, "k", null), /company me/);
+  const out = ctx.cnFound(it, {}, new Set([pub(9)]));
+  assert.match(out, /<span>🏢 AdMob account 1<\/span><span class="pill p-g">✅ is company me juda<\/span>/);
+  assert.match(out, /<span>🏢 AdMob account 2<\/span><span class="pill p-y">is company me nahi juda<\/span><span class="cn-why">kisi aur company ka account<\/span>/);
+  assert.ok(!out.includes(pub(9)) && !out.includes(pub(3)));
+  assert.doesNotMatch(ctx.cnFound(it, {}, null), /company me/);
 });
 
 test("[C-P4][C-U3] a locked partner (no data yet): its partner_admin gets the page code and Connect; a viewer gets the page code only (the lock card is drawn client-side), never a data byte", async () => {

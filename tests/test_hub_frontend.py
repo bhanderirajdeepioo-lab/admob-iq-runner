@@ -190,6 +190,14 @@ def test_roas_card_follows_the_cpi_verdict(report):
 
 
 @needs_node
+@pytest.mark.check("C-U6")
+def test_the_app_head_names_its_account_and_a_nameless_one_is_an_id_chip(report):
+    c = O(report, "cards")              # D23 design guard: a raw id only in an id chip; a name is no id
+    assert '<div class="hub-ac">🅐 <span class="tid">pub-0000000000000001</span> · AdMob till ' in c["headRaw"]
+    assert '<div class="hub-ac">🅐 Example Studio · AdMob till ' in c["headNamed"]
+
+
+@needs_node
 def test_app_overview_cards(report):
     c = O(report, "cards")
     usd = {x["id"]: x for x in c["usd"]}

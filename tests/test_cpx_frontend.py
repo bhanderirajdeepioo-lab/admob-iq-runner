@@ -732,6 +732,9 @@ def test_dates_carry_their_year_when_not_in_the_reference_year(out):
     assert y["fd"] == ["4 Mar", "4 Mar 2025"]                                          # a past-year single date gets its year
     assert out["lv"]["ticks"][0].endswith("’25") and "Jan ’26" in out["lv"]["ticks"]    # chart month ticks: the first one and every January carry the year
     assert out["lv"]["ticks_cur"] == ["May", "Jun", "Jul", "Aug", "Sep"]                # a chart inside the reference year: no year on any tick
+    at = out["lv"]["ticks_cur_at"]   # (D23 design guard) the tick on the right edge is drawn leftwards from its line: never past the chart
+    assert at["w"] > 0 and [x["t"] for x in at["ticks"] if x["end"]] == ["Sep"] and all(x["x"] <= at["w"] for x in at["ticks"]), at
+    assert all(x["x"] + 3 * 6.6 <= at["w"] for x in at["ticks"] if not x["end"]), at   # (each other tick fits on its right: ~6.6 a letter)
     assert out["lv"]["ticks_jan"] == ["Jan", "Feb", "Mar", "Apr"]                      # from 1 Jan of the reference year: January stays short
 
 

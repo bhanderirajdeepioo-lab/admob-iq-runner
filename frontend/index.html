@@ -192,7 +192,7 @@ html.lockmode .topbar>div:first-of-type{flex:none}html.lockmode .tb-ctl{flex:1 1
   .banner.dcheck .dc-apps{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}   /* 🔎 its apps: a tap = that app's day (dcGo) */
   .banner.dcheck .dc-go{display:inline-flex;align-items:center;gap:6px;min-height:32px;padding:3px 10px 3px 6px;border:1px solid var(--watch);border-radius:999px;background:transparent;color:inherit;font:inherit;font-weight:700;cursor:pointer}
   .banner.dcheck .dc-go:hover,.banner.dcheck .dc-go:focus-visible{background:rgba(230,184,78,.14)}
-  .banner.dcheck .dc-go small{font-weight:600;opacity:.85}
+  .banner.dcheck .dc-go{text-align:left}.banner.dcheck .dc-go small{font-weight:600;opacity:.85;white-space:nowrap}
   .banner.dcheck .dc-act{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;margin-top:9px;font-size:12px}.banner.dcheck .dc-act span{opacity:.85}
   .banner.dcheck .dc-seen{min-height:32px;padding:4px 14px;border:1px solid var(--watch);border-radius:999px;background:var(--watch);color:#1b1404;font:inherit;font-weight:800;cursor:pointer}
   .dc-hist .dch{display:flex;flex-wrap:wrap;align-items:baseline;gap:3px 10px;padding:9px 0;border-top:1px solid var(--line);font-size:12.5px}.dc-hist .ct+.dch{border-top:none;padding-top:0}
@@ -396,8 +396,42 @@ html.lockmode .topbar>div:first-of-type{flex:none}html.lockmode .tb-ctl{flex:1 1
   #cn-root{margin:0 0 14px}#cn-root>h3{font-size:14px;margin:0 0 10px;font-weight:700}
   :where([data-cn-t],#cn-root) form{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;margin:4px 0}
   :where([data-cn-t],#cn-root) form label{display:inline-flex;align-items:center;gap:8px;min-height:34px;font-size:13px;color:var(--ink2);cursor:pointer}
-  :where([data-cn-t],#cn-root) table{display:block;overflow-x:auto;margin:6px 0}
-  :where([data-cn-t],#cn-root) details>summary{cursor:pointer;color:var(--ink2);font-weight:600;padding:7px 0}   /* ≥ 36 px to tap at 375 */
+  /* D23: Connect — the logins and the Match as rows of one box; each app one line (logo · name + package · state pills); an id
+     only as a .tid chip (an AdMob account on its heading, the rest in a login's IDs fold) */
+  .cn-hint{font-size:12px;color:var(--faint);margin:2px 0 0}
+  .cn-err{font-size:12.5px;color:var(--bad);margin:8px 0 0;overflow-wrap:anywhere}
+  .cn-box{border:1px solid var(--line);border-radius:11px;background:var(--panel2);margin:12px 0 0;overflow:hidden;min-width:0}
+  .cn-box>.cn-row:first-child{border-top:0}
+  .cn-sec{margin:12px 0 0;min-width:0}
+  .cn-sh{font-size:13px;color:var(--ink2);overflow-wrap:anywhere}.cn-sh b{color:#fff;font-weight:700}
+  .cn-km{font-size:12px;color:var(--muted);margin:2px 0 0;overflow-wrap:anywhere}
+  .cn-list{margin:4px 0 0;min-width:0}
+  .cn-gh{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;font-size:12px;font-weight:500;color:var(--muted);padding:3px 0;min-width:0;overflow-wrap:anywhere}
+  .cn-kid{padding-left:16px}
+  .cn-app{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;padding:7px 0;border-top:1px solid var(--line);min-width:0}
+  .cn-app>.aicon{flex:none}
+  .cn-an{flex:1 1 180px;min-width:0;display:flex;flex-direction:column;gap:1px}
+  .cn-nm{font-size:13px;font-weight:600;color:#fff;overflow-wrap:anywhere}
+  .cn-pk{font-size:11px;color:var(--faint);overflow-wrap:anywhere}
+  .cn-why{font-size:11.5px;font-weight:500;color:var(--faint);overflow-wrap:anywhere}
+  .cn-warn{font-size:12px;color:var(--watch);overflow-wrap:anywhere}div.cn-warn{margin:8px 0 0}div.cn-warn>.aicon{margin:0 5px 0 2px}
+  .cn-ps{margin-left:auto;display:flex;flex-wrap:wrap;justify-content:flex-end;gap:4px;min-width:0;max-width:100%}   /* a narrow screen: the pills go under the name, on the right */
+  .cn-no{background:var(--raise);color:var(--faint)}
+  .cn-foot{font-size:11.5px;color:var(--faint);margin:6px 0 0}.cn-foot.cn-cut{color:var(--watch)}
+  .cn-do{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;font-size:12.5px;color:var(--ink2);margin:10px 0 0;overflow-wrap:anywhere}
+  :is([data-cn-t],#cn-root) .cn-do>a{display:inline-flex;align-items:center;min-height:34px;padding:6px 13px;border-radius:8px;border:1px solid var(--line2);background:var(--raise);color:#fff;font-size:12.5px;font-weight:650;line-height:1.2;text-decoration:none;white-space:nowrap}
+  :is([data-cn-t],#cn-root) .cn-do>a:hover{border-color:var(--muted)}
+  :is([data-cn-t],#cn-root) .cn-do>a:focus-visible{outline:2px solid var(--cyan);outline-offset:2px}
+  .cn-ids{margin:12px 0 0;border-top:1px solid var(--line)}
+  .cn-ids>summary{list-style:none;cursor:pointer;display:flex;align-items:center;gap:8px;min-height:36px;font-size:12px;font-weight:650;color:var(--muted)}   /* ≥ 36 px to tap at 375 */
+  .cn-ids>summary::-webkit-details-marker{display:none}
+  .cn-idr{position:relative;display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 8px;padding:5px 0 5px 26px;font-size:12px;color:var(--ink2);min-width:0;overflow-wrap:anywhere}
+  .cn-ic{position:absolute;left:0;top:5px;height:20px;display:flex;align-items:center}   /* the logo in the row's gutter: never alone on a line */
+  .cn-idn{min-width:0;overflow-wrap:anywhere}
+  .cn-idv{display:flex;flex-wrap:wrap;gap:4px 8px;flex:1 1 200px;min-width:0}   /* a row's chips in a box of their own: a chip that wraps stays in their column */
+  @media(min-width:900px){.cn-idn{flex:0 0 320px}}   /* a wide screen: every row's chips start in one column */
+  .tid{display:inline-block;max-width:100%;font:500 11px/1.45 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;color:var(--muted);background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:1px 6px;overflow-wrap:anywhere;word-break:normal;user-select:all;-webkit-user-select:all}
+  .cn-act{display:flex;flex-wrap:wrap;gap:6px;margin:12px 0 0}
   /* the controls */
   :where(.screen[data-screen=settings],#cn-root,html.lockmode #content) button,.ac-btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:34px;padding:6px 13px;border-radius:8px;border:1px solid var(--line2);background:var(--raise);color:var(--ink2);font:inherit;font-size:12.5px;font-weight:650;line-height:1.2;cursor:pointer;text-decoration:none;white-space:nowrap}
   :where(.screen[data-screen=settings],#cn-root,html.lockmode #content) button:hover,.ac-btn:hover{border-color:var(--muted);color:#fff}
@@ -424,6 +458,10 @@ html.lockmode .topbar>div:first-of-type{flex:none}html.lockmode .tb-ctl{flex:1 1
     .ac-f{flex-basis:100%}.ac-form>.ac-act{flex:1 1 100%}.ac-form>.ac-act>button{flex:1 1 0}   /* a phone: one field per line, the form's buttons share a full-width line */
     :where(.screen[data-screen=settings],#cn-root,html.lockmode #content) :is(input[type=text],input[type=email],input:not([type]),select){font-size:16px}   /* iOS Safari: a 16px box never zooms the page on focus */
   }
+  @media(max-width:480px){
+    .cn-row>summary :is(.ac-nm,.ac-sub),.ac-sm:has(>.tid)>.ac-nm,.ac-sm:has(.pill)>.ac-sub:last-child,.ac-urow>.ac-nm,.cn-idn{flex-basis:100%}
+  }
+  tr[data-fxm]>td.nm{white-space:nowrap}
   /* a signed ₹ amount in a Studio KPI's small line never splits after its sign */
   :is(#us-root,#us-layer) .us-ks b,:is(#as-root,#as-layer) .as-ks b,:is(#vs-root,#vs-layer) .vs-ks b{white-space:nowrap}
   /* the KPIWINDOW Compare select fits a 360px phone */
@@ -513,6 +551,8 @@ html.lockmode .topbar>div:first-of-type{flex:none}html.lockmode .tb-ctl{flex:1 1
   .ec-cmp .ec-seg{overflow-x:auto;overflow-y:hidden;scrollbar-width:none;flex:0 1 auto;min-width:0}
   .ec-cmp .ec-seg::-webkit-scrollbar{display:none}
   .ec-cmp .ec-seg button{flex:none;min-height:36px}   /* = the ‹ › height: the row never changes height */
+  /* (D23 design guard) the period row's 11 buttons pass a phone's width: it scrolls sideways like the Compare row (it cut "Last month … All time" off at 375 px) */
+  .ec-ctl>.ec-seg{overflow-x:auto;overflow-y:hidden;scrollbar-width:none;min-width:0}.ec-ctl>.ec-seg::-webkit-scrollbar{display:none}.ec-ctl>.ec-seg button{flex:none}
   .ec-mnav{display:inline-flex;align-items:center;flex:none;border:1px solid var(--line2);border-radius:9px;background:var(--panel)}
   .ec-ma{flex:none;min-width:36px;min-height:36px;padding:0 6px;background:none;border:none;color:var(--cyan);font:inherit;font-size:20px;font-weight:700;line-height:1;cursor:pointer}
   .ec-ma:hover:not(:disabled){background:var(--raise)}.ec-ma:disabled{color:var(--faint);opacity:.4;cursor:default}
@@ -1549,8 +1589,8 @@ body.rs-lock[data-screen="review"]{overflow:hidden}
 :is(#rs-root,#rs-layer) .rs-mvb{position:relative;height:10px}
 :is(#rs-root,#rs-layer) .rs-mvb::before{content:"";position:absolute;left:50%;top:-3px;bottom:-3px;width:1px;background:var(--line2)}
 :is(#rs-root,#rs-layer) .rs-mvb i{position:absolute;top:1px;height:8px;border-radius:2px;opacity:.88}
-:is(#rs-root,#rs-layer) .rs-mvr b{font:650 11.5px var(--rs-num);text-align:right;white-space:nowrap;min-width:64px}
-:is(#rs-root,#rs-layer) .rs-mvr b small{font-weight:500;color:var(--muted);font-size:10.5px}
+:is(#rs-root,#rs-layer) .rs-mvr>b{font:650 11.5px var(--rs-num);text-align:right;white-space:nowrap;min-width:64px}
+:is(#rs-root,#rs-layer) .rs-mvr>b small{font-weight:500;color:var(--muted);font-size:10.5px}
 /* ---------- status vocabulary ---------- */
 :is(#rs-root,#rs-layer) .rs-chip{display:inline-flex;align-items:center;gap:5px;font-weight:650;font-size:11.5px;line-height:1;padding:4px 8px;border-radius:999px;white-space:nowrap;border:1px solid transparent}
 :is(#rs-root,#rs-layer) .rs-chip i{width:7px;height:7px;border-radius:50%;background:currentColor;display:inline-block}
@@ -1581,6 +1621,7 @@ body.rs-lock[data-screen="review"]{overflow:hidden}
 :is(#rs-root,#rs-layer) .rs-av img{position:absolute;inset:0;width:100%;height:100%;display:block;object-fit:cover}
 :is(#rs-root,#rs-layer) .rs-av.rs-sm{width:22px;height:22px;border-radius:6px;font-size:11px}
 :is(#rs-root,#rs-layer) .rs-av.rs-lg{width:46px;height:46px;border-radius:11px;font-size:20px}
+:is(#rs-root,#rs-layer) .rs-av.rs-xs{display:inline-grid;width:16px;height:16px;border-radius:4px;font-size:9px;vertical-align:-3px;margin-right:5px}   /* D23: an app name inside a line of text gets its logo */
 :is(#rs-root,#rs-layer) .rs-nmt{font-weight:650;color:var(--ink);line-height:1.25;overflow-wrap:anywhere}
 :is(#rs-root,#rs-layer) .rs-nmt .rs-acn{color:var(--muted);font-weight:500}
 :is(#rs-root,#rs-layer) .rs-pre{margin-right:3px;font-weight:500;opacity:.8}
@@ -5765,7 +5806,8 @@ function hubOvHtml(name){ const acc=apkAcc(name).acc, R=hubRev(name), ac=hubAct(
       +(sp.usual?` · usual ${mv(sp.usual)}/day${sc!=null&&sp.y>0?` (${sc>=0?'+':'−'}${Math.abs(Math.round(sc*100))}%)`:''}`:(sp.y>0?'':' · Google Ads')),roas==null?'muted':(roas>=1?'up':'down')):'';
   const D2=(typeof DATA!=='undefined'&&DATA)||{}, gaT=ac&&ac.data_till?` · GA4 till ${fmtDY(ac.data_till)}`:'';
   const su=_appStoreUrl(name);   // the app's logo + name: once, in the top bar's title (owner: "logo ek page me 3-3 jagah")
-  return `<div class="hub-hd"><div class="hub-ac">${acc?'🅐 '+hAttr(acc)+' · ':''}AdMob till ${fmtD(D2.latest_complete)}${gaT}`
+  // the app's AdMob account: its name; an account with no name goes by its pub id — an id chip
+  return `<div class="hub-hd"><div class="hub-ac">${acc?'🅐 '+(/^pub-\d+$/.test(acc)?'<span class="tid">'+hAttr(acc)+'</span>':hAttr(acc))+' · ':''}AdMob till ${fmtD(D2.latest_complete)}${gaT}`
     +`${su?` · <a class="hub-ps" href="${hAttr(su)}" target="_blank" rel="noopener">Play Store ↗</a>`:''}</div></div>`
     +`<div class="hub-kh"><b>${rd||'Last full day'}</b><span>${D||'—'}</span></div>`
     +`<div class="row ${kS?'c5':'c4'} hub-kp">${k1}${kS}${k3}${k2}${k4}</div>`
@@ -9772,7 +9814,8 @@ function chart(id,title,P,f,L,cls,F,line){ const pts=P.map((p,i)=>[i,p.v]).filte
     o.push(`<rect x="${X(a).toFixed(1)}" y="${Tp-6}" width="${Math.max(2,X(b)-X(a)).toFixed(1)}" height="${H-Tp-Bm+6}" class="${e.tier==='ALERT'?'cpx-sb':'cpx-sw2'}"/>`); });
   let tk0=true;   // month ticks: a chart that starts before the reference year puts the year on its first tick and on each January
   P.forEach((p,i)=>{ if(p.x.endsWith('-01')){ const yy=P[0].x.slice(0,4)!==refY()&&(tk0||p.x.endsWith('01-01')); tk0=false;
-    o.push(`<line x1="${X(i).toFixed(1)}" x2="${X(i).toFixed(1)}" y1="${Tp-6}" y2="${H-Bm}" class="cpx-gl"/><text x="${(X(i)+3).toFixed(1)}" y="${H-6}" class="cpx-ax">${E((fd0(p.x).split(' ')[1]||'')+(yy?" ’"+p.x.slice(2,4):''))}</text>`); } });
+    const tl=(fd0(p.x).split(' ')[1]||'')+(yy?" ’"+p.x.slice(2,4):''), re=X(i)+3+tl.length*6.6>W;   // ~6.6 units a letter at 11px
+    o.push(`<line x1="${X(i).toFixed(1)}" x2="${X(i).toFixed(1)}" y1="${Tp-6}" y2="${H-Bm}" class="cpx-gl"/><text x="${(re?X(i)-3:X(i)+3).toFixed(1)}" y="${H-6}" class="cpx-ax"${re?' text-anchor="end"':''}>${E(tl)}</text>`); } });
   // the normal (dashed, a gap where unknown)
   let nd='', up=false; P.forEach((p,i)=>{ if(p.n==null){ up=false; return; } nd+=(up?'L':'M')+X(i).toFixed(1)+' '+Y(p.n).toFixed(1)+' '; up=true; });
   if(nd) o.push(`<path d="${nd}" class="cpx-nl"/>`);
@@ -10941,16 +10984,18 @@ function vs(r,u,fmt){ if(!ok(r)) return '—'; const f=fmt||P; if(!ok(u)) return
 function seg(name,cur,opts){ return `<span class="roi-mini" role="group">${opts.map(([k,l])=>`<button type="button" data-roi-${name}="${k}" aria-pressed="${cur===k}">${l}</button>`).join('')}</span>`; }
 // a line chart: xs = [label], series = [{cls, name, pts:[[i, y, tip]]}] — y as a share (1 = 100%) or money; numbers printed at each line's end
 const CHW=()=>(typeof window!=='undefined'&&window.innerWidth&&window.innerWidth<640)?380:720;   // a phone: a narrower drawing, so its text stays readable
-function lineChart(xs,series,o){ o=o||{}; const W=CHW(), H=(o.h||230)*(W<720?0.9:1), m={t:14,r:W<720?50:58,b:26,l:W<720?40:46}, n=xs.length;
+function lineChart(xs,series,o){ o=o||{}; const W=CHW(), H=(o.h||230)*(W<720?0.9:1), rl=W<720?'100%':(o.refl||'100%'), n=xs.length;
   const all=series.flatMap(s=>s.pts.map(p=>p[1])).filter(ok); if(!all.length) return '<p class="roi-note">Abhi chart ke liye data nahi.</p>';
   let lo=o.zero===false?Math.min(...all):Math.min(0,...all), hi=Math.max(...all, o.ref!=null?o.ref*1.05:-Infinity); if(hi===lo) hi=lo+1;
   const raw=(hi-lo)/4, p10=Math.pow(10,Math.floor(Math.log10(raw))), st=[1,2,2.5,5,10].map(k=>k*p10).find(k=>k>=raw)||raw;   // round ticks
   lo=Math.floor(lo/st)*st; hi=Math.ceil(hi/st)*st; const ticks=[]; for(let v=lo;v<=hi+st/2;v+=st) ticks.push(v);
+  const rf=o.ref!=null&&o.ref>=lo&&o.ref<=hi;   // the 100% line is drawn: the right margin holds its label (~6.6 units a letter, 10.5px bold)
+  const m={t:14,r:Math.max(W<720?50:58,rf?Math.ceil(rl.length*6.6)+8:0),b:26,l:W<720?40:46};
   const X=i=>m.l+(W-m.l-m.r)*(n<=1?0.5:i/(n-1)), Y=v=>m.t+(H-m.t-m.b)*(1-(v-lo)/(hi-lo)), f=o.fmt||P;
   const grid=ticks.map(v=>`<line class="g" x1="${m.l}" x2="${W-m.r}" y1="${Y(v).toFixed(1)}" y2="${Y(v).toFixed(1)}"/><text class="ax" x="${m.l-6}" y="${(Y(v)+4).toFixed(1)}" text-anchor="end">${E(f(v))}</text>`).join('');
   const step=Math.max(1,Math.ceil(n/((o.xt||10)*(W<720?0.6:1))));
   const xl=xs.map((l,i)=>((n-1-i)%step===0)?`<text class="ax" x="${X(i).toFixed(1)}" y="${H-8}" text-anchor="${i===0?'start':i===n-1?'end':'middle'}">${E(l)}</text>`:'').join('');
-  const ref=o.ref!=null&&o.ref>=lo&&o.ref<=hi?`<line class="ref" x1="${m.l}" x2="${W-m.r}" y1="${Y(o.ref)}" y2="${Y(o.ref)}"/><text class="reft" x="${W-m.r+4}" y="${Y(o.ref)+4}">${E(W<720?'100%':(o.refl||'100%'))}</text>`:'';
+  const ref=rf?`<line class="ref" x1="${m.l}" x2="${W-m.r}" y1="${Y(o.ref)}" y2="${Y(o.ref)}"/><text class="reft" x="${W-m.r+4}" y="${Y(o.ref)+4}">${E(rl)}</text>`:'';
   const lines=series.map((s,si)=>{ const pts=s.pts.filter(p=>ok(p[1])); if(!pts.length) return ''; const d=pts.map((p,i)=>(i?'L':'M')+X(p[0]).toFixed(1)+' '+Y(p[1]).toFixed(1)).join(' ');
     const last=pts[pts.length-1];
     return `<path class="ln ${s.cls||''}" d="${d}"/>`+pts.map(p=>`<circle class="pt ${s.cls||''}" cx="${X(p[0]).toFixed(1)}" cy="${Y(p[1]).toFixed(1)}" r="${o.dots===false?0:2.6}"/>`).join('')
@@ -12757,7 +12802,7 @@ function cardLine(aid){ const a=appPtr(aid); if(!a||a.r7==null&&a.pb==null&&!a.n
   if(a.pb!=null) parts.push(`paisa wapas ${PBT(a.pb)}`); else if(a.nb) parts.push(`${a.nb[0]} din me sirf ${P(a.nb[1])} wapas`);
   if(ok(lp)) parts.push(`lifetime <b class="${lp>=0?'roi-up':'roi-dn'}">${MC(lp,true)}</b>`);
   return {st:ST_KEY[a.st]||'lagu', line:'📈 '+parts.join(' · ')}; }
-return {ptr, appPtr, block, repaint, cardLine, _:{devView, devRange, devList, DVK, dvRetry, dvCtl, dvWarn, dvSet:(cc,k,dir,per,f,t)=>{ DVCC=cc||''; if(k) DVSORT={k,dir:dir||1}; if(per) DVPER=per; if(f!=null) DVF=f; if(t!=null) DVTO=t; DVC={k:'',d:null,v:null}; }, setView:v=>{ VIEW=v; }, cols, cum, groupRows, agg, cell, beGrp, beDay, beTd, cohortTable, beAvg, lateNote, zx, ccSrc, ccPick, cohCard, benchCard, lzNext, BN, LZ_STEP, st:()=>({GRAIN,MET,SHOW,CTY}), ccNote, ccQ, cdOf, keepAt, PK, CR, PKL, inner, setCTY:x=>{ CTY=x; }, getCTY:()=>CTY, lifeView, cohortPL, mixTable, mixCoh, mixOk, mixCohNote, ctyView, ctyOld, cpSum, cpRow, cpTot, cpJudge, cpNow, cpUnp, CPK, cpSet:(per,f,t,all)=>{ CPER=per; CPF=f||''; CPTO=t||''; CALL=!!all; CPC={k:'',v:null}; }, dayView, allView, hero, xMode, setMode:(c,dv)=>{ if(c) CMODE=c; if(dv) DMODE=dv; }, fcView, fcOut, fcAll, fcSaveStart, fcPlan, fcChart, fcLine, fcAcc, fcHz, fcHN, fcBand, fcXs, fcAccTxt, fcCalEv, fcCalNote, fcHol, fcWk, fcAds, acChart, acSt, acJ, fcAdsBt, fcAdsLine, fcAdsMarks, plStep, plState, fcMul, f4Hero, f4All, M, MP, P, setAll:x=>{ ALL=x; }, set:(k,v)=>{ if(k==='F4H') F4H=v; if(k==='F4X') F4X=v; if(k==='FSORT') FSORT=v; if(k==='FCH') FCH=v; if(k==='FCM') FCM=v; if(k==='ACL') ACL=v; if(k==='ACN') ACN=v; if(k==='ACX') ACX=v; if(k==='PLAN') PLAN=v; if(k==='VIEW') VIEW=v; if(k==='GRAIN') GRAIN=v; if(k==='MET') MET=v; if(k==='SHOW') SHOW=v; if(k==='LG') LG=v; if(k==='MIXO') MIXO=v; if(k==='MXO') MXO=v; if(k==='CCY') CCY=v; }, data:()=>({ALL,AF})}};
+return {ptr, appPtr, block, repaint, cardLine, _:{devView, devRange, devList, DVK, dvRetry, dvCtl, dvWarn, dvSet:(cc,k,dir,per,f,t)=>{ DVCC=cc||''; if(k) DVSORT={k,dir:dir||1}; if(per) DVPER=per; if(f!=null) DVF=f; if(t!=null) DVTO=t; DVC={k:'',d:null,v:null}; }, setView:v=>{ VIEW=v; }, cols, cum, groupRows, agg, cell, beGrp, beDay, beTd, cohortTable, lineChart, beAvg, lateNote, zx, ccSrc, ccPick, cohCard, benchCard, lzNext, BN, LZ_STEP, st:()=>({GRAIN,MET,SHOW,CTY}), ccNote, ccQ, cdOf, keepAt, PK, CR, PKL, inner, setCTY:x=>{ CTY=x; }, getCTY:()=>CTY, lifeView, cohortPL, mixTable, mixCoh, mixOk, mixCohNote, ctyView, ctyOld, cpSum, cpRow, cpTot, cpJudge, cpNow, cpUnp, CPK, cpSet:(per,f,t,all)=>{ CPER=per; CPF=f||''; CPTO=t||''; CALL=!!all; CPC={k:'',v:null}; }, dayView, allView, hero, xMode, setMode:(c,dv)=>{ if(c) CMODE=c; if(dv) DMODE=dv; }, fcView, fcOut, fcAll, fcSaveStart, fcPlan, fcChart, fcLine, fcAcc, fcHz, fcHN, fcBand, fcXs, fcAccTxt, fcCalEv, fcCalNote, fcHol, fcWk, fcAds, acChart, acSt, acJ, fcAdsBt, fcAdsLine, fcAdsMarks, plStep, plState, fcMul, f4Hero, f4All, M, MP, P, setAll:x=>{ ALL=x; }, set:(k,v)=>{ if(k==='F4H') F4H=v; if(k==='F4X') F4X=v; if(k==='FSORT') FSORT=v; if(k==='FCH') FCH=v; if(k==='FCM') FCM=v; if(k==='ACL') ACL=v; if(k==='ACN') ACN=v; if(k==='ACX') ACX=v; if(k==='PLAN') PLAN=v; if(k==='VIEW') VIEW=v; if(k==='GRAIN') GRAIN=v; if(k==='MET') MET=v; if(k==='SHOW') SHOW=v; if(k==='LG') LG=v; if(k==='MIXO') MIXO=v; if(k==='MXO') MXO=v; if(k==='CCY') CCY=v; }, data:()=>({ALL,AF})}};
 })();
 // ---- 💰 Revenue by source — a section of the 💸 Install value tab (owner, 31 Oct 2026: notification revenue = GA4 Traffic
 // acquisition → Session primary channel group "Mobile Push Notifications", exactly as his GA4 screen; Paid = Cross-network +
@@ -13139,10 +13184,12 @@ function ccCtl(x){ const all=Object.keys(x.c).filter(k=>k!=='--'&&(x.c[k][1]||x.
   return `<div class="nvr-cc" role="group" aria-label="Country"><span class="nvr-ccl">Country</span>${b('','🌍 All countries','')}<span class="nvr-ccr">${top.map(k=>b(k,`<span class="nvr-fl">${FL(k)}</span> ${E(k)}`,CN(k))).join('')}</span>`
     +`<select class="nvr-ccs${inSel?' on':''}" data-nvr-ccsel="1" aria-label="More countries"><option value="" disabled${inSel?'':' selected'}>More countries ▾</option>`
     +all.map(k=>`<option value="${E(k)}"${inSel&&CC===k?' selected':''}>${E(FL(k)+' '+CN(k)+' · '+MV(x.c[k][0]+x.c[k][2]))}</option>`).join('')+'</select></div>'; }
+// an ad unit GA4 names by its id (a test unit, ca-app-pub-…/…): the id as a chip, not loose text (D23 design guard)
+const uLab=s=>/^ca-app-pub-\d+[~/]\d+$/.test(String(s||''))?'<span class="tid">'+E(s)+'</span>':E(s);
 // a table of rows {key, label, sub, v:[first rev, first impr, returning rev, returning impr]}: eCPM both + their ratio,
 // impressions and revenue both; sortable; the top 15 first, "Show all" for the rest
 function table(rows,S,kind,all){ const ex=r=>({en:EC(r.v[0],r.v[1]),er:EC(r.v[2],r.v[3])});
-  const val=(r,k)=>{ const x=ex(r); return k==='lab'?r.label:k==='en'?x.en:k==='er'?x.er:k==='x'?(ok(x.en)&&ok(x.er)&&x.er>0?x.en/x.er:null):k==='ni'?r.v[1]:k==='ri'?r.v[3]:k==='nr'?r.v[0]:k==='rr'?r.v[2]:r.v[0]+r.v[2]; };
+  const val=(r,k)=>{ const x=ex(r); return k==='lab'?(r.name!=null?r.name:r.label):k==='en'?x.en:k==='er'?x.er:k==='x'?(ok(x.en)&&ok(x.er)&&x.er>0?x.en/x.er:null):k==='ni'?r.v[1]:k==='ri'?r.v[3]:k==='nr'?r.v[0]:k==='rr'?r.v[2]:r.v[0]+r.v[2]; };
   const rs=rows.slice().sort((a,b)=>{ const va=val(a,S.k), vb=val(b,S.k); if(va==null&&vb==null) return 0; if(va==null) return 1; if(vb==null) return -1;
     return typeof va==='string'?S.d*va.localeCompare(vb):S.d*(va-vb); });
   const cols=[['lab',kind==='c'?'Country':kind==='f'?'Format':'Ad unit'],['en','eCPM · first session'],['er','eCPM · returning'],['x','First ÷ Ret.'],['ni','Impr. · first'],['ri','Impr. · returning'],['nr','Kamai · first'],['rr','Kamai · returning']];
@@ -13185,7 +13232,7 @@ function view(aid,d){ const [lo,hi]=rng(d), x=sums(d,lo,hi), t=x.t, nt=t[0]+t[2]
   if(x.miss) lim.push(`${x.miss} din ka data abhi aa raha hai (purani history har build me thodi aur)`);
   if(x.nf){ const n=nfN(d), s0=lo>d.final_till?lo:addD(d.final_till,1);   // the period's own days after final till (the last 2 before the knob: its old words)
     lim.push(n===2?`aakhri ${n} din GA4 me abhi badal rahe hain (final nahi)`:`${fdy(s0)}${hi>s0?' – '+fdy(hi):''} abhi final nahi (GA4 me abhi badal rahe hain)`); }
-  let units=d.units.map((u,i)=>({key:String(i),label:E(u[0]),sub:u[1],v:x.u[String(i)]||[0,0,0,0]})).filter(r=>r.v[1]||r.v[3]), uNote='', uCty=false;   // uCty: the tables are the country's
+  let units=d.units.map((u,i)=>({key:String(i),label:uLab(u[0]),name:String(u[0]||''),sub:u[1],v:x.u[String(i)]||[0,0,0,0]})).filter(r=>r.v[1]||r.v[3]), uNote='', uCty=false;   // uCty: the tables are the country's
   const cn=CC?E(CN(CC)):'';
   if(CC){ const uc=ucOf(aid), sh=uc&&!uc.big?ucShard(aid,CC):null;
     if(uc&&uc.big) uNote=`<p class="roi-note">⚠️ Is app ka country-wise ad-unit data file ki seema se bada hai — neeche ki tables sab countries ki hain.</p>`;
@@ -13193,7 +13240,7 @@ function view(aid,d){ const [lo,hi]=rng(d), x=sums(d,lo,hi), t=x.t, nt=t[0]+t[2]
     else if(sh.busy) uNote=`<p class="roi-note">⏳ <b>${cn}</b> ke ad units load ho rahe hain — tab tak neeche sab countries ki tables.</p>`;   // the tables stay: nothing under the stuck card collapses
     else if(sh.err) uNote=`<p class="roi-note">⚠️ <b>${cn}</b> ke ad units load nahi hue — neeche sab countries ki tables. <button type="button" class="roi-lnk" data-nvr-retry="1">Try again</button></p>`;
     else { const r=ucView(d,sh.j,CC,lo,hi,uc.rd); uCty=true;
-      units=sh.j.units.map((u,i)=>({key:String(i),label:E(u[0]),sub:u[1],v:r.u[i]||[0,0,0,0]})).filter(z=>z.v[1]||z.v[3]);
+      units=sh.j.units.map((u,i)=>({key:String(i),label:uLab(u[0]),name:String(u[0]||''),sub:u[1],v:r.u[i]||[0,0,0,0]})).filter(z=>z.v[1]||z.v[3]);
       const tr=r.truth[0]+r.truth[2], ti=r.truth[1]+r.truth[3], share=r.nMeas&&tr>0?(r.kept[0]+r.kept[2])/tr:null, shI=r.nMeas&&ti>0?(r.kept[1]+r.kept[3])/ti:null;
       const gap=(a,b,c,e)=>{ const p=EC(a,b), q=EC(c,e); return ok(p)&&ok(q)&&q>0?p/q-1:null; }, gn=gap(r.kept[0],r.kept[1],r.truth[0],r.truth[1]), gr=gap(r.kept[2],r.kept[3],r.truth[2],r.truth[3]);
       // the tables are GA4's ad unit split (impressions as ad_impression events: whole, no "(other)"); GA4 spreads a country
@@ -13457,7 +13504,7 @@ function openAppDetail(name){
         ${_cust?`<span class="abtn" onclick="appNameReset()">↺ AdMob name</span>`:''}
         <div class="faint" style="font-size:11.5px;flex-basis:100%;line-height:1.55">Robot agle refresh me apply karega — phir alerts, movers, tables, ROAS <b style="color:var(--ink2)">sab jagah</b> yahi naam dikhega, aur purana data bhi isi naam pe rahega. Khaali karke Save = AdMob wala naam wapas.</div>
       </div>
-      <div class="muted" style="font-size:12.5px">${app.account||''}${app.platform?' · '+app.platform:''} · ${ps.length} ad-units${VN?'':` · <b style="color:var(--ink2)">${revCell(K.rev)}</b> <span class="faint">(${winLbl})</span>`}</div>
+      <div class="muted" style="font-size:12.5px">${app.account?`<span class="tid">${hAttr(app.account)}</span>`:''}${app.platform?' · '+app.platform:''} · ${ps.length} ad-units${VN?'':` · <b style="color:var(--ink2)">${revCell(K.rev)}</b> <span class="faint">(${winLbl})</span>`}</div>
     </div>`;
 
   s.innerHTML=`<div class="backlnk" onclick="adBack()">← Back</div>
@@ -25632,59 +25679,138 @@ async function cnScan(id,product,tid){ const k=id+'|'+product; CNS.busy[k]=1; cn
     const l=await cnApi('GET','list'+(ME.admin_api?'?tenant='+encodeURIComponent(tid):'')); if(puOk(l)) CNS.by[tid]=l.data; else puFail(l); }
   else puFail(r);
   delete CNS.busy[k]; cnPaint(); }
-// a repaint rebuilds the block: each <details> keeps its open state by key (row|product, tenant|m) in CNS.open
-const cnDet=(k,sum)=>'<details data-cn-k="'+puE(k||'')+'"'+(k&&CNS.open.has(k)?' open':'')+' ontoggle="cnOpen(this)"><summary>'+sum+'</summary>';
+// a repaint rebuilds the block: each <details> keeps its open state by key (row, row|ids, tenant|m) in CNS.open
+const cnDet=(k,cls,sum)=>'<details class="'+cls+'" data-cn-k="'+puE(k||'')+'"'+(k&&CNS.open.has(k)?' open':'')+' ontoggle="cnOpen(this)"><summary><span class="ac-sm">'+sum+'</span><span class="ac-chev" aria-hidden="true">›</span></summary>';
 function cnOpen(d){ const k=d.getAttribute('data-cn-k'); if(k) d.open?CNS.open.add(k):CNS.open.delete(k); }
 // a Kya mila count + its noun: singular only for exactly 1 ("1+" — the list was cut — is more than one)
-const cnN=(n,one,many,t='')=>n+t+' '+(n===1&&!t?one:many);
-function cnFound(it,R,k,M){ const f=it.found;   // M: this company's AdMob accounts (D15), only for a partner-made row
+const cnN=(n,one,many,t='')=>(n+t+' '+(n===1&&!t?one:many)).replace(/ /g,'\u00a0');   // one unit: never broken across lines
+// D23 (owner, 5 Dec: "kya mila iska design ye he?"; plan: "Kya mila me har app ek line (icon + naam + AdMob / Firebase / GA4 /
+// Ads ka haal)"): the same facts, designed — each Google login one card row (Gmail, who, when, a pill per product); inside it
+// per product its state, counts and accounts as small headings, then the login's apps: ONE line per app across its products
+// (logo + name + package + a pill per product); every id (app, property, Firebase project / app, Ads customer) only in the
+// login's IDs fold as a .tid chip
+const cnP=(c,t,tt)=>'<span class="pill '+c+'"'+(tt?' title="'+puE(tt)+'"':'')+'>'+puE(t)+'</span>';
+const cnPf={ANDROID:'',GOOGLE_APP_STORE:'',IOS:'iOS',APPLE_APP_STORE:'iOS'};   // a platform / store is said only when it is not Android
+const cnPl=v=>{ const s=cnHas(cnPf,v)?cnPf[v]:String(v||''); return s?cnP('p-b',s):''; };
+// a package / name breaks after its dots on a phone (com.example.<wbr>app), never mid-word with one letter left over
+const cnWb=s=>puE(s).replace(/\./g,'.<wbr>');
+const cnWbId=s=>puE(s).replace(/[:~\/]/g,'$&<wbr>');   // an id breaks after its ':' '~' '/' only (copying gives the exact id)
+function cnApp(a,pk,ps,note){ return '<div class="cn-app">'+(a.id?appIconId(a.id,a.name,20):appIcon(a.name,20))+'<span class="cn-an"><span class="cn-nm">'+cnWb(a.name)+'</span>'
+  +(pk&&pk!==a.name?'<span class="cn-pk">'+cnWb(pk)+'</span>':'')+(note||'')+'</span>'+(ps?'<span class="cn-ps">'+ps+'</span>':'')+'</div>'; }
+const cnRowOf=c0=>(c0.items||[]).some(it=>it.truncated&&!it.found)&&CNS.rows[c0.id]||c0;   // a row the list cut for size: its own Kya mila (list?row=)
+// a package → the app as this page knows it (app:1): the AdMob app a login of this company found (its own name, its id =
+// the dashboard's app id → its logo), else the dashboard's app (whose name may carry a " · pub-1234…" twin tag); then the
+// GA4 property's name; else the package itself (a letter logo)
+function cnNames(L){ const m=new Map(), best=new Map(), D=(typeof DATA!=='undefined'&&DATA)||{}, sid=D.app_store_ids||{};
+  const F=(Array.isArray(L.connections)?L.connections:[]).flatMap(c=>cnRowOf(c).items||[]).filter(it=>it.found&&typeof it.found==='object'&&Array.isArray(it.found.accounts));
+  F.filter(it=>it.product==='admob').forEach(it=>it.found.accounts.forEach(a=>(a.apps||[]).forEach(x=>{ if(x.store_id&&!m.has(x.store_id)) m.set(x.store_id,{id:x.id,name:x.name||x.store_id,app:1}); })));
+  (D.apps_catalog||[]).forEach(x=>{ const p=cnHas(sid,x.app_id)?sid[x.app_id]:null, r=+x.rev||0; if(p&&!m.has(p)||p&&best.has(p)&&best.get(p)<r){ best.set(p,r); m.set(p,{id:x.app_id,name:x.app_name||p,app:1}); } });
+  F.filter(it=>it.product==='ga4').forEach(it=>it.found.accounts.forEach(a=>(a.properties||[]).forEach(p=>(p.streams||[]).forEach(s=>{ if(s.package&&p.name&&!m.has(s.package)) m.set(s.package,{id:null,name:p.name}); }))));
+  return p=>m.get(p)||{id:null,name:String(p||'')}; }
+// an AdMob account's name as the dashboard has it (Accounts & Apps' own name, else its label); '' when it has none
+const cnAcc=id=>{ const n=(typeof ACCNAMES!=='undefined'&&cnHas(ACCNAMES,id)&&ACCNAMES[id])||((((typeof DATA!=='undefined'&&DATA&&DATA.accounts)||[]).find(x=>x.account_id===id)||{}).label)||''; return n===id?'':n; };
+function cnFound(it,R,M,ids,nm,AP){ const f=it.found;   // M: this company's AdMob accounts (D15), only for a partner-made row; ids: the login's IDs fold; AP: the login's apps (cnApps)
   if(!f||typeof f!=='object'||f.error) return '';
-  const A=Array.isArray(f.accounts)?f.accounts:[], t=f.truncated?'+':'', why=x=>x.err?' <span class="faint">'+puE(cnHas(R,x.err)?R[x.err]:x.err)+'</span>':'';
-  const ln=a=>'<div class="faint">'+puE(a.filter(Boolean).join(' · '))+'</div>';
-  let s, body, foot='';
+  nm=nm||(p=>({id:null,name:String(p||'')})); const id=(n,v,ic)=>{ if(ids) ids.push([n,v.filter(Boolean),ic]); };   // ic: the row's logo / mark
+  const ap=o=>{ if(AP) AP.r.push(Object.assign({p:it.product},o)); };   // an app this product found → its line in cnApps
+  const A=Array.isArray(f.accounts)?f.accounts:[], t=f.truncated?'+':'', why=x=>x.err?'<span class="cn-why">'+puE(cnHas(R,x.err)?R[x.err]:x.err)+'</span>':'';
+  const gh=(ic,n,more)=>'<div class="cn-gh"><span>'+ic+' '+n+'</span>'+(more||'')+'</div>';   // n: html
+  let s, body, foot='', whole=!t&&A.every(a=>!a.err&&!a.cut);   // whole: the product read all it found — only then an app line's grey ✗
   if(it.product==='admob'){ const n=k=>A.reduce((x,a)=>x+(+a[k]||0),0);
     s=cnN(A.length,'account','accounts',t)+' · '+cnN(n('apps_total'),'app','apps')+' · '+cnN(n('ad_units_total'),'ad unit','ad units');
-    body=A.map(a=>'<div><b>'+puE(a.id)+'</b>'+why(a)+(M&&!a.err?(M.has(a.id)?' ✅ is company me juda':' <span class="faint">— is company me nahi juda (kisi aur company ka account)</span>'):'')+(a.apps||[]).map(x=>ln([x.name,x.id,x.store_id,x.platform])).join('')+'</div>').join(''); }
+    whole=whole&&A.every(a=>(a.apps||[]).every(x=>x.store_id||x.platform==='IOS'));   // an Android app with no store link may be any package
+    // an account the dashboard has no name for is "AdMob account" (numbered when the login has 2+): its id only in the IDs fold
+    const un=A.filter(a=>!cnAcc(a.id)).length; let k=0;
+    body=A.map(a=>{ const an=cnAcc(a.id)||'AdMob account'+(un>1?' '+(++k):''); id(an,[a.id],'🏢');
+      (a.apps||[]).forEach(x=>{ const xn=x.name||x.store_id||'AdMob app'; id(xn,[x.id],appIconId(x.id,xn,16)); ap({app:{id:x.id,name:xn},pk:x.store_id||'',pl:x.platform,t:an}); });
+      return gh('🏢',puE(an),why(a)+(M&&!a.err?(M.has(a.id)?cnP('p-g','✅ is company me juda'):cnP('p-y','is company me nahi juda')+'<span class="cn-why">kisi aur company ka account</span>'):'')); }).join(''); }
   else if(it.product==='ga4'){ const Pr=A.flatMap(a=>a.properties||[]);
     s=cnN(Pr.length,'GA4 property','GA4 properties',t)+' · '+cnN(Pr.flatMap(p=>p.streams||[]).length,'app stream','app streams')+' · '+cnN(new Set(Pr.map(p=>p.firebase_project).filter(Boolean)).size,'Firebase project','Firebase projects');
-    body=A.map(a=>'<div><b>'+puE(a.name||a.id)+'</b> <span class="faint">'+puE(a.id)+'</span>'+(a.properties||[]).map(p=>'<div>'+puE(p.name||'')+' <span class="faint">'+puE([p.id,p.firebase_project].filter(Boolean).join(' · '))+'</span>'+why(p)
-      +(p.streams||[]).map(x=>ln([x.platform,x.package,x.firebase_app])).join('')+'</div>').join('')+'</div>').join('');
     const rd=Pr.filter(p=>Array.isArray(p.streams)&&!p.err).length;   // never a silent cut: a property past the scan budget or failed is not "read"
-    const cut=rd<Pr.length||!!t; foot='<div'+(cut?'':' class="faint"')+'>'+(cut?'⚠️ ':'')+'GA4: '+rd+' of '+puE(cnN(Pr.length,'property','properties',t))+' read</div>'; }
-  else if(it.product==='ads'){ const C=Array.isArray(f.customers)?f.customers:[], kids=c=>Array.isArray(c.children)?c.children:[], ap=c=>Array.isArray(c.apps)?c.apps:[];
+    whole=whole&&rd===Pr.length;
+    body=A.map(a=>{ id(a.name||'GA4 account',[a.id],'📊');
+      return gh('📊',puE(a.name||'GA4 account'),why(a))+(a.properties||[]).map(p=>{ const S=Array.isArray(p.streams)?p.streams:[], pk=S.filter(x=>x.package), a0=pk.length?nm(pk[0].package):null, app=a0&&a0.app?a0:null, pn=p.name||(app&&app.name)||'GA4 property';
+        const ic=n=>app?appIconId(app.id,app.name,16):appIcon(n,16);
+        id(pn,[p.id,p.firebase_project],ic(pn)); S.forEach(x=>{ if(x.firebase_app) id(x.package||pn,[x.firebase_app],ic(x.package||pn)); });
+        // its app streams join the apps' lines (GA4 ✓; Firebase ✓ = the stream's own Firebase app, as the Worker's Match; ✗ only
+        // from a property read without error with no Firebase link and no app id — never guessed from an unread link); a property with
+        // no app stream (web, or not read) or read with an error (its streams kept, its Firebase link not read: connect.js scanGa4) is
+        // its own line here, with the reason
+        pk.forEach(x=>ap({pk:x.package,pl:x.platform,t:pn,fb:x.firebase_app?true:p.err||p.firebase_project?null:false}));
+        return pk.length&&!p.err?'':cnApp({id:null,name:pn},'','',why(p)); }).join(''); }).join('');
+    const cut=rd<Pr.length||!!t; foot='<div class="cn-foot'+(cut?' cn-cut':'')+'">'+(cut?'⚠️ ':'')+'GA4: '+rd+' of '+puE(cnN(Pr.length,'property','properties',t))+' read</div>'; }
+  else if(it.product==='ads'){ const C=Array.isArray(f.customers)?f.customers:[], kids=c=>Array.isArray(c.children)?c.children:[], aps=c=>Array.isArray(c.apps)?c.apps:[];
     const all=C.concat(C.flatMap(kids));   // accounts = customers + the listed children of a manager
-    s=cnN(all.length,'Google Ads account','Google Ads accounts',t)+' · '+cnN(all.reduce((x,c)=>x+ap(c).length,0),'app','apps');
-    const one=c=>'<b>'+puE([c.name,c.id].filter(Boolean).join(' · '))+'</b>'+(c.manager?' <span class="faint">manager</span>':'')+why(c)+ap(c).map(x=>ln([x.store_id,x.store])).join('');
-    body=C.map(c=>'<div>'+one(c)+kids(c).map(k=>'<div style="padding-left:12px">'+one(k)+'</div>').join('')+'</div>').join(''); }
+    // read whole: every account's apps read — a child past the scan budget, or a manager child (a sub-MCC: the scan reads one level
+    // down only), is listed without its apps
+    whole=!t&&C.every(c=>!c.err&&(c.manager?Array.isArray(c.children):Array.isArray(c.apps)))&&C.flatMap(kids).every(k=>!k.err&&!k.manager&&Array.isArray(k.apps));
+    s=cnN(all.length,'Google Ads account','Google Ads accounts',t)+' · '+cnN(all.reduce((x,c)=>x+aps(c).length,0),'app','apps');
+    const one=(c,kid)=>{ id(c.name||'Google Ads account',[c.id],'📣'); aps(c).forEach(x=>{ if(x.store_id) ap({pk:x.store_id,pl:x.store,t:c.name||'Google Ads account'}); });
+      return '<div'+(kid?' class="cn-kid"':'')+'>'+gh('📣',puE(c.name||'Google Ads account'),(c.manager?cnP('p-b','manager'):'')+why(c))+'</div>'; };
+    body=C.map(c=>one(c)+kids(c).map(k=>one(k,1)).join('')).join(''); }
   else return '';
-  return cnDet(k,'Kya mila: '+puE(s))+body+'</details>'+foot; }
+  if(AP) AP.done[it.product]=whole;
+  return '<div class="cn-km">Kya mila: '+puE(s)+'</div>'+(body?'<div class="cn-list">'+body+'</div>':'')+foot; }
+// the login's apps, ONE line each across its products: an AdMob app is a line (twins in two accounts stay two lines), a GA4
+// stream / Ads app joins every line of its package or starts its own. A pill per product: ✓ found it, grey ✗ only on an Android
+// line with its package when that product read all it found, none when it says nothing (a cut or failed read, a product not
+// joined, an iOS app or one with no store link: no join can say "not there"); Firebase from the app's GA4 property link
+function cnApps(AP,nm,lab){ const L=[], by=new Map(), line=o=>{ L.push(o); if(o.pk){ const q=key(o); if(!by.has(q)) by.set(q,[]); by.get(q).push(o); } return o; };
+  // a join within one platform: an iOS bundle id that equals an Android package is another app (the Worker joins Android only)
+  const key=o=>(o.pl==='IOS'||o.pl==='APPLE_APP_STORE'?'i|':'a|')+o.pk;
+  AP.r.filter(r=>r.p==='admob').forEach(r=>line({app:r.app,pk:r.pk,pl:r.pl,admob:[r.t]}));
+  AP.r.filter(r=>r.p!=='admob'&&r.pk).forEach(r=>(by.get(key(r))||[line({app:nm(r.pk),pk:r.pk,pl:r.pl})]).forEach(o=>{
+    if(!(o[r.p]||(o[r.p]=[])).includes(r.t)) o[r.p].push(r.t); if(r.p==='ga4') o[r.fb===true?'fbY':r.fb===false?'fbN':'fbQ']=1; }));
+  if(!L.length) return '';
+  const andr=o=>!!o.pk&&(o.pl==='ANDROID'||o.pl==='GOOGLE_APP_STORE');   // iOS: the App Store id in AdMob / Ads, the bundle id in GA4 — never joined
+  const pill=(o,p,n)=>o[p]?cnP('p-g',n+' ✓',n+': '+o[p].join(', ')):AP.done[p]===true&&andr(o)?cnP('cn-no',n+' ✗'):'';
+  return '<div class="cn-sec cn-apps"><div class="cn-sh"><b>Apps</b>: '+L.length+'</div><div class="cn-list">'+L.map(o=>cnApp(o.app,o.pk,cnPl(o.pl)+pill(o,'admob',lab('admob'))
+    +(o.fbY?cnP('p-g','Firebase ✓'):o.fbN&&!o.fbQ&&AP.done.ga4===true?cnP('cn-no','Firebase ✗'):'')+pill(o,'ga4','GA4')+pill(o,'ads',lab('ads'))+(o.admob&&!o.pk?cnP('p-y','Store link nahi'):''))).join('')+'</div></div>'; }
 function cnBlock(tid){ const L=cnAllowed()&&CNS.by[tid]; if(!L||typeof L!=='object') return '';
   const own=!!ME.admin_api, off=cnHas(CNS.off,tid)?CNS.off[tid]:new Set(), P=Array.isArray(L.products)?L.products:[], R=L.reasons||{}, lab={}; P.forEach(p=>{ lab[p.id]=p.label; });
-  const name=id=>cnHas(lab,id)?lab[id]:id;
+  const name=id=>cnHas(lab,id)?lab[id]:id, nm=cnNames(L), rows=[], WH={};   // WH[product]: every connected login read it whole
   let h=(own?'<h5>'+CN_T+'</h5>':'')+'<form method="get" action="/api/connect/start" onchange="cnTick(event,'+puE(JSON.stringify(String(tid)))+')" onsubmit="return !!this.querySelector(\'input[name=p]:checked\')">'
-    +P.map(p=>'<label style="margin-right:12px"><input type="checkbox" name="p" value="'+puE(p.id)+'"'+(off.has(p.id)?'':' checked')+'> '+puE(p.label)+'</label>').join('')
+    +P.map(p=>'<label><input type="checkbox" name="p" value="'+puE(p.id)+'"'+(off.has(p.id)?'':' checked')+'> '+puE(p.label)+'</label>').join('')
     +(own?'<input type="hidden" name="tenant" value="'+puE(tid)+'">':'')+'<button type="submit">Connect</button></form>'
-    +(own?'<div class="faint">Partner ka apna Gmail use karein</div>':'');
-  const F=CNS.flash, e=F&&(!own||!F.t||F.t===tid)&&F.err; if(e) h+='<div>'+puE('Fail ❌ ('+(cnHas(R,e)?R[e]:e)+')')+'</div>';
-  h+=(Array.isArray(L.connections)?L.connections:[]).map(c0=>{
-    const c=(c0.items||[]).some(it=>it.truncated&&!it.found)&&CNS.rows[c0.id]||c0, items=c.items||[];
+    +(own?'<div class="cn-hint">Partner ka apna Gmail use karein</div>':'');
+  const F=CNS.flash, e=F&&(!own||!F.t||F.t===tid)&&F.err; if(e) h+='<div class="cn-err">'+puE('Fail ❌ ('+(cnHas(R,e)?R[e]:e)+')')+'</div>';
+  (Array.isArray(L.connections)?L.connections:[]).forEach(c0=>{
+    const c=cnRowOf(c0), items=c.items||[], ids=[], up=Array.isArray(c.needs_update)&&c.needs_update.length;
     // the owner's click on a partner-made row would put the owner's browser Gmail into the partner's row: text only there
     const link=!own||c.owner_made, a=w=>link?'<a href="'+puE('/api/connect/start?row='+encodeURIComponent(c.id))+'">'+w+'</a>':w;
-    let r='<div style="margin:6px 0;padding-top:6px;border-top:1px solid var(--line)"><b>'+puE(items.map(it=>name(it.product)).join(' + '))+'</b>'
-      +(c.gmail?' · '+puE(c.gmail):'')   // D17 (C-P9): the Google account of this line (a partner host: only its own lines carry it)
-      +(own?' <span class="faint">by '+puE(c.consent_by)+' · '+puE(fmtDY(String(c.consent_at||'').slice(0,10)))+'</span>':'');   // consent_by = who tapped Connect (the Google account is the one before it)
-    if(c.gmail===null) r+='<div>Gmail pata nahi → '+a('🔄 Gmail jodo')+'</div>';   // D17 e2: a line from before D17 (a working one too)
-    if(c.disconnected) r+='<div>Disconnected → '+a('Reconnect')+'</div>';
-    else{ r+=items.map(it=>'<div>'+puE(name(it.product)+': '+(CNS.busy[c.id+'|'+it.product]?'Jod raha hai…':it.text))+(it.truncated&&!it.found?' +':'')+cnFound(it,R,c.id+'|'+it.product,!c.owner_made&&Array.isArray(L.accounts)?new Set(L.accounts):null)+'</div>').join('');
-      if(Array.isArray(c.needs_update)&&c.needs_update.length) r+='<div>Naye feature ke liye permission chahiye → '+a('Update')+'</div>'; }
-    if(own||!c.owner_made) r+='<button type="button" data-cn-del="'+puE(c.id)+'">Disconnect</button>';
-    return r+'</div>'; }).join('');
+    const busy=it=>!!CNS.busy[c.id+'|'+it.product], txt=it=>busy(it)?'Jod raha hai…':it.text;
+    const st=it=>{ const s=busy(it)?'pending':it.state; return s==='ok'?['p-g','✓']:s==='error'?['p-r','✗']:s==='skipped'?['p-y','—']:['p-b','…']; };
+    // the row's line: the Google account (D17 C-P9; a partner host: only its own lines carry it), who tapped Connect + when (owner), a pill per product
+    let r=cnDet(c.id,'ac-row cn-row','<span class="ac-nm">'+puE(c.gmail||items.map(it=>name(it.product)).join(' + '))+'</span>'
+        +(own?'<span class="ac-sub">by '+puE(c.consent_by)+' · '+puE(fmtDY(String(c.consent_at||'').slice(0,10)))+'</span>':'')
+        // a disconnected line with a Gmail still says which products it had (grey); without one its products are its name
+        +(c.disconnected?cnP('p-r','Disconnected')+(c.gmail?items.map(it=>cnP('cn-no',name(it.product))).join(''):''):items.map(it=>{ const [k,m]=st(it); return cnP(k,name(it.product)+' '+m,name(it.product)+': '+txt(it)); }).join('')+(up?cnP('p-y','Update'):''))
+        +(c.gmail===null?cnP('p-y','🔄 Gmail jodo'):''))+'<div class="ac-in">';
+    if(c.gmail===null) r+='<div class="cn-do">Gmail pata nahi → '+a('🔄 Gmail jodo')+'</div>';   // D17 e2: a line from before D17 (a working one too)
+    // WH: a product this login did not tick (skipped) has nothing to read; none_found = read whole, nothing there. A disconnected
+    // login counts too: the Worker's Match keeps what it found, and one disconnected before its scan is missing data there (rowOut)
+    const wh=AP=>items.forEach(it=>{ if(it.state!=='skipped') WH[it.product]=WH[it.product]!==false&&(AP.done[it.product]===true||!!it.found&&it.found.error==='none_found'); });
+    if(c.disconnected){ r+='<div class="cn-do">Disconnected → '+a('Reconnect')+'</div>'; const AP={r:[],done:{}}; items.forEach(it=>cnFound(it,R,null,null,nm,AP)); wh(AP); }
+    else{ const M=!c.owner_made&&Array.isArray(L.accounts)?new Set(L.accounts):null, AP={r:[],done:{}};
+      r+=items.map(it=>'<div class="cn-sec"><div class="cn-sh"><b>'+puE(name(it.product))+'</b>: '+puE(txt(it))+(it.truncated&&!it.found?' +':'')+'</div>'+cnFound(it,R,M,ids,nm,AP)+'</div>').join('')+cnApps(AP,nm,name);
+      wh(AP);
+      if(up) r+='<div class="cn-do">Naye feature ke liye permission chahiye → '+a('Update')+'</div>'; }
+    if(ids.length) r+=cnDet(c.id+'|ids','cn-ids','IDs')+ids.map(([n,v,ic])=>'<div class="cn-idr">'+(ic?'<span class="cn-ic">'+ic+'</span>':'')+'<span class="cn-idn">'+cnWb(n)+'</span><span class="cn-idv">'+v.map(x=>'<span class="tid">'+cnWbId(x)+'</span>').join('')+'</span></div>').join('')+'</details>';
+    if(own||!c.owner_made) r+='<div class="cn-act"><button type="button" data-cn-del="'+puE(c.id)+'">Disconnect</button></div>';
+    rows.push(r+'</div></details>'); });
+  // the Match: one line per app of the company (logo + name + a ✓ / ✗ pill per product the match has — Google Ads only when it carries ads), its hints under it
   const M=L.match||{}, MA=Array.isArray(M.apps)?M.apps:[], MH=!M.partial&&Array.isArray(M.hints)?M.hints:[];
-  if(MA.length||MH.length||M.partial){ const cols=P.filter(p=>MA.some(x=>cnHas(x,p.id)));   // a column only for a product the match has (Google Ads only when it carries ads: none with roas OFF)
-    h+=cnDet(tid+'|m','Match'+(M.partial?' +':''))+'<table><tr><th>App</th>'+cols.map(p=>'<th>'+puE(p.label)+'</th>').join('')+'</tr>'
-      +MA.map(x=>'<tr><td>'+puE(x.package)+'</td>'+cols.map(p=>'<td>'+(cnHas(x,p.id)&&Array.isArray(x[p.id])&&x[p.id].length?'✓':'✗')+'</td>').join('')+'</tr>').join('')+'</table>'
-      +MH.map(m=>'<div class="faint">'+puE(m.text+' ('+(m.package||m.property)+')')+'</div>').join('')+'</details>'; }
-  return h; }
+  if(MA.length||MH.length||M.partial){ const cols=P.filter(p=>MA.some(x=>cnHas(x,p.id))), pks=new Set(MA.map(x=>x.package));
+    const pn=id=>{ for(const c of (Array.isArray(L.connections)?L.connections:[]).map(cnRowOf)) for(const it of c.items||[]) if(it.product==='ga4'&&it.found&&Array.isArray(it.found.accounts))
+      for(const a of it.found.accounts) for(const p of a.properties||[]) if(p.id===id&&p.name) return p.name; return ''; };
+    rows.push(cnDet(tid+'|m','ac-row cn-row','<span class="ac-nm">Match'+(M.partial?' +':'')+'</span><span class="ac-sub">'+cnN(MA.length,'app','apps')+'</span>')+'<div class="ac-in"><div class="cn-list">'
+      +MA.map(x=>cnApp(nm(x.package),x.package,cols.map(p=>{ const y=cnHas(x,p.id)&&Array.isArray(x[p.id])&&x[p.id].length;
+          return y?cnP('p-g',p.label+' ✓'):WH[p.id]===true&&!M.partial?cnP('cn-no',p.label+' ✗'):''; }).join(''),   // ✗ only where every login read it whole and the Match has them all (a list cut for size: the Worker's Match left the cut lines out)
+        MH.filter(m=>m.package&&m.package===x.package).map(m=>'<span class="cn-warn">⚠️ '+puE(m.text)+'</span>').join(''))).join('')+'</div>'
+      +MH.filter(m=>!m.package||!pks.has(m.package)).map(m=>{ const n=m.property?pn(m.property):'', ap=m.package?nm(m.package):null;   // a named app / property: its logo beside it
+        return '<div class="cn-warn">⚠️ '+puE(m.text)+': '+(m.property?(n?appIcon(n,16)+'<b>'+puE(n)+'</b>':'<span class="tid">'+puE(m.property)+'</span>'):ap?(ap.id?appIconId(ap.id,ap.name,16):appIcon(ap.name,16))+'<b>'+puE(ap.name)+'</b>'+(ap.name!==m.package?' <span class="cn-pk">'+cnWb(m.package)+'</span>':''):'')+'</div>'; }).join('')
+      +'</div></details>'); }
+  return h+(rows.length?'<div class="cn-box">'+rows.join('')+'</div>':''); }
 function cnCard(){ return cnAllowed()&&!ME.admin_api?'<div class="card" id="cn-root" onclick="cnClick(event)">'+CN_H+cnBlock(ME.tenant.id)+'</div>':''; }
 // D20: the Connect status in a partner's row (owner host): its joined Google lines, or "Not connected" ('' until its list is in)
 const cnRootId=()=>{ const r=((ME&&ME.bases)||[]).find(x=>x.base===''); return r?r.id:null; };   // the root company: its lines are not Connect lines
@@ -25750,7 +25876,7 @@ function renderSettings(){
       +(hid.length?` · <span style="color:#ff9a9a">🚫 Hidden — ${hid.length}</span>${PH?'':' <span class="faint" style="font-weight:400">(dashboard + fetch se bahar; tick karke wapas laao)</span>'}`:'')+'</div>'
       + apps.map(x=>appRow(acc,x,appSelVisible(acc,x.app_id))).join('');
     const pick=all.length?`<div class="ac-ph"><span class="ac-lbl" style="margin:0">Apps</span><span data-rw style="display:flex;gap:6px;margin-left:auto"><button data-rw onclick="appPickAll('${acc}',true)">Select all</button><button data-rw onclick="appPickAll('${acc}',false)">Clear all</button></span></div>${newBlock}${visBlock}`:'';
-    return acDet('acc:'+acc,'ac-row',`<span class="ac-nm">🏢 ${hAttr(name)}</span>${name!==acc?`<span class="ac-sub">${hAttr(acc)}</span>`:''}${a?'<span class="pill p-g">✓ Connected</span>':''}${nw.length?`<span class="pill p-y">🆕 ${nw.length}</span>`:''}${cnt?`<span class="ac-sub">${cnt}</span>`:''}`)
+    return acDet('acc:'+acc,'ac-row',`<span class="ac-nm">🏢 ${name!==acc?hAttr(name):`<span class="tid">${hAttr(acc)}</span>`}</span>${name!==acc?`<span class="tid">${hAttr(acc)}</span>`:''}${a?'<span class="pill p-g">✓ Connected</span>':''}${nw.length?`<span class="pill p-y">🆕 ${nw.length}</span>`:''}${cnt?`<span class="ac-sub">${cnt}</span>`:''}`)
       +`<div class="ac-in">${card}${pick}</div></details>`; };
   const accCard=`<div class="ac-card"><div class="ac-hd"><h3>🏢 AdMob accounts</h3><span class="ac-n">${ids.length}</span></div>${ids.map(accRow).join('')}`
     +(Object.keys(byAcc).length?'':'<div class="ac-urow muted" style="font-size:13px">Apps abhi load nahi hui — robot run ke baad yahan aayengi.</div>')+'</div>';
@@ -27156,11 +27282,11 @@ function heroHtml(){ const n=A.length, d=doneN(); const cnt={ok:0,note:0,flag:0,
   h+=nost?'<div class="rs-story rs-nost" style="grid-column:1/-1">':'<div class="rs-story">';   // (off: no progress ring beside it)
   h+=`<button class="rs-sc rs-bad" type="button" data-rsfilter="attn" aria-pressed="${ST.filter==='attn'}"><span class="rs-t"><span class="rs-ic">🔎</span>Needs a look</span><span class="rs-big">${T1.length}<small>apps</small></span><span class="rs-ln">${nost?'':`<b>${tp} pending</b> · `}badi / medium apps jinme Worse ya Watch hai${nost?'':' (ya khula 🚩)'}</span>${nost?'':`<span class="rs-mbar"><i style="width:${T1.length?100*(T1.length-tp)/T1.length:0}%;background:var(--good)"></i></span>`}</button>`;
   h+=`<button class="rs-sc rs-watch" type="button" data-rsfilter="nb" aria-pressed="${ST.filter==='nb'}"><span class="rs-t"><span class="rs-ic">🆕</span>New & worse</span><span class="rs-big">${NB.length}<small>apps</small></span><span class="rs-ln">Worse issue jo ${esc((RV.doc.consts&&RV.doc.consts.naya_days)||10)} din ke andar shuru hua</span><span class="rs-chipsln">${Object.keys(nbf).sort((x,y)=>nbf[y]-nbf[x]).map(f=>`<span class="rs-fchip"><span class="rs-e">${FI(f)}</span>${esc(FN(f))} <b>${nbf[f]}</b></span>`).join('')}</span></button>`;
-  if(!nost) h+=`<button class="rs-sc ${fl.length?'rs-bad':'rs-cyan'}" type="button" data-rsfilter="flag" aria-pressed="${ST.filter==='flag'}"><span class="rs-t"><span class="rs-ic">🚩</span>Flags · Re-review</span><span class="rs-big">${fl.length}<small>open</small></span><span class="rs-ln">${fl.length?fl.slice(0,3).map(x=>`<b>${esc(AK[x.app]?String(AK[x.app].name).trim():(x.app_label||x.app))}</b> · ${esc(x.feature?FN(x.feature):'Whole app')}${x.status==='kaam'?' · 🛠':''}`).join('<br>')+(fl.length>3?` <span class="rs-muted">+${fl.length-3}</span>`:''):'Aaj abhi koi 🚩 nahi. Card pe 🚩 dabao to admin dobara dekhega.'}</span></button>`;
-  h+=`<button class="rs-sc rs-good" type="button" data-rsfilter="clear" aria-pressed="${ST.filter==='clear'}"><span class="rs-t"><span class="rs-ic">✅</span>All clear</span><span class="rs-big">${CL.length}<small>apps</small></span><span class="rs-ln">${CL.slice(0,6).map(a=>`<b>${esc(String(a.name).trim())}</b> <span class="rs-muted">· ${esc(a.acct)}</span>`).join('<br>')+(CL.length>6?` <span class="rs-muted">+${CL.length-6}</span>`:'')||'—'}</span></button>`;
+  if(!nost) h+=`<button class="rs-sc ${fl.length?'rs-bad':'rs-cyan'}" type="button" data-rsfilter="flag" aria-pressed="${ST.filter==='flag'}"><span class="rs-t"><span class="rs-ic">🚩</span>Flags · Re-review</span><span class="rs-big">${fl.length}<small>open</small></span><span class="rs-ln">${fl.length?fl.slice(0,3).map(x=>`<span class="rs-li">${avH(AK[x.app]||{key:x.app,name:x.app_label||x.app},'rs-xs')}<b>${esc(AK[x.app]?String(AK[x.app].name).trim():(x.app_label||x.app))}</b> · ${esc(x.feature?FN(x.feature):'Whole app')}${x.status==='kaam'?' · 🛠':''}</span>`).join('<br>')+(fl.length>3?` <span class="rs-muted">+${fl.length-3}</span>`:''):'Aaj abhi koi 🚩 nahi. Card pe 🚩 dabao to admin dobara dekhega.'}</span></button>`;
+  h+=`<button class="rs-sc rs-good" type="button" data-rsfilter="clear" aria-pressed="${ST.filter==='clear'}"><span class="rs-t"><span class="rs-ic">✅</span>All clear</span><span class="rs-big">${CL.length}<small>apps</small></span><span class="rs-ln">${CL.slice(0,6).map(a=>`<span class="rs-li">${avH(a,'rs-xs')}<b>${esc(String(a.name).trim())}</b> <span class="rs-muted">· ${esc(a.acct)}</span></span>`).join('<br>')+(CL.length>6?` <span class="rs-muted">+${CL.length-6}</span>`:'')||'—'}</span></button>`;
   if(big){ const top6=mv.slice(0,6), mxd=Math.max(...top6.map(x=>Math.abs(x.d)),1e-9), br=rel(big.a.y,big.a.us);
-    const sv=`<div class="rs-mvl" role="list" aria-label="Six biggest changes, yesterday vs usual">${top6.map(x=>{ const neg=x.d<0, w=(Math.abs(x.d)/mxd*50).toFixed(1); return `<div class="rs-mvr" role="listitem" data-tk="app:${esc(x.a.key)}"><span class="rs-mvn">${esc(String(x.a.name).trim())} <span class="rs-muted">· ${esc(x.a.acct)}</span></span><span class="rs-mvb"><i style="${neg?'right:50%':'left:50%'};width:${w}%;background:${neg?'var(--bad)':'var(--good)'}"></i></span><b class="${neg?'rs-bad':'rs-good'}">${mH(x.d,{sign:1})} <small>${pct(rel(x.a.y,x.a.us),0)}</small></b></div>`; }).join('')}</div>`;
-    h+=`<div class="rs-sc rs-wide ${big.d<0?'rs-bad':'rs-good'}" role="button" tabindex="0" data-rsgo="${esc(big.a.key)}"><span class="rs-t"><span class="rs-ic">📈</span>Biggest change today · yesterday vs usual</span><div class="rs-mov"><div class="rs-mvbig"><span class="rs-big">${mH(big.d,{sign:1})}<small>${pct(br)}</small></span><span class="rs-ln"><b>${esc(String(big.a.name).trim())}</b> <span class="rs-muted">· ${esc(big.a.acct)}</span></span><span class="rs-ln">Yesterday ${mH(big.a.y)} vs usual ${mH(big.a.us,{s:'/day'})}</span><span class="rs-ln rs-muted rs-small">${Math.abs(br||0)<0.05?'Bada number, par % chhota — normal utaar-chadhaav jaisa':'Open the card — kya badla dekho'}</span></div>${sv}</div></div>`; }
+    const sv=`<div class="rs-mvl" role="list" aria-label="Six biggest changes, yesterday vs usual">${top6.map(x=>{ const neg=x.d<0, w=(Math.abs(x.d)/mxd*50).toFixed(1); return `<div class="rs-mvr" role="listitem" data-tk="app:${esc(x.a.key)}"><span class="rs-mvn">${avH(x.a,'rs-xs')}${esc(String(x.a.name).trim())} <span class="rs-muted">· ${esc(x.a.acct)}</span></span><span class="rs-mvb"><i style="${neg?'right:50%':'left:50%'};width:${w}%;background:${neg?'var(--bad)':'var(--good)'}"></i></span><b class="${neg?'rs-bad':'rs-good'}">${mH(x.d,{sign:1})} <small>${pct(rel(x.a.y,x.a.us),0)}</small></b></div>`; }).join('')}</div>`;
+    h+=`<div class="rs-sc rs-wide ${big.d<0?'rs-bad':'rs-good'}" role="button" tabindex="0" data-rsgo="${esc(big.a.key)}"><span class="rs-t"><span class="rs-ic">📈</span>Biggest change today · yesterday vs usual</span><div class="rs-mov"><div class="rs-mvbig"><span class="rs-big">${mH(big.d,{sign:1})}<small>${pct(br)}</small></span><span class="rs-ln">${avH(big.a,'rs-xs')}<b>${esc(String(big.a.name).trim())}</b> <span class="rs-muted">· ${esc(big.a.acct)}</span></span><span class="rs-ln">Yesterday ${mH(big.a.y)} vs usual ${mH(big.a.us,{s:'/day'})}</span><span class="rs-ln rs-muted rs-small">${Math.abs(br||0)<0.05?'Bada number, par % chhota — normal utaar-chadhaav jaisa':'Open the card — kya badla dekho'}</span></div>${sv}</div></div>`; }
   return h+'</div>'; }
 
 /* ================= today: the feature map (every box says what it is, at every width) ================= */
