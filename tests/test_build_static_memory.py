@@ -393,6 +393,29 @@ def test_an_ad_units_failure_is_said_at_its_own_step_and_ships_nothing(tmp_path,
     assert "mediation units" in steps
 
 
+@pytest.mark.parametrize("old", [None, {"app~photo": "com.example.photo"}])
+def test_the_play_link_map_takes_the_apps_this_build_resolved_and_a_first_build_says_no_fault(tmp_path, live, monkeypatch, old):
+    """The Play-link map runs before the google_ads step resolves store ids into data/app_store_ids.json (owner, 4 Dec 2026:
+    a new partner's first page said "Build problem: app_store_ids map"; the partner's second account's app got its link one
+    build late). None: a company's first build, no file yet — no fault; a map: an app new to this build joins it."""
+    import admob_iq.fetch.google_ads as gads
+    if old is not None:
+        os.makedirs(str(tmp_path / "data"))
+        with open(str(tmp_path / "data" / "app_store_ids.json"), "w") as f:
+            json.dump({"by_id": old}, f)
+    monkeypatch.setattr(gads, "resolve_store_ids", lambda *a, **k: {**(old or {}), "app~puzzle": "com.example.puzzle",
+                                                                   "app~zz": "com.example.zz"})
+    monkeypatch.setattr(health, "FAULTS", {})
+    buf = io.StringIO()
+    monkeypatch.setattr(build_static.sys, "stderr", health._Tee(buf))
+    out, data = live(str(tmp_path))
+    assert "app_store_ids map" not in buf.getvalue() and "app_store_ids map" not in health.FAULTS
+    with gzip.open(os.path.join(out, "dashboard.json.gz"), "rt", encoding="utf-8") as f:
+        d = json.load(f)
+    assert {"app~puzzle", "app~photo"} <= {c["app_id"] for c in d["apps_catalog"]}
+    assert d["app_store_ids"] == {**(old or {}), "app~puzzle": "com.example.puzzle"}      # (app~zz: no app of the catalog)
+
+
 def test_an_ad_units_file_not_written_is_never_the_last_builds(tmp_path, live, monkeypatch):
     """The pointer is in dashboard.json before the files are written: a file it names that this build could not write is
     removed (the page then says it could not load), never the last build's served as this one's."""

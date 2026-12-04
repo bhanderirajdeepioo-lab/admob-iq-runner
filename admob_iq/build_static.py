@@ -2030,7 +2030,8 @@ def build(out_dir="site", data_dir="data", today=None, mode=None):
     # Play Store package per app_id (from the resolved store-id cache) so the UI can turn every app
     # NAME into a Play Store link. Small map; shipped for the apps in the catalog only.
     try:
-        _sid = json.load(open(os.path.join(data_dir, "app_store_ids.json"), encoding="utf-8")).get("by_id", {})
+        _sp = os.path.join(data_dir, "app_store_ids.json")        # a company's first build: the google_ads step below writes it
+        _sid = json.load(open(_sp, encoding="utf-8")).get("by_id", {}) if os.path.exists(_sp) else {}
         _ids = {c["app_id"] for c in (dashboard.get("apps_catalog") or []) if c.get("app_id")}
         dashboard["app_store_ids"] = {aid: pkg for aid, pkg in _sid.items() if aid in _ids and pkg}
     except Exception as e:
@@ -2181,6 +2182,9 @@ def build(out_dir="site", data_dir="data", today=None, mode=None):
                 store_ids = resolve_store_ids(accounts, data_dir, dashboard.get("apps_catalog"),
                                               client_id=s["google_client_id"], client_secret=s["google_client_secret"],
                                               currency=s["report_currency"], make_client=make_client, mode="live")
+            _ids = {c["app_id"] for c in (dashboard.get("apps_catalog") or []) if c.get("app_id")}   # the Play-link map above ran before
+            dashboard["app_store_ids"] = {**(dashboard.get("app_store_ids") or {}),                  # this step: apps it resolved now (a
+                                          **{a: p for a, p in (store_ids or {}).items() if a in _ids and p}}   # first build, a new app) join it
             # manual store-id -> app-name aliases for apps whose AdMob store listing isn't linked
             roas_aliases = {}
             for _ap in ("config/roas_app_aliases.json",):
