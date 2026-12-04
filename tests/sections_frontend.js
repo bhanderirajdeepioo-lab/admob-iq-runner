@@ -168,9 +168,15 @@ const RENDER_STUBS = `['renderOverview','renderPlacements','renderReport','rende
     r.note = ELS.content.innerHTML;
     fresh({ me: { net: true }, files: 'owner', cookie: 'xpm=1; pm=2' }); r.lookalike_is_owner = (await loaded()) === W.full_canon;
     return r; });
-  await step('me_401_goes_to_login', async () => {
-    ctx.location.href = ''; ctx.location.pathname = '/x'; ctx.location.hash = '#h';
-    fresh({ me: me({ error: 'unauthorized', login: true }, 401), files: 'partner' }); await run('loadMe()'); return { href: ctx.location.href }; });
+  await step('me_401_goes_to_login', async () => {      // D19: a partner's 401 {login} reloads the page (Cloudflare Access asks for a new OTP)
+    const rl = ctx.location.reload, r = { reloads: 0 };
+    ctx.location.reload = () => { r.reloads++; };
+    try {
+      ctx.location.href = ''; ctx.location.pathname = '/x'; ctx.location.hash = '#h';
+      fresh({ me: me({ error: 'unauthorized', login: true }, 401), files: 'partner' }); r.got = await run('loadMe()'); r.href = ctx.location.href;
+      fresh({ me: me({ error: 'unauthorized' }, 401), files: 'owner' }); await run('loadMe()'); r.after_plain_401 = r.reloads;
+    } finally { ctx.location.reload = rl; }
+    return r; });
   await step('partner_all', async () => {
     fresh({ me: me(W.me.partner_all), files: 'partner' });
     const same = (await loaded()) === W.full_canon;
@@ -294,10 +300,10 @@ const RENDER_STUBS = `['renderOverview','renderPlacements','renderReport','rende
     const r = {};
     fresh({ me: me(W.me.owner), files: 'owner' }); await run('loadMe()'); D0();
     r.owner = run('renderSettings()').innerHTML.indexOf('id="pu-root"') >= 0;
-    r.ownerLogout = run('renderSettings()').innerHTML.indexOf('/auth/logout') >= 0;
+    r.ownerLogout = run('renderSettings()').innerHTML.indexOf('/cdn-cgi/access/logout') >= 0;
     fresh({ me: me(W.me.partner_all), files: 'partner' }); await run('loadMe()'); D0();
     const h = run('renderSettings()').innerHTML;
-    r.partner = h.indexOf('id="pu-root"') >= 0; r.partnerLogout = h.indexOf('/auth/logout') >= 0;
+    r.partner = h.indexOf('id="pu-root"') >= 0; r.partnerLogout = h.indexOf('/cdn-cgi/access/logout') >= 0;
     FETCHED.length = 0; await run('puEnsure()'); r.partnerFetched = FETCHED.slice();
     fresh({ me: me(W.me.owner), files: 'owner' }); await run('loadMe()'); D0();
     FETCHED.length = 0; await run('puEnsure()'); r.ownerFetched = FETCHED.slice();

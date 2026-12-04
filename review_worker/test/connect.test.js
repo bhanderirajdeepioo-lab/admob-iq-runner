@@ -12,7 +12,7 @@ import { signJwt, claims } from "./jwt.js";
 import { REG } from "../src/sections.js";
 import { GOOGLE, sign, b64url } from "../src/google.js";
 import { API, CONNECT_COOKIE, LIMITS, STATUS_TEXT, REASONS, ID_SCOPES, openToken, sealToken, matchFound } from "../src/connect.js";
-import { b64urlBytes } from "../src/auth.js";
+import { b64urlBytes, _setJwksForTests } from "../src/auth.js";
 
 const A = HOST.alpha, B = HOST.beta, O = HOST.owner;
 const ADMIN_A = "admin-a@example.test", VIEWER_A = "viewer-a@example.test", ADMIN_B = "admin-b@example.test";
@@ -39,7 +39,8 @@ const age = (t, id, product) => t.db.sqlite.prepare("UPDATE connections SET foun
   .run(product, new Date(Date.now() - LIMITS.DUE_OK_MS - 60000).toISOString(), id);
 const del = (t, id, opt = own(t)) => t.call("POST", "/api/connect/delete", { ...opt, origin: opt.base || ORIGIN, body: { id } });
 const item = (conn, p) => conn.items.find((x) => x.product === p);
-const dump = (t) => JSON.stringify(t.db.q("SELECT * FROM connections ORDER BY id")) + JSON.stringify(t.db.q("SELECT * FROM audit_log"));
+// D19: a partner request writes its Access login row (C-O2); "nothing changed" means nothing else
+const dump = (t) => JSON.stringify(t.db.q("SELECT * FROM connections ORDER BY id")) + JSON.stringify(t.db.q("SELECT * FROM audit_log WHERE action NOT IN ('login', 'login_denied')"));
 const noAt = ({ at, ...rest }) => rest;
 const adsCalls = (g) => g.calls.filter((c) => c.url.startsWith(API.ADS + "/"));
 const audits = (t, action) => t.db.q("SELECT actor, tenant_id, action, detail FROM audit_log WHERE action = ?", action);
@@ -810,7 +811,8 @@ test("[C-D12] a cold worst-case scan stays within its budget and marks truncated
     const base = apiOf(fixture({ props }));
     let live = 0, peak = 0;
     const api = async (u, rec) => { live += 1; peak = Math.max(peak, live); await new Promise((r) => setImmediate(r)); live -= 1; return base(u, rec); };
-    const g = mockGoogle(tc, { api }, { access: host === "owner" });
+    const g = mockGoogle(tc, { api }, { access: true });
+    _setJwksForTests(null);   // D19: both hosts check an Access JWT, so the cold scan pays the real team JWKS fetch on both
     const ck = await adminA(t);
     const opt = host === "partner" ? pa(ck) : { base: O, token: t.tokens.owner };
     const f = await connectFlow(t, tc, { g, ...(host === "partner" ? { base: A, cookie: ck } : { base: O, tenant: "alpha" }), products: ["admob", "ga4"], scan: false });
@@ -825,7 +827,7 @@ test("[C-D12] a cold worst-case scan stays within its budget and marks truncated
     assert.equal(google, LIMITS.GA4_FETCHES, host);
     assert.ok(platform <= 12 && google + platform <= 1000, `${host}: ${google} Google + ${platform} platform (Workers Paid: 10,000 subrequests, 1,000 D1)`);
     assert.equal(peak, 6, "property reads six at a time");
-    if (host === "owner") assert.equal(g.access - j0, 1, "the Access JWKS fetch is real and counted");
+    assert.equal(g.access - j0, 1, host + ": the Access JWKS fetch is real and counted");
     const e = item(r.json.connections[0], "ga4").found;
     assert.equal(e.truncated, true);
     const ps = e.accounts[0].properties;

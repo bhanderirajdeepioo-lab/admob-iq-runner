@@ -2,7 +2,7 @@
 // The owner host here is http://localhost (listed in OWNER_HOSTS, so the test Access JWKS applies). Synthetic data only.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { setup, setupPartner, partnerCookie, seedUser, googleLogin, HOST, ACCOUNTS, pub, TEAMMATE } from "./harness.js";
+import { setup, setupPartner, partnerCookie, seedUser, HOST, ACCOUNTS, pub, TEAMMATE } from "./harness.js";
 import { signJwt, claims } from "./jwt.js";
 import { REG } from "../src/sections.js";
 import { effectiveOff } from "../src/tenant.js";
@@ -12,7 +12,9 @@ const P = "partner@example.test";
 const ROUTES = [["GET", "/api/admin/tenants"], ["POST", "/api/admin/tenants"], ["GET", "/api/admin/users"], ["POST", "/api/admin/users"],
   ["POST", "/api/admin/users/delete"], ["POST", "/api/admin/sections"], ["POST", "/api/admin/tenant_accounts"]];
 
-const snapshot = (t) => ["users", "user_tenants", "section_off", "audit_log", "tenants", "tenant_accounts"].map((n) => t.db.q(`SELECT * FROM ${n}`));
+// D19: a partner request writes its Access login row (C-O2), never a change: "nothing changes" leaves those out
+const snapshot = (t) => ["users", "user_tenants", "section_off", "audit_log", "tenants", "tenant_accounts"].map((n) => t.db.q(`SELECT * FROM ${n}`
+  + (n === "audit_log" ? " WHERE action NOT IN ('login', 'login_denied')" : "")));
 const owner = (t, method, path, body, opt = {}) => t.call(method, "/api/admin" + path, { token: t.tokens.owner, body, ...opt });
 const put = (t, body) => owner(t, "POST", "/users", body);
 const audits = (t) => t.db.q("SELECT actor, tenant_id, action, detail FROM audit_log ORDER BY id");
@@ -53,17 +55,17 @@ test("[C-D5] on the owner host only an owner passes: staff and partner emails ge
   assert.deepEqual(snapshot(t), before);
 });
 
-test("[C-D5] no /auth/* path creates a user", async (tc) => {
+test("[C-D5] no login creates a user: an Access login of a stranger or of another company is refused; /auth/* is gone", async () => {
   const t = await setupPartner();
   await seedUser(t.db, { email: P, role: "partner_viewer", tenants: ["alpha"] });
   const n = () => t.db.q("SELECT COUNT(*) AS n FROM users")[0].n;
   const before = n();
-  assert.equal((await googleLogin(t, tc, { host: "alpha.example.test", email: "stranger@example.test" })).res.status, 403);
-  assert.equal((await googleLogin(t, tc, { host: "beta.example.test", email: P })).res.status, 403, "member of alpha only");
-  assert.equal((await googleLogin(t, tc, { host: "alpha.example.test", email: P })).res.status, 302);
+  const as = async (email, tenant) => (await t.raw("GET", "/sec/_core.json.gz", { base: HOST[tenant], token: null, cookie: await partnerCookie(t.env, { email, tenant }) })).status;
+  assert.equal(await as("stranger@example.test", "alpha"), 403);
+  assert.equal(await as(P, "beta"), 403, "member of alpha only");
+  assert.equal(await as(P, "alpha"), 200);
   for (const p of ["/auth/login", "/auth/callback", "/auth/callback?code=x&state=y", "/auth/logout", "/auth/other"]) {
-    await t.raw("GET", p, { base: A, token: null });
-    await t.raw("POST", p, { base: A, token: null });
+    for (const m of ["GET", "POST"]) assert.equal((await t.raw(m, p, { base: A, token: null })).status, 404, m + " " + p);
   }
   assert.equal(n(), before);
   assert.deepEqual(t.db.q("SELECT actor, tenant_id, action, detail FROM audit_log ORDER BY id"), [
@@ -90,8 +92,8 @@ test("users: upsert (e-mail lower-cased), re-upsert replaces the tenants and kee
   assert.equal(t.db.q("SELECT COUNT(*) AS n FROM user_tenants WHERE email = 'zed@example.test'")[0].n, 1);
   assert.equal((await put(t, { email: "boss@example.test", role: "owner", tenants: [] })).json.field, "role", "the owner is ADMIN_EMAILS only");
   const d1 = await owner(t, "POST", "/users/delete", { email: "ZED@example.test" });
-  assert.deepEqual(d1.json, { ok: true, deleted: 1 });
-  assert.deepEqual((await owner(t, "POST", "/users/delete", { email: "zed@example.test" })).json, { ok: true, deleted: 0 });
+  assert.deepEqual(d1.json, { ok: true, deleted: 1, access: { ok: [], failed: [], manual: true } });   // D19: no Access token here
+  assert.deepEqual((await owner(t, "POST", "/users/delete", { email: "zed@example.test" })).json, { ok: true, deleted: 0, access: { ok: [], failed: [], manual: false } });   // no partner list to update
   assert.equal(t.db.q("SELECT COUNT(*) AS n FROM user_tenants WHERE email = 'zed@example.test'")[0].n, 0);
 });
 
@@ -171,7 +173,7 @@ test("[C-D4][C-L1] tenants: the owner adds partners; bad or taken values are 400
   const add = (body) => owner(t, "POST", "/tenants", body);
   const ok = { id: "gamma", name: " Gamma Demo ", host: "Gamma.Example.test" };
   const r = await add(ok);
-  assert.deepEqual([r.status, r.json], [200, { ok: true, tenant: { id: "gamma", name: "Gamma Demo", host: "gamma.example.test" }, domain: "manual" }]);
+  assert.deepEqual([r.status, r.json], [200, { ok: true, tenant: { id: "gamma", name: "Gamma Demo", host: "gamma.example.test" }, domain: "manual", access: "manual" }]);
   const n = t.db.q("SELECT COUNT(*) AS n FROM tenants")[0].n;
   for (const [field, body] of [["id", { ...ok, id: "Bad Id" }], ["id", { ...ok, id: "gamma", host: "new.example.test" }], ["id", { ...ok, id: 5 }],
     ["name", { ...ok, id: "d", name: "" }], ["name", { ...ok, id: "d", name: "x".repeat(81) }],
@@ -183,7 +185,7 @@ test("[C-D4][C-L1] tenants: the owner adds partners; bad or taken values are 400
   assert.equal(t.db.q("SELECT COUNT(*) AS n FROM tenants")[0].n, n);
   // each partner is served its own tree: a second tenant is added
   const second = await add({ id: "delta", name: "Delta Demo", host: "delta.example.test" });
-  assert.deepEqual([second.status, second.json], [200, { ok: true, tenant: { id: "delta", name: "Delta Demo", host: "delta.example.test" }, domain: "manual" }]);
+  assert.deepEqual([second.status, second.json], [200, { ok: true, tenant: { id: "delta", name: "Delta Demo", host: "delta.example.test" }, domain: "manual", access: "manual" }]);
   assert.equal(t.db.q("SELECT COUNT(*) AS n FROM tenants")[0].n, n + 1);
   // one AdMob account = one tenant
   assert.equal((await owner(t, "POST", "/tenant_accounts", { tenant: "gamma", accounts: [pub(5)] })).status, 200);
@@ -193,8 +195,11 @@ test("[C-D4][C-L1] tenants: the owner adds partners; bad or taken values are 400
   assert.deepEqual(snapshot(t), before, "D1 unchanged");
   assert.equal((await owner(t, "POST", "/tenant_accounts", { tenant: "delta", accounts: [pub(6)] })).status, 200);
   assert.equal((await owner(t, "POST", "/tenant_accounts", { tenant: "gamma", accounts: [pub(5), pub(5)] })).status, 200, "a tenant's own account again");
-  // the new host is live at once (an unknown host was cached as unknown before the write)
-  assert.equal((await t.raw("GET", "/", { base: "https://gamma.example.test", token: null, accept: "text/html" })).status, 302);
+  // the new host is known at once (an unknown host was cached as unknown before the write); D19: with no Access app yet
+  // (no token here) it stays closed with the "not set up" page, never served
+  const g = await t.raw("GET", "/", { base: "https://gamma.example.test", token: null, accept: "text/html" });
+  assert.equal(g.status, 503);
+  assert.match(new TextDecoder().decode(g.bytes), /Is company ka login abhi set nahi hua/);
 });
 
 test("AM6: the admin API has no disabled input; a row disabled in D1 stays disabled through a re-upsert", async () => {
@@ -299,11 +304,11 @@ test("a write clears the isolate caches: a section OFF and a disabled partner ta
   await owner(t, "POST", "/sections", { tenant: "alpha", section: "value", on: true });
   assert.equal((await get("/sec/value.json.gz")).status, 200);
   await put(t, { email: P, role: "partner_viewer", tenants: ["beta"] });
-  assert.equal((await get("/sec/_core.json.gz")).status, 401, "moved to another tenant");
+  assert.equal((await get("/sec/_core.json.gz")).status, 403, "moved to another tenant");
   await put(t, { email: P, role: "partner_viewer", tenants: ["alpha"] });
   assert.equal((await get("/sec/_core.json.gz")).status, 200);
   await owner(t, "POST", "/users/delete", { email: P });
-  assert.equal((await get("/sec/_core.json.gz")).status, 401);
+  assert.equal((await get("/sec/_core.json.gz")).status, 403, "D19: the Access login stays valid, the email is no user any more");
 });
 
 test("legacy mode (before OWNER_HOSTS is set): no admin API and no panel flag, so the live page does not change", async () => {

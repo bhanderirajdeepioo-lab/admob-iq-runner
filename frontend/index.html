@@ -5250,6 +5250,7 @@ function render(){
     else bn.innerHTML=faultBannersHtml();
     if(SEC_FAILED.length) bn.innerHTML+='<div class="banner fault">⚠️ Ye section load nahi ho paya: '+SEC_FAILED.map(x=>String(x).replace(/[^a-z0-9_]/g,'')).join(', ')+' — page reload karo</div>';
     if(isAll()) bn.innerHTML+='<div id="allbn">'+allLinesHtml()+'</div>';
+    if(ME&&ME.admin_api){ bn.innerHTML+='<div id="seatbn">'+seatLineHtml()+'</div>'; seatsEnsure(); }
   }
   updateFreshness();
   HUB.hold++; try{ show('overview'); }finally{ HUB.hold--; }   // ✨ hub: not a route — the caller shows the real screen next
@@ -14619,13 +14620,14 @@ async function loadDashboardData(){
   catch(_){ return await fetchGzJson("dashboard.json"+bust); }
 }
 // /api/me → ME (who is looking, which sections they may see). Anything but a clear answer leaves ME as it was (null on the
-// first load = the owner / legacy path). Only a 401 that the partner login itself sent (body.login) goes to /auth/login.
+// first load = the owner / legacy path). Only a 401 that the partner host itself sent (body.login) reloads the page: Cloudflare
+// Access then asks for a new OTP (D19), or the Worker's own login page shows (no script there, so no reload loop).
 // The partner-mode Worker sets the cookie pm=1 (no secret) with this page, so the page knows it is on a partner host even when /api/me fails.
 function onPartner(){ try{ return !!(ME&&ME.tenant)||/(?:^|;\s*)pm=1(?:;|$)/.test(document.cookie); }catch(e){ return false; } }
 async function loadMe(){ let r;
   try{ r=await fetch('/api/me',{credentials:'same-origin',redirect:'manual',cache:'no-store'}); }catch(e){ return ME; }
   if(r.status===401){ let j=null; try{ j=await r.json(); }catch(e){}
-    if(j&&j.login){ location.href='/auth/login?r='+encodeURIComponent(location.pathname+location.hash); return null; }
+    if(j&&j.login){ location.reload(); return null; }
     return ME; }
   if(r.status!==200) return ME;
   let j=null; try{ j=await r.json(); }catch(e){}
@@ -25352,6 +25354,13 @@ async function puApi(method,path,body,base='/api/admin/'){
   catch(e){ return {status:0,data:null}; } }
 const puOk=r=>r.status===200&&r.data&&typeof r.data==='object'&&r.data.ok!==false;
 const puFail=r=>bToast((r.data&&r.data.msg)||(r.status===401?'Login zaroori — page reload karo':'Server se jawab nahi aaya'));
+// D19: each partner's OTP login (its own Cloudflare Access app): the line under the partner, 🔄 makes / updates it now
+function puAccess(t){ const a=t.access||{}, b=' <button type="button" data-pu-acc="'+puE(t.id)+'">🔄 OTP login '+(a.state==='ok'?'update':'set')+' karo</button>';
+  if(a.state==='ok') return '<div class="faint">🔐 OTP login on — sirf is partner ke users + owner'+(a.at?' · list '+puE(smpIst(a.at))+' ko update':'')+b+'</div>';
+  if(a.state==='error') return '<div style="color:var(--bad)">❌ OTP login: '+puE(a.msg||a.why||'')+(a.made?' (login chal raha hai, purani list se)':' — address abhi band hai')+b+'</div>';
+  if(a.state==='manual') return '<div style="color:var(--bad)">🔐 '+(a.made?'OTP login list update nahi hoti — Worker me Cloudflare Access ka token nahi hai (login purani list se chal raha hai)':'OTP login set nahi — Worker me Cloudflare Access ka token nahi hai (address band hai)')+'</div>';
+  return '<div style="color:var(--bad)">🔐 OTP login abhi set nahi — address band hai'+b+'</div>'; }
+const puAccTxt=a=>!a?'':a.manual?' — ⚠️ OTP login list update nahi hui: Worker me Cloudflare Access ka token nahi':a.failed&&a.failed.length?' — ⚠️ OTP login list update nahi hui: '+a.failed.join(', ')+' (Partners me 🔄 dabao)':'';
 async function puEnsure(){ if(!(ME&&ME.admin_api)||PU.busy) return; PU.busy=true;
   try{ const [t,u]=await Promise.all([puApi('GET','tenants'),puApi('GET','users')]);
     if(puOk(t)) PU.t=t.data; else puFail(t);
@@ -25368,7 +25377,7 @@ function puInner(){ const head='<h3>👥 Partners &amp; Users</h3>';
     const boxes=secs.map(s=>{ const byNeed=eff.has(s.id)&&!off.has(s.id), why=byNeed?'Needs '+(s.needs||[]).filter(n=>eff.has(n)).join(', '):'';
       return '<label style="display:inline-flex;align-items:center;gap:5px;margin:3px 12px 3px 0"'+(why?' title="'+puE(why)+'"':'')+'><input type="checkbox" data-pt="'+puE(t.id)+'" data-ps="'+puE(s.id)+'"'+(eff.has(s.id)?'':' checked')+(byNeed?' disabled':'')+'> '+puE(s.label)+'</label>'; }).join('');
     const acc=(t.accounts||[]).map(puE).join(', ')||'none', lock=t.locked?'🔒 Locked — build me is partner ke alawa accounts hain (ya list nahi mili), data band hai':'✅ Open — build ke saare accounts is partner ke hain';
-    return '<div style="margin:8px 0"><b>'+puE(t.name)+'</b> <span class="faint">'+puE(t.host)+'</span><div class="faint">Accounts: '+acc+'</div><div class="faint">'+lock+'</div><div>'+boxes+'</div><div data-cn-t="'+puE(t.id)+'" onclick="cnClick(event)">'+cnBlock(t.id)+'</div></div>'; }).join('')||'<div class="faint">No partners yet</div>';
+    return '<div style="margin:8px 0"><b>'+puE(t.name)+'</b> <span class="faint">'+puE(t.host)+'</span>'+puAccess(t)+'<div class="faint">Accounts: '+acc+'</div><div class="faint">'+lock+'</div><div>'+boxes+'</div><div data-cn-t="'+puE(t.id)+'" onclick="cnClick(event)">'+cnBlock(t.id)+'</div></div>'; }).join('')||'<div class="faint">No partners yet</div>';
   const ur=U.map(u=>'<tr><td>'+puE(u.email)+'</td><td>'+puE(u.role)+'</td><td>'+puE((u.tenants||[]).join(', '))+'</td><td><button type="button" data-pu-edit="'+puE(u.email)+'">Edit</button> <button type="button" data-pu-del="'+puE(u.email)+'">Delete</button></td></tr>').join('');
   const tbx=T.map(t=>'<label style="margin-right:12px"><input type="checkbox" data-put="'+puE(t.id)+'"'+(F.tenants.indexOf(t.id)>=0?' checked':'')+'> '+puE(t.name)+'</label>').join('');
   return head+'<h4>Partners</h4>'+tn
@@ -25390,13 +25399,29 @@ async function puClick(ev){ const t=ev.target&&ev.target.closest?ev.target.close
   if(t.hasAttribute('data-pu-edit')){ const u=((PU.u&&PU.u.users)||[]).find(x=>x.email===t.getAttribute('data-pu-edit'));
     if(u){ PU.form={email:u.email,role:u.role,tenants:(u.tenants||[]).slice()}; puPaint(); } return; }
   if(t.hasAttribute('data-pu-del')){ const em=t.getAttribute('data-pu-del'); if(!confirm('Delete '+em+'?')) return;
-    const r=await puApi('POST','users/delete',{email:em}); if(!puOk(r)) puFail(r); puEnsure(); return; }
+    const r=await puApi('POST','users/delete',{email:em}); if(!puOk(r)) puFail(r); else if(puAccTxt(r.data.access)) bToast('✅ Deleted'+puAccTxt(r.data.access)); puEnsure(); return; }
+  if(t.hasAttribute('data-pu-acc')){ t.disabled=true; const r=await puApi('POST','access',{tenant:t.getAttribute('data-pu-acc')});
+    if(puOk(r)) bToast(r.data.access==='manual'?'Cloudflare Access ka token nahi hai — OTP login set nahi ho sakta':'✅ OTP login set / update ho gaya'); else puFail(r); puEnsure(); return; }
   if(t.hasAttribute('data-pu-tadd')){ const v=id=>document.getElementById(id).value.trim();
     const r=await puApi('POST','tenants',{id:v('pu-tid'),name:v('pu-tname'),host:v('pu-thost')});
-    if(puOk(r)){ bToast(r.data.domain==='attached'?'✅ Partner added — address juda (DNS/SSL me kuch minute)':'✅ Partner added — address abhi Cloudflare me haath se jodna hai'); PU.tf={}; } else puFail(r); puEnsure(); return; }
+    if(puOk(r)){ bToast((r.data.domain==='attached'?'✅ Partner added — address juda (DNS/SSL me kuch minute)':'✅ Partner added — address abhi Cloudflare me haath se jodna hai')
+      +(r.data.access==='ok'?' · 🔐 OTP login on':' · ⚠️ OTP login set nahi hua — Partners me dekho')); PU.tf={}; } else puFail(r); puEnsure(); return; }
   if(t.hasAttribute('data-pu-save')){ puRead(); const F=PU.form;
     const r=await puApi('POST','users',{email:F.email,role:F.role,tenants:F.tenants});
-    if(puOk(r)){ bToast('✅ Saved'); PU.form={email:'',role:'partner_viewer',tenants:[]}; } else puFail(r); puEnsure(); } }
+    if(puOk(r)){ bToast('✅ Saved'+puAccTxt(r.data.access)); PU.form={email:'',role:'partner_viewer',tenants:[]}; } else puFail(r); puEnsure(); } }
+
+// D19 (C-P13): the owner's line once the account's Cloudflare Zero Trust seats reach 45 of the free 50; a count that cannot be
+// read is a red line (never silent). Asked once per page load (the Worker keeps the count 10 minutes).
+let SEATS=null, SEATS_ASKED=false;
+async function seatsEnsure(){ if(SEATS_ASKED||!(ME&&ME.admin_api)) return; SEATS_ASKED=true;
+  const r=await puApi('GET','seats');
+  SEATS=r.status===200&&r.data&&typeof r.data.used==='number'?r.data:{err:(r.data&&r.data.msg)||'server ne jawab nahi diya'};
+  const e=document.getElementById('seatbn'); if(e) e.innerHTML=seatLineHtml(); }
+function seatLineHtml(){ if(!SEATS) return '';
+  if(SEATS.err) return '<div class="banner fault">⚠️ '+puE(SEATS.err)+'</div>';   // the Worker's own reason (seats_failed msg)
+  if(!SEATS.warn) return '';
+  return '<div class="banner dcheck">⚠️ Cloudflare login seats: <b>'+SEATS.used+' / '+SEATS.limit+'</b> bhar gayi (finance, learn aur partner logins sab milake). '
+    +SEATS.limit+' se upar har user ka ~$7/month lagega (sab users ka) — plan lena hai ya kuch users hatane hain, aap tay karein.</div>'; }
 
 // ---------- Connect (D9–D12 — /api/connect/*): the owner per partner inside Partners & Users, a partner_admin one card ----------
 // No data-rw here: a partner_admin's page is read-only, yet connect / disconnect must work (D8). The product list, each
@@ -25541,7 +25566,7 @@ function renderSettings(){
       <div class="ct"><h3>🏢 ${accLabel[acc]||acc}</h3><span class="faint" style="font-size:11.5px">${vis.length}/${all.length} visible${decided?'':' · all for now (undecided)'}</span></div>
       <div data-rw style="display:flex;gap:8px;margin:2px 0 2px"><button data-rw onclick="appPickAll('${acc}',true)" style="border:1px solid var(--line2);background:var(--panel);color:var(--ink2);font:inherit;font-size:11.5px;padding:4px 10px;border-radius:7px;cursor:pointer">Select all</button><button data-rw onclick="appPickAll('${acc}',false)" style="border:1px solid var(--line2);background:var(--panel);color:var(--ink2);font:inherit;font-size:11.5px;padding:4px 10px;border-radius:7px;cursor:pointer">Clear all</button></div>
       ${newBlock}${visBlock}${hidBlock}</div>`;}).join('');
-  s.innerHTML=`<h2 class="sc">Accounts &amp; Apps</h2>${ME&&ME.tenant?'<p class="scd"><a href="/auth/logout">Logout</a></p>':''}${puCard()}${cnCard()}${PH?'':'<p class="scd">Neeche har account ki apps me se jo chahiye wahi <b>tick</b> karo — untick wali dashboard se hat jaayengi aur aage fetch bhi band (purana data delete nahi hoga). Save karne ke baad robot agle run me poora apply karega.</p>'}
+  s.innerHTML=`<h2 class="sc">Accounts &amp; Apps</h2>${ME&&ME.tenant?'<p class="scd"><a href="/cdn-cgi/access/logout">Logout</a></p>':''}${puCard()}${cnCard()}${PH?'':'<p class="scd">Neeche har account ki apps me se jo chahiye wahi <b>tick</b> karo — untick wali dashboard se hat jaayengi aur aage fetch bhi band (purana data delete nahi hoga). Save karne ke baad robot agle run me poora apply karega.</p>'}
     <div class="row c2" style="margin-bottom:14px">${cards}</div>
     ${fxmCard(cfgLock)}
     <div class="card" data-rw style="margin-bottom:14px;display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:11px 13px">

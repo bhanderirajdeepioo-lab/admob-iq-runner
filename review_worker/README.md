@@ -118,12 +118,17 @@ hosts: the Worker must gate every asset, not only `/api/*` (each asset hit is on
   paths are 404), `all` is a reserved tenant id (`POST tenants` → `400 id`) and staff get 404 there. `/api/me` tells the page its role and sections; `/api/admin/*`
   (owner only: tenants list and add, users, section switches, a partner's AdMob accounts) runs here. The owner host
   reads the full `dashboard.json.gz` exactly as before.
-- **Partner host** (a `tenants.host` row, an explicit Custom Domain outside the Access application, never a wildcard
-  route): Google sign-in (`/auth/login`, `/auth/callback`, `/auth/logout`) gives a signed, host-bound session cookie.
-  `partner_admin` / `partner_viewer` members of that tenant get in, and so does `staff` assigned to THAT tenant (all
-  sections: OFF applies to the partner only). The owner (`ADMIN_EMAILS`, D13) signs in on every partner host with no
-  member row and gets exactly that tenant's `partner_viewer` view (audit detail `owner`; every change stays on the
-  owner host). Everyone is read-only, except a partner_admin's own connect writes
+- **Partner host** (a `tenants.host` row, an explicit Custom Domain, never a wildcard route): D19 — its own Cloudflare
+  Access application (email one-time PIN, 30 days) that the Worker makes at Add (`src/access.js`, row `tenant_access`):
+  one reusable policy lists the owners (`ADMIN_EMAILS`) and that tenant's active users, updated on every user add /
+  change / delete and by the panel's 🔄 (`POST /api/admin/access {tenant}`). The Worker still checks every request's
+  Access JWT itself (that app's `aud`, iss, exp, signature) and the email against D1; a host with no app yet serves
+  nothing ("login abhi set nahi hua", 503). There is no Google sign-in: `/auth/*` is 404 on every host, and the
+  partner's Logout is Access's `/cdn-cgi/access/logout`. A refused email gets a page with that email and a link to log
+  in with another one (403; the reason only in the D1 audit). `partner_admin` / `partner_viewer` members of that tenant
+  get in, and so does `staff` assigned to THAT tenant (all sections: OFF applies to the partner only). The owner
+  (`ADMIN_EMAILS`, D13) logs in on every partner host with no member row and gets exactly that tenant's
+  `partner_viewer` view (audit detail `owner`, one row per Access login; every change stays on the owner host). Everyone is read-only, except a partner_admin's own connect writes
   (`/api/connect/scan`, `/api/connect/delete`, D8). Every path is classified by
   `src/sections.json`; a section switched off (or needing one that is) and every unclassified path answers 404. The
   full `dashboard.json.gz` and `_accounts.json` are owner-only: a partner reads `sec/_core.json.gz` plus its `sec/<id>`
@@ -141,9 +146,20 @@ hosts: the Worker must gate every asset, not only `/api/*` (each asset hit is on
   (`index.html`, manifest, icons, robots.txt); anything else is 404. A percent-encoded or doubled-slash tree path (`/t/%62eta/…`,
   `//t/…`, `/%2Ft/…`), or an upper-case `/T/…` or `/t/<ID>/…` spelling, is 404 before `ASSETS` is asked, on every host. So is any asset path whose decoded form has a character outside `[A-Za-z0-9._/-]` or a segment that ends in `.` (an allow-list: `.`, `..`, `;`, spaces, `%`, `\` and non-ASCII are all refused; every file the site builds passes, `tests/test_asset_guard_names.py`). One AdMob account = one tenant: `POST /api/admin/tenant_accounts` answers 409
   `account_taken` for an account another tenant holds.
-- Secrets: `GOOGLE_SIGNIN_CLIENT_SECRET`, `SESSION_KEY` (at least 32 characters); var `GOOGLE_SIGNIN_CLIENT_ID`.
-  Use the existing Google OAuth web client (its id and secret) and add the partner host's `/auth/callback` to its
-  redirect URIs — never create a new client or project.
+- Secrets: `GOOGLE_SIGNIN_CLIENT_SECRET`, `SESSION_KEY` (at least 32 characters); var `GOOGLE_SIGNIN_CLIENT_ID`
+  (Connect's Google client: never create a new client or project). D19: `CF_ACCESS_TOKEN` (Access: Apps and Policies
+  Write + Access: Users Read, this account only) with vars `CF_ACCOUNT_ID` and `ACCESS_OTP_IDP` (the id of the account's
+  "One-time PIN" login method: every partner app allows that one only, straight to the PIN screen). The token can change
+  any Access app of the account, so `src/access.js` only makes an app for a tenant host inside the owner host's zone
+  (never an owner host) that no other app covers in any way (domain, another hostname, a destination with a path, a
+  wildcard: the account's every app is read first), and only changes the app + policy it made for that host (same name
+  `partner login: <host>`, domain, that host alone, one policy used by that app alone); anything else is refused,
+  nothing written, the reason kept on the tenant's row and logged as a fixed code. Each sync re-reads the app, so a stale
+  `aud` in D1 heals and an app deleted by hand is made again. Without the token a new partner host stays closed and an
+  existing one keeps its old list (the panel and every user save say so). An owner added to `ADMIN_EMAILS` reaches a
+  partner host once its list is synced again (🔄 in the panel, or any user change of that partner). `GET /api/admin/seats` counts the
+  account's Zero Trust seats (every Access app, not only partners'); from 45 of the free 50 the owner's page shows a
+  line, and a count that cannot be read shows a red line.
 
 - **Admins:** `ADMIN_EMAILS` (comma or space separated, case-insensitive). Only admins can decide flags
   (`👍 Theek hai` · `🛠 Kaam do` · `⛔ Band karo` · `✅ Kaam ho gaya`), correct older days and save Settings.

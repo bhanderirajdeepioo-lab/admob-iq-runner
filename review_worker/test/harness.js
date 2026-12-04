@@ -6,11 +6,12 @@ import worker, { _resetForTests } from "../src/index.js";
 import { FakeD1 } from "./fake_d1.js";
 import { makeKey, jwksOf, signJwt, claims, OWNER, TEAMMATE, TEAM, AUD } from "./jwt.js";
 import { ensureSchema } from "../src/db.js";
-import { GOOGLE, SESSION_COOKIE, signSession } from "../src/google.js";
+import { GOOGLE } from "../src/google.js";
+import { _setJwksForTests } from "../src/auth.js";
 import { REG } from "../src/sections.js";
 import { API, CONNECT_COOKIE, sealToken } from "../src/connect.js";
 import { RUNNER } from "../src/runner.js";
-import { CODE_FILES } from "../src/tenant.js";
+import { CODE_FILES, CF_API } from "../src/tenant.js";
 
 export { OWNER, TEAMMATE, TEAM, AUD };
 export const TEAM2 = "team2@example.test";
@@ -88,6 +89,7 @@ export const SEEN = [];
  */
 export async function setup(o = {}) {
   _resetForTests();
+  _setJwksForTests(null);   // off unless setupPartner (auth tests fetch the team JWKS themselves)
   const key = await testKey();
   const db = new FakeD1();
   const assets = makeAssets(o.files || siteFiles({ index: o.index === undefined ? makeIndex() : o.index, gzip: o.gzip !== false }));
@@ -105,7 +107,8 @@ export async function setup(o = {}) {
     const h = new Headers(opt.headers || {});
     if (opt.cookie) h.set("Cookie", opt.cookie);
     if (opt.accept) h.set("Accept", opt.accept);
-    const token = "token" in opt ? opt.token : tokens.team;
+    // a partner host's Access login (CF_Authorization of its own app) is the only Access JWT of that request, as on the real host
+    const token = "token" in opt ? opt.token : /(?:^|;\s*)CF_Authorization=/.test(opt.cookie || "") ? null : tokens.team;
     if (token) h.set("Cf-Access-Jwt-Assertion", token);
     let body;
     if (opt.body !== undefined) {
@@ -175,11 +178,19 @@ export const pub = (digit) => "pub-" + String(digit).repeat(10);
 export const ACCOUNTS = [pub(1), pub(2)];
 export const HOST = { alpha: "https://alpha.example.test", beta: "https://beta.example.test", owner: "https://owner.example.test" };
 
+/** D19: the synthetic Access audience tag of a tenant's own Access app (seedTenants stores it, partnerCookie signs with it). */
+export const audOf = (id) => "aud-" + id + "-0000000000000000";
+
 export async function seedTenants(db, rows = TENANTS) {
   await ensureSchema(db);
   for (const r of rows) {
     await db.prepare("INSERT INTO tenants (id, name, host, created_at) VALUES (?,?,?,?)").bind(r.id, r.name, r.host, "2026-10-01T00:00:00Z").run();
     for (const a of r.accounts || ACCOUNTS) await db.prepare("INSERT INTO tenant_accounts (tenant_id, account_id) VALUES (?,?)").bind(r.id, a).run();
+    // D19: every test tenant is behind its own (fake) Access app unless the row says access: false
+    if (r.access !== false) {
+      await db.prepare("INSERT INTO tenant_access (tenant_id, host, app_id, policy_id, aud, made_at, synced_at) VALUES (?,?,?,?,?,?,?)")
+        .bind(r.id, r.host, "app-" + r.id, "pol-" + r.id, audOf(r.id), "2026-10-01T00:00:00Z", "2026-10-01T00:00:00Z").run();
+    }
   }
 }
 
@@ -195,9 +206,13 @@ export async function seedOff(db, tenant, ...sections) {
   for (const id of sections) await db.prepare("INSERT OR REPLACE INTO section_off (tenant_id, section, set_by, set_at) VALUES (?,?,?,?)").bind(tenant, id, OWNER, "2026-10-01T00:00:00Z").run();
 }
 
-/** The Cookie header value of a signed partner session (valid 1 h unless `exp`). */
-export async function partnerCookie(env, { email, host, tenant, exp }) {
-  return `${SESSION_COOKIE}=${await signSession(env, { email, host, tenant, exp: exp || Math.floor(Date.now() / 1000) + 3600 })}`;
+/**
+ * D19: the Cookie header value of a partner host's Access login — the CF_Authorization JWT of `tenant`'s own Access app
+ * (valid 1 h unless `exp`; `over` changes claims). `env` / `host` are kept for the old call shape and not used.
+ */
+export async function partnerCookie(env, { email, tenant, exp, over = {} }) {
+  const c = claims(email, { aud: [audOf(tenant)], ...(exp ? { exp } : {}), ...over });
+  return `CF_Authorization=${await signJwt(await testKey(), c)}`;
 }
 
 const MK = (id) => "MK_" + id.toUpperCase();
@@ -235,6 +250,7 @@ export function partnerSite() {
 /** setup() for the multi-publisher tests: owner host localhost + partner hosts alpha / beta, split site, tenants seeded. */
 export async function setupPartner(o = {}) {
   const t = await setup({ files: partnerSite(), ...o, env: { ...PARTNER_ENV, ...(o.env || {}) } });
+  _setJwksForTests(jwksOf(t.key));   // the partner hosts are not localhost: their Access JWTs use the team keys of the tests
   await seedTenants(t.db);
   return t;
 }
@@ -245,38 +261,6 @@ export async function googleKey() {
   GKEY ||= await makeKey("kid-google-test");
   return GKEY;
 }
-/**
- * A full Google sign-in on a partner host with fetch mocked (token + JWKS only; any other fetch throws).
- * Returns {cookie (the session Cookie header value or null), res (the callback response), n (D1 statements of the
- * callback; with `cold` the isolate caches are dropped first)}.
- */
-export async function googleLogin(t, tc, { host, email, cold = false, r = "/" }) {
-  await googleKey();
-  const now = Math.floor(Date.now() / 1000);
-  const idToken = await signJwt(GKEY, {
-    iss: GOOGLE.ISS[0], aud: PARTNER_ENV.GOOGLE_SIGNIN_CLIENT_ID, email, email_verified: true, iat: now, exp: now + 3600,
-  });
-  const m = tc.mock.method(globalThis, "fetch", async (u) => {
-    if (String(u) === GOOGLE.TOKEN_URL) return new Response(JSON.stringify({ id_token: idToken }), { status: 200 });
-    if (String(u) === GOOGLE.JWKS_URL) return new Response(JSON.stringify(jwksOf(GKEY)), { status: 200 });
-    throw new Error("unexpected fetch");
-  });
-  try {
-    const base = "https://" + host;
-    const login = await t.raw("GET", "/auth/login?r=" + encodeURIComponent(r), { base, token: null });
-    const state = new URL(login.headers.get("location")).searchParams.get("state");
-    const st = login.headers.getSetCookie().find((c) => c.startsWith("__Host-hs_st="));
-    if (cold) t.resetCaches();
-    const before = t.db.statements.length;
-    const res = await t.raw("GET", "/auth/callback?code=c&state=" + encodeURIComponent(state), { base, token: null, cookie: st.split(";")[0] });
-    const n = t.db.statements.length - before;
-    const sc = res.headers.getSetCookie().find((c) => c.startsWith(SESSION_COOKIE + "="));
-    return { cookie: sc ? sc.split(";")[0] : null, res, n };
-  } finally {
-    m.mock.restore();
-  }
-}
-
 // ── one-click connect (Phase 2): a strict Google mock + the synthetic test account ──────────────
 
 let TOKN = 0;
@@ -546,6 +530,7 @@ export function rootsSite() {
 /** setup() with two roots: alpha = the root tenant (ACCOUNTS), beta = a partner with its own tree ([pub(3)]). */
 export async function setupRoots(o = {}) {
   const t = await setup({ files: rootsSite(), ...o, env: { ...PARTNER_ENV, ...RUNNER_ENV, ...(o.env || {}) } });
+  _setJwksForTests(jwksOf(t.key));   // as setupPartner: the partner hosts' Access JWTs
   await seedTenants(t.db, [{ ...TENANTS[0], accounts: ACCOUNTS }, { ...TENANTS[1], accounts: [pub(3)] }]);
   return t;
 }
@@ -579,4 +564,75 @@ export async function setupStores(o = {}) {
   t.tokens.sb = await signJwt(t.key, claims(STAFF_B));
   t.tokens.sa = await signJwt(t.key, claims(STAFF_A));
   return t;
+}
+
+// ── D19: a strict fake of the Cloudflare Access API (d19.test.js, limits.test.js) ──────────────────────────────────
+
+/** The Access settings of a test Worker: a fake token, a test account, a login method id made at run time. */
+export const ACC = { CF_ACCESS_TOKEN: "cf-access-token-TEST-not-real", CF_ACCOUNT_ID: "acct-test", ACCESS_OTP_IDP: crypto.randomUUID() };
+const AT = `${CF_API}/accounts/acct-test/access/`;
+const hexOf = (n) => Array.from(crypto.getRandomValues(new Uint8Array(n / 2)), (b) => b.toString(16).padStart(2, "0")).join("");
+
+/**
+ * A strict fake of the Cloudflare Access API: apps, reusable policies (app_count = the apps using one), users. Lists page as
+ * Cloudflare does (per_page clamped at `maxPer`, result_info.total_pages: checked against the real API 4 Dec); a create
+ * answers 201. Every call is kept as {method, path (with query), body, auth}; `fail(method, path, body)` → an HTTP status
+ * to answer instead (Cloudflare's error shape, code 1000); any other URL throws. put / policy / mine add state directly
+ * (no call): another app, a policy, the Worker's own pair.
+ */
+export function mockAccess(tc, { users = [], maxPer = 1000, fail = () => 0, badPages = false } = {}) {
+  const cf = { apps: new Map(), pols: new Map(), users, calls: [], other: [] };
+  const appCount = (id) => [...cf.apps.values()].filter((a) => (a.policies || []).some((p) => p.id === id)).length;
+  const polOut = (p) => ({ ...p, reusable: p.reusable !== false, app_count: appCount(p.id) });
+  const appOut = (a) => ({ ...a, policies: (a.policies || []).map((x) => ({ ...(cf.pols.has(x.id) ? polOut(cf.pols.get(x.id)) : { id: x.id }), precedence: x.precedence })) });
+  const ok = (result, extra = {}, status = 200) => Response.json({ success: true, errors: [], messages: [], result, ...extra }, { status });
+  const no = (status) => Response.json({ success: false, errors: [{ code: 1000, message: "fake" }] }, { status });
+  const paged = (list, q) => {
+    const asked = Number(q.get("per_page")) || 25, per = Math.min(asked, maxPer), page = Number(q.get("page")) || 1, part = list.slice((page - 1) * per, page * per);
+    // badPages: total_pages counted with the asked size while fewer came back (a case Cloudflare did not show on 4 Dec)
+    return ok(part, { result_info: { page, per_page: per, count: part.length, total_count: list.length, total_pages: Math.ceil(list.length / (badPages ? asked : per)) } });
+  };
+  cf.put = (o) => {
+    const a = { id: crypto.randomUUID(), aud: hexOf(64), type: "self_hosted", policies: [], ...o };
+    if (a.domain && !a.self_hosted_domains) a.self_hosted_domains = [a.domain];   // as Cloudflare answers
+    cf.apps.set(a.id, a);
+    return a;
+  };
+  cf.policy = (o) => { const p = { id: crypto.randomUUID(), decision: "allow", include: [], ...o }; cf.pols.set(p.id, p); return p; };
+  cf.mine = (host) => {
+    const pol = cf.policy({ name: "partner login: " + host, include: [{ email: { email: OWNER } }] });
+    return { pol, app: cf.put({ name: "partner login: " + host, domain: host, policies: [{ id: pol.id, precedence: 1 }] }) };
+  };
+  tc.mock.method(globalThis, "fetch", async (input, init = {}) => {
+    const url = String(input && input.url ? input.url : input);
+    if (!url.startsWith(AT)) {
+      cf.other.push(url);
+      throw new TypeError("unexpected fetch");
+    }
+    const full = url.slice(AT.length), path = full.split("?")[0], q = new URL(url).searchParams, method = init.method || "GET";
+    const body = typeof init.body === "string" ? JSON.parse(init.body) : null;
+    cf.calls.push({ method, path: full, body, auth: new Headers(init.headers || {}).get("Authorization") });
+    const st = fail(method, path, body);
+    if (st) return no(st);
+    let m;
+    if (path === "apps" && method === "GET") return paged([...cf.apps.values()].map(appOut), q);
+    if (path === "apps" && method === "POST") return ok(appOut(cf.put(body)), {}, 201);
+    if ((m = /^apps\/([^/]+)$/.exec(path)) && method === "GET") return cf.apps.has(m[1]) ? ok(appOut(cf.apps.get(m[1]))) : no(404);
+    if (path === "policies" && method === "POST") return ok(polOut(cf.policy(body)), {}, 201);
+    if ((m = /^policies\/([^/]+)$/.exec(path))) {
+      const p = cf.pols.get(m[1]);
+      if (!p) return no(404);
+      if (method === "GET") return ok(polOut(p));
+      if (method === "PUT") return ok(polOut(Object.assign(p, body)));
+      if (method === "DELETE") {
+        cf.pols.delete(m[1]);
+        return ok({ id: m[1] });
+      }
+    }
+    if (path === "users" && method === "GET") return paged(cf.users, q);
+    cf.other.push(method + " " + full);
+    throw new TypeError("unexpected Access call");
+  });
+  cf.writes = () => cf.calls.filter((c) => c.method !== "GET");
+  return cf;
 }

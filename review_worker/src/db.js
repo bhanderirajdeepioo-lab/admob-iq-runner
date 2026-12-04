@@ -13,7 +13,7 @@ import { ApiError } from "./auth.js";
 
 export const FEATS = ["kamai", "uninstall", "active", "value", "update", "ads", "deduct", "mediation", "health", "setup"];
 
-export const SCHEMA_VERSION = 8;
+export const SCHEMA_VERSION = 9;
 
 // The exact DDL of the spec (§B.5). review_worker/schema.sql must stay equal to this (a test checks).
 export const SCHEMA = `CREATE TABLE IF NOT EXISTS rv_meta (k TEXT PRIMARY KEY, v TEXT NOT NULL);
@@ -162,6 +162,12 @@ export const TENANT_APPS_DDL = `CREATE TABLE IF NOT EXISTS tenant_apps (
   tenant_id TEXT NOT NULL, app_id TEXT NOT NULL, account_id TEXT NOT NULL, name TEXT NOT NULL,
   state TEXT NOT NULL CHECK (state IN ('ok','new')), found_at TEXT NOT NULL, ticked_by TEXT, ticked_at TEXT,
   PRIMARY KEY (tenant_id, app_id))`;
+// 9 (D19): tenant_access — the Cloudflare Access app (email one-time PIN) guarding a partner host and its one policy, made
+//    by access.js: the Worker checks each partner request's Access JWT against `aud` (no aud yet = the host serves nothing);
+//    sync_error = the last failed make / policy update (null once one works). IF NOT EXISTS: a table made earlier is kept.
+export const TENANT_ACCESS_DDL = `CREATE TABLE IF NOT EXISTS tenant_access (
+  tenant_id TEXT PRIMARY KEY, host TEXT NOT NULL, app_id TEXT, policy_id TEXT, aud TEXT,
+  made_at TEXT NOT NULL, synced_at TEXT, sync_error TEXT)`;
 export const MIGRATIONS = {
   2: ["ALTER TABLE rv_flags ADD COLUMN dec_day TEXT", "ALTER TABLE rv_flags ADD COLUMN done_day TEXT"],
   3: [CONFIG_LOG_DDL],
@@ -170,6 +176,7 @@ export const MIGRATIONS = {
   6: [LV_LOG_DDL],
   7: TENANT_DDL,
   8: [...CONNECT_GMAIL_DDL, RUNS_DDL, TENANT_APPS_DDL],
+  9: [TENANT_ACCESS_DDL],
 };
 
 /** One statement per entry (a ';' inside a trailing comment is not a statement end). */

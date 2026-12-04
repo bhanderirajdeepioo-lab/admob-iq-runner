@@ -203,7 +203,7 @@ test("at most MARKS_MAX live marks: one more → 409 with the Hinglish reason, n
   assert.equal(t.db.q("SELECT COUNT(*) AS n FROM cmp_marks_log")[0].n, 0);
 });
 
-test("a schema_version 3 database is migrated to 8: the marks and compares work, review and config data untouched", async () => {
+test("a schema_version 3 database is migrated to 9: the marks and compares work, review and config data untouched", async () => {
   _resetSchemaForTests();
   const db = new FakeD1();
   const v3 = splitSql(SCHEMA).filter((s) => !s.includes("cmp_marks") && !s.includes("cmp_ranges") && !s.includes("lv_log") && !NEW7.test(s) && !s.startsWith("INSERT"));
@@ -216,9 +216,9 @@ test("a schema_version 3 database is migrated to 8: the marks and compares work,
   const before = ["rv_state", "rv_notes", "rv_actions", "config_log"].map((n) => db.q(`SELECT * FROM ${n}`));
   assert.equal(db.q("SELECT COUNT(*) AS n FROM sqlite_master WHERE name LIKE 'cmp_marks%'")[0].n, 0);
   const batches = db.batches;
-  assert.equal(await ensureSchema(db), 8);
-  assert.equal(db.batches, batches + 6, "the schema batch + one batch per migration (4, 5, 6, 7, 8)");
-  assert.deepEqual(db.q("SELECT v FROM rv_meta WHERE k = 'schema_version'"), [{ v: "8" }]);
+  assert.equal(await ensureSchema(db), 9);
+  assert.equal(db.batches, batches + 7, "the schema batch + one batch per migration (4, 5, 6, 7, 8, 9)");
+  assert.deepEqual(db.q("SELECT v FROM rv_meta WHERE k = 'schema_version'"), [{ v: "9" }]);
   assert.equal(db.q("SELECT COUNT(*) AS n FROM sqlite_master WHERE name IN ('cmp_marks','cmp_marks_one_live','cmp_marks_log')")[0].n, 3);
   assert.equal(db.q("SELECT COUNT(*) AS n FROM sqlite_master WHERE name IN ('cmp_ranges','cmp_ranges_one_live','cmp_ranges_log')")[0].n, 3);
   assert.deepEqual(["rv_state", "rv_notes", "rv_actions", "config_log"].map((n) => db.q(`SELECT * FROM ${n}`)), before, "data kept");
@@ -355,7 +355,7 @@ test("compares: at most CMPS_MAX live ones → 409; two people saving the same c
   assert.deepEqual(r.json, { error: "conflict", msg: MARK_MSG.too_many_cmp, why: "too_many" });
 });
 
-test("a schema_version 4 database → 8: every saved date kept and still listed / deletable, compares added", async () => {
+test("a schema_version 4 database → 9: every saved date kept and still listed / deletable, compares added", async () => {
   _resetSchemaForTests();
   const db = new FakeD1();
   const v4 = splitSql(SCHEMA).filter((s) => !s.includes("cmp_ranges") && !s.includes("lv_log") && !NEW7.test(s) && !s.startsWith("INSERT"));
@@ -366,9 +366,9 @@ test("a schema_version 4 database → 8: every saved date kept and still listed 
   db.sqlite.exec(`INSERT INTO cmp_marks_log (at, who, act, mark, app, date, name) VALUES ('t', '${TEAMMATE}', 'add', 1, '${APP}', '${d}', 'Purani')`);
   const batches = db.batches;
   assert.equal(await ensureSchema(db), SCHEMA_VERSION);
-  assert.equal(SCHEMA_VERSION, 8);
-  assert.equal(db.batches, batches + 5, "the schema batch + migrations 5, 6, 7, 8");
-  assert.deepEqual(db.q("SELECT v FROM rv_meta WHERE k = 'schema_version'"), [{ v: "8" }]);
+  assert.equal(SCHEMA_VERSION, 9);
+  assert.equal(db.batches, batches + 6, "the schema batch + migrations 5, 6, 7, 8, 9");
+  assert.deepEqual(db.q("SELECT v FROM rv_meta WHERE k = 'schema_version'"), [{ v: "9" }]);
   _resetSchemaForTests();
   const t = await setup();
   t.env.REVIEW_DB = db;

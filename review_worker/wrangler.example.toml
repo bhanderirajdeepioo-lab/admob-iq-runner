@@ -35,7 +35,12 @@ GOOGLE_SIGNIN_CLIENT_ID = "GOOGLE_SIGNIN_CLIENT_ID"   # id of the EXISTING Googl
 RUNNER_REPO_ID = "RUNNER_REPO_ID"
 
 # GOOGLE_SIGNIN_CLIENT_SECRET and SESSION_KEY (at least 32 random characters) are Secrets too — same place, never here.
-# Partner hosts = explicit Custom Domains outside the Access application, never a wildcard route.
+# Partner hosts = explicit Custom Domains outside the owner's Access application, never a wildcard route. D19: each partner
+# host sits behind its OWN Access application (email one-time PIN), which the Worker makes and keeps in step with the
+# partner's users: Secret CF_ACCESS_TOKEN (Access: Apps and Policies Write + Access: Users Read, this account only; with
+# CF_ACCOUNT_ID) and var ACCESS_OTP_IDP = the id of the account's "One-time PIN" login method (Zero Trust → Settings →
+# Authentication; the token cannot read it): each partner app allows that login method only. Without them a new partner
+# host stays closed until its Access application exists.
 
 # GITHUB_TOKEN is a Secret, set only by the owner in the Cloudflare dashboard (Worker → Settings → Variables and
 # Secrets → Add → type "Secret") — NEVER in this file or any other file. A fine-grained token with access to the

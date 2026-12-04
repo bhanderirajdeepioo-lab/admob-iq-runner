@@ -295,7 +295,9 @@ def test_owner_and_legacy_load_the_one_full_file_with_no_sec_file(report):
         assert [u.split("?")[0] for u in r["fetched"] if u != "GET /api/me"] == ["GET dashboard.json.gz"]
     # the owner's page never depends on the Worker's health: no answer, 404, 5xx, a login-less 401 -> the full file, no sec
     assert all(v is True for v in O(report, "me_other_failures").values()), O(report, "me_other_failures")
-    assert O(report, "me_401_goes_to_login")["href"] == "/auth/login?r=" + "%2Fx%23h"      # only the partner login's own 401
+    # D19: only the partner login's own 401 {login} reloads the page (Cloudflare Access asks for a new OTP); no /auth/login
+    r = O(report, "me_401_goes_to_login")
+    assert (r["href"], r["reloads"], r["got"], r["after_plain_401"]) == ("", 1, None, 1)
 
 
 @needs_node

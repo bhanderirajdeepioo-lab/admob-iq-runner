@@ -183,7 +183,7 @@ test("[C-P7][C-D8] a 🆕 app is ticked by the company's partner admin (its host
   const app3 = appId(3, pub(3)), app4 = appId(4, pub(3));
   await seedRow(t, { tenant: "beta", products: ["admob"] });   // a live line: the manifest is served
   assert.deepEqual((await t.manifest("beta")).json.new_apps.map((x) => x.app_id), [app3, app4]);
-  const snap = () => JSON.stringify([t.db.q("SELECT * FROM tenant_apps ORDER BY tenant_id, app_id"), t.db.q("SELECT * FROM audit_log")]);
+  const snap = () => JSON.stringify([t.db.q("SELECT * FROM tenant_apps ORDER BY tenant_id, app_id"), t.db.q("SELECT * FROM audit_log WHERE action NOT IN ('login', 'login_denied')")]);   // D19: Access login rows are not a save
   const before = snap();
   const refused = [
     [await t.tick(VIEW_B, app3), 403],                          // a viewer

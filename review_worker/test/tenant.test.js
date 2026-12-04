@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { gunzipSync } from "node:zlib";
 import { readFileSync } from "node:fs";
 import {
-  setup, setupPartner, partnerSite, partnerDashboard, partnerCookie, seedUser, seedOff, googleLogin, siteFiles, HOST, ACCOUNTS, pub, K, D1, LABEL, SEEN,
+  setup, setupPartner, partnerSite, partnerDashboard, partnerCookie, seedUser, seedOff, siteFiles, HOST, ACCOUNTS, pub, K, D1, LABEL, SEEN,
 } from "./harness.js";
 import { signJwt, claims, jwksOf, TEAM, TEAMMATE, OWNER } from "./jwt.js";
 import { REG } from "../src/sections.js";
@@ -34,34 +34,38 @@ const VALUE_PATHS = ["/sec/value.json.gz", "/value_a1a1a1a1a1a1.json.gz", "/roi_
   "/roi.json.gz", "/source.json.gz"];
 const REVIEW_PATHS = ["/review/index.json", "/review/days/2026-10-01.json.gz", "/api/review/me", "/api/marks"];
 
-test("[C-D1] a partner without a session is sent to the login; sign-in sets the cookie; the page and /api/me then work", async (tc) => {
+test("[C-D1][C-P11] a partner host serves nothing without its own Access login (a page navigation gets the login page, 401, no redirect); with it the page and /api/me work; one login row per Access login", async () => {
   const t = await setupPartner();
   await seedUser(t.db, { email: VIEWER_A, role: "partner_viewer", tenants: ["alpha"] });
   const nav = await raw(t, A, "/", null, { accept: "text/html,application/xhtml+xml" });
-  assert.equal(nav.status, 302);
-  assert.equal(nav.headers.get("location"), "/auth/login?r=%2F");
-  assert.equal((await raw(t, A, "/sec/_core.json.gz", null)).status, 401, "not a page navigation: 401, no redirect");
-  assert.equal((await raw(t, A, "/api/me", null, { accept: "text/html" })).status, 401, "the API never redirects");
-  const login = await googleLogin(t, tc, { host: "alpha.example.test", email: VIEWER_A, r: "/sec/_core.json.gz" });
-  assert.equal(login.res.status, 302);
-  assert.equal(login.res.headers.get("location"), "/sec/_core.json.gz");
-  assert.match(login.cookie, /^__Host-hs=/);
-  const page = await raw(t, A, "/", login.cookie);
+  assert.deepEqual([nav.status, nav.headers.get("location")], [401, null], "no Google sign-in any more: the Access login is the only one");
+  assert.match(textOf(nav.bytes), /Login nahi hua ya khatam ho gaya\. <a href="\/cdn-cgi\/access\/logout">Dobara login karein<\/a>/);
+  assert.equal((await raw(t, A, "/sec/_core.json.gz", null)).status, 401, "not a page navigation: 401, no page");
+  const m = await t.call("GET", "/api/me", { base: A, token: null, accept: "text/html" });
+  assert.deepEqual([m.status, m.json && m.json.login], [401, true], "the API never gets the page");
+  const ck = await partnerCookie(t.env, { email: VIEWER_A, tenant: "alpha" });
+  const page = await raw(t, A, "/", ck);
   assert.equal(page.status, 200);
   assert.ok(same(page.bytes, Buffer.from(siteFiles()["/index.html"])));
-  const j = await me(t, A, login.cookie);
+  const j = await me(t, A, ck);
   assert.deepEqual([j.email, j.role, j.tenant, j.ro, j.admin, j.admin_api], [VIEWER_A, "partner_viewer", { id: "alpha", name: "Alpha Demo" }, true, false, false]);
-  assert.deepEqual(t.db.q("SELECT actor, tenant_id, action, detail FROM audit_log"), [
-    { actor: VIEWER_A, tenant_id: "alpha", action: "login", detail: "partner_viewer" }]);
+  // one audit row per Access login (its iat): not per request, not per isolate; a new OTP login writes the next one
+  t.resetCaches();
+  assert.equal((await raw(t, A, "/sec/_core.json.gz", ck)).status, 200);
+  const logins = () => t.db.q("SELECT actor, tenant_id, action, detail FROM audit_log");
+  assert.deepEqual(logins(), [{ actor: VIEWER_A, tenant_id: "alpha", action: "login", detail: "partner_viewer" }]);
+  const again = await partnerCookie(t.env, { email: VIEWER_A, tenant: "alpha", over: { iat: Math.floor(Date.now() / 1000) + 30 } });
+  assert.equal((await raw(t, A, "/sec/_core.json.gz", again)).status, 200);
+  assert.equal(logins().length, 2, "a new OTP login = a new row");
   // asset responses are never indexed, framed or kept in a shared cache
   assert.equal(page.headers.get("cache-control"), "private, no-cache");
   assert.match(page.headers.get("x-robots-tag"), /noindex/);
   assert.equal(page.headers.get("x-frame-options"), "DENY");
   assert.equal(page.headers.get("referrer-policy"), "no-referrer");
   assert.match(page.headers.get("set-cookie"), /^pm=1; /, "the partner's page marks itself so it never falls back to the owner files");
-  assert.equal((await raw(t, A, "/index.html", login.cookie)).headers.get("set-cookie") !== null, true);
-  assert.equal((await raw(t, A, "/sec/_core.json.gz", login.cookie)).headers.get("set-cookie"), null, "only the page");
-  assert.equal((await raw(t, A, "/nope.html", login.cookie)).status, 404);
+  assert.equal((await raw(t, A, "/index.html", ck)).headers.get("set-cookie") !== null, true);
+  assert.equal((await raw(t, A, "/sec/_core.json.gz", ck)).headers.get("set-cookie"), null, "only the page");
+  assert.equal((await raw(t, A, "/nope.html", ck)).status, 404);
 });
 
 test("[C-D2a] a section OFF for alpha: its files, API and tab are gone; what needs it goes with it", async () => {
@@ -173,7 +177,7 @@ test("[C-D4] an unknown host serves nothing and never asks ASSETS; the owner hos
   // beta's cookie is worth nothing on alpha
   const r = await raw(t, A, "/sec/_core.json.gz", c.b);
   assert.equal(r.status, 401);
-  assert.equal((await raw(t, A, "/", c.b, { accept: "text/html" })).status, 302);
+  assert.equal((await raw(t, A, "/", c.b, { accept: "text/html" })).status, 401, "D19: the login page, never a redirect");
   assert.equal(/^\s*(routes|route|custom_domains?|pattern)\b.*\*/m.test(readFileSync(new URL("../wrangler.example.toml", import.meta.url), "utf8")), false);
 });
 
@@ -195,21 +199,19 @@ test("[C-D6] on a partner host staff need only that tenant; on the owner host st
   assert.equal((await t.get("me", { token: await tok("nobody@example.test") })).status, 403, "unknown");
   assert.equal((await t.get("me", { token: t.tokens.owner })).status, 200, "ADMIN_EMAILS owner needs no row");
   // AM5: the partner host takes staff assigned to THAT tenant only
-  const on = (email, host) => googleLogin(t, tc, { host, email });
-  const ok = await on("staff-a@example.test", "alpha.example.test");
-  assert.equal(ok.res.status, 302);
-  assert.match(ok.cookie, /^__Host-hs=/);
-  assert.equal((await on("staff-ab@example.test", "alpha.example.test")).res.status, 302);
-  const other = await on("staff-b@example.test", "alpha.example.test");
-  assert.deepEqual([other.res.status, other.cookie], [403, null], "staff of another tenant");
-  assert.equal((await on("off@example.test", "alpha.example.test")).cookie, null, "disabled staff");
+  const ck = (email) => partnerCookie(t.env, { email, tenant: "alpha" });   // an Access login of alpha's own app
+  const on = async (email) => (await raw(t, A, "/sec/_core.json.gz", await ck(email))).status;
+  assert.equal(await on("staff-a@example.test"), 200);
+  assert.equal(await on("staff-ab@example.test"), 200);
+  assert.equal(await on("staff-b@example.test"), 403, "staff of another tenant");
+  assert.equal(await on("off@example.test"), 403, "disabled staff");
   assert.deepEqual(t.db.q("SELECT actor, tenant_id, action, detail FROM audit_log ORDER BY id"), [
     { actor: "staff-a@example.test", tenant_id: "alpha", action: "login", detail: "staff" },
     { actor: "staff-ab@example.test", tenant_id: "alpha", action: "login", detail: "staff" },
     { actor: "staff-b@example.test", tenant_id: "alpha", action: "login_denied", detail: "not_member" },
     { actor: "off@example.test", tenant_id: "alpha", action: "login_denied", detail: "disabled" }]);
-  // the session is bound to its host and tenant
-  assert.equal((await raw(t, B, "/sec/_core.json.gz", ok.cookie)).status, 401);
+  // the login is bound to its host's own Access app
+  assert.equal((await raw(t, B, "/sec/_core.json.gz", await ck("staff-a@example.test"))).status, 401);
 });
 
 test("[C-D6] staff on a partner host see every section (OFF is the partner's), read-only, and the lock still applies", async () => {
@@ -248,8 +250,8 @@ test("[C-D6] a staff session dies when the owner unassigns the user from the ten
   assert.equal((await raw(t, A, "/sec/_core.json.gz", c)).status, 200);
   const r = await t.call("POST", "/api/admin/users", { token: t.tokens.owner, body: { email: staff, role: "staff", tenants: ["beta"] } });
   assert.equal(r.status, 200);
-  assert.equal((await raw(t, A, "/sec/_core.json.gz", c)).status, 401);
-  assert.equal((await googleLogin(t, tc, { host: "alpha.example.test", email: staff })).cookie, null);
+  assert.equal((await raw(t, A, "/sec/_core.json.gz", c)).status, 403, "the next request, same Access login");
+  assert.equal((await raw(t, A, "/sec/_core.json.gz", await partnerCookie(t.env, { email: staff, tenant: "alpha" }))).status, 403, "a new OTP login too");
 });
 
 test("[C-O1] the owner signs in on a partner host and gets exactly its viewer's view: read-only, nothing owner-only, worth nothing elsewhere", async (tc) => {
@@ -258,10 +260,7 @@ test("[C-O1] the owner signs in on a partner host and gets exactly its viewer's 
   await seedOff(t.db, "alpha", "value");
   t.resetCaches();
   const pv = await partnerCookie(t.env, { email: VIEWER_A, host: "alpha.example.test", tenant: "alpha" });
-  const login = await googleLogin(t, tc, { host: "alpha.example.test", email: OWNER });
-  assert.equal(login.res.status, 302);
-  const oc = login.cookie;
-  assert.match(oc, /^__Host-hs=/);
+  const oc = await partnerCookie(t.env, { email: OWNER, tenant: "alpha" });   // D19: the owner's OTP login on alpha's own Access app
   const jo = await me(t, A, oc), jv = await me(t, A, pv);
   assert.deepEqual([jo.email, jo.role, jo.tenant, jo.ro, jo.admin, jo.admin_api], [OWNER, "partner_viewer", { id: "alpha", name: "Alpha Demo" }, true, false, false]);
   for (const k of ["sections", "tabs_off", "sec", "locked"]) assert.deepEqual(jo[k], jv[k], k);   // the viewer's view, OFF included
@@ -283,27 +282,29 @@ test("[C-O1] the owner signs in on a partner host and gets exactly its viewer's 
   }
   assert.equal((await raw(t, B, "/sec/_core.json.gz", oc)).status, 401, "alpha's owner cookie is nothing on beta");
   assert.ok([401, 404].includes((await raw(t, O, "/", oc)).status), "the owner host still needs Access");
-  assert.deepEqual(t.db.q("SELECT actor, tenant_id, action, detail FROM audit_log WHERE action LIKE 'login%'"), [
+  assert.deepEqual(t.db.q("SELECT actor, tenant_id, action, detail FROM audit_log WHERE action LIKE 'login%' AND actor = ?", OWNER), [
     { actor: OWNER, tenant_id: "alpha", action: "login", detail: "owner" }]);
 });
 
-test("[C-O2] the owner's partner session ends when the email leaves ADMIN_EMAILS; the owner's email is still no user; strangers still refused", async (tc) => {
+test("[C-O2] the owner's partner login ends when the email leaves ADMIN_EMAILS; the owner's email is still no user; strangers still refused", async () => {
   const t = await setupPartner();
-  const login = await googleLogin(t, tc, { host: "beta.example.test", email: OWNER });
-  assert.equal((await raw(t, B, "/sec/_core.json.gz", login.cookie)).status, 200, "every partner host, no setup per partner");
+  const oc = await partnerCookie(t.env, { email: OWNER, tenant: "beta" });
+  assert.equal((await raw(t, B, "/sec/_core.json.gz", oc)).status, 200, "every partner host, no setup per partner");
   const keep = t.env.ADMIN_EMAILS;
   t.env.ADMIN_EMAILS = "someone-else@example.test";
   t.resetCaches();
-  assert.equal((await raw(t, B, "/sec/_core.json.gz", login.cookie)).status, 401, "the next request");
+  assert.equal((await raw(t, B, "/sec/_core.json.gz", oc)).status, 403, "the next request");
   t.env.ADMIN_EMAILS = keep;
+  t.resetCaches();
   const add = await t.call("POST", "/api/admin/users", { token: t.tokens.owner, body: { email: OWNER, role: "partner_viewer", tenants: ["beta"] } });
   assert.deepEqual([add.status, add.json.field], [400, "email"]);
   assert.equal(t.db.q("SELECT COUNT(*) AS n FROM users")[0].n, 0);
-  const other = await googleLogin(t, tc, { host: "beta.example.test", email: "stranger@example.test" });
-  assert.equal(other.res.status, 403);
-  assert.equal(other.cookie, null);
+  const other = await raw(t, B, "/", await partnerCookie(t.env, { email: "stranger@example.test", tenant: "beta" }), { accept: "text/html" });
+  assert.equal(other.status, 403);
+  assert.match(textOf(other.bytes), /\(<b>stranger@example\.test<\/b>\) ko is company ka access nahi hai/);
   assert.deepEqual(t.db.q("SELECT actor, action, detail FROM audit_log WHERE action LIKE 'login%' ORDER BY rowid"), [
-    { actor: OWNER, action: "login", detail: "owner" }, { actor: "stranger@example.test", action: "login_denied", detail: "not_member" }]);
+    { actor: OWNER, action: "login", detail: "owner" }, { actor: OWNER, action: "login_denied", detail: "not_member" },
+    { actor: "stranger@example.test", action: "login_denied", detail: "not_member" }]);
 });
 
 test("[C-D8] a partner admin is still read-only: no save, no review action, no mark", async (tc) => {
@@ -359,13 +360,13 @@ test("[C-L1] alpha's session is worth nothing on beta: no path, no API, forged o
   const [name, val] = c.a.split("=");
   const flip = val.slice(0, -2) + (val.endsWith("AA") ? "BB" : "AA");
   assert.equal((await raw(t, A, "/sec/_core.json.gz", `${name}=${flip}`)).status, 401);
-  const [p, s] = val.split(".");
-  const evil = Buffer.from(JSON.stringify({ ...JSON.parse(Buffer.from(p, "base64url").toString()), e: VIEWER_B })).toString("base64url");
-  assert.equal((await raw(t, A, "/sec/_core.json.gz", `${name}=${evil}.${s}`)).status, 401);
-  // a valid session whose user lost the tenant, or was disabled, is out at once (caches dropped by the write path in prod)
+  const [h, pl, sg] = val.split(".");   // D19: the Access JWT with another email in it (signature kept)
+  const evil = Buffer.from(JSON.stringify({ ...JSON.parse(Buffer.from(pl, "base64url").toString()), email: VIEWER_B })).toString("base64url");
+  assert.equal((await raw(t, A, "/sec/_core.json.gz", `${name}=${h}.${evil}.${sg}`)).status, 401);
+  // a valid login whose user lost the tenant, or was disabled, is out at once (caches dropped by the write path in prod)
   t.db.sqlite.exec(`UPDATE users SET disabled = 1 WHERE email = '${VIEWER_A}'`);
   t.resetCaches();
-  assert.equal((await raw(t, A, "/sec/_core.json.gz", c.a)).status, 401);
+  assert.equal((await raw(t, A, "/sec/_core.json.gz", c.a)).status, 403);
 });
 
 test("[C-L2] with value and uninstall OFF nothing of them (or of review) is reachable, in any body", async () => {
@@ -445,8 +446,8 @@ test("[C-L2][C-D4] the lock: one build account that is not the partner's → no 
   const j = await me(t, A, c.a);
   assert.deepEqual([j.locked, j.sections, j.sec, j.email, j.role], [true, [], [], VIEWER_A, "partner_viewer"]);
   assert.ok(j.tabs_off.includes("value"));
-  // a visitor without a session learns nothing about the lock
-  assert.equal((await raw(t, A, "/", null, { accept: "text/html" })).status, 302);
+  // a visitor without a login learns nothing about the lock (D19: the login page, 401)
+  assert.equal((await raw(t, A, "/", null, { accept: "text/html" })).status, 401);
   assert.equal((await raw(t, A, "/sec/_core.json.gz", null)).status, 401);
   // beta still owns every account: not locked
   assert.equal((await raw(t, B, "/sec/_core.json.gz", c.b)).status, 200);
@@ -566,8 +567,8 @@ test("console output never holds an email, even when D1 fails", async (tc) => {
   t.db.failNext = new Error(`D1_ERROR: ${VIEWER_A}`);
   assert.equal((await raw(t, A, "/sec/_core.json.gz", c.a)).status, 503);
   t.resetCaches();
-  const g = await googleLogin(t, tc, { host: "alpha.example.test", email: "stranger@example.test" });
-  assert.equal(g.res.status, 403);
+  const g = await raw(t, A, "/", await partnerCookie(t.env, { email: "stranger@example.test", tenant: "alpha" }), { accept: "text/html" });
+  assert.equal(g.status, 403);
   assert.ok(lines.length >= 1);
   assert.equal(/@|example\.test/.test(lines.join("\n")), false);
 });

@@ -5,13 +5,16 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  setup, setupPartner, partnerSite, PARTNER_ENV, seedTenants, seedUser, partnerCookie, googleLogin, mockGoogle, seedRow, makeIndex, ACCOUNTS, K, D0, D1,
-  setupStores, D2,
+  setup, setupPartner, partnerSite, PARTNER_ENV, seedTenants, seedUser, partnerCookie, mockGoogle, seedRow, makeIndex, ACCOUNTS, K, D0, D1,
+  setupStores, D2, ACC, mockAccess, TENANTS,
 } from "./harness.js";
 import { istDay } from "../src/db.js";
+import { _setJwksForTests } from "../src/auth.js";
+import { jwksOf } from "./jwt.js";
 
 const D1_FREE_QUERIES = 50;
 const MAX_PARAMS = 100;
+const D1_PAID_QUERIES = 1000, PAID_SUBREQUESTS = 1000;   // Workers Paid (plan §8, 30 Nov): 1,000 D1 queries; subrequests counted at the old 1,000
 
 // 60 synthetic keys (the API's bulk_ok maximum), all in the open day's snapshot
 const KEYS = Array.from({ length: 60 }, (_, i) => (0xa00000000000 + i).toString(16));
@@ -116,6 +119,7 @@ test("multi-publisher endpoints stay under the D1 Free budget (cold isolate)", a
   await run("me (owner)", () => t.call("GET", "/api/me", { token: t.tokens.owner }));
   await run("partner asset", () => t.raw("GET", "/sec/_core.json.gz", { base: A, token: null, cookie }));
   const e = await setup({ files: partnerSite(), env: PARTNER_ENV });             // no tenant yet
+  _setJwksForTests(jwksOf(t.key));   // setup() turned the partner hosts' test keys off: t's partner requests still need them
   const add = await cost(e, () => e.call("POST", "/api/admin/tenants", { token: e.tokens.owner, body: { id: "gamma", name: "Gamma Demo", host: "gamma.example.test" } }));
   assert.equal(add.r.status, 200);
   assert.ok(add.n <= D1_FREE_QUERIES, `admin add tenant used ${add.n} D1 statements`);
@@ -128,10 +132,10 @@ test("multi-publisher endpoints stay under the D1 Free budget (cold isolate)", a
   await run("admin tenant_accounts, 200", () => t.call("POST", "/api/admin/tenant_accounts", {
     token: t.tokens.owner, body: { tenant: "alpha", accounts: Array.from({ length: 200 }, (_, i) => "pub-" + String(1000000000 + i)) },
   }));
-  const cb = await googleLogin(t, tc, { host: "alpha.example.test", email: "p@example.test", cold: true });
-  assert.equal(cb.res.status, 302);
-  assert.ok(cb.n <= D1_FREE_QUERIES, `/auth/callback used ${cb.n} D1 statements`);
-  seen.callback = cb.n;
+  // D19 (was the Google /auth/callback): the first request of a new OTP login, cold, with its login audit row
+  const fresh = await partnerCookie(t.env, { email: "p@example.test", tenant: "alpha", over: { iat: Math.floor(Date.now() / 1000) + 30 } });
+  await run("first request of a login", () => t.call("GET", "/api/me", { base: A, token: null, cookie: fresh }));   // alpha is locked here (200 fake accounts): /api/me still answers
+  assert.equal(t.db.q("SELECT COUNT(*) AS n FROM audit_log WHERE action = 'login' AND actor = 'p@example.test'")[0].n, 2, "its login row was written");
   // one-click connect (Google mocked strictly; nothing else is fetched); alpha owns the build again (else locked → 404),
   // set straight in D1: every other test tenant still holds these accounts (the admin API would answer account_taken)
   t.db.sqlite.exec("DELETE FROM tenant_accounts WHERE tenant_id = 'alpha'");
@@ -183,4 +187,38 @@ test("a partner store request stays under the D1 Free budget (cold isolate, exis
       assert.ok(n <= D1_FREE_QUERIES, `${name} (?t=beta) used ${n} D1 statements`);
     }
   }
+});
+
+test("[C-P14] D19 with the Access token on: a 20-partner staff save, Add and 🔄 stay inside Workers Paid (cold isolate)", async (tc) => {
+  const t = await setupPartner({ env: ACC });
+  const cf = mockAccess(tc);
+  const extra = Array.from({ length: 18 }, (_, i) => ({ id: "t" + String(i).padStart(2, "0"), name: "Demo " + i, host: `t${i}.example.test`, access: false }));
+  await seedTenants(t.db, extra);
+  for (const r of [...TENANTS, ...extra]) {   // every partner behind the Worker's own (fake) Access app
+    const m = cf.mine(r.host);
+    t.db.sqlite.prepare("INSERT OR REPLACE INTO tenant_access (tenant_id, host, app_id, policy_id, aud, made_at) VALUES (?,?,?,?,?,?)")
+      .run(r.id, r.host, m.app.id, m.pol.id, m.app.aud, "2026-10-01T00:00:00Z");
+  }
+  const seen = {};
+  const run = async (name, fn) => {
+    const c0 = cf.calls.length;
+    const { n, r } = await cost(t, fn);
+    assert.equal(r.status, 200, `${name}: ${r.text}`);
+    const api = cf.calls.length - c0;
+    assert.ok(n <= D1_PAID_QUERIES && api <= PAID_SUBREQUESTS, `${name}: ${n} D1 statements + ${api} Access calls`);
+    seen[name] = { d1: n, access: api };
+    return r;
+  };
+  const ids = [...TENANTS.map((x) => x.id), ...extra.map((x) => x.id)];
+  const s = await run("admin users, 20 partners", () => t.call("POST", "/api/admin/users", {
+    token: t.tokens.owner, body: { email: "s@example.test", role: "staff", tenants: ids },
+  }));
+  assert.deepEqual(s.json.access, { ok: [...ids].sort(), failed: [], manual: false });
+  await run("admin add tenant", () => t.call("POST", "/api/admin/tenants", { token: t.tokens.owner, body: { id: "gamma", name: "Gamma Demo", host: "gamma.example.test" } }));
+  await run("🔄 one partner", () => t.call("POST", "/api/admin/access", { token: t.tokens.owner, body: { tenant: "alpha" } }));
+  // per partner, one after the other: 4 D1 statements + 3 Access calls (GET app, GET policy, PUT policy) — a staff user on
+  // many partners saves in ~1 s per partner; Add reads the account's apps once (one page) and makes a policy + an app
+  assert.deepEqual(Object.fromEntries(Object.entries(seen).map(([k, v]) => [k, v.access])), { "admin users, 20 partners": 60, "admin add tenant": 3, "🔄 one partner": 3 });
+  assert.ok(seen["admin users, 20 partners"].d1 > D1_FREE_QUERIES, "over the Free 50: this path needs Workers Paid (plan §8)");
+  assert.deepEqual(cf.other, []);
 });

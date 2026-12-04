@@ -1,9 +1,11 @@
 // D14 (plan §8, 3 Dec): a partner added from the owner dashboard. C-P1 Save attaches the partner host as a Workers Custom
-// Domain; C-P2 sign-in + Connect of a partner host go through the owner host's fixed callbacks. Synthetic only. node --test
+// Domain; C-P2 Connect of a partner host goes through the owner host's fixed callback (D19: no Google sign-in any more).
+// Synthetic only. node --test
 import test from "node:test";
 import assert from "node:assert/strict";
-import { setupPartner, partnerCookie, seedUser, googleLogin, HOST } from "./harness.js";
-import { sign, b64url, GOOGLE } from "../src/google.js";
+import { setupPartner, partnerCookie, seedUser, HOST } from "./harness.js";
+import { sign, b64url } from "../src/google.js";
+import { CONNECT_COOKIE } from "../src/connect.js";
 import { CF_API } from "../src/tenant.js";
 
 const TOKEN = "cf-domains-token-TEST-not-real";
@@ -80,73 +82,40 @@ async function state(t, label, p) {
   return encodeURIComponent(q + "." + (await sign(t.env, label, q)));
 }
 
-test("[C-P2] a partner host's sign-in and Connect use the owner host's fixed callbacks; the owner host only relays a signed state back to that partner host", async (tc) => {
+test("[C-P2] a partner host's Connect uses the owner host's fixed callback; the owner host only relays a signed state back to that partner host; D19: no /auth/* sign-in on any host", async (tc) => {
   const t = await setupPartner();
-  // sign-in: Google is sent to the owner host's /auth/callback; the state names the partner host
-  const login = await t.raw("GET", "/auth/login?r=%2F", { base: A, token: null });
-  const loc = new URL(login.headers.get("location"));
-  assert.equal(loc.searchParams.get("redirect_uri"), O + "/auth/callback");
-  const st = loc.searchParams.get("state");
-  assert.equal(JSON.parse(Buffer.from(st.split(".")[0], "base64url").toString()).h, "alpha.example.test");
-  // the owner host relays code + state unchanged to the partner host; it sets no cookie and exchanges nothing
   const fetches = [];
   tc.mock.method(globalThis, "fetch", async (u) => { fetches.push(String(u)); throw new Error("unexpected fetch"); });
-  const qs = "?code=c-test&state=" + encodeURIComponent(st);
-  const r = await t.raw("GET", "/auth/callback" + qs, { base: O, token: null });
-  assert.equal(r.status, 302);
-  assert.equal(r.headers.get("location"), A + "/auth/callback" + qs);
-  assert.equal(r.headers.getSetCookie().length, 0);
-  assert.equal(fetches.length, 0);
-  // Connect: same, through /api/connect/callback
+  // D19: Google is no sign-in any more (the partner host is behind its own Access app): /auth/* is a 404 everywhere
+  for (const [base, p] of [[A, "/auth/login?r=%2F"], [A, "/auth/callback?code=c&state=x"], [O, "/auth/callback?code=c&state=x"], [O, "/auth/login"]]) {
+    const r = await t.raw("GET", p, { base, token: null });
+    assert.equal(r.status, 404, base + p);
+    assert.equal(r.headers.getSetCookie().length, 0);
+  }
+  // Connect: the owner host relays code + state unchanged to the partner host; it sets no cookie and exchanges nothing
   const cn = await state(t, "cn1", { h: "alpha.example.test", t: "alpha", p: ["admob"] });
   const rc = await t.raw("GET", "/api/connect/callback?code=c&state=" + cn, { base: O, token: null });
+  assert.equal(rc.status, 302);
   assert.equal(rc.headers.get("location"), A + "/api/connect/callback?code=c&state=" + cn);
+  assert.equal(rc.headers.getSetCookie().length, 0);
   // a Google error comes back with the state too: relayed, the partner host shows it
   const re = await t.raw("GET", "/api/connect/callback?error=access_denied&state=" + cn, { base: O, token: null });
   assert.equal(re.headers.get("location"), A + "/api/connect/callback?error=access_denied&state=" + cn);
-
-  // never relayed: unsigned / wrong label / expired / no host / a host that is not a partner (owner, unknown, other domain)
-  const bad = [
-    ["/auth/callback", "x.y"],
-    ["/auth/callback", await state(t, "cn1", { h: "alpha.example.test" })],
-    ["/auth/callback", await state(t, "st1", { h: "alpha.example.test", x: 1 })],
-    ["/auth/callback", await state(t, "st1", {})],
-    ["/auth/callback", await state(t, "st1", { h: "owner.example.test" })],
-    ["/auth/callback", await state(t, "st1", { h: "nope.example.test" })],
-    ["/auth/callback", await state(t, "st1", { h: "evil.test" })],
-  ];
-  // C-P3: the 404 says why (and logs the code); only an expired state of a real partner host links back to its login
-  const why = ["state", "state", "expired", "state", "host", "host", "host"];
-  const logs = [];
-  tc.mock.method(console, "log", (...a) => void logs.push(a.join(" ")));
-  for (const [i, [path, s]] of bad.entries()) {
-    const x = await t.raw("GET", path + "?code=c&state=" + s, { base: O, token: null });
-    assert.equal(x.status, 404, s);
-    assert.equal(x.headers.get("location"), null);
-    assert.equal(x.headers.getSetCookie().length, 0);
-    const body = new TextDecoder().decode(x.bytes);
-    assert.ok(body.includes("Login poora nahi hua") && body.includes(`(${why[i]})</small>`), s + " → " + body);
-    if (why[i] === "expired") assert.ok(body.includes('href="https://alpha.example.test/auth/login"'), body);
-    else assert.ok(!body.includes("href=") && body.includes("Apni company ke dashboard address se"), s + " → " + body);
-    assert.equal(logs.at(-1), "login_failed " + why[i]);
+  // never relayed: unsigned / the old sign-in label / expired / no host / a host that is not a partner (owner, unknown, other
+  // domain) → the owner's own Connect callback (Access), 401 without it, as before
+  const bad = ["x.y", await state(t, "st1", { h: "alpha.example.test", t: "alpha" }), await state(t, "cn1", { h: "alpha.example.test", t: "alpha", x: 1 }),
+    await state(t, "cn1", {}), await state(t, "cn1", { h: "owner.example.test" }), await state(t, "cn1", { h: "nope.example.test" }),
+    await state(t, "cn1", { h: "evil.test" })];
+  for (const s of bad) {
+    const x = await t.raw("GET", "/api/connect/callback?code=c&state=" + s, { base: O, token: null });
+    assert.deepEqual([x.status, x.headers.get("location"), x.headers.getSetCookie().length], [401, null, 0], s);
   }
-  assert.equal(fetches.length, 0);
-  // Connect without a partner host in the state: the owner's own callback (Access) as before → 401 without it, never a relay
-  const own = await t.raw("GET", "/api/connect/callback?code=c&state=" + (await state(t, "cn1", { h: "evil.test", t: "alpha", p: ["admob"] })), { base: O, token: null });
-  assert.equal(own.status, 401);
-  assert.equal(fetches.length, 0);
-
-  // the partner host takes only a state that names itself: alpha's state on beta → "Login poora nahi hua (host)", no token exchange
-  const g = await googleLogin(t, tc, { host: "alpha.example.test", email: "nobody@example.test" });
-  assert.equal(g.res.status, 403);   // full flow ran (state host = alpha ✓); a non-member is refused as before
-  const stB = await t.raw("GET", "/auth/login", { base: A, token: null });
-  const ckB = stB.headers.getSetCookie()[0].split(";")[0];
-  const sB = new URL(stB.headers.get("location")).searchParams.get("state");
-  tc.mock.restoreAll();
-  const f2 = [];
-  tc.mock.method(globalThis, "fetch", async (u) => { f2.push(String(u)); throw new Error("unexpected fetch"); });
-  const cross = await t.raw("GET", "/auth/callback?code=c&state=" + encodeURIComponent(sB), { base: HOST.beta, token: null, cookie: ckB });
-  assert.equal(cross.status, 403);
-  assert.match(new TextDecoder().decode(cross.bytes), /\(host\)<\/small>/);
-  assert.equal(f2.filter((u) => u === GOOGLE.TOKEN_URL).length, 0);
+  // the partner host takes only a state that names itself: alpha's state on beta's host (beta's partner admin) → cn_err=state
+  await seedUser(t.db, { email: "admin-b@example.test", role: "partner_admin", tenants: ["beta"] });
+  const ckB = await partnerCookie(t.env, { email: "admin-b@example.test", tenant: "beta" });
+  const cross = await state(t, "cn1", { h: "alpha.example.test", t: "beta", p: ["admob"] });
+  const x = await t.raw("GET", "/api/connect/callback?code=c&state=" + cross,
+    { base: HOST.beta, token: null, cookie: `${ckB}; ${CONNECT_COOKIE}=nonce-test-000000000001.verifier-test-000000000000000000000000001` });
+  assert.deepEqual([x.status, x.headers.get("location")], [302, "/?cn_err=state"]);
+  assert.equal(fetches.length, 0, "no token exchange, nothing fetched");
 });

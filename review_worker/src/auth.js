@@ -30,6 +30,7 @@ const PLACEHOLDERS = new Set(["ACCESS_TEAM_DOMAIN", "ACCESS_AUD"]);   // an uned
 
 let jwksCache = null;   // {domain, fetchedAt, keys: Map<kid, {jwk, key}>}
 let inflight = null;    // one JWKS fetch at a time per isolate
+let testJwks = null;    // TEST ONLY (_setJwksForTests): the team JWKS for non-localhost test hosts; nothing in the Worker sets it
 
 const unauthorized = () => new ApiError(401, "unauthorized");
 
@@ -39,10 +40,15 @@ export function _resetAuthForTests() {
   inflight = null;
 }
 
-/** ACCESS_TEAM_DOMAIN / ACCESS_AUD from the Worker vars. Missing or placeholder → 500 misconfigured. */
-export function accessConfig(env) {
+/** Test-only: answer the team JWKS from `set` (null = off) for every host, as the partner hosts of the tests are not localhost. */
+export function _setJwksForTests(set) {
+  testJwks = set ? jwkMap(set) : null;
+}
+
+/** ACCESS_TEAM_DOMAIN + ACCESS_AUD (or `audIn`: a partner host's own Access app, D19). Missing or placeholder → 500 misconfigured. */
+export function accessConfig(env, audIn) {
   const rawDomain = String((env && env.ACCESS_TEAM_DOMAIN) || "").trim();
-  const aud = String((env && env.ACCESS_AUD) || "").trim();
+  const aud = String(audIn === undefined ? (env && env.ACCESS_AUD) || "" : audIn || "").trim();
   const domain = rawDomain.toLowerCase().replace(/^https?:\/\//, "").replace(/\/+$/, "");
   if (!domain || !aud || PLACEHOLDERS.has(rawDomain) || PLACEHOLDERS.has(aud) || !DOMAIN_RE.test(domain)) {
     throw new ApiError(500, "misconfigured");
@@ -143,6 +149,11 @@ export async function importJwk(jwk) {
 }
 
 async function findKey(kid, cfg, env, request) {
+  if (testJwks) {
+    const entry = testJwks.get(kid);
+    if (!entry) throw unauthorized();
+    return importJwk(entry.jwk);
+  }
   // TEST ONLY: a fixed JWKS from the env, honoured ONLY when the request itself is for localhost
   // (wrangler dev / node tests). On the real host this var is ignored and the team JWKS is fetched.
   if (env && env.ACCESS_JWKS_JSON && LOCAL_HOSTS.has(new URL(request.url).hostname)) {
@@ -182,14 +193,14 @@ function checkClaims(p, cfg) {
 }
 
 /**
- * Verify the Access JWT of this request.
- * @returns {Promise<{email: string}>}  lower-cased verified email
+ * Verify the Access JWT of this request: against ACCESS_AUD (the owner host) or `aud` (a partner host's own app, D19).
+ * @returns {Promise<{email: string, iat: number|null}>}  lower-cased verified email; iat = the Access login time
  * @throws {ApiError} 401 unauthorized · 500 misconfigured · 503 auth_unavailable
  */
-export async function verifyAccess(request, env) {
+export async function verifyAccess(request, env, aud) {
   const token = readToken(request);
   if (!token) throw unauthorized();
-  const cfg = accessConfig(env);
+  const cfg = accessConfig(env, aud);
   if (token.length > MAX_TOKEN_LEN) throw unauthorized();
   const parts = token.split(".");
   if (parts.length !== 3 || parts.some((x) => !x)) throw unauthorized();
@@ -208,7 +219,7 @@ export async function verifyAccess(request, env) {
     ok = false;
   }
   if (!ok) throw unauthorized();
-  return { email: checkClaims(payload, cfg) };
+  return { email: checkClaims(payload, cfg), iat: typeof payload.iat === "number" ? payload.iat : null };
 }
 
 /** ADMIN_EMAILS (comma / space list) contains this verified email. */

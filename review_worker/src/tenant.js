@@ -6,12 +6,14 @@
 
 import { ApiError, verifyAccess, isAdmin } from "./auth.js";
 import { ensureSchema } from "./db.js";
-import { readSession, reply, SIGNIN_ROLES } from "./google.js";
+import { reply } from "./google.js";
 import { REG } from "./sections.js";
 import { json, readJsonBody } from "./index.js";
+import { ensureAccess, seatCount, accessOn, msgOf, SEAT_LIMIT, SEAT_WARN } from "./access.js";
 
 // No D1 "owner" role: the owner is ADMIN_EMAILS only (D5: only the owner adds users).
 export const ROLES = ["staff", "partner_admin", "partner_viewer"];
+export const SIGNIN_ROLES = new Set(["partner_admin", "partner_viewer", "staff"]);   // staff only on a tenant they are assigned to (AM5)
 const PARTNER_ROLES = new Set(["partner_admin", "partner_viewer"]);
 const HOST_RE = /^[a-z0-9-]+(\.[a-z0-9-]+)+$/;
 const SEC_RE = /^sec\/([a-z][a-z0-9_]{0,23})\.json\.gz$/;
@@ -101,6 +103,7 @@ function clearCaches() {
 /** TEST ONLY: clear the tenant, user and host caches of this isolate. */
 export function _resetTenantForTests() {
   clearCaches();
+  seenLogins.clear();
 }
 
 export async function dbReady(env) {
@@ -122,7 +125,7 @@ export function ownerHosts(env) {
     .filter((h) => h === "localhost" || HOST_RE.test(h));
 }
 
-/** null (unknown host) | {mode: "legacy"} | {mode: "owner"} | {mode: "partner", tenant: {id, name, host}, off: Set, accounts: Set}. */
+/** null (unknown host) | {mode: "legacy"} | {mode: "owner"} | {mode: "partner", tenant: {id, name, host, aud}, off: Set, accounts: Set}. */
 export async function resolveSite(url, env) {
   const owners = ownerHosts(env);
   if (!owners.length) {
@@ -141,13 +144,13 @@ export async function resolveSite(url, env) {
   if (fresh(hit)) return hit.site;
   const db = await dbReady(env);
   const [t, o, a] = await db.batch([
-    db.prepare("SELECT id, name, host FROM tenants WHERE host = ?").bind(host),
+    db.prepare("SELECT t.id, t.name, t.host, a.aud FROM tenants t LEFT JOIN tenant_access a ON a.tenant_id = t.id WHERE t.host = ?").bind(host),
     db.prepare("SELECT s.section FROM section_off s JOIN tenants t ON t.id = s.tenant_id WHERE t.host = ?").bind(host),
     db.prepare("SELECT a.account_id FROM tenant_accounts a JOIN tenants t ON t.id = a.tenant_id WHERE t.host = ?").bind(host),
   ]);
   const row = t.results[0];
   const site = row ? {
-    mode: "partner", tenant: { id: row.id, name: row.name, host: row.host }, off: effectiveOff(o.results.map((r) => r.section)),
+    mode: "partner", tenant: { id: row.id, name: row.name, host: row.host, aud: row.aud || null }, off: effectiveOff(o.results.map((r) => r.section)),
     accounts: new Set(a.results.map((r) => r.account_id)),
   } : null;
   if (hostCache.size >= MAX_HOSTS) hostCache = new Map();
@@ -334,36 +337,86 @@ export async function identify(request, env, rc) {
   throw new ApiError(403, "forbidden");
 }
 
-/** The partner (or staff assigned to this tenant, or the owner: D13) behind this request's session cookie, or null. Always read-only. */
-export async function partnerWho(request, env, url, site) {
-  const s = await readSession(request, env, url);
-  if (!s || s.tenant !== site.tenant.id) return null;
-  const tenant = { id: site.tenant.id, name: site.tenant.name };
-  // D13: the owner sees each partner's site exactly as its viewer does; every change stays on the owner host (Access)
-  if (isAdmin(s.email, env)) return { email: s.email, admin: false, role: "partner_viewer", ro: true, tenant };
-  const u = await userRow(env, s.email);
-  if (!u || u.disabled || !SIGNIN_ROLES.has(u.role) || !u.tenants.includes(site.tenant.id)) return null;
-  return { email: s.email, admin: false, role: u.role, ro: true, tenant };
+// D19 (C-P11): a partner host signs in with Cloudflare Access (email one-time PIN) in front of it, and this Worker checks the
+// Access JWT itself on every request: the JWT of THIS host's own Access app (aud in tenant_access), then the email in D1.
+
+const esc = (v) => String(v).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+const LOGOUT = "/cdn-cgi/access/logout";   // Cloudflare Access's own logout on this host: the next visit asks for a new OTP
+
+/** The page a browser gets when a partner host serves it nothing (an API call gets the JSON error). C-P3: the email shows which
+ * login was used; the reason (not_member / disabled / role) stays out of the page. */
+export function loginPage(e) {
+  const t = e.status === 403 && e.extra && e.extra.email
+    ? `Is email (<b>${esc(e.extra.email)}</b>) ko is company ka access nahi hai — owner se baat karo. <a href="${LOGOUT}">Dusre email se login karein</a>`
+    : e.error === "not_ready" ? "Is company ka login abhi set nahi hua — owner se baat karo."
+      : e.status === 401 ? `Login nahi hua ya khatam ho gaya. <a href="${LOGOUT}">Dobara login karein</a>`
+        : "Login abhi check nahi ho paya — thodi der baad page dobara kholo.";
+  return reply(e.status, `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Login</title><p>${t}</p>`);
 }
 
-/** Deps of google.js authRoute: tenant membership and the audit trail (an audit failure is logged, never thrown). */
-export function authDeps(env) {
-  return {
-    isOwner: (email) => isAdmin(email, env),
-    member: async (email, tenantId) => {
-      const u = await userRow(env, email);
-      return u && u.tenants.includes(tenantId) ? { role: u.role, disabled: u.disabled ? 1 : 0 } : null;
-    },
-    audit: async (r) => {
-      try {
-        const db = await dbReady(env);
-        await db.prepare("INSERT INTO audit_log (at, actor, tenant_id, action, detail) VALUES (?,?,?,?,?)")
-          .bind(new Date().toISOString(), r.actor, r.tenant_id, r.action, r.detail).run();
-      } catch (e) {
-        console.error("tenant: audit", errType(e));
-      }
-    },
-  };
+const seenLogins = new Set();   // per isolate: "<action>|<email>|<tenant>|<iat>" already in audit_log
+/** One audit row per Access login (its iat) and tenant, as the Google sign-in wrote one per login: another isolate may have
+ * written it already (NOT EXISTS). A failure is logged, never thrown. */
+async function auditLogin(env, email, tenantId, action, detail, iat) {
+  const k = [action, email, tenantId, iat].join("|");
+  if (seenLogins.has(k)) return;
+  if (seenLogins.size >= 5000) seenLogins.clear();
+  seenLogins.add(k);
+  try {
+    const db = await dbReady(env);
+    await db.prepare("INSERT INTO audit_log (at, actor, tenant_id, action, detail) SELECT ?,?,?,?,? WHERE NOT EXISTS "
+      + "(SELECT 1 FROM audit_log WHERE action = ? AND actor = ? AND tenant_id = ? AND at >= ?)")
+      .bind(new Date().toISOString(), email, tenantId, action, detail, action, email, tenantId, new Date((iat || 0) * 1000).toISOString()).run();
+  } catch (e) {
+    seenLogins.delete(k);
+    console.error("tenant: audit", errType(e));
+  }
+}
+
+/**
+ * The partner (or staff assigned to this tenant, or the owner: D13) behind this request's Access JWT. Always read-only.
+ * Throws ApiError: 503 not_ready (no Access app yet) · 401 (no / bad JWT) · 403 forbidden {email} (not let in) · 503/500.
+ */
+export async function partnerWho(request, env, url, site) {
+  if (!site.tenant.aud) throw new ApiError(503, "not_ready", { msg: "Is company ka login abhi set nahi hua — owner se baat karo" });
+  const { email, iat } = await verifyAccess(request, env, site.tenant.aud);
+  const tenant = { id: site.tenant.id, name: site.tenant.name };
+  // D13: the owner sees each partner's site exactly as its viewer does; every change stays on the owner host (Access)
+  if (isAdmin(email, env)) {
+    await auditLogin(env, email, tenant.id, "login", "owner", iat);
+    return { email, admin: false, role: "partner_viewer", ro: true, tenant };
+  }
+  const u = await userRow(env, email);
+  const why = !u || !u.tenants.includes(site.tenant.id) ? "not_member" : u.disabled ? "disabled" : !SIGNIN_ROLES.has(u.role) ? "role" : null;
+  if (why) {
+    await auditLogin(env, email, tenant.id, "login_denied", why, iat);
+    throw new ApiError(403, "forbidden", { email });   // errorResponse never sends `email`: only loginPage shows it
+  }
+  await auditLogin(env, email, tenant.id, "login", u.role, iat);
+  return { email, admin: false, role: u.role, ro: true, tenant };
+}
+
+/** D19: who may get an OTP on tenant `id`'s host — its active partner users and assigned staff, and the owners (D13). */
+export async function accessEmails(db, env, id) {
+  const { results } = await db.prepare("SELECT u.email, u.role, u.disabled FROM users u JOIN user_tenants t ON t.email = u.email WHERE t.tenant_id = ?").bind(id).all();
+  const owners = String((env && env.ADMIN_EMAILS) || "").split(/[,\s]+/).map((x) => x.trim().toLowerCase()).filter((x) => EMAIL_RE.test(x));
+  return [...new Set([...owners, ...results.filter((r) => !r.disabled && SIGNIN_ROLES.has(r.role)).map((r) => r.email)])].sort();
+}
+
+/** Each tenant's Access policy set to its emails now, one by one; → {ok: [ids], failed: [ids], manual} (a failure is on its row). */
+async function syncAccess(env, db, ids) {
+  const out = { ok: [], failed: [], manual: ids.length > 0 && !accessOn(env) };   // manual only when a partner's list needed it
+  if (out.manual) return out;   // no token: nothing can be synced (the panel says so); per tenant below: 4 D1 + 3 Access API calls (Workers Paid)
+  for (const id of [...new Set(ids)].sort()) {
+    try {
+      await ensureAccess(env, db, id, await accessEmails(db, env, id));
+      out.ok.push(id);
+    } catch (e) {
+      if (!(e instanceof ApiError)) console.error("tenant: access", errType(e));
+      out.failed.push(id);
+    }
+  }
+  return out;
 }
 
 // ── GET /api/me ────────────────────────────────────────────────────────────────────────────────
@@ -446,19 +499,28 @@ async function attachDomain(env, host) {
   return "attached";
 }
 
+/** A tenant's OTP login state for the owner's panel: ok · error (+ why, msg; a made app keeps working) · none · manual (no token). */
+function accessState(env, r) {
+  if (!accessOn(env)) return { state: "manual", made: !!(r && r.app_id) };   // no token: a made app keeps its old list (said, never "on"), 🔄 cannot help
+  if (r && r.sync_error) return { state: "error", made: !!r.app_id, why: r.sync_error, msg: msgOf(r.sync_error), at: r.synced_at || null };
+  if (r && r.app_id) return { state: "ok", at: r.synced_at || null };
+  return { state: "none" };
+}
+
 const ADMIN = {
   async "GET tenants"({ db, env, url }) {
-    const [t, o, a] = await db.batch([
+    const [t, o, a, x] = await db.batch([
       db.prepare("SELECT id, name, host, created_at FROM tenants ORDER BY id"),
       db.prepare("SELECT tenant_id, section FROM section_off"),
       db.prepare("SELECT tenant_id, account_id FROM tenant_accounts ORDER BY account_id"),
+      db.prepare("SELECT tenant_id, app_id, synced_at, sync_error FROM tenant_access"),
     ]);
     return {
       tenants: await Promise.all(t.results.map(async (r) => {
         const off = new Set(o.results.filter((x) => x.tenant_id === r.id).map((x) => x.section));
         const accounts = a.results.filter((x) => x.tenant_id === r.id).map((x) => x.account_id);
         const { locked } = await lockedOf(env, url, r.id, new Set(accounts));
-        return { ...r, off: inRegOrder(off), eff_off: inRegOrder(effectiveOff(off)), accounts, locked };
+        return { ...r, off: inRegOrder(off), eff_off: inRegOrder(effectiveOff(off)), accounts, locked, access: accessState(env, x.results.find((y) => y.tenant_id === r.id)) };
       })),
       sections: REG.sections.map((s) => ({ id: s.id, label: s.label, needs: s.needs })),
     };
@@ -486,7 +548,10 @@ const ADMIN = {
       db.prepare("INSERT INTO tenants (id, name, host, created_at) VALUES (?,?,?,?)").bind(id, name, host, now),
       auditStmt(db, now, who.email, id, "tenant_add", { name, host }),
     ]);
-    return { ok: true, tenant: { id, name, host }, domain };
+    // D19: the new host goes behind its own Access app now; a failure keeps the partner (its host serves nothing without an
+    // app) and the panel shows the reason with 🔄
+    const s = await syncAccess(env, db, [id]);
+    return { ok: true, tenant: { id, name, host }, domain, access: s.manual ? "manual" : s.failed.length ? "failed" : "ok" };
   },
 
   async "POST tenant_accounts"({ db, env, url, body: b, who, now }) {
@@ -518,6 +583,7 @@ const ADMIN = {
     }
     if (PARTNER_ROLES.has(b.role) && t.length !== 1) throw bad("tenants");
     if (b.disabled !== undefined) throw bad("disabled");   // AM6: no such control; the column keeps its default 0
+    const before = (await db.prepare("SELECT tenant_id FROM user_tenants WHERE email = ?").bind(email).all()).results.map((r) => r.tenant_id);
     await db.batch([
       db.prepare("INSERT INTO users (email, role, created_at, created_by) VALUES (?,?,?,?) ON CONFLICT(email) DO UPDATE SET role=excluded.role")
         .bind(email, b.role, now, who.email),
@@ -526,17 +592,33 @@ const ADMIN = {
       auditStmt(db, now, who.email, null, "user_set", { email, role: b.role, tenants: t }),
     ]);
     const row = await db.prepare("SELECT email, role, disabled, created_at, created_by FROM users WHERE email = ?").bind(email).first();
-    return { ok: true, user: userOut(row, [...t].sort()) };
+    return { ok: true, user: userOut(row, [...t].sort()), access: await syncAccess(env, db, [...before, ...t]) };   // D19: OTP lists
   },
 
-  async "POST users/delete"({ db, body: b, who, now }) {
+  async "POST users/delete"({ db, env, body: b, who, now }) {
     const email = cleanEmail(b.email);
+    const before = (await db.prepare("SELECT tenant_id FROM user_tenants WHERE email = ?").bind(email).all()).results.map((r) => r.tenant_id);
     const r = await db.batch([
       db.prepare("DELETE FROM users WHERE email = ?").bind(email),
       db.prepare("DELETE FROM user_tenants WHERE email = ?").bind(email),
       auditStmt(db, now, who.email, null, "user_delete", { email }),
     ]);
-    return { ok: true, deleted: r[0].meta.changes ? 1 : 0 };
+    // D19: the email leaves those partners' Access lists (the Worker refuses it on the next request anyway)
+    return { ok: true, deleted: r[0].meta.changes ? 1 : 0, access: await syncAccess(env, db, before) };
+  },
+
+  // D19: 🔄 — make or update one partner's Access app + policy now (after a failure, or once ADMIN_EMAILS changed)
+  async "POST access"({ db, env, body: b, who, now }) {
+    if (typeof b.tenant !== "string" || !(await db.prepare("SELECT id FROM tenants WHERE id = ?").bind(b.tenant).first())) throw bad("tenant");
+    const r = await ensureAccess(env, db, b.tenant, await accessEmails(db, env, b.tenant));   // 502 access_failed carries its msg
+    await auditStmt(db, now, who.email, b.tenant, "access_sync", { result: r }).run();
+    return { ok: true, access: r };
+  },
+
+  // D19 (C-P13): Zero Trust seats of the whole account; the owner's page shows a line from SEAT_WARN
+  async "GET seats"({ env }) {
+    const used = await seatCount(env);   // 502 seats_failed → the page's red line
+    return { used, limit: SEAT_LIMIT, warn: used >= SEAT_WARN };
   },
 
   async "POST sections"({ db, body: b, who, now }) {

@@ -27,11 +27,12 @@ import {
 } from "./db.js";
 import { CFG_MSG, CONFIG_MAX_BYTES, serverSaveReady, githubConfig, validateSave, commitSave, auditSave } from "./config.js";
 import { levelsList, levelsAct, auditLevel, _resetLevelsForTests } from "./levels.js";
-import { authRoute, loginFailed, openSigned, _resetGoogleForTests } from "./google.js";
+import { openSigned, _resetGoogleForTests } from "./google.js";
 import {
-  classify, resolveSite, identify, partnerWho, partnerView, lockPage, lockLines, authDeps, hMe as meApi, adminApi, assetHeaders, CODE_FILES, TENANT_ID_RE, ALL_ID,
+  classify, resolveSite, identify, partnerWho, partnerView, lockPage, lockLines, loginPage, hMe as meApi, adminApi, assetHeaders, CODE_FILES, TENANT_ID_RE, ALL_ID,
   tenantBases, _resetTenantForTests,
 } from "./tenant.js";
+import { _resetAccessForTests } from "./access.js";
 import { connectApi, _resetConnectForTests } from "./connect.js";
 import { runnerApi, _resetRunnerForTests } from "./runner.js";
 
@@ -111,6 +112,7 @@ export function _resetForTests() {
   _resetGoogleForTests();
   _resetConnectForTests();
   _resetRunnerForTests();
+  _resetAccessForTests();
   indexCache = new Map();
   docCache = new Map();
 }
@@ -639,19 +641,18 @@ function assetRequest(request, url, site, rc) {
   return request;
 }
 
-// D14: Google returns every partner sign-in / Connect to the owner host's fixed callback; the signed state names the
-// partner host it started on, which must be a partner host now, and the browser goes there unchanged (code + state). Nothing
-// is exchanged here: the partner host checks its own cookie, the state and the host, exactly as before.
-const RELAY = { "/auth/callback": "st1", "/api/connect/callback": "cn1" };
-// Not relayed → {why, host}: C-P3's reason code, and the partner host only when the state is ours and names a partner.
+// D14: Google returns every partner Connect to the owner host's fixed callback; the signed state names the partner host it
+// started on, which must be a partner host now, and the browser goes there unchanged (code + state). Nothing is exchanged
+// here: the partner host checks its own Access login, cookie, the state and the host, exactly as before. (D19: sign-in is
+// Cloudflare Access now, so there is no Google sign-in callback to relay.)
+const RELAY = { "/api/connect/callback": "cn1" };
+// Not relayed (null): a bad or old state, or one that does not name a partner host now → the owner's own Connect callback.
 async function relay(env, url) {
   const st = await openSigned(env, RELAY[url.pathname], url.searchParams.get("state"));
-  if (!st || typeof st.h !== "string") return { why: "state" };
+  if (!st || typeof st.h !== "string" || !(st.x > Date.now() / 1000)) return null;
   const to = await resolveSite(new URL("https://" + st.h + "/"), env).catch(() => null);
-  const partner = !!to && to.mode === "partner" && to.tenant.host === st.h;
-  if (!(st.x > Date.now() / 1000)) return { why: "expired", host: partner ? st.h : null };
-  if (!partner) return { why: "host" };
-  return { res: new Response(null, { status: 302, headers: { Location: "https://" + st.h + url.pathname + url.search, "Cache-Control": "no-store" } }) };
+  if (!to || to.mode !== "partner" || to.tenant.host !== st.h) return null;
+  return new Response(null, { status: 302, headers: { Location: "https://" + st.h + url.pathname + url.search, "Cache-Control": "no-store" } });
 }
 
 async function route(request, env, ctx) {
@@ -660,20 +661,22 @@ async function route(request, env, ctx) {
   const site = await resolveSite(url, env);
   if (!site) throw new ApiError(404, "not_found");          // unknown host: nothing is served, ASSETS is never asked
   const rc = { site };
+  // D19: no Google sign-in anywhere (partner hosts sign in with Cloudflare Access): /auth/* is gone on every host
+  if (site.mode !== "legacy" && (p === "/auth" || p.startsWith("/auth/"))) throw new ApiError(404, "not_found");
   if (site.mode === "owner" && Object.hasOwn(RELAY, p) && request.method === "GET") {
     const r = await relay(env, url);
-    if (r.res) return r.res;
-    // the owner host itself signs in with Access only: a bad sign-in state is a 404, with C-P3's reason and log line
-    if (p === "/auth/callback") return loginFailed(r.why, { status: 404, login: r.host ? "https://" + r.host + "/auth/login" : null });
+    if (r) return r;
   }
   if (site.mode === "partner") {
-    if (p.startsWith("/auth/")) return authRoute(request, env, url, site, authDeps(env));
-    const who = await partnerWho(request, env, url, site);
-    if (!who) {
+    let who;
+    try {
+      who = await partnerWho(request, env, url, site);   // D19 (C-P11): this host's Access JWT + the email in D1, every request
+    } catch (e) {
       const nav = (request.method === "GET" || request.method === "HEAD") && !p.startsWith("/api/")
         && (request.headers.get("Accept") || "").includes("text/html");
-      if (nav) return new Response(null, { status: 302, headers: { Location: "/auth/login?r=" + encodeURIComponent(p + url.search) } });
-      throw new ApiError(401, "unauthorized", { login: true });   // only the partner sign-in sends the page to /auth/login
+      if (nav && e instanceof ApiError) return loginPage(e);
+      if (e instanceof ApiError && e.status === 401) e.extra = { ...(e.extra || {}), login: true };   // the page reloads: Access asks again
+      throw e;
     }
     Object.assign(rc, await partnerView(env, url, site, who));   // {locked, base, off}
     // D15: a partner_admin still gets the page code and Connect while locked: a new partner has no data until its own Connect
