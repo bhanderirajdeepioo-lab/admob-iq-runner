@@ -32,7 +32,7 @@
   document.body.appendChild(pre);
 
   async function run(f, name, w, R) {
-    const W = f.contentWindow, ev = s => W.eval(s);
+    const W = f.contentWindow, ev = s => (W.__iqEval || W.eval)(s);   // D22: the page's own names live inside one function
     R.pageErrors = []; W.addEventListener('error', e => R.pageErrors.push(String(e.message)));
     if (name === 'owner_connect_return') {   // Google returns to "/": the clicked company's page, with its flash
       const at = () => f.contentWindow;
@@ -98,7 +98,7 @@
       R.lines2 = D.getElementById('lock-run') ? D.getElementById('lock-run').innerHTML.split('<br>') : [];
       // ... and the dashboard opens by itself once the data is in
       await ctl(name, 3);
-      R.opened = !!await until(() => { try { const x = f.contentWindow; return x.document.querySelector('.screen') && !x.document.getElementById('lock-run') && x.eval("typeof DATA!=='undefined'&&!!DATA"); } catch (e) { return false; } }, 400, 500);
+      R.opened = !!await until(() => { try { const x = f.contentWindow; return x.document.querySelector('.screen') && !x.document.getElementById('lock-run') && (x.__iqEval || x.eval)("typeof DATA!=='undefined'&&!!DATA"); } catch (e) { return false; } }, 400, 500);
       return;
     }
 

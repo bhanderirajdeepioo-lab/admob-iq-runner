@@ -245,7 +245,8 @@ def test_mobile_the_full_card_closes_on_the_phones_back(report):
     # the dashboard's one Back mechanism (hbOv): one step per open card, ✕ takes it off, the phone's Back closes the card
     assert report["hist"] == ["push", "go-1", "push"]
     assert report["drawerBack"] == {"closedByBack": True, "lock": False, "stack": []}
-    assert "history.pushState(" not in _css() and "hbOv('rs-drawer',true," in _css() and "hbDrop('rs-drawer')" in _css()
+    app = re.sub(r'<script id="iqshell">[\s\S]*?</script>', '', _css())     # D22: only the shell pushes a step, one per company switch
+    assert "history.pushState(" not in app and "hbOv('rs-drawer',true," in app and "hbDrop('rs-drawer')" in app
 
 
 def test_mobile_phone_css_targets_and_layout():

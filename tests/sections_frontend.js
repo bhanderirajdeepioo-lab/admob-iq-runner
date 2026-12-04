@@ -594,13 +594,16 @@ const RENDER_STUBS = `['renderOverview','renderPlacements','renderReport','rende
       r.beta_save = { bodies: BODIES.slice(), fetched: FETCHED.filter(u => u.indexOf('/api/config/') >= 0) };
       await page('/', W.appsel.alpha); r.root_accs = accs(); r.root_pending = JSON.parse(LS.get('app_sel') || 'null');
       // navstate: the last view of one dashboard never opens on another (and its own still comes back)
+      run('var __apps0=DATA.apps; DATA.apps=(DATA.apps||[]).concat([{name:"Alpha App"},{name:"Beta App"}])');   // both dashboards have their app (D22: a missing one restores as All apps)
       run('APP=""'); at('/t/beta/'); LS.clear(); run(`APP='Beta App'; _navSave(); APP='';`); r.nav_beta_keys = keys('nav');
       at('/'); run('_navRestore0()'); r.nav_root_app = run('APP');
       at('/t/beta/'); run('_navRestore0()'); r.nav_beta_app = run('APP');
       run('APP=""'); at('/'); LS.clear(); run(`APP='Alpha App'; _navSave(); APP='';`); r.nav_root_keys = keys('nav');
       at('/t/beta/'); run('_navRestore0()'); r.nav_beta_app2 = run('APP');
       at('/'); run('_navRestore0()'); r.nav_root_app2 = run('APP');
-    } finally { at('/'); run('APP=""'); }
+      at('/t/beta/'); LS.clear(); run(`APP='Gone App'; _navSave(); APP='';`); run('_navRestore0()'); r.nav_gone_app = run('APP');
+      LS.clear(); run(`APP='Beta App'; _navSave(); APP='';`); run('_navRestore0()'); r.nav_kept_app = run('APP');
+    } finally { at('/'); run('APP=""; if(typeof __apps0!=="undefined") DATA.apps=__apps0'); }
     return r; });
   // ── C-P7 (D17b): a saved account's copy on this device gives way once the served file holds the save — also when the
   //    Worker kept a 🆕 app ticked elsewhere (served = sent + what the file selects that the copy does not untick) ──

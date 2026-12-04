@@ -4644,7 +4644,7 @@ body.us-lock[data-screen="uninstall"]{overflow:hidden}
       <label class="ctrl" id="rangectl" style="cursor:pointer;gap:6px" title="Time period — poora dashboard isi window ka data dikhata hai"><span class="cx">🗓<span class="tb-w"> Period:</span></span><select id="rangesel" style="background:transparent;border:none;color:var(--ink);font:inherit;font-weight:700;cursor:pointer;outline:none"><option value="today">Today</option><option value="yesterday">Yesterday</option><option value="7d">7 days</option><option value="month">This month</option><option value="lastmonth">Last month</option><option value="30d">30 days</option><option value="60d">60 days</option><option value="90d">90 days</option><option value="all">All time</option><option value="custom">Custom…</option></select></label>
       <span class="ctrl" id="rangecustom" style="display:none;gap:6px"><input type="date" id="rc-from" style="background:transparent;border:none;color:var(--ink);font:inherit;color-scheme:dark;outline:none"><span class="cx">→</span><input type="date" id="rc-to" style="background:transparent;border:none;color:var(--ink);font:inherit;color-scheme:dark;outline:none"><span class="lnk" style="cursor:pointer;color:var(--cyan);font-weight:700" onclick="applyRangeCustom()">Apply</span></span>
       <span class="ctrl rng-mon" id="rangemon" title="Ek poora mahina — ‹ › se pichhla / agla"></span>
-      <select class="ctrl" id="tpick" style="display:none" aria-label="Partner" onchange="location.href=this.value"></select>
+      <select class="ctrl" id="tpick" style="display:none" aria-label="Partner" onchange="tpPick(this)"></select>
       <button class="ctrl" id="curtoggle" onclick="toggleCur()" title="Currency badlo — poora dashboard USD ⇄ INR" style="cursor:pointer;font:inherit;font-weight:700;color:var(--ink)">💱 <span id="cur-lbl">USD</span><span id="fx-rate" style="font-weight:600;color:var(--muted);font-size:11px;margin-left:7px;white-space:nowrap"></span></button>
       </div>
       <span class="live" id="freshness" title="Data kab update hua"><span class="dot-live"></span> <span id="fresh-txt">Live</span></span>
@@ -4680,12 +4680,12 @@ body.us-lock[data-screen="uninstall"]{overflow:hidden}
   </nav>
 </div>
 
-<script>
+<template id="iqapp"><script>
 const API_BASE = window.__API_BASE__ || "";
 // multi-publisher Phase 3: the owner host shows a partner's dashboard at /t/<id>/ (a function: tests move location.pathname)
 const tBase=()=>{ const m=/^\/t\/([a-z0-9][a-z0-9_-]{0,31})\//.exec(location.pathname||''); return m?m[1]:null; };
 const selK=()=>'app_sel'+(tBase()?':'+tBase():'');     // pending app picks per dashboard: a tick on / never lands in a partner's config, nor the reverse
-const navK=()=>'navstate'+(tBase()?':'+tBase():'');   // the last view per dashboard: a partner's app never opens on / (and the reverse)
+const navK=(t=tBase())=>'navstate'+(t?':'+t:'');   // the last view per dashboard: a partner's app never opens on / (and the reverse); t: another dashboard's (the company picker)
 const tQ=(p,t=tBase())=>t?(String(p).includes('?')?'&':'?')+'t='+t:'';   // a partner's own Review / 📌 / levels store (plan §8, 30 Nov)
 const isAll=()=>tBase()==='all';   // plan 3b: the owner's All companies page (/t/all/): every company's own files joined in the page
 let ACTX=null, ALLN=0, WINM=null, AXM=null;   // All: the company in context (allAt) · companies in the join · window / axis memos
@@ -5525,6 +5525,7 @@ function _navRestore(){ HB.mute++; try{ _navRestore0(); }finally{ HB.mute--; } }
 function _navRestore0(){
   let n=null; try{ n=JSON.parse(localStorage.getItem(navK())||'null'); }catch(e){}
   if(!n||!n.screen||(n.t&&Date.now()-n.t>12*3600*1000)){ RVLANDOK=true; render(); return; }   // none/stale → Overview; Review once its index lists a day (load)
+  if(n.app&&hubNames().indexOf(n.app)<0) n.app='';   // D22: an app this company does not have (the picker brought another company's view): All apps
   if(n.app!=null) APP=n.app; if(n.range) RANGE=n.range;
   if(n.uniapp!=null) UNIAPP=n.app?n.uniapp:'';   // Uninstall tab: the app whose detail was open — only with its header App
   if(n.actapp!=null) ACTAPP=n.app?n.actapp:'';   // Active users tab: the same
@@ -5565,7 +5566,7 @@ function hubScr(){ const o=document.querySelector('.screen.on'); return (o&&o.da
 function hubBody(){ const b=document.body; if(!b||!b.classList) return; b.classList.toggle('hub-on',!!HUB.on); b.classList.toggle('hub-in',!!(HUB.on&&HUB.inHub));
   const bar=document.getElementById('hub-bar'); if(bar) bar.hidden=!(HUB.on&&HUB.inHub);
   const bk=document.getElementById('hub-back'); if(bk) bk.hidden=!(HUB.on&&HUB.inHub&&APP);
-  b.classList.toggle('hub-app',!!(HUB.on&&HUB.inHub&&APP)); try{ appSelIcon(); }catch(e){} hubIcoCss(); }   // the picker's face follows the scope
+  b.classList.toggle('hub-app',!!(HUB.on&&HUB.inHub&&APP)); try{ appSelIcon(); }catch(e){} hubIcoCss(); if(isAll()) tpPaint(); }   // the picker's face follows the scope (D22: in All, the company picker shows the open app's company)
 // inside an app the app's logo shows ONCE, in the top bar's title (owner: "logo ek page me 3-3 jagah … bahot sari tab me"): its
 // own logo in the pages goes; other apps' logos (a ROAS campaign of another app …) stay
 // (by its name, and by its app ids: the Studios draw it by id under the store name, without the " · account")
@@ -14718,8 +14719,21 @@ async function loadMe(){ let r;
 function setMe(m){ ME=m; TABS_OFF=new Set(m&&Array.isArray(m.tabs_off)?m.tabs_off:[]);
   document.documentElement.classList.toggle('ro',!!(m&&m.ro)); tpPaint(); return m; }
 // the owner's partner dropdown: one option per dashboard /api/me lists (admins: all, with "All companies" on top; staff: their own)
-function tpPaint(){ const el=document.getElementById('tpick'), b=ME&&!ME.tenant&&Array.isArray(ME.bases)?ME.bases:[]; if(!el) return;
-  el.style.display=b.length<2?'none':''; const c=tBase(); el.innerHTML=b.map(x=>'<option value="'+puE(x.base+'/')+'"'+((x.base===''?!c:x.base==='/t/'+c)?' selected':'')+'>'+puE(x.name)+'</option>').join(''); }
+// D22: in All with an app open, the app's own company is the one shown (back on All's list: "All companies" again); no answer from
+// /api/me yet = the picker stays as it is (the switch keeps the top bar as it was until the new company is in)
+function tpPaint(){ const el=document.getElementById('tpick'); if(!el||!ME) return; const b=!ME.tenant&&Array.isArray(ME.bases)?ME.bases:[];
+  el.style.display=b.length<2?'none':''; const co=isAll()&&APP?CO[allCo(APP)]:null, cb=co?String(co.base||''):(tBase()?'/t/'+tBase():'');
+  const sig=b.map(x=>x.base+'|'+x.name).join('\n')+'#'+cb; if(el.dataset.sig===sig) return; el.dataset.sig=sig;   // (every hub paint in All: an open list is not rebuilt for nothing)
+  el.innerHTML=b.map(x=>'<option value="'+puE(x.base+'/')+'"'+(x.base===cb?' selected':'')+'>'+puE(x.name)+'</option>').join(''); }
+// D22 (owner, 4 Dec: "Reload bilkul nahi"): a company picked here opens in this same page (the shell's window.__iqGo: no reload) on the same
+// view — the address keeps the tab (#home/<app>/<tab>: that app when the new company has it, else its All apps on the same tab), the saved
+// view goes with it (the period, a page outside Home). "All companies" while an app is open = All's own list (in All: as the top bar's ←).
+function tpPick(el){ const v=String((el&&el.value)||'/'), m=/^\/t\/([a-z0-9][a-z0-9_-]{0,31})\//.exec(v), to=m?m[1]:null, all=to==='all';
+  if(isAll()&&all){ if(APP) hubExit(); return; }
+  const r=hubParse(location.hash), h=r&&all&&r.key!=='all'?'#home/all/'+(r.tab||'overview'):String(location.hash||'');
+  try{ if(HUB.boot) _navSave(); const n=JSON.parse(localStorage.getItem(navK())||'null');
+    if(n){ if(all) Object.assign(n,{app:'',adapp:'',uniapp:'',actapp:'',valapp:''}); n.t=Date.now(); localStorage.setItem(navK(to||''),JSON.stringify(n)); } }catch(e){}
+  if(typeof window.__iqGo==='function') window.__iqGo(v+h); else location.href=v+h; }
 // Partner path: sec/_core.json.gz + every sec/<id>.json.gz in ME.sec; each file is tried twice. A section that still fails is left
 // out and named in a banner (SEC_FAILED); the core failing, or a locked partner, throws. Never a /dashboard or dashboard.json* fallback.
 let SEC_FAILED=[];
@@ -27851,6 +27865,113 @@ async function load(){
       :'<div class="note">Data load nahi ho paya (dashboard.json / '+API_BASE+'/dashboard). Robot chalne ke baad yahan aapka data aa jayega.</div>'; }
 }
 load();
+</script></template>
+<script id="iqshell">
+// D22 (4 Dec 2026, owner: "Reload bilkul nahi"): the page's code (the <template> above) runs as ONE instance inside a function, started
+// here. The owner's company picker — and Back / Forward across companies — ends that instance and starts a fresh one for the new company
+// in this same document: no reload. A fresh instance is exactly what opening the new address starts (the same code from its first line,
+// the same first state); the top bar stays as it was (the new company in the picker, a small "load ho raha hai" line below) until the new
+// company's data is in; the view (tab, app, period) travels in the address and the saved view. Nothing the old instance still had on its
+// way — a timer, a frame, a download or its body, an observer, a listener on the window / document, fonts.ready, a clipboard write — runs
+// after the switch, so no old company's name / number is ever drawn under the new one. Inline handlers (onclick="…") reach the instance's
+// names through window accessors made on first use; tests and the console use window.__iqEval(expr).
+(function(){ 'use strict';
+const W=window, D=document, HTML=D.documentElement, ET=EventTarget.prototype, oAdd=ET.addEventListener, oRem=ET.removeEventListener;
+const oST=W.setTimeout, oCT=W.clearTimeout, oSI=W.setInterval, oCI=W.clearInterval, oRAF=W.requestAnimationFrame, oCAF=W.cancelAnimationFrame;
+const oF=W.fetch, oMO=W.MutationObserver, hasOwn=(o,k)=>Object.prototype.hasOwnProperty.call(o,k);
+const tpl=D.getElementById('iqapp'), sEl=tpl&&(tpl.content||tpl).querySelector('script'), SRC=sEl?sEl.text:'';
+const baseOf=p=>{ const m=/^\/t\/([a-z0-9][a-z0-9_-]{0,31})\//.exec(String(p||'')); return m?m[1]:null; };   // = the page's tBase()
+let G=1, EV=null, EVS=null, WP=null, CUR=null, SKIPHASH='';
+const TM=new Set(), RF=new Set(), LS=[], EX=new Set(), SEEN=new Set();   // this instance's timers · frames · listeners on lasting targets · handler names made · handler texts read
+// the first state to come back to: the body as parsed (without the code), the head's own nodes, <html>'s attributes
+const B0=D.body.cloneNode(true); ['iqapp','iqshell'].forEach(id=>{ const x=B0.querySelector('#'+id); if(x) x.remove(); });
+const H0=new Set(D.head.childNodes), A0=[...HTML.attributes].map(a=>[a.name,a.value]);
+// ---- the gate: everything the instance starts carries its number G; a later instance number = it never runs / settles ----
+const gate=p=>{ const g=G; return new Promise((ok,no)=>p.then(v=>{ if(g===G) ok(v); },e=>{ if(g===G) no(e); })); };
+W.setTimeout=function(f,ms,...a){ const g=G; let id=0; id=oST.call(W,function(){ TM.delete(id); if(g===G&&typeof f==='function') return f.apply(this,a); },ms); TM.add(id); return id; };
+W.setInterval=function(f,ms,...a){ const g=G; let id=0; id=oSI.call(W,function(){ if(g!==G){ oCI.call(W,id); TM.delete(id); return; } if(typeof f==='function') return f.apply(this,a); },ms); TM.add(id); return id; };
+W.clearTimeout=function(id){ TM.delete(id); return oCT.call(W,id); };
+W.clearInterval=function(id){ TM.delete(id); return oCI.call(W,id); };
+if(oRAF){ W.requestAnimationFrame=function(f){ const g=G; let id=0; id=oRAF.call(W,function(t){ RF.delete(id); if(g===G) return f(t); }); RF.add(id); return id; };
+  W.cancelAnimationFrame=function(id){ RF.delete(id); return oCAF.call(W,id); }; }
+if(oF) W.fetch=function(){ return gate(oF.apply(W,arguments)); };
+try{ ['json','text','arrayBuffer','blob','formData'].forEach(k=>{ const o=Response.prototype[k]; if(o) Response.prototype[k]=function(){ return gate(o.apply(this,arguments)); }; }); }catch(e){}
+try{ const P=W.FontFaceSet&&FontFaceSet.prototype, d=P&&Object.getOwnPropertyDescriptor(P,'ready'); if(d&&d.get) Object.defineProperty(P,'ready',{configurable:true,enumerable:d.enumerable,get(){ return gate(d.get.call(this)); }}); }catch(e){}
+try{ const P=W.Clipboard&&Clipboard.prototype, o=P&&P.writeText; if(o) P.writeText=function(){ return gate(o.apply(this,arguments)); }; }catch(e){}
+['MutationObserver','ResizeObserver','IntersectionObserver','PerformanceObserver'].forEach(k=>{ const O=W[k]; if(typeof O!=='function') return;
+  try{ W[k]=class extends O{ constructor(cb,...a){ const g=G; super(function(...x){ if(g===G) return cb.apply(this,x); },...a); } }; }catch(e){} });
+// listeners on what outlives the body (window, document, <html>, <head>, media queries, fonts, the visual viewport): taken off at the switch
+const lasting=t=>t===W||t===D||t===HTML||t===D.head||!(t instanceof Node);
+const cap=o=>typeof o==='boolean'?o:!!(o&&o.capture);
+ET.addEventListener=function(type,fn,o){ if(fn&&lasting(this)) LS.push([this,type,fn,o]); return oAdd.call(this,type,fn,o); };
+ET.removeEventListener=function(type,fn,o){ if(fn&&lasting(this)){ const c=cap(o); for(let i=LS.length-1;i>=0;i--){ const x=LS[i]; if(x[0]===this&&x[1]===type&&x[2]===fn&&cap(x[3])===c){ LS.splice(i,1); break; } } }
+  return oRem.call(this,type,fn,o); };
+// ---- inline handlers: a name in on…="…" that is the instance's own (not the window's) gets a window accessor before the handler runs ----
+const KW=new Set(('break case catch class const continue debugger default delete do else export extends false finally for function if import in '
+  +'instanceof let new null return super switch this throw true try typeof var void while with yield await async of event undefined NaN Infinity arguments').split(' '));
+function own(n){ let v; try{ v=EV(n); }catch(e){ return false; } let w; try{ w=W[n]; }catch(e){ return true; } return !(n in W)||w!==v; }
+function expo(code){ if(!EV||SEEN.has(code)) return; SEEN.add(code); const s=String(code).replace(/'(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*"|`(?:\\.|[^`\\])*`/g,' '), re=/[A-Za-z_$][\w$]*/g; let m;
+  while((m=re.exec(s))){ const n=m[0], p=s[m.index-1]||''; if(p==='.'||/[\w$]/.test(p)||KW.has(n)||EX.has(n)||hasOwn(W,n)||!own(n)) continue;
+    const ev=EV, es=EVS; try{ Object.defineProperty(W,n,{configurable:true,get(){ return ev(n); },set(v){ es(n,v); }}); EX.add(n); }catch(e){} } }
+const TYPES=new Set('click dblclick change input keydown keyup submit toggle error load focus blur focusin focusout mousedown mouseup mousemove mouseover mouseout mouseenter mouseleave pointerdown pointerup pointermove pointerenter pointerleave touchstart touchmove touchend wheel scroll contextmenu'.split(' '));
+(SRC+B0.innerHTML).replace(/\bon([a-z]{3,20})\s*=\s*\\?["'`]/g,(x,t)=>{ TYPES.add(t); return x; });
+TYPES.forEach(t=>oAdd.call(D,t,e=>{ try{ const p=e.composedPath?e.composedPath():[]; for(const x of p){ const c=x&&x.getAttribute&&x.getAttribute('on'+t); if(c) expo(c); } }catch(err){} },true));
+// ---- one instance ----
+function run(){ WP=new Set(Object.getOwnPropertyNames(W)); CUR=baseOf(location.pathname); EV=EVS=null;
+  const s=D.createElement('script');
+  s.text='(function(){window.__iqEval=function(__s){return eval(__s)};window.__iqSet=function(__n,__v){eval(\'"use strict";\'+__n+\'=__v\')};\n'+SRC+'\n}).call(window)\n//# sourceURL=admob-iq.js';
+  D.head.appendChild(s); s.remove(); EV=W.__iqEval; EVS=W.__iqSet; W.__iqGen=G; }
+// the old instance: nothing of it runs again; what it left on the window / document / <html> / <head> goes; the body as parsed comes back
+function stop(){ G++;
+  TM.forEach(id=>{ oCT.call(W,id); oCI.call(W,id); }); TM.clear(); RF.forEach(id=>oCAF.call(W,id)); RF.clear();
+  LS.splice(0).forEach(x=>{ try{ oRem.call(x[0],x[1],x[2],x[3]); }catch(e){} });
+  EX.forEach(n=>{ try{ delete W[n]; }catch(e){} }); EX.clear(); SEEN.clear();
+  Object.getOwnPropertyNames(W).forEach(k=>{ if(!WP.has(k)&&!/^__iq/.test(k)){ try{ delete W[k]; }catch(e){} } });
+  ['onresize','onscroll','onpopstate','onhashchange','onpagehide','onpageshow','onbeforeunload','onkeydown','onkeyup','onfocus','onblur','onmessage'].forEach(k=>{ try{ if(W[k]) W[k]=null; if(D[k]) D[k]=null; }catch(e){} });
+  [...D.head.childNodes].forEach(n=>{ if(!H0.has(n)&&n.nodeName!=='LINK') n.remove(); });   // (a font's stylesheet stays: the page adds it once)
+  [...HTML.attributes].forEach(a=>HTML.removeAttribute(a.name)); A0.forEach(([k,v])=>HTML.setAttribute(k,v));
+  D.documentElement.replaceChild(B0.cloneNode(true),D.body); }
+// ---- the top bar while the new company loads: as it was (no old company's name or number), the new company in the picker ----
+function grab(){ const q=id=>D.getElementById(id), b=D.body, a=D.activeElement;
+  return {cls:['hub-on','hub-in','hub-app'].filter(c=>b.classList.contains(c)), scr:b.getAttribute('data-screen'),
+    bar:q('hub-bar')?q('hub-bar').innerHTML:'', barOn:!!(q('hub-bar')&&!q('hub-bar').hidden),
+    tt:q('tb-title')?q('tb-title').innerHTML:'', ts:q('tb-sub')?q('tb-sub').textContent:'',
+    rng:q('rangesel')?[q('rangesel').innerHTML,q('rangesel').value]:null, mon:q('rangemon')?q('rangemon').innerHTML:'',
+    cur:q('curtoggle')?q('curtoggle').innerHTML:'', tp:q('tpick')?q('tpick').innerHTML:'',
+    nav:[...D.querySelectorAll('[data-hnav]')].map(x=>x.className), foc:!!(a&&a.id==='tpick')}; }
+function hold(o,u){ const q=id=>D.getElementById(id), b=D.body, inApp=o.cls.includes('hub-app');
+  o.cls.forEach(c=>{ if(c!=='hub-app') b.classList.add(c); }); if(o.scr) b.setAttribute('data-screen',o.scr);
+  const bar=q('hub-bar'); if(bar&&o.barOn){ bar.innerHTML=o.bar; bar.removeAttribute('data-sig'); bar.hidden=false; bar.inert=true; }
+  if(!inApp){ const t=q('tb-title'), s=q('tb-sub'); if(t) t.innerHTML=o.tt; if(s) s.textContent=o.ts; }   // (inside an app they are the app's: the new company draws its own)
+  const r=q('rangesel'); if(r&&o.rng){ r.innerHTML=o.rng[0]; r.value=o.rng[1]; }
+  const m=q('rangemon'); if(m){ m.innerHTML=o.mon; m.inert=true; }
+  const c=q('curtoggle'); if(c&&o.cur) c.innerHTML=o.cur;
+  const nv=[...D.querySelectorAll('[data-hnav]')]; o.nav.forEach((k,i)=>{ if(nv[i]) nv[i].className=k; });
+  const tp=q('tpick'); let name='';
+  if(tp&&o.tp){ tp.innerHTML=o.tp; tp.value=u.pathname; tp.style.display=''; const op=tp.options[tp.selectedIndex]; if(op&&op.value===u.pathname) name=op.text; if(o.foc) try{ tp.focus({preventScroll:true}); }catch(e){} }
+  const bl=q('bootload'); if(bl){ bl.innerHTML=''; const p=D.createElement('p'); p.className='lsub'; p.append('⏳ '); if(name){ const x=D.createElement('b'); x.textContent=name; p.append(x,' ka data load ho raha hai…'); } else p.append('Data load ho raha hai…'); bl.append(p); }
+  // the new instance draws the real bar: the held parts open up again once its first screen (or its lock / error note) replaced the loader
+  const g=G, done=()=>{ if(g!==G) return true; if(q('bootload')) return false; [q('hub-bar'),q('rangemon')].forEach(x=>{ if(x) x.inert=false; }); return true; };
+  const mo=new oMO(()=>{ if(done()) mo.disconnect(); }); mo.observe(b,{childList:true,subtree:true}); }
+// ---- the switch ----
+function go(url,push){ let u; try{ u=new URL(url,location.href); }catch(e){ return; }
+  if(u.origin!==location.origin||!SRC){ location.href=u.href; return; }
+  try{
+    let o=null; try{ o=grab(); }catch(e){}
+    try{ W.dispatchEvent(typeof PageTransitionEvent==='function'?new PageTransitionEvent('pagehide',{persisted:false}):new Event('pagehide')); }catch(e){}   // the old view is saved (navstate), as on leaving the page
+    stop();
+    try{ W.scrollTo(0,0); }catch(e){}
+    if(push) history.pushState(null,'',u.pathname+u.search+u.hash);
+    if(o) try{ hold(o,u); }catch(e){}
+    run();
+  }catch(e){ location.href=u.href; } }
+W.__iqGo=url=>go(url,true);
+W.__iqDoc=Math.random().toString(36).slice(2);
+// Back / Forward onto another company's step: that company, on the step's own view (a fresh load of that address would open the same)
+oAdd.call(W,'popstate',()=>{ SKIPHASH=''; if(baseOf(location.pathname)!==CUR){ SKIPHASH=location.href; go(location.href,false); } });
+oAdd.call(W,'hashchange',e=>{ if(SKIPHASH&&e.newURL===SKIPHASH){ SKIPHASH=''; e.stopImmediatePropagation(); } },true);   // (that step's own hash came with it: the new instance already opened it)
+run();
+})();
 </script>
 </body>
 </html>

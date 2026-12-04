@@ -1,0 +1,322 @@
+"""🔀 Company picker without a reload (D22 · check C-U5), in a real browser. The engine's mock build is company A ("Partner A", /);
+company B ("Partner B", /t/partner-b/) is the same build with other app names, app ids and account and every fractional value ×3,
+so anything of A left on B's screen shows; All companies (/t/all/) joins the two. Made-up /api/* answers (*.example.test); headless
+Chrome opens tests/company_switch_check.js, which loads the dashboard in a same-origin iframe per case, picks companies in the top
+bar's picker the way a tap does and reports. Checked (C-U5):
+  - one page load the whole time (the same document; the server sends the page once): A → B → All companies → B → A on different
+    tabs and apps; while the new company loads, the top bar and the picker stay with one short "<company> ka data load ho raha
+    hai…" line (no "Your dashboard is loading" page);
+  - the same tab after each pick; an open app the new company does not have → that tab's All apps; the address names the company
+    and the tab; Back / Forward walk the companies on their tabs, a refresh opens the same company and tab;
+  - each company's screen after a pick is the one a fresh load of its address draws, and holds no app name of the company before
+    it — also when that company's data arrives after the pick (it writes nothing);
+  - All companies: an open app shows its company in the picker, the list shows "All companies"; "All companies" picked with an
+    app open = All's list, in the same page.
+Nothing leaves this Mac. Skipped where Chrome is missing."""
+
+import gzip
+import html
+import http.server
+import json
+import os
+import re
+import shutil
+import subprocess
+import threading
+from datetime import date
+from urllib.parse import parse_qs, urlsplit
+
+import pytest
+
+from tests.test_accounts_ui import CHROME, IDS, REG, TYPES, eff_off
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+A, B = "partner-a", "partner-b"
+SWAP = [("Puzzle Blast", "Rocket Racer"), ("Photo Editor Pro", "Chess Master"), ("app~puzzle", "app~rocket"), ("app~photo", "app~chess"),
+        ("pub-mock", "pub-bmock")]   # company B: the mock build's names, ids and account swapped (and its fractional values ×3)
+NAMES_A, NAMES_B = sorted(["Puzzle Blast", "Photo Editor Pro"]), sorted(["Rocket Racer", "Chess Master"])
+BASES = [{"id": "all", "name": "All companies", "base": "/t/all"}, {"id": A, "name": "Partner A", "base": ""},
+         {"id": B, "name": "Partner B", "base": "/t/" + B}]
+
+
+def to_b(x):
+    if isinstance(x, dict):
+        return {to_b(k): to_b(v) for k, v in x.items()}
+    if isinstance(x, list):
+        return [to_b(v) for v in x]
+    if isinstance(x, str):
+        for a, b in SWAP:
+            x = x.replace(a, b)
+        return x
+    if isinstance(x, float):
+        return round(x * 3, 6)
+    return x
+
+
+def make_b(site_a, site_b):
+    shutil.copytree(site_a, site_b)
+    n = 0
+    for d, _, fs in os.walk(site_b):
+        for fn in fs:
+            p = os.path.join(d, fn)
+            if fn.endswith(".json.gz"):
+                o = to_b(json.loads(gzip.decompress(open(p, "rb").read())))   # (read first: open(p, "w") empties the file)
+                open(p, "wb").write(gzip.compress(json.dumps(o).encode()))
+                n += 1
+            elif fn.endswith(".json"):
+                o = to_b(json.load(open(p, encoding="utf-8")))
+                open(p, "w", encoding="utf-8").write(json.dumps(o))
+                n += 1
+    return n
+
+
+def api(method, path):
+    view = {"sections": IDS, "sec": [s["id"] for s in REG["sections"] if s.get("keys")], "tabs_off": []}
+    if method == "GET" and path == "/api/me":
+        return 200, {"email": "owner@example.test", "role": "owner", "tenant": None, "ro": False, "admin": True, "admin_api": True,
+                     "locked": False, "stores": True, **view, "bases": BASES}
+    if method == "GET" and path == "/api/config/status":
+        return 200, {"server_save": True, "admin": True}
+    if method == "GET" and path == "/api/admin/tenants":
+        return 200, {"tenants": [{"id": t, "name": n, "host": h, "off": [], "eff_off": eff_off(set()), "accounts": [pub], "locked": False,
+                                  "access": {"state": "ok", "at": "2026-12-04T09:00:00Z"}}
+                                 for t, n, h, pub in ((A, "Partner A", "a.example.test", "pub-mock"), (B, "Partner B", "b.example.test", "pub-bmock"))],
+                     "sections": [{"id": s["id"], "label": s["label"], "needs": s["needs"]} for s in REG["sections"]]}
+    return 404, {"ok": False, "error": "not_found"}
+
+
+def serve(site_a, site_b, log):
+    check_js = open(os.path.join(ROOT, "tests", "company_switch_check.js"), "rb").read()
+    loads, got, release = {}, threading.Event(), threading.Event()
+    case_of = lambda h: (re.search(r"(?:^|;\s*)cu5=([^;]*)", h.headers.get("Cookie") or "") or [None, ""])[1]
+
+    class H(http.server.BaseHTTPRequestHandler):
+        def log_message(self, *a):
+            pass
+
+        def send(self, code, body, ctype="application/json; charset=utf-8"):
+            if not isinstance(body, bytes):
+                body = json.dumps(body).encode()
+            self.send_response(code)
+            self.send_header("Content-Type", ctype)
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(body)
+
+        def route(self, method):
+            u = urlsplit(self.path)
+            case = case_of(self)
+            if u.path == "/__count":
+                return self.send(200, {"loads": loads.get(parse_qs(u.query)["case"][0], 0)})
+            if u.path == "/__wait":   # the in-flight case: A's data request is in the server's hand
+                return self.send(200, {"got": got.wait(20)})
+            if u.path == "/__release":
+                log.append("release")
+                release.set()
+                return self.send(200, {"ok": True})
+            if u.path == "/__cu5.html":
+                return self.send(200, b'<!doctype html><meta charset="utf-8"><body><script src="/__cu5.js"></script>', TYPES[".html"])
+            if u.path == "/__cu5.js":
+                return self.send(200, check_js, TYPES[".js"])
+            if u.path.startswith("/api/"):
+                if method == "POST":
+                    self.rfile.read(int(self.headers.get("Content-Length") or 0))
+                return self.send(*api(method, u.path))
+            if u.path.endswith("/") or u.path.endswith("index.html"):
+                loads[case] = loads.get(case, 0) + 1
+            m = re.match(r"^/t/([a-z0-9-]+)(/.*)$", u.path)
+            rel = (m.group(2) if m else u.path).lstrip("/") or "index.html"
+            site = site_b if m and m.group(1) == B else site_a
+            if case == "inflight" and rel == "dashboard.json.gz":
+                if site is site_a and not got.is_set():   # A's data: held until B's screen is drawn (or 20 s, so a stuck page still ends)
+                    log.append("a_req")
+                    got.set()
+                    log.append("a_sent" if release.wait(20) else "a_sent_timeout")
+                elif site is site_b:
+                    log.append("b_req")
+            f = os.path.normpath(os.path.join(site, rel))
+            if not f.startswith(site + os.sep) or not os.path.isfile(f):
+                return self.send(404, b"not found", "text/plain")
+            self.send(200, open(f, "rb").read(), TYPES.get(os.path.splitext(f)[1], "application/octet-stream"))
+
+        def do_GET(self):
+            self.route("GET")
+
+        def do_HEAD(self):
+            m = re.match(r"^/t/([a-z0-9-]+)(/.*)$", urlsplit(self.path).path)
+            rel = (m.group(2) if m else urlsplit(self.path).path).lstrip("/") or "index.html"
+            ok = os.path.isfile(os.path.join(site_b if m and m.group(1) == B else site_a, rel))
+            self.send_response(200 if ok else 404)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+
+        def do_POST(self):
+            self.route("POST")
+
+    srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    return srv
+
+
+@pytest.fixture(scope="module")
+def run(tmp_path_factory):
+    if CHROME is None:
+        pytest.skip("Chrome is not installed")
+    from admob_iq import build_static
+    tmp = tmp_path_factory.mktemp("cu5")
+    site_a, site_b = str(tmp / "site"), str(tmp / "site_b")
+    build_static.build(out_dir=site_a, data_dir=str(tmp / "data"), today=date(2026, 7, 23), mode="mock")
+    assert make_b(site_a, site_b) >= 2
+    log = []
+    srv = serve(site_a, site_b, log)
+    prof = str(tmp / "chrome")
+    try:
+        out = subprocess.run([CHROME, "--headless=new", "--disable-gpu", "--hide-scrollbars", "--no-first-run", "--no-default-browser-check",
+                              "--disable-extensions", "--disable-background-networking", "--disable-component-update", "--disable-sync",
+                              "--user-data-dir=" + prof, "--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE 127.0.0.1",
+                              "--window-size=1600,1000", "--virtual-time-budget=900000", "--dump-dom",
+                              "http://127.0.0.1:%d/__cu5.html" % srv.server_port], capture_output=True, text=True, timeout=600)
+    finally:
+        srv.shutdown()
+        shutil.rmtree(prof, ignore_errors=True)
+    m = re.search(r'<pre id="cu5">(.*?)</pre>', out.stdout, re.S)
+    assert m, "no report from the page: " + out.stderr[-1500:]
+    rep = json.loads(html.unescape(m.group(1)))
+    assert rep["errors"] == []
+    for k, c in rep["cases"].items():
+        assert c["errors"] == [] and c["pageErrors"] == [], (k, c["errors"], c["pageErrors"])
+    return rep["cases"], log
+
+
+def same_page(ref, *states):
+    return all(s["t0"] == ref["t0"] and s["doc"] == ref["doc"] for s in states)
+
+
+def at(s, path, app, tab, pick):
+    assert (s["path"], s["app"], s["pick"]) == (path, app, pick), s
+    assert s["inHub"] and s["hashTab"] == s["tab"] and (s["hashKey"] == "all") == (not app), s   # the address: this view
+    if tab:
+        assert s["tab"] == tab, s
+
+
+@pytest.mark.check("C-U5")
+def test_a_to_b_to_all_and_back_is_one_page_load(run):
+    c = run[0]["chain"]
+    assert c["loads0"] == c["loads1"] == c["loads2"] == 1, "the page itself is fetched once until the refresh"
+    assert same_page(c["a1"], c["h1"], c["b1"], c["b2"], c["h2"], c["all1"], c["allB"], c["allList"], c["allA"], c["allPickAll"], c["h4"],
+                     c["b3"], c["h5"], c["a2"], c["back1"], c["back2"], c["fwd"]), "the same document after every pick, Back and Forward"
+    assert len({s["gen"] for s in (c["a1"], c["b1"], c["all1"], c["b3"], c["a2"])}) == 5, "each pick runs the page's code afresh"
+    assert c["refresh"]["t0"] != c["a1"]["t0"] and c["loads3"] == 2, "a refresh is a real load"
+
+
+@pytest.mark.check("C-U5")
+def test_the_top_bar_stays_while_the_new_company_loads(run):
+    cases = run[0]
+    for case, key, name in (("chain", "h1", "Partner B"), ("chain", "h2", "All companies"), ("chain", "h4", "Partner B"),
+                            ("chain", "h5", "Partner A"), ("phone", "h", "Partner B")):
+        h = cases[case][key]
+        assert h["boot"] == "⏳ " + name + " ka data load ho raha hai…", (case, key, h)
+        assert h["pageLoader"] == [], "no 'Your dashboard is loading' page"
+        assert h["pick"] == name and h["pickVis"] and h["hubOn"] and h["bar"] and h["barInert"], (case, key, h)
+    c = cases["chain"]
+    assert c["h1"]["names"]["A"] == [] and c["h4"]["names"]["A"] == [] and c["h5"]["names"]["B"] == [], "no app of the old company"
+
+
+@pytest.mark.check("C-U5")
+def test_the_same_tab_and_the_app_only_where_the_company_has_it(run):
+    cases = run[0]
+    c = cases["chain"]
+    at(c["a1"], "/", "Puzzle Blast", "revenue", "Partner A")
+    at(c["b1"], "/t/partner-b/", "", "revenue", "Partner B")        # B has no Puzzle Blast: B's All apps, the same tab
+    at(c["b2"], "/t/partner-b/", "Rocket Racer", "overview", "Partner B")
+    at(c["all1"], "/t/all/", "", "overview", "All companies")      # an app open + All companies picked: All's list
+    at(c["b3"], "/t/partner-b/", "", "revenue", "Partner B")
+    at(c["a2"], "/", "", "revenue", "Partner A")                   # B's All apps on Revenue → A's All apps on Revenue
+    p = cases["phone"]
+    at(p["a"], "/", "Puzzle Blast", "overview", "Partner A")
+    at(p["b"], "/t/partner-b/", "", "overview", "Partner B")
+    assert same_page(p["a"], p["h"], p["b"]) and p["loads"] == 1, "the phone too: no reload"
+
+
+@pytest.mark.check("C-U5")
+def test_all_companies_picker_follows_the_open_app(run):
+    c = run[0]["chain"]
+    at(c["allB"], "/t/all/", "Rocket Racer", "overview", "Partner B")
+    at(c["allList"], "/t/all/", "", None, "All companies")
+    at(c["allA"], "/t/all/", "Puzzle Blast", "revenue", "Partner A")
+    at(c["allPickAll"], "/t/all/", "", None, "All companies")
+    assert c["allPickAll"]["sameInstance"], "All companies picked inside All: its list, no switch"
+    assert c["all1"]["apps"] == sorted(NAMES_A + NAMES_B)
+
+
+@pytest.mark.check("C-U5")
+def test_back_forward_and_refresh_open_the_right_company_and_tab(run):
+    c = run[0]["chain"]
+    at(c["back1"], "/t/partner-b/", "", "revenue", "Partner B")
+    at(c["back2"], "/t/all/", "Photo Editor Pro", "revenue", "Partner A")
+    at(c["fwd"], "/t/partner-b/", "", "revenue", "Partner B")
+    at(c["refresh"], "/t/partner-b/", "", "revenue", "Partner B")
+    assert c["refresh"]["snap"] == c["b3"]["snap"], "the refreshed screen is the one the pick drew"
+
+
+@pytest.mark.check("C-U5")
+@pytest.mark.parametrize("k", ["b1", "all1", "b3", "a2"])
+def test_a_picked_company_looks_like_a_fresh_load_and_holds_nothing_of_the_last(run, k):
+    c = run[0]["chain"]
+    s, f = c[k], c["fresh"][k]
+    assert f is not None, "the fresh load of " + s["url"] + " never got ready"
+    assert (f["path"], f["app"], f["tab"], f["pick"]) == (s["path"], s["app"], s["tab"], s["pick"])
+    a, b = s["snap"], f["snap"]
+    if a != b:
+        i = next((i for i in range(min(len(a), len(b))) if a[i] != b[i]), min(len(a), len(b)))
+        pytest.fail("after the pick vs a fresh load of %s, first difference at %d:\n  pick:  %s\n  fresh: %s" % (s["url"], i, a[max(0, i - 200):i + 200], b[max(0, i - 200):i + 200]))
+    own, other = {"b1": (NAMES_B, "A"), "b3": (NAMES_B, "A"), "a2": (NAMES_A, "B"), "all1": (NAMES_A + NAMES_B, None)}[k]
+    assert s["apps"] == sorted(own)
+    if other:
+        assert s["names"][other] == [], s["names"]
+
+
+@pytest.mark.check("C-U5")
+def test_the_old_company_load_still_on_its_way_writes_nothing(run):
+    cases, log = run
+    c = cases["inflight"]
+    assert c["waited"] == {"got": True} and c["drawn"] is True and c["release"] == {"ok": True}
+    assert log == ["a_req", "b_req", "release", "a_sent"], "A's data came after B's screen was drawn"
+    s = c["after"]
+    assert (s["path"], s["app"], s["tab"], s["pick"]) == ("/t/partner-b/", "", "overview", "Partner B")
+    assert s["apps"] == NAMES_B and s["names"]["A"] == [] and s["names"]["B"], s["names"]
+    assert s["t0"] == c["t0"] and c["loads"] == 1
+
+
+@pytest.mark.check("C-U5")
+def test_no_inline_handler_reaches_a_window_name_the_app_redefines(run):
+    c = run[0]["chain"]
+    assert c["handlerNames"] > 100 and c["clash"] == [], c["clash"]
+
+
+def _parts():
+    s = open(os.path.join(ROOT, "frontend", "index.html"), encoding="utf-8").read()
+    return s, re.search(r'<template id="iqapp"><script>([\s\S]*?)</script></template>\n<script id="iqshell">([\s\S]*?)</script>\n</body>', s)
+
+
+@pytest.mark.check("C-U5")
+def test_the_page_runs_as_one_app_instance_started_by_the_shell():
+    s, m = _parts()
+    assert m and s.count("<script") == 2, "the app inside <template id=iqapp>, the shell right after it, last in <body>"
+    for k in ("W.setTimeout=", "W.setInterval=", "W.requestAnimationFrame=", "W.fetch=", "['json','text','arrayBuffer','blob','formData']",
+              "FontFaceSet", "Clipboard", "['MutationObserver','ResizeObserver','IntersectionObserver','PerformanceObserver']", "W.__iqGo=", "'popstate'"):
+        assert k in m.group(2), k
+
+
+# a callback of these would still run after a company switch (the shell holds timers, frames, fetch and its bodies, observers,
+# fonts.ready, the clipboard and listeners on the window / document): the old company's work could land under the new one
+ASYNC_NOT_HELD = ["XMLHttpRequest", "WebSocket", "EventSource", "requestIdleCallback", "MessageChannel", "postMessage", "Worker(",
+                  "createImageBitmap", "indexedDB", "scheduler.", "BroadcastChannel", "setImmediate", "getReader(", "FileReader"]
+
+
+@pytest.mark.check("C-U5")
+def test_the_app_uses_no_async_api_the_shell_does_not_hold():
+    app = _parts()[1].group(1)
+    assert [k for k in ASYNC_NOT_HELD if k in app] == []
+    assert app.count(".decode(") == app.count("new TextDecoder().decode(")   # (no img.decode(): TextDecoder only)

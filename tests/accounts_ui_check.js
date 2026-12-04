@@ -27,7 +27,7 @@
   document.body.appendChild(pre);
 
   async function run(f, who, w, R) {
-    const W = f.contentWindow, ev = s => W.eval(s);   // the page's own top-level names (const / let too)
+    const W = f.contentWindow, ev = s => (W.__iqEval || W.eval)(s);   // the page's own top-level names (const / let too): D22 runs them inside one function, read through __iqEval
     if (!await until(() => ev("typeof DATA!=='undefined'&&!!DATA&&!!document.querySelector('.screen')"))) throw new Error('no dashboard');
     const D = W.document;   // (taken once the page is in: before its load the frame holds an empty about:blank document)
     const vis = e => !!e && e.checkVisibility({ visibilityProperty: true });   // (a closed <details> keeps its content laid out, unseen)

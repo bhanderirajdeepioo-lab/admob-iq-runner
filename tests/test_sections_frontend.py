@@ -992,9 +992,10 @@ def test_t_pages_keep_their_own_pending_app_selection(report):
     assert r["nav_beta_keys"] == ["navstate:beta"] and r["nav_root_keys"] == ["navstate"]
     assert r["nav_root_app"] == "" and r["nav_beta_app"] == "Beta App"       # beta's last view never opens on /; its own comes back
     assert r["nav_beta_app2"] == "" and r["nav_root_app2"] == "Alpha App"    # and the reverse
+    assert r["nav_gone_app"] == "" and r["nav_kept_app"] == "Beta App"      # D22: a saved app this dashboard lacks (the company picker copied the view): All apps
     page = _page()
     assert re.findall(r"'app_sel[^']*'", page) == ["'app_sel'"] and "const selK=()=>'app_sel'+" in page
-    assert re.findall(r"'navstate[^']*'", page) == ["'navstate'"] and "const navK=()=>'navstate'+" in page
+    assert re.findall(r"'navstate[^']*'", page) == ["'navstate'"] and "const navK=(t=tBase())=>'navstate'+" in page
     assert page.index("const selK=") < page.index("function appSelStore") and page.index("const navK=") < page.index("function _navSave")
 
 
