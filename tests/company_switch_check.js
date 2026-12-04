@@ -16,7 +16,7 @@
     s => s.replace(/(animation[a-z-]*|transition[a-z-]*|will-change)\s*:[^;"]*;?/gi, '')];
   const norm = s => RULES.reduce((t, r) => r(t), s).replace(/\s+/g, ' ').trim();
   const ON = EventTarget.prototype.addEventListener;   // this page's own: the dashboard's shell takes back what its own pages add
-  const CASES = [['chain', '/', 1300], ['phone', '/', 375], ['inflight', '/', 1300], ['backsave', '/', 1300], ['gc', '/', 1300]];
+  const CASES = [['chain', '/', 1300], ['phone', '/', 375], ['inflight', '/', 1300], ['backsave', '/', 1300], ['gc', '/', 1300], ['ectitle', '/', 1300]];
   const loads = async c => (await (await fetch('/__count?case=' + c)).json()).loads;
 
   function frame(f, R) {   // the helpers for one iframe (its document changes on a refresh; the window handle stays)
@@ -31,7 +31,7 @@
     const geo = () => { const r = e => { if (!e) return null; const x = e.getBoundingClientRect(); return [Math.round(x.left), Math.round(x.top), Math.round(x.width), Math.round(x.height)]; };
       return { bar: r(q('hub-bar')), pick: r(q('tpick')), tb: r(D().querySelector('.topbar')) }; };
     const shown = () => { const hd = D().querySelector('.topbar>div:first-of-type'), af = hd ? W.getComputedStyle(hd, '::after') : null;
-      return { fresh: vis(q('freshness')), title: vis(q('tb-title')), appName: vis(q('apk-nm')), skeleton: !!af && af.animationName === 'iqshim', holdCss: !!q('iqhold') }; };
+      return { fresh: vis(q('freshness')), title: vis(q('tb-title')), appName: vis(q('apk-nm')), skeleton: !!af && af.animationName === 'iqshim', holdCss: !!q('iqhold'), fxRate: vis(q('fx-rate')) }; };
     const SNAP = () => { const h = e => (e ? e.innerHTML : '∅');
       return norm(['SCREEN', h(D().querySelector('.screen.on')), 'BAR', h(q('hub-bar')), 'TITLE', h(q('tb-title')), 'SUB', h(q('tb-sub')), 'PICK', pickOf() || '∅'].join('\n§§\n')); };
     const state = () => { const hp = ev('hubParse(location.hash)');
@@ -115,6 +115,15 @@
       F.pick('/t/all/'); if (!await F.ready('/t/all/')) throw new Error('All never loaded'); await F.settle();
       await sweep(); R.bFreed = refs.map(r => r.deref() === undefined);
       refs = null;
+      R.loads = await loads(name);
+      return;
+    }
+    if (name === 'ectitle') {   // eCPM's one-app view on the list (the title says "eCPM · <app>"): that name never shows while B loads
+      await F.open('', 'ecpm'); ev("ecApp('Puzzle Blast')"); await F.settle();
+      R.a = F.state();
+      R.h = F.pick('/t/partner-b/');
+      if (!await F.ready('/t/partner-b/')) throw new Error('B never loaded');
+      R.b = F.state(); await F.settle();
       R.loads = await loads(name);
       return;
     }

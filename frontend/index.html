@@ -27958,7 +27958,6 @@ const BOX=['.topbar>.hamb','#hub-back','.topbar>div:first-of-type','.topbar>.spa
 function grab(){ const q=id=>D.getElementById(id), b=D.body, a=D.activeElement, tc=D.querySelector('.topbar>.tb-ctl');
   return {cls:['hub-on','hub-in','hub-app'].filter(c=>b.classList.contains(c)), scr:b.getAttribute('data-screen'),
     bar:q('hub-bar')?q('hub-bar').innerHTML:'', barOn:!!(q('hub-bar')&&!q('hub-bar').hidden),
-    tt:q('tb-title')?q('tb-title').innerHTML:'', ts:q('tb-sub')?q('tb-sub').textContent:'',
     rng:q('rangesel')?[q('rangesel').innerHTML,q('rangesel').value]:null, mon:q('rangemon')?q('rangemon').innerHTML:'',
     cur:q('curtoggle')?q('curtoggle').innerHTML:'', tp:q('tpick')?q('tpick').innerHTML:'',
     nav:[...D.querySelectorAll('[data-hnav]')].map(x=>x.className), foc:!!(a&&a.id==='tpick'),
@@ -27967,7 +27966,6 @@ function grab(){ const q=id=>D.getElementById(id), b=D.body, a=D.activeElement, 
 function hold(o,u){ const q=id=>D.getElementById(id), b=D.body, inApp=o.cls.includes('hub-app');
   o.cls.forEach(c=>{ if(c!=='hub-app') b.classList.add(c); }); if(o.scr) b.setAttribute('data-screen',o.scr);
   const bar=q('hub-bar'); if(bar&&o.barOn){ bar.innerHTML=o.bar; bar.removeAttribute('data-sig'); bar.hidden=false; bar.inert=true; }
-  if(!inApp){ const t=q('tb-title'), s=q('tb-sub'); if(t) t.innerHTML=o.tt; if(s) s.textContent=o.ts; }   // (inside an app they are the app's: the new company draws its own)
   const r=q('rangesel'); if(r&&o.rng){ r.innerHTML=o.rng[0]; r.value=o.rng[1]; }
   const m=q('rangemon'); if(m){ m.innerHTML=o.mon; m.inert=true; }
   const c=q('curtoggle'); if(c&&o.cur) c.innerHTML=o.cur;
@@ -27979,9 +27977,9 @@ function hold(o,u){ const q=id=>D.getElementById(id), b=D.body, inApp=o.cls.incl
   const st=D.createElement('style'); st.id='iqhold';
   st.textContent=(o.box||[]).map(([s,d,w,h])=>s+(d==='none'||d==='contents'?'{display:'+d+'!important}'
     :'{display:'+d+'!important;box-sizing:border-box!important;flex:none!important;width:'+w+'px!important;min-width:0!important;max-width:none!important;height:'+h+'px!important;min-height:0!important;max-height:none!important}')).join('\n')
-    +'\n#freshness,#tzchip'+(inApp?',#hub-back,#apk-nm,.topbar>div:first-of-type':'')+'{visibility:hidden!important}'
+    +'\n#freshness,#tzchip,#fx-rate,.topbar>div:first-of-type'+(inApp?',#hub-back,#apk-nm':'')+'{visibility:hidden!important}'   // (the title can name the old company's app — eCPM's "eCPM · <app>" outside an app view; the $1 = ₹ rate is the company's own)
     +'\n#hub-bar,#rangemon{pointer-events:none!important}'   // (the copies are inert too; this also holds where inert is unknown: iOS < 15.5)
-    +(inApp?'\n.topbar>div:first-of-type{position:relative!important}.topbar>div:first-of-type::after{content:"";visibility:visible;position:absolute;left:0;top:50%;width:min(70%,240px);height:12px;margin-top:-6px;border-radius:6px;background:linear-gradient(90deg,var(--panel) 25%,var(--raise) 37%,var(--panel) 63%);background-size:200% 100%;animation:iqshim 1.4s ease-in-out infinite}':'');   // the app's name: a loading line (the page's own skeleton look)
+    +'\n.topbar>div:first-of-type{position:relative!important}.topbar>div:first-of-type::after{content:"";visibility:visible;position:absolute;left:0;top:50%;width:min(70%,240px);height:12px;margin-top:-6px;border-radius:6px;background:linear-gradient(90deg,var(--panel) 25%,var(--raise) 37%,var(--panel) 63%);background-size:200% 100%;animation:iqshim 1.4s ease-in-out infinite}';   // the app's name: a loading line (the page's own skeleton look)
   D.head.appendChild(st);
   const tc=D.querySelector('.topbar>.tb-ctl'); if(tc&&o.sl) tc.scrollLeft=o.sl[0]; if(bar&&o.sl) bar.scrollLeft=o.sl[1];
   // the new instance draws the real bar: the held parts open up again once its first screen (or its lock / error note) replaced the loader

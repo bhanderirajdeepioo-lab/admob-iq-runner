@@ -214,25 +214,28 @@ def test_a_to_b_to_all_and_back_is_one_page_load(run):
 def test_the_top_bar_stays_while_the_new_company_loads(run):
     cases = run[0]
     for case, key, name in (("chain", "h1", "Partner B"), ("chain", "h2", "All companies"), ("chain", "h4", "Partner B"),
-                            ("chain", "h5", "Partner A"), ("phone", "h", "Partner B")):
+                            ("chain", "h5", "Partner A"), ("phone", "h", "Partner B"), ("ectitle", "h", "Partner B")):
         h = cases[case][key]
         assert h["boot"] == "⏳ " + name + " ka data load ho raha hai…", (case, key, h)
         assert h["pageLoader"] == [], "no 'Your dashboard is loading' page"
         assert h["pick"] == name and h["pickVis"] and h["hubOn"] and h["bar"] and h["barInert"], (case, key, h)
     c = cases["chain"]
     assert c["h1"]["names"]["A"] == [] and c["h4"]["names"]["A"] == [] and c["h5"]["names"]["B"] == [], "no app of the old company"
+    e = cases["ectitle"]   # (review, 5 Dec: eCPM's one-app view on the list titles the page "eCPM · <app>" — outside an app view)
+    assert e["a"]["title"].startswith("eCPM · ") and "Puzzle Blast" in e["a"]["title"], e["a"]["title"]
+    assert e["h"]["names"]["A"] == [] and e["b"]["names"]["A"] == [] and "Puzzle Blast" not in e["b"]["title"], (e["h"]["names"], e["b"]["title"])
+    assert e["loads"] == 1
     # the tab row, the picker and the bar's height do not move while the data is on its way (owner: "upar ki bar aur dropdown wahin
     # rahen"); the old company's own parts — the "x min ago" chip, an open app's name — are empty boxes, the app's name a loading line
     for case, key, before, in_app in (("chain", "h1", "a1", True), ("chain", "h2", "b2", True), ("chain", "h4", "allC", True),
-                                      ("chain", "h5", "b3", False), ("phone", "h", "a", True)):
+                                      ("chain", "h5", "b3", False), ("phone", "h", "a", True), ("ectitle", "h", "a", False)):
         h, b = cases[case][key], cases[case][before]
         assert h["geo"] == b["geo"], (case, key, b["geo"], h["geo"])
         assert b["shown"]["fresh"] and not h["shown"]["fresh"] and h["shown"]["holdCss"], (case, key, h["shown"])
-        if in_app:
-            assert b["shown"]["title"] and not h["shown"]["title"] and not h["shown"]["appName"] and h["shown"]["skeleton"], (case, key, h["shown"])
-        else:
-            assert h["shown"]["title"] and h["shown"]["appName"] and not h["shown"]["skeleton"], (case, key, h["shown"])
-    for case, key in (("chain", "b1"), ("chain", "all1"), ("chain", "b3"), ("chain", "a2"), ("phone", "b")):
+        # the title is a loading line in every view (it can name the old company's app outside an app view too), the $1 = ₹ rate is hidden
+        assert b["shown"]["title"] and not h["shown"]["title"] and h["shown"]["skeleton"] and not h["shown"]["fxRate"], (case, key, h["shown"])
+        assert h["shown"]["appName"] == (not in_app), (case, key, h["shown"])   # an open app's name: an empty box; the list's picker stays
+    for case, key in (("chain", "b1"), ("chain", "all1"), ("chain", "b3"), ("chain", "a2"), ("phone", "b"), ("ectitle", "b")):
         assert not cases[case][key]["shown"]["holdCss"] and cases[case][key]["shown"]["fresh"], (case, key, "the new company's own bar, held parts let go")
 
 
