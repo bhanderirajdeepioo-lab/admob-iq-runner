@@ -308,6 +308,30 @@ async function step(name, code) {
       RVS._.A.forEach(a=>{ if(!a.ser) return; ['Yesterday '+M(a.y),'usual '+M(a.us,'/day')].forEach(t=>{ if(strip(L).indexOf(t)<0) out.missing.push([w+' '+cur,'spark',a.key,t]); }); }); }
     innerWidth=1280; CURVIEW='USD'; RV.doc=d0; RVS._.load(__FX.studio); RVS._.syncNow(); RVS._.prep();
     Object.keys(out.xl).forEach(k=>{ out.xl[k]=[...out.xl[k]]; }); out.issues=out.issues.slice(0,20); out.missing=out.missing.slice(0,20); return out; })()`);
+  // ── D21 (All companies, C-U4): two companies' cards of one day — the header lists each company's own dates when they
+  // differ, every card (Studio or the day document's) uses its own company's ──
+  await step('cos', `(()=>{ RVS._.closeDrawer(true); RVS._.load(__FX.studio); RVS._.syncNow(); RVS._.prep();
+    const K2=RVS._.A.slice(0,2).map(x=>x.key), st=JSON.parse(JSON.stringify(__FX.studio)), m=st.meta, a=st.apps.find(x=>x.key===K2[0]), b=st.apps.find(x=>x.key===K2[1]);
+    const sh=(s,n)=>{ if(!s) return s; const d=new Date(s+'T00:00:00Z'); d.setUTCDate(d.getUTCDate()+n); return d.toISOString().slice(0,10); };
+    const mine={admob_till:m.admob_till,ga4_till:m.ga4_till,ga4_lag:m.ga4_lag,settled_till:m.settled_till,usual:m.usual,w7:m.w7,p7:m.p7,d14:m.d14,built_ist:m.built_ist};
+    const own=Object.assign({},mine,{admob_till:sh(m.admob_till,-1),ga4_till:sh(m.ga4_till,1),ga4_lag:(+m.ga4_lag||0)+1,settled_till:sh(m.settled_till,1),
+      usual:m.usual&&{from:sh(m.usual.from,-1),to:sh(m.usual.to,-1)},w7:m.w7&&{from:sh(m.w7.from,-1),to:sh(m.w7.to,-1)},d14:(m.d14||[]).map(x=>sh(x,-1)),built_ist:'19:53'});
+    m._co=[{i:0,n:'Alpha Demo',m:mine},{i:1,n:'Beta Demo',m:own}]; a._m=mine; b._m=own;
+    const T=h=>String(h).replace(/<[^>]*>/g,' ').replace(/&amp;/g,'&').replace(/ +/g,' ').trim();
+    const art=(L,k)=>{ const i=L.indexOf('id="rs-c-'+k+'"'); return i<0?'':T(L.slice(i,L.indexOf('</article>',i))); };
+    const win=()=>{ const h=document.getElementById('rs-root').innerHTML, i=h.indexOf('id="rs-win"'); return i<0?'':h.slice(i,h.indexOf('</div>',i)); };
+    RVS._.load(st); RVS._.syncNow(); RVS._.prep();
+    const r={mine,own,ka:a.key,kb:b.key,day:m.day}, w=win();
+    r.win=T(w); r.cos=(w.match(/rs-cos/g)||[]).length;
+    r.tip={rev:T(RVS._.TIPS.fr('rev')),ga4:T(RVS._.TIPS.fr('ga4'))};
+    const L=RVS._.listHtml(); r.ca=art(L,a.key); r.cb=art(L,b.key); r.db=T(RVS._.drawerHtml(b.key));
+    // the second company's card not in the Studio file: the day document's card, its dates carried through fromDoc
+    const j=JSON.parse(JSON.stringify(st)); j.apps=j.apps.filter(x=>x.key!==b.key); const d0=RV.doc; RV.doc=JSON.parse(JSON.stringify(d0));
+    RV.doc.apps.forEach(x=>{ if(x.key===b.key) x._m=own; }); RVS._.load(j); RVS._.syncNow(); RVS._.prep();
+    r.raw=RVS._.A.filter(x=>x.key===b.key).map(x=>({raw:!!x.raw,till:x._m&&x._m.admob_till})); r.craw=art(RVS._.listHtml(),b.key);
+    // one company (no _co / _m): the header exactly as before
+    RV.doc=d0; RVS._.load(__FX.studio); RVS._.syncNow(); RVS._.prep(); r.win1=T(win()); r.cos1=(win().match(/rs-cos/g)||[]).length;
+    return r; })()`);
   out.errors = errors;
   process.stdout.write(JSON.stringify(out));
 })();

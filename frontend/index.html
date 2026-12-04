@@ -1405,6 +1405,7 @@ body.rs-lock[data-screen="review"]{overflow:hidden}
 :is(#rs-root,#rs-layer) .rs-fr.rs-prov{color:var(--watch);border-color:rgba(230,184,78,.3)}
 :is(#rs-root,#rs-layer) .rs-fr.rs-day{color:var(--ink);border-color:var(--line2);background:var(--raise)}
 :is(#rs-root,#rs-layer) .rs-fr.rs-ro{color:#ffb4b4;border-color:rgba(255,107,107,.4);white-space:normal}
+:is(#rs-root,#rs-layer) .rs-fr.rs-cos{white-space:normal;flex-wrap:wrap}
 /* ---------- layout ---------- */
 :is(#rs-root,#rs-layer) .rs-wrap{padding-block:16px 10px;display:flex;flex-direction:column;gap:20px}
 :is(#rs-root,#rs-layer) .rs-view{display:flex;flex-direction:column;gap:20px;min-width:0}
@@ -14672,7 +14673,7 @@ const ALL_JOIN={
   placements:'rows',apps:'rows',apps_catalog:'rows',accounts:'rows',known_accounts:'rows',range_alerts:'rk_ra',build_faults:'faults',
   app_icons:'map',app_store_ids:'map',bqu:'map',bqu_sum:'map',countries_by_app:'map',countries_daily:'map',
   countries:'co',country_window:'co',currency:'co',fx_month:'co',usd_inr:'co',ecpm_intraday:'co',notify:'co',
-  country_tier:'root',report_tz_label:'root',generated_at:'gen',today_date:'cmax',latest_complete:'cmax',
+  country_tier:'umap',report_tz_label:'root',generated_at:'gen',today_date:'cmax',latest_complete:'cmax',
   has_baseline:'any',is_demo:'every',empty:'every',kpis_by_range:'ign',revenue_trend:'ign',data_quality:'ign',report_tz:'ign',
   kpis:{apps:'sum',accounts:'sum',revenue:'ign',ecpm:'ign',match_rate:'ign',arpdau:'ign'},
   alerts:{items:'rk_al',counts:'sum',floor:'map',min_share:'co',min_usd:'co'},
@@ -14723,6 +14724,15 @@ const ALL_CLS={
     if(v.some(x=>typeof x==='number')){ ps.forEach(p=>{ if(p.v!==v[0]) allLine(0,CO[p.i].name+': '+path+' format '+p.v+' ('+CO[ps[0].i].name+' '+v[0]+') — All me '+CO[ps[0].i].name+' wala'); }); return v[0]; }
     return v.map(x=>x==null?'':String(x)).join('|'); },
   root:(ps,path)=>{ const r=JSON.stringify(ps[0].v); ps.forEach(p=>{ if(JSON.stringify(p.v)!==r) allLine(0,CO[p.i].name+': '+path+' '+CO[ps[0].i].name+' se alag — All me '+CO[ps[0].i].name+' wala'); }); return ps[0].v; },
+  umap:(ps,path)=>{ const a=ps.filter(p=>allObjQ(p.v)); if(!a.length) return ps[0].v; const o={}, by={}, bad=new Map();   // D21: every company's keys; a line only when one key has two values (the first kept)
+    a.forEach(p=>Object.keys(p.v).forEach(k=>{ if(!allOwn(o,k)){ o[k]=p.v[k]; by[k]=p.i; } else if(allCanon(o[k])!==allCanon(p.v[k])) bad.set(p.i,(bad.get(p.i)||[]).concat([k])); }));
+    bad.forEach((ks,i)=>allLine(0,CO[i].name+': '+path+' me '+ks.slice(0,4).join(', ')+(ks.length>4?' +'+(ks.length-4):'')+' '+CO[by[ks[0]]].name+' se alag — All me '+CO[by[ks[0]]].name+' wala')); return o; },
+  grp:(ps,path)=>{ const a=ps.filter(p=>Array.isArray(p.v)); if(!a.length) return ps[0].v; const G=new Map(), at=new Map(), bad=new Map();   // D21: [id, label, channels] joined by id, channels added; a line only when one channel sits in two groups (or one id has two labels)
+    a.forEach(p=>p.v.forEach(g=>{ if(!Array.isArray(g)) return; let x=G.get(g[0]); if(!x){ x=[g[0],g[1],[]]; G.set(g[0],x); } const b=bad.get(p.i)||[];
+      if(x[1]!==g[1]) b.push(String(g[1])); (Array.isArray(g[2])?g[2]:[]).forEach(c=>{ const w=at.get(c); if(w==null){ at.set(c,g[0]); x[2].push(c); } else if(w!==g[0]) b.push(String(c)); });
+      if(b.length) bad.set(p.i,b); }));
+    bad.forEach((b,i)=>allLine(0,CO[i].name+': '+path+' me '+[...new Set(b)].slice(0,4).join(', ')+' ka group '+CO[a[0].i].name+' se alag — All me pehle mila group'));
+    return [...G.values()]; },
   worst:ps=>{ for(const s of ['red','amber','green']) if(ps.some(p=>p.v===s)) return s; return ps[0].v; },
   faults:(ps,path,n)=>n<2?ps[0].v:allFaults(ps),
   unl:ps=>allUnl(ps),
@@ -14930,7 +14940,7 @@ const FXOPC={};   // All: each company's 💱 saves of this session (FXOPS is th
 function fxOps(i){ if(!isAll()||ALLN<2) return FXOPS; if(i==null){ i=allCoI(); if(i==null) i=allL()[0]; } return FXOPC[i]||(FXOPC[i]={}); }
 // N5: a company whose ₹ month table is not the first company's: All apps' ₹ totals use the first one's (an app view: its own)
 function allFxDiff(L,V){ const r0=(V[L[0]].fx_month||{}).r||{};
-  L.slice(1).forEach(i=>{ const r=(V[i].fx_month||{}).r||{}, ms=[...new Set(Object.keys(r0).concat(Object.keys(r)))].filter(m=>r0[m]!==r[m]).sort();
+  L.slice(1).forEach(i=>{ const r=(V[i].fx_month||{}).r||{}, ms=Object.keys(r).filter(m=>!allOwn(r0,m)||!(Math.abs(r0[m]-r[m])<0.01)).sort();   // D21: only its own months; under ₹0.01 = the same rate
     if(ms.length) allLine(0,CO[i].name+': '+ms.slice(0,4).map(fmtMon).join(', ')+(ms.length>4?' +'+(ms.length-4):'')+' ka ₹ rate alag — All apps ke ₹ total me '+CO[L[0]].name+' ka rate, app kholne pe uska apna'); }); }
 // N8: a Google Ads app another company's by_app has (same store id, a campaign of the same Ads account) is not "unmatched" here
 function allUnm(L,V){ const acc=L.map(i=>{ const m=new Map(); Object.values(((V[i].roas||{}).by_app)||{}).forEach(e=>{ if(!e||!e.store_id) return;
@@ -15045,7 +15055,7 @@ const ALL_PF={'selected_apps.json':allMapJoin,'account_names.json':allMapJoin,'a
   'baseline.json':{units:'rows',market:'co',market_by_app:'map',apps:'map',apps_meta:'map',current_month:'co',low_sample_impr:'root',approval_counts:'sum',approval_metric_counts:'sum',
     data_range:{first:'min',last:'max',months_n:'max',current_month:'co',current_end:'co',yday_date:'co',cur_rev_total:'sum'}},
   'firstopen.json.gz':{apps:'rows',summary:'rows',v:'ver'},
-  'source.json.gz':{apps:'rows',at:'min',groups:'root',v:'ver'},
+  'source.json.gz':{apps:'rows',at:'min',groups:'grp',v:'ver'},
   // (audience E: with no company in context, the first company's ₹ month — the N5 rule of every All-apps ₹ total)
   'audience.json.gz':{E:'co',all:'ign',apps:'rows',cur:'co',fx:'co',gen:'ver',no_ga4:'rows',v:'ver'},
   'impact_any_index.json.gz':{apps:'rows',file_v:'ver',history_days:'root',v:'ver',windows:'root'},
@@ -15057,6 +15067,8 @@ const allUco=id=>Math.max(0,CO.findIndex(c=>c.id===id));   // a unit-file compan
 // a unit-only file of company co (N2b), named by the loader that asked: a fetch that starts later (a fallback) still reads that company's
 const allUnitGet=(co,n)=>{ const i=allUco(co); return fetchGzJson(allAbs(i)+n).then(j=>allFix(i,j)); };
 function allFix(i,j){ const c=CO[i]; if(c&&c.drop) j=allDrop(j,c.drop); if(c&&c.ren) j=allRename(j,c.ren); return j; }   // a lazy file: its company's N7 drop + N3 names
+// D21: files a build writes only when it has data (no file otherwise): a company's 404 = no data yet, never a line
+const ALL_OPT=new Set(['deductions_daily.json','cpi.json.gz','active_studio_old.json.gz','uninstall_studio_old.json.gz','baseline_daily_old.json.gz']);
 async function allGet(url,get){   // get(absolute url) → parsed JSON
   const nm=String(url).split('?')[0], k=/(?:^|_)([0-9a-f]{12})(?=[_.])/.exec(nm), L=CO.map((c,i)=>c.D?i:-1).filter(i=>i>=0);
   const one=i=>get(allAbs(i)+url).then(j=>allFix(i,j)), oneN=(i,n)=>get(allAbs(i)+n+'?t='+Date.now()).then(j=>allFix(i,j));
@@ -15066,7 +15078,7 @@ async function allGet(url,get){   // get(absolute url) → parsed JSON
     for(const i of L){ try{ const j=await one(i); allLazy(nm,0,null); return j; }catch(e){} }   // a key no company lists: each tree in turn
     allLazy(nm,1,'All: '+nm+' kisi company me nahi mila'); throw new Error('http 404'); }
   const r=await Promise.all(L.map(i=>get(allAbs(i)+url).then(j=>({i,j:allFix(i,j)}),e=>({i,e})))), ok=r.filter(x=>!x.e);
-  r.forEach(x=>allLazy(nm+'@'+CO[x.i].id,1,x.e&&ok.length?CO[x.i].name+': '+nm+' load nahi hua — ye hissa '+CO[x.i].name+' ke bina':x.e&&allNot404(x.e)?CO[x.i].name+': '+nm+' load nahi hua':null));   // (every company failed: a line each, unless it is only "not built yet")
+  r.forEach(x=>allLazy(nm+'@'+CO[x.i].id,1,!x.e||(ALL_OPT.has(nm)&&!allNot404(x.e))?null:ok.length?CO[x.i].name+': '+nm+' load nahi hua — ye hissa '+CO[x.i].name+' ke bina':allNot404(x.e)?CO[x.i].name+': '+nm+' load nahi hua':null));   // (every company failed: a line each, unless it is only "not built yet")
   if(!ok.length) throw r[0]?r[0].e:new Error('http 404');
   const f=allOwn(ALL_PF,nm)?ALL_PF[nm]:null; if(f===allMapJoin) ALLSRV[nm]=r.filter(x=>x.e&&allNot404(x.e)).map(x=>({i:x.i,fail:true}));   // (fail: never saved over)
   Object.keys(ALL_LAZY).forEach(q=>{ if(q.startsWith('j:'+nm+':')) delete ALL_LAZY[q]; });   // this file's join lines: its last join's only
@@ -15120,18 +15132,25 @@ function allRvOrd(ok){ const seen=new Map(); let n=0;
   const L=[...seen.values()].sort((p,q)=>(+q.a.k7||0)-(+p.a.k7||0)), G=t=>L.filter(c=>c.g===t), nb=c=>(c.a.nb||[]).length?0:1;
   return {top:G('top').sort((p,q)=>nb(p)-nb(q)),ok:G('ok'),small:G('small'),dup:n-L.length}; }
 const allRvHow=(h,n)=>Array.isArray(h)&&typeof h[h.length-1]==='string'?h.slice(0,-1).concat([h[h.length-1].replace(/^Sab \d+ apps/,'Sab '+n+' apps')]):h;
-function allRvDoc(ok,d){ const R=allRvOrd(ok), D=ok.map(x=>x.j), o=Object.assign({},D[0]), K=L=>L.map(c=>c.a.key);
-  o.order={top:K(R.top),ok:K(R.ok),small:K(R.small)}; o.apps=R.top.concat(R.ok,R.small).map(c=>c.a);
+// D21: each company's own card dates (a Studio file's meta, or a day doc's data + its build time in IST): every card carries its
+// company's (_m), and the header lists each company's (_co) when they differ
+const RV_DK=['admob_till','ga4_till','ga4_lag','settled_till','usual','w7','p7','d14','built_ist'];
+const rvHm=s=>{ const t=Date.parse(s||''); return isNaN(t)?'':new Date(t+330*60000).toISOString().slice(11,16); };
+function allRvCos(ok,get){ const L=ok.map(x=>{ const s=get(x)||{}, m={}; RV_DK.forEach(k=>{ if(s[k]!==undefined) m[k]=s[k]; }); return {i:x.i,n:CO[x.i].name,m}; });
+  return {m:Object.fromEntries(L.map(z=>[z.i,z.m])),L,dif:L.some(z=>allCanon(z.m)!==allCanon(L[0].m))}; }
+function allRvDoc(ok,d){ const R=allRvOrd(ok), D=ok.map(x=>x.j), o=Object.assign({},D[0]), K=L=>L.map(c=>c.a.key), co=allRvCos(ok,x=>Object.assign({},x.j.data,{built_ist:rvHm(x.j.built_at)}));
+  o.order={top:K(R.top),ok:K(R.ok),small:K(R.small)}; o.apps=R.top.concat(R.ok,R.small).map(c=>Object.assign({},c.a,{_m:co.m[c.i]}));
+  if(co.dif) o._co=co.L;
   o.counts=allSum(D.map(x=>allObjQ(x.counts)?x.counts:{})); o.built_at=rvCardOf(d)||D.map(x=>String(x.built_at||'')).sort().pop(); o.how=allRvHow(o.how,o.apps.length);
-  // shortcut: one header (dates, ₹ rate) per day, the first company's (each card's ₹ at it), with a line when another's differs; per-card headers if builds drift often
-  const dif=ok.slice(1).filter(x=>allCanon([x.j.data,x.j.fx])!==allCanon([D[0].data,D[0].fx]));
-  allLazy('rv:hd:'+d,0,dif.length?dif.map(x=>CO[x.i].name).join(', ')+': '+fmtDY(d)+' ke Review cards ki dates / ₹ rate '+CO[ok[0].i].name+' se alag — upar ki dates aur ₹ '+CO[ok[0].i].name+' ke':null);
+  // the ₹ rate: one per day, the first company's (each card's ₹ at it) — a line when another's differs by ₹0.01 or more (D21: the dates are each company's own, above)
+  const dif=ok.slice(1).filter(x=>!(Math.abs((+x.j.fx||0)-(+D[0].fx||0))<0.01));
+  allLazy('rv:hd:'+d,0,dif.length?dif.map(x=>CO[x.i].name).join(', ')+': '+fmtDY(d)+' ke Review cards ka ₹ rate '+CO[ok[0].i].name+' se alag — upar aur cards pe ₹ '+CO[ok[0].i].name+' ka':null);
   allLazy('rv:dup:'+d,0,R.dup>0?fmtDY(d)+': '+R.dup+' app ke Review cards do companies me — baad me bana card dikh raha hai':null);
   return o; }
-function allRvSt(ok,d){ const R=allRvOrd(ok), J=ok.map(x=>x.j), o=Object.assign({},J[0]), seq=R.top.concat(R.ok,R.small);
-  o.apps=seq.map((c,n)=>Object.assign({},c.a,{grp:c.g,gi:R[c.g].indexOf(c),rank:n+1}));   // grp / gi / rank from the joined order (review_studio_build.py)
+function allRvSt(ok,d){ const R=allRvOrd(ok), J=ok.map(x=>x.j), o=Object.assign({},J[0]), seq=R.top.concat(R.ok,R.small), co=allRvCos(ok,x=>x.j.meta);
+  o.apps=seq.map((c,n)=>Object.assign({},c.a,{grp:c.g,gi:R[c.g].indexOf(c),rank:n+1,_m:co.m[c.i]}));   // grp / gi / rank from the joined order (review_studio_build.py); _m: its company's dates
   o.card_built_at=rvCardOf(d)||o.card_built_at; o.built_at=J.map(x=>String(x.built_at||'')).sort().pop();
-  o.meta=Object.assign({},J[0].meta,{counts:allSum(J.map(x=>allObjQ(x.meta&&x.meta.counts)?x.meta.counts:{})),how:allRvHow(J[0].meta.how,seq.length),gen:J.map(x=>x.meta.gen||'').join('|')});
+  o.meta=Object.assign({},J[0].meta,{counts:allSum(J.map(x=>allObjQ(x.meta&&x.meta.counts)?x.meta.counts:{})),how:allRvHow(J[0].meta.how,seq.length),gen:J.map(x=>x.meta.gen||'').join('|')},co.dif?{_co:co.L}:{});
   return o; }
 // the Review API in All: GETs ask every company's store (its own ?t=) and are merged; a write goes to the card's company. The stores'
 // ids (notes, flags, snoozes) become id×1024+company, so they never collide and a decide / unflag / note edit finds its store again
@@ -25874,7 +25893,7 @@ function rvCardHtml(doc,S,key,mode,o){
   const y=Number(a.y)||0, us=Number(a.us)||0, rel=us>0?(y/us-1):null;
   const cls=(rel!=null&&rel<=-0.2&&us-y>=10)?"rv-dn":((rel!=null&&rel>=0.2&&y-us>=10)?"rv-up":"");
   const relT=(rel!=null&&us>=0.5)? (Math.abs(rel)<0.005?" <span>(flat)</span>":' <span class="'+cls+'">('+rvPct(rel)+")</span>") : "";
-  const dat=(doc.data&&doc.data.admob_till)||"";
+  const dat=(a._m&&a._m.admob_till)||(doc.data&&doc.data.admob_till)||"";   // D21: All companies → the card's own company's day
   const mline="Yesterday"+(dat?" ("+rvEsc(rvFd(dat))+")":"")+" <b>"+rvMSpan({usd:y,s:"",sign:0,p:0},fx)+"</b> · usual "+rvMSpan({usd:us,s:"/day",sign:0,p:0},fx)+relT+
     ' · <span class="rv-sz">'+rvEsc(RV_SIZE[a.size]||"")+" app · 7-day avg "+rvMSpan({usd:Number(a.k7)||0,s:"/day",sign:0,p:0},fx)+"</span>";
   // chips row
@@ -26252,10 +26271,15 @@ function rvBanners(){ const b=rvQ("#rv-bans"); if(!b) return; const out=[], I=RV
     if(age>=2) out.push('<div class="rv-ban warn"><span>New cards '+age+" din se nahi bane"+(rvOff()?"":" — robot check karo")+". Aakhri cards "+rvEsc(rvFd(od))+" ke.</span></div>");
     if(RV.me&&RV.S&&!RV.S.writable&&RV.auth!==false&&!RV.newDay) out.push('<div class="rv-ban warn"><span>Ye din band ho chuka — sirf admin sudhaar kar sakta hai.</span></div>'); }
   b.innerHTML=out.join(""); }
-function rvStripHtml(doc){ const D=doc.data||{}, s=[];
-  if(D.admob_till) s.push("<span>Revenue: <b>till "+rvEsc(rvFd(D.admob_till))+"</b></span>");
-  if(D.ga4_till) s.push("<span>Users &amp; uninstall: <b>till "+rvEsc(rvFd(D.ga4_till))+"</b>"+(D.ga4_lag!=null?" (Google "+rvEsc(D.ga4_lag)+" din baad deta hai)":"")+"</span>");
-  if(D.settled_till) s.push("<span>Final: <b>till "+rvEsc(rvFd(D.settled_till))+"</b></span>");
+// D21 (All companies): a header date that differs between the companies → each one's own, named ("1 Dec Partner A · 2 Dec Partner B"); else the one value
+function rvCoV(M,k,f){ const C=M&&M._co; if(!C||C.every(c=>allCanon(c.m[k])===allCanon(C[0].m[k]))) return f(M[k]);
+  return C.filter(c=>c.m[k]!=null&&c.m[k]!=='').map(c=>f(c.m[k])+' '+rvEsc(c.n)).join(' · '); }
+const rvCoHas=(M,k)=>!!(M[k]||(M._co||[]).some(c=>c.m[k]));
+const rvCoMany=(M,k)=>!!(M._co&&!M._co.every(c=>allCanon(c.m[k])===allCanon(M._co[0].m[k])));
+function rvStripHtml(doc){ const D=Object.assign({},doc.data,{_co:doc._co}), s=[], b=v=>"<b>till "+rvEsc(rvFd(v))+"</b>";
+  if(rvCoHas(D,'admob_till')) s.push("<span>Revenue: "+rvCoV(D,'admob_till',b)+"</span>");
+  if(rvCoHas(D,'ga4_till')) s.push("<span>Users &amp; uninstall: "+rvCoV(D,'ga4_till',b)+(D.ga4_lag!=null?" (Google "+rvCoV(D,'ga4_lag',v=>rvEsc(v)+" din")+" baad deta hai)":"")+"</span>");
+  if(rvCoHas(D,'settled_till')) s.push("<span>Final: "+rvCoV(D,'settled_till',b)+"</span>");
   return s.length?'<div class="rv-strip">'+s.join("")+"</div>":""; }
 function rvLegendHtml(doc){
   const keys=[["red","🔴 Worse"],["amber","🟡 Watch"],["green","🟢 Better"],["normal","⚪ Normal"],["wait","⏳ Too early"],["na","— N/A"],["nodata","No data"]];
@@ -26691,6 +26715,7 @@ const fdY=s=>s?fd0(s)+' '+String(s).slice(0,4):'';
 const fr=(a,b,sep)=>(sep=sep||'–',String(a).slice(0,4)!==String(b).slice(0,4)?fdY(a)+sep+fdY(b):fd(a)+sep+fd(b));   // over New Year both ends carry their year
 const wd=s=>WDN[new Date(P(s)).getUTCDay()]||'';
 const esc=s=>rvEsc(s);
+const MA=a=>a&&a._m?Object.assign({},FILE.meta,a._m):FILE.meta;   // D21: a card's dates — in All companies its own company's (allRvSt / allRvDoc _m)
 const nf=new Intl.NumberFormat('en-US');
 const trim=s=>s.indexOf('.')>=0?s.replace(/0+$/,'').replace(/\.$/,''):s;
 const MI='−';
@@ -26718,7 +26743,7 @@ function retry(){ ERR=''; ERRAT=0; sync(); }
 // an app the file left out (its card could not be read when the file was built): shown from the card document itself
 function fromDoc(a){ const F={}; FID().forEach(f=>{ const x=(a.f&&a.f[f])||{}; F[f]={st:x.st||'nodata',line:x.line,t:x.t,info:x.info||[],kis:x.kis||null,q:null,k:null}; });
   return {key:a.key,id:a.app_id,name:a.name||a.dname||a.key,tag:'',acct:a.acct||'',pkg:a.pkg||'',dname:a.dname||'',size:a.size,small:!!a.small,
-    k7:a.k7,kp7:a.kp7,y:a.y,us:a.us,spend:a.spend,tier:a.tier,nb:a.nb||[],head:a.head||{},top:null,icon:null,ser:null,f:F,x:{},raw:true}; }
+    k7:a.k7,kp7:a.kp7,y:a.y,us:a.us,spend:a.spend,tier:a.tier,nb:a.nb||[],head:a.head||{},top:null,icon:null,ser:null,f:F,x:{},raw:true,_m:a._m}; }
 function S0(){ return CX?CX.S:(RV.S||rvEmptyS(RV.doc&&RV.doc.day)); }
 function prep(){ const doc=RV.doc, S=S0(), L=rvLayout(doc,S), ord=L.top.concat(L.ok,L.small); A=[]; AK={};
   ord.forEach((k,i)=>{ const d=rvAppOf(doc,k); if(!d) return; const base=FA[k]||fromDoc(d);
@@ -26842,7 +26867,7 @@ function xAxis(L,labels,X,n,y,lo,hi,o){ o=Object.assign({c:'var(--faint)',fs:10,
 function vfmt(v,fmt,tag){ if(v==null||!isFinite(v)) return '—'; if(fmt==='usd') return tag?TM(v):mT(v); if(fmt==='p100') return trim(v.toFixed(v<10?1:0))+'%'; if(fmt==='pct2') return trim(v.toFixed(2))+'%'; if(fmt==='r1') return trim(v.toFixed(1)); return nf.format(Math.round(v)); }
 // the card's sparkline: 14 days of AdMob revenue, Yesterday + usual printed on it
 function revSpark(a){ const ser=a.ser; if(!ser||!ser.length) return '<div class="rs-nospk">14-day chart nahi (Studio data nahi)</div>';
-  const d14=FILE.meta.d14, w=300,h=84,pl=6,pr=6,pt=16,pb=15, vals=ser, us=+a.us||0, n=vals.length;
+  const d14=MA(a).d14, w=300,h=84,pl=6,pr=6,pt=16,pb=15, vals=ser, us=+a.us||0, n=vals.length;
   const all=vals.concat([us]).filter(v=>v!=null); let mn=Math.min(...all), mx=Math.max(...all); if(mx===mn){ mx+=1; mn=Math.max(0,mn-1); } const pd=(mx-mn)*.12; mn=Math.max(0,mn-pd); mx+=pd;
   const X=lin(0,n-1,pl+2,w-pr-2), Y=lin(mn,mx,h-pb,pt), id='rs-ch'+(++chN);
   const pth=pathOf(vals,X,Y), li=n-1, yy=Y(vals[li]==null?0:vals[li]), uy=Y(us), up=(vals[li]||0)>=us;
@@ -26854,7 +26879,7 @@ function revSpark(a){ const ser=a.ser; if(!ser||!ser.length) return '<div class=
   s+=`<path d="${pth}" fill="none" stroke="var(--rs-blue-s)" stroke-width="2" stroke-linejoin="round"/>`;
   s+=`<circle cx="${X(li).toFixed(1)}" cy="${yy.toFixed(1)}" r="4" fill="${col}" stroke="var(--panel)" stroke-width="1.5"/>`;
   const close=Math.abs(yy-uy)<13, yl=close?(up?Math.min(yy,uy)-6:Math.max(yy,uy)+13):(yy<uy?yy-7:yy+14), cl=y=>Math.max(11,Math.min(h-pb-2,y)), L=LB();
-  const U=FILE.meta.usual||{};
+  const U=MA(a).usual||{};
   s+=L.at(pl,h-2,fd(d14[0]),{c:'var(--faint)',fs:9.5,fw:500,force:1})+L.at(w-pr,h-2,fd(d14[n-1]),{a:'end',c:'var(--faint)',fs:9.5,fw:500,force:1});
   s+=L.at(X(li)-6,cl(yl),'Yesterday '+TM(a.y),{a:'end',c:'var(--ink)',fs:11.5,fw:700,h:1,force:1},0,w);
   const ul=close?(up?Math.max(yy,uy)+13:Math.min(yy,uy)-5):(uy<yy?uy-5:uy+13);
@@ -26889,7 +26914,7 @@ function barChart(ch,W,o){ o=o||{}; const BL=o.bl||'before avg', bv=ch.before!=n
   const cap0=String(ch.cap||'').split(' · ')[0];
   CH[id]={X,n,w:W,tip:i=>`<div class="rs-tt">${esc((ch.labels||[])[i]||'')}</div><div class="rs-row"><span>${esc(cap0)}</span><b>${vfmt(vals[i],fmt,0)}</b></div>${ch.before!=null?`<div class="rs-row"><span>${esc(BL)}</span><b>${vfmt(+ch.before,fmt,0)}</b></div>`:''}${ch.tips&&ch.tips[i]?`<div class="rs-tsm">${esc(ch.tips[i])}</div>`:''}`};
   return s; }
-function revChart(a,W){ const d14=FILE.meta.d14, U=FILE.meta.usual||{};
+function revChart(a,W){ const m=MA(a), d14=m.d14, U=m.usual||{};
   return barChart({cap:'App AdMob revenue · /day',labels:d14.map(d=>wd(d).slice(0,2)+' '+fd(d)),vals:a.ser,fmt:'usd',before:a.us,after_idx:null,marks:[],
     tips:d14.map((d,i)=>i===13?'Yesterday — card ka number (frozen)':(U.from&&d>=U.from&&d<=U.to?'usual window ('+fr(U.from,U.to)+')':''))},W,{h:170,col:'var(--cyan)',bl:'usual/day'}); }
 // same day uninstall by install week (the cohort file) — every bar printed, the actual count in the tooltip
@@ -26925,7 +26950,7 @@ function retChart(a,W){ const R=a.x&&a.x.ret; if(!R) return ''; const v=R.v, d=R
   return `<div class="rs-chartp"><div class="rs-cap">Old users per day · GA4 · ${fr(d[0],d[n-1])}${R.final?' (final till '+fd(R.final)+')':''}</div>${s}</div>`; }
 // mediation: every network's share of the revenue (the card's 7 days), the actual revenue first, % beside it
 function medChart(a){ const sh=(a.x&&a.x.med)||[]; if(!sh.length) return ''; const C=['var(--cyan)','var(--purple)','var(--rs-blue-s)','var(--watch)','var(--good)','#f472b6'];
-  const w7=FILE.meta.w7||{}, p7=FILE.meta.p7||{};
+  const w7=MA(a).w7||{}, p7=MA(a).p7||{};
   let bar='', lg='';
   sh.forEach((x,i)=>{ if(!(x.s>0)) return; const c=C[i%C.length]; bar+=`<i style="width:${x.s}%;background:${c}" data-tk="med:${esc(a.key)}:${i}">${x.s>=18?esc(String(x.n).replace(/\s*\(.*\)$/,''))+' '+trim(x.s.toFixed(0))+'%':''}</i>`;
     lg+=`<span class="rs-k" data-tk="med:${esc(a.key)}:${i}"><span class="rs-sw" style="background:${c}"></span>${esc(x.n)} <b>${x.usd!=null?mH(x.usd)+' · ':''}${trim(x.s.toFixed(1))}%</b>${x.p!=null?` <span class="rs-faint">(was ${trim(x.p.toFixed(1))}%)</span>`:''}${x.f!=null?` <span class="rs-faint">· fill ${trim(x.f.toFixed(1))}%</span>`:''}</span>`; });
@@ -26943,12 +26968,12 @@ function topHtml(){ const M=FILE.meta, I=RV.idx||{}, me=RV.me, v=SV();
    +`<div class="rs-seg" role="group" aria-label="Currency"><button type="button" data-rscur="INR" aria-pressed="${INR()}">₹</button><button type="button" data-rscur="USD" aria-pressed="${!INR()}">$</button></div>`
    +(rvOff()?'':`<span class="rs-me" title="${esc(me&&me.email||'')}">${me?'👤 '+rvWho(me.email)+(me.admin?' · <b>Admin</b>':''):'👤 —'}</span>`)   // off: no review identity to show
    +`<button class="rs-icb" type="button" id="rs-kbd" aria-label="Keyboard shortcuts" title="Keyboard shortcuts (?)">⌨️</button></div></div>`; }
-function winHtml(){ const M=FILE.meta, I=RV.idx||{}, nx=I.next_snapshot?String(I.next_snapshot).slice(0,10):null;
+function winHtml(){ const M=FILE.meta, I=RV.idx||{}, nx=I.next_snapshot?String(I.next_snapshot).slice(0,10):null, B=v=>'<b>'+fd(v)+'</b>', cs=k=>rvCoMany(M,k)?' rs-cos':'';   // D21: rvCoV = each company's own date when they differ
   return `<div class="rs-winline" id="rs-win"><span class="rs-fr rs-day">📅 <b>${esc(M.wday)}, ${fd(M.day)}</b></span>`
-   +`<span class="rs-fr" data-tk="fr:frozen">🧊 Cards frozen <b>${fd(M.day)}, ${esc(M.built_ist)} IST</b></span>`
-   +`<span class="rs-fr" data-tk="fr:rev">💰 Revenue till <b>${fd(M.admob_till)}</b></span>`
-   +(M.ga4_till?`<span class="rs-fr" data-tk="fr:ga4">👥 Users & uninstall till <b>${fd(M.ga4_till)}</b></span>`:'')
-   +(M.settled_till?`<span class="rs-fr rs-prov" data-tk="fr:final">⏳ Final till <b>${fd(M.settled_till)}</b></span>`:'')
+   +`<span class="rs-fr${cs('built_ist')}" data-tk="fr:frozen">🧊 Cards frozen ${rvCoV(M,'built_ist',v=>'<b>'+fd(M.day)+', '+esc(v)+' IST</b>')}</span>`
+   +`<span class="rs-fr${cs('admob_till')}" data-tk="fr:rev">💰 Revenue till ${rvCoV(M,'admob_till',B)}</span>`
+   +(rvCoHas(M,'ga4_till')?`<span class="rs-fr${cs('ga4_till')}" data-tk="fr:ga4">👥 Users & uninstall till ${rvCoV(M,'ga4_till',B)}</span>`:'')
+   +(rvCoHas(M,'settled_till')?`<span class="rs-fr rs-prov${cs('settled_till')}" data-tk="fr:final">⏳ Final till ${rvCoV(M,'settled_till',B)}</span>`:'')
    +(nx?`<span class="rs-fr" data-tk="fr:next">⏭ Next cards <b>${fd(nx)}, ${esc(I.ready_ist||'09:00')} IST</b></span>`:'')
    +(!canW()&&!rvOff()?`<span class="rs-fr rs-ro" title="${esc(rvRoMsg())}">🔒 Read-only — ${esc(rvRoMsg())}</span>`:'')+`</div>`; }
 
@@ -26961,7 +26986,7 @@ function heroHtml(){ const n=A.length, d=doneN(); const cnt={ok:0,note:0,flag:0,
   const I=RV.idx||{}, M=FILE.meta, nx=I.next_snapshot?String(I.next_snapshot).slice(0,10):null;
   const nost=rvOff(); let h=nost?'':`<div class="rs-panel rs-ringp"><div class="rs-ringw">${ringSvg(d,n)}<div class="rs-rstat"><span class="rs-eyebrow">Today's progress</span><span class="rs-big">${d}<small>of ${n} apps reviewed</small></span><span class="rs-muted">${d>=n?'✅ Aaj ke saare apps ho gaye — Summary dekho':`${n-d} baaki · pehle <b>Needs a look</b> wale`}</span></div></div>`
    +`<div class="rs-bdown" role="list">${[['ok','✅','Reviewed'],['note','📝','+ note'],['flag','🚩','Re-review'],['kal','🔁','Tomorrow'],['pend','⏳','Pending']].map(([k,e,l])=>`<div class="rs-bd ${cnt[k]?'rs-on':''}" role="listitem"><b>${cnt[k]}</b><span>${e} ${l}</span></div>`).join('')}</div>`
-   +`<div class="rs-tsl">🧊 Cards ${fd(M.day)}, ${esc(M.built_ist)} IST ko freeze hue — din bhar wahi rahenge${nx?` · ⏭ agle ${fd(nx)}, ${esc(I.ready_ist||'09:00')} IST`:''}</div></div>`;
+   +`<div class="rs-tsl">🧊 Cards ${rvCoV(M,'built_ist',v=>fd(M.day)+', '+esc(v)+' IST')} ko freeze hue — din bhar wahi rahenge${nx?` · ⏭ agle ${fd(nx)}, ${esc(I.ready_ist||'09:00')} IST`:''}</div></div>`;
   h+=nost?'<div class="rs-story rs-nost" style="grid-column:1/-1">':'<div class="rs-story">';   // (off: no progress ring beside it)
   h+=`<button class="rs-sc rs-bad" type="button" data-rsfilter="attn" aria-pressed="${ST.filter==='attn'}"><span class="rs-t"><span class="rs-ic">🔎</span>Needs a look</span><span class="rs-big">${T1.length}<small>apps</small></span><span class="rs-ln">${nost?'':`<b>${tp} pending</b> · `}badi / medium apps jinme Worse ya Watch hai${nost?'':' (ya khula 🚩)'}</span>${nost?'':`<span class="rs-mbar"><i style="width:${T1.length?100*(T1.length-tp)/T1.length:0}%;background:var(--good)"></i></span>`}</button>`;
   h+=`<button class="rs-sc rs-watch" type="button" data-rsfilter="nb" aria-pressed="${ST.filter==='nb'}"><span class="rs-t"><span class="rs-ic">🆕</span>New & worse</span><span class="rs-big">${NB.length}<small>apps</small></span><span class="rs-ln">Worse issue jo ${esc((RV.doc.consts&&RV.doc.consts.naya_days)||10)} din ke andar shuru hua</span><span class="rs-chipsln">${Object.keys(nbf).sort((x,y)=>nbf[y]-nbf[x]).map(f=>`<span class="rs-fchip"><span class="rs-e">${FI(f)}</span>${esc(FN(f))} <b>${nbf[f]}</b></span>`).join('')}</span></button>`;
@@ -27022,7 +27047,7 @@ function issueBlock(a,f,big){ const x=a.f[f]||{}, s=effSt(a,f), fl=featFlag(a.ke
    +`<div class="rs-ti-t">${rt(lineOf(x))}</div>${kitShow(x)?`<div class="rs-ti-k">${kitShow(x)}</div>`:''}`
    +(x.q?`<div class="rs-ts">${tsLine(x)}</div>`:(x.kis?`<div class="rs-ts"><span>📊 ${rt(x.kis)}</span></div>`:''))
    +(x.q&&x.q.karo&&big?`<div class="rs-next"><b>Next step:</b> ${esc(x.q.karo)}</div>`:'')+'</div>'; }
-function cardHtml(a){ const k=a.key, s=stOf(k), B=bads(a), top=topFeat(a), r=rel(a.y,a.us), dcl=r==null?'rs-fl':(r>=0.1?'rs-up':(r<=-0.1?'rs-dn':'rs-fl')), M=FILE.meta;
+function cardHtml(a){ const k=a.key, s=stOf(k), B=bads(a), top=topFeat(a), r=rel(a.y,a.us), dcl=r==null?'rs-fl':(r>=0.1?'rs-up':(r<=-0.1?'rs-dn':'rs-fl')), M=MA(a);
   const ai=fInfo(k,'app');
   let h=`<article class="rs-rc rs-t-${esc(a.tier||'normal')} ${s!=='pend'?'rs-done':''} ${ST.focus===k?'rs-kf':''}" id="rs-c-${esc(k)}" data-key="${esc(k)}" tabindex="-1" aria-label="${esc(nameP(a))}">`;
   h+=`<div class="rs-rc-h">${a.grp==='top'?`<span class="rs-rk">#${a.trank}</span>`:''}${avH(a)}<div class="rs-rh-t">${nameH(a)}<div class="rs-l2"><span class="rs-sz ${a.size==='badi'?'rs-badi':''}">${SIZE[a.size]||'—'}</span>${nbOf(a).length?'<span class="rs-nbchip">🆕 New & worse</span>':''}${ai.today||ai.carry?`<span class="rs-pill rs-p-flag rs-pxs">🚩 Whole app${ai.carry&&!ai.today?' · '+dDiff(ai.carry.day,RV.doc.day)+' days open':''}</span>`:''}${FID().filter(f=>featFlag(k,f)).map(f=>`<span class="rs-pill rs-p-flag rs-pxs">🚩 ${esc(FN(f))}</span>`).join('')}${FID().filter(f=>fInfo(k,f).kaam).map(f=>`<span class="rs-pill rs-p-kaam rs-pxs">🛠 ${esc(FN(f))} · fix assigned</span>`).join('')}${rvKalPrev(S0(),k)?`<span class="rs-pill rs-p-kal rs-pxs">🔁 ${fd(S0().prev.d)} ko “check again tomorrow”</span>`:''}${a.raw?'<span class="rs-pill rs-pxs">Studio data nahi — card ka text</span>':''}</div></div>${pillH(k)}</div>`;
@@ -27040,7 +27065,7 @@ function actsHtml(a,inDrawer){ const k=a.key, s=stOf(k), ro=!canW(k), dis=ro?` d
   const ai=fInfo(k,'app');
   return `<div class="rs-acts" role="group" aria-label="Review actions"><button type="button" class="rs-btn rs-ok" id="${P}-ok-${esc(k)}" data-rw data-rsact="ok" data-k="${esc(k)}" aria-pressed="${s==='ok'||s==='note'}"${dis}>✅ Got it · Reviewed</button><button type="button" class="rs-btn" id="${P}-note-${esc(k)}" data-rw data-rsact="note" data-k="${esc(k)}"${dis}>📝 Note</button><button type="button" class="rs-btn rs-imp" id="${P}-imp-${esc(k)}" data-rw data-rsact="imp" data-k="${esc(k)}" role="checkbox" aria-checked="${s==='flag'||!!ai.today}"${dis}>🚩 Important · Re-review</button><button type="button" class="rs-btn rs-kal" id="${P}-kal-${esc(k)}" data-rw data-rsact="kal" data-k="${esc(k)}" aria-pressed="${s==='kal'}" title="Khud kal dobara dekhna hai — admin ko nahi jaata"${ro?' disabled':''}>🔁 Check again tomorrow</button>${has?`<button type="button" class="rs-btn rs-ghost" id="${P}-undo-${esc(k)}" data-rw data-rsact="undo" data-k="${esc(k)}"${dis}>↩ Undo</button>`:''}${inDrawer?'':`<button type="button" class="rs-btn rs-open" id="${P}-open-${esc(k)}" data-rsact="open" data-k="${esc(k)}">Open full card ›</button>`}</div>`; }
 function byHtml(a){ if(rvOff()) return ''; const k=a.key, S=S0(), s=S.states[k], st=stOf(k), d=DOC().day; let L=[];
-  if(!s) L.push(`<span>${CX&&!CX.known?'Review status not loaded (review server nahi mila)':`⏳ ${CX?'Pending — not reviewed that day':'Not reviewed yet'}`} · card frozen ${fd(d)}, ${esc(FILE.meta.built_ist)} IST</span>`);
+  if(!s) L.push(`<span>${CX&&!CX.known?'Review status not loaded (review server nahi mila)':`⏳ ${CX?'Pending — not reviewed that day':'Not reviewed yet'}`} · card frozen ${fd(d)}, ${esc(MA(a).built_ist)} IST</span>`);
   else L.push(`<span class="rs-lg">${ST_TXT[st==='note'?'ok':st]} · <b>${rvWho(s.who)}</b> · ${esc(when(s.at))}${s.st==='kal'?' <span class="rs-faint">· kal ke card pe upar aayega (sirf aapke liye)</span>':''}</span>`);
   (S.notes||[]).filter(n=>n.app===k).forEach(n=>L.push(`<span class="rs-lg">📝 <b>${rvWho(n.who)}</b> · ${esc(when(n.at))}: <span class="rs-ink">${esc(n.text)}</span></span>`));
   (S.flags||[]).filter(x=>x.app===k&&x.status!=='withdrawn'&&(x.day===d||x.status==='open'||x.status==='kaam')).forEach(x=>{
@@ -27096,7 +27121,7 @@ function featBlock(a,f,wide){ const x=a.f[f]||{}, s=effSt(a,f), fi=fInfo(a.key,f
   if(x.more&&x.more.length) h+=`<div class="rs-more"><span class="rs-eyebrow2">More in ${esc(FN(f))} (${x.more.length})</span>${x.more.map(m=>`<div class="rs-mr"><span class="rs-chip rs-st-${m.w==='info'?'wait':esc(m.w)} rs-chs"><i></i>${m.w==='info'?'Info':(STW[m.w]||'')}</span> ${rt(m.fact)}<small>${esc(m.src)} · ${esc(m.meta||'')}</small></div>`).join('')}</div>`;
   if(!CX) h+=`<button type="button" class="rs-btn rs-sm rs-ghost rs-golink" data-rsgolink="${esc(a.key)}:${f}">Open in dashboard: ${esc(x.tab||RV_FEAT_TAB[f]||'dashboard')} ›</button>`;
   return h+'</div>'; }
-function drawerHtml(a){ const k=a.key, B=bads(a), O=FID().filter(f=>B.indexOf(f)<0), M=FILE.meta, kp=rel(a.k7,a.kp7), r=rel(a.y,a.us), past=!!CX, dd=DOC().day;
+function drawerHtml(a){ const k=a.key, B=bads(a), O=FID().filter(f=>B.indexOf(f)<0), M=MA(a), kp=rel(a.k7,a.kp7), r=rel(a.y,a.us), past=!!CX, dd=DOC().day;
   let h=`<div class="rs-dh">${avH(a,'rs-lg')}<div class="rs-t"><div class="rs-eyebrow ${past?'rs-dpast':'rs-opt'}">${past?`📅 ${esc(wd(dd))}, ${fd(dd)} · frozen card · read-only`:`Full card · #${a.rank} of ${A.length} · ${esc(GRP[a.grp])}`}</div><h3>${esc(String(a.name).trim())}${a.tag?` <span class="rs-tagw">${esc(a.tag)}</span>`:''} <span class="rs-acn">· ${esc(a.acct)}</span></h3><div class="rs-l2"><span class="rs-sz ${a.size==='badi'?'rs-badi':''}">${SIZE[a.size]||'—'}</span>${nbOf(a).length?'<span class="rs-nbchip">🆕 New & worse</span>':''}<span id="rs-dw-pill">${pillH(k)}</span><span class="rs-opt">Revenue till ${fd(M.admob_till)}${M.ga4_till?' · users till '+fd(M.ga4_till):''}</span></div></div><div class="rs-nav"><button class="rs-icb" type="button" data-rsdnav="-1" aria-label="Previous app (k)">‹</button><button class="rs-icb" type="button" data-rsdnav="1" aria-label="Next app (j)">›</button><button class="rs-icb" type="button" data-rsdclose="1" id="rs-dclose" aria-label="Close">✕</button></div></div>`;
   h+=past?`<div class="rs-db">${roBar(a)}`:`<div class="rs-db">${rvOff()?'':`<div id="rs-dw-acts">${actsHtml(a,true)}</div>`}<div id="rs-dw-pslot" class="rs-pslot"></div>`;
   h+=`<div class="rs-dk"><div class="rs-kpi"><div class="rs-kl">Yesterday<span class="rs-kh">${fd(M.admob_till)}</span></div><div class="rs-kv">${mH(a.y)}</div><div class="rs-kd ${r>=0.1?'rs-up':(r<=-0.1?'rs-dn':'rs-fl')}">${mH((+a.y||0)-(+a.us||0),{sign:1})} (${pct(r)}) <span class="rs-vs">vs usual</span></div></div>`
@@ -27111,7 +27136,7 @@ function drawerHtml(a){ const k=a.key, B=bads(a), O=FID().filter(f=>B.indexOf(f)
   if(a.pkg) h+=`<div class="rs-pkg">${esc(a.pkg)}</div>`;
   return h+'</div>'; }
 // a past day's card: what it is (Read-only, the day, when it froze) instead of the buttons — admin fixes live in the list
-function roBar(a){ const d=DOC().day, M=FILE.meta, adm=hAdm(d);
+function roBar(a){ const d=DOC().day, M=MA(a), adm=hAdm(d);
   return `<div class="rs-robar" role="note"><span class="rs-pill rs-pxs">🔒 Read-only</span> <span><b>${esc(wd(d))}, ${fd(d)}</b> ka card — jaisa review ke waqt tha (🧊 frozen ${fd(d)}, ${esc(M.built_ist||'')} IST).${rvOff()?'':' Buttons sirf aaj ke card pe hain.'}${CX.studio?'':' Is din ki Studio file site pe nahi, isliye card ka apna text dikh raha hai (charts nahi).'}${adm?' Admin sudhaar (✅ / 📝 / ↩) History ki list me hai.':''}</span></div>`; }
 function logTxt(x){ const e=x.extra&&typeof x.extra==='object'?x.extra:{}; let w=ACT[x.act]||esc(x.act);
   if(x.act==='decide') w='🧑‍💼 Decision: '+esc(DEC[e.decision]||e.decision||''); if(x.act==='snooze'&&e.days) w+=' '+e.days+' days'; if(e.bulk) w=ACT.bulk_ok;
@@ -27218,7 +27243,7 @@ const hPast=d=>!!(d&&RV.idx&&RV.idx.open_day&&d<RV.idx.open_day);
 function hctx(d){ const doc=RV.hdocs[d], S1=RV.hS[d]; if(!doc||!S1||doc.day!==d) return null;
   const f=HF[d]&&HF[d].st==='ok'?HF[d].j:null, D=doc.data||{}, t=Date.parse(doc.built_at||'');
   const file=f||{v:1,day:d,feats:null,apps:[],meta:{day:d,wday:doc.weekday||wd(d),admob_till:D.admob_till,ga4_till:D.ga4_till,settled_till:D.settled_till,ga4_lag:D.ga4_lag,
-    usual:D.usual||null,w7:D.w7||null,p7:D.p7||null,fx:doc.fx,built_ist:isNaN(t)?'':new Date(t+330*60000).toISOString().slice(11,16),d14:null,how:doc.how||[]}};
+    usual:D.usual||null,w7:D.w7||null,p7:D.p7||null,fx:doc.fx,built_ist:isNaN(t)?'':new Date(t+330*60000).toISOString().slice(11,16),d14:null,how:doc.how||[],_co:doc._co}};   // (_co: All companies, D21)
   const x={d,doc,raw:S1,S:rvHistS(S1,d),file,studio:!!f,known:!!(RV.me&&S1.open_day),FA:{},A:[],AK:{}};   // known: the review server answered for d
   (file.apps||[]).forEach(a=>{ if(a&&a.key) x.FA[a.key]=a; });
   inDay(x,()=>{ const L=rvLayout(doc,x.S), ord=L.top.concat(L.ok,L.small);
@@ -27477,9 +27502,9 @@ const TIPS={
   ft(f){ const r=A.filter(a=>effSt(a,f)==='red').length, m=A.filter(a=>effSt(a,f)==='amber').length; return `<div class="rs-tt">${FI(f)} ${esc(FN(f))}</div>${trow('Worse',r+' apps')}${trow('Watch',m+' apps')}<div class="rs-tsm">Har column ke neeche: kitni apps Worse / Watch</div>`; },
   med(k,i){ const a=AK[k], x=a&&a.x&&a.x.med&&a.x.med[+i]; if(!x) return ''; return `<div class="rs-tt">🔀 ${esc(x.n)}</div>${x.usd!=null?trow('Revenue (7 days)',mH(x.usd)):''}${trow('Share',trim(x.s.toFixed(1))+'%')}${x.p!=null?trow('Share before',trim(x.p.toFixed(1))+'%'):''}${x.f!=null?trow('Fill',trim(x.f.toFixed(1))+'%'):''}<div class="rs-tsm">${esc(nameP(a))}</div>`; },
   fr(k){ const M=FILE.meta, I=RV.idx||{}; return {frozen:`<div class="rs-tt">🧊 Cards frozen</div>Roz ${esc(I.ready_ist||'09:00')} IST ke baad robot har app ka ek card banata hai aur din bhar wahi rehta hai — isliye History me wahi dikhta hai jo review ke waqt tha.`,
-    rev:`<div class="rs-tt">💰 Revenue till ${fd(M.admob_till)}</div>AdMob ka aakhri poora din. “Yesterday” = ${fd(M.admob_till)}.`,
-    ga4:`<div class="rs-tt">👥 Users & uninstall till ${fd(M.ga4_till)}</div>Google (GA4) ye data ${esc(M.ga4_lag)} din baad deta hai.`,
-    final:`<div class="rs-tt">⏳ Final till ${fd(M.settled_till)}</div>Iske baad ke users / uninstall number abhi badal sakte hain (⏳ not final).`,
+    rev:`<div class="rs-tt">💰 Revenue till ${rvCoV(M,'admob_till',fd)}</div>AdMob ka aakhri poora din. “Yesterday” = ${rvCoV(M,'admob_till',fd)}.`,
+    ga4:`<div class="rs-tt">👥 Users & uninstall till ${rvCoV(M,'ga4_till',fd)}</div>Google (GA4) ye data ${rvCoV(M,'ga4_lag',v=>esc(v)+' din')} baad deta hai.`,
+    final:`<div class="rs-tt">⏳ Final till ${rvCoV(M,'settled_till',fd)}</div>Iske baad ke users / uninstall number abhi badal sakte hain (⏳ not final).`,
     next:`<div class="rs-tt">⏭ Next cards</div>Agle cards ${fd(String(I.next_snapshot||'').slice(0,10))} ko ${esc(I.ready_ist||'09:00')} IST ke baad pehle robot run pe (aam taur pe ~10 baje tak).`}[k]||''; },
 };
 function chartTip(sv,cx){ const S=CH[sv.getAttribute('data-ch')]; if(!S) return null; const r=sv.getBoundingClientRect(), fx=(cx-r.left)/r.width*S.w; let best=0,bd=1e9; for(let i=0;i<S.n;i++){ const d=Math.abs(S.X(i)-fx); if(d<bd){ bd=d; best=i; } }

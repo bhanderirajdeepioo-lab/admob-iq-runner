@@ -946,6 +946,72 @@ const tAll = () => FETCHED.filter(u => / \/t\/all\//.test(u));
     return r;
   });
 
+  // ── C-U4 (D21): a line only for a real difference — ₹ months, country tiers, source groups, a file a company has no data
+  // for yet, Review dates (each company's own, in the header and on its cards) ─────────────────────────────────────────────
+  await step('cu4', async () => {
+    const r = {}, L = () => lines().map(l => l.t);
+    const two = (fa, fb, ta, tb) => world({ a: dash([A1, A2], { gen: '2026-11-30T10:00:00+00:00', extra: { fx_month: FXM(fa), country_tier: ta } }),
+      b: dash([B1, B2, B3], { gen: '2026-11-30T09:30:00+00:00', extra: { fx_month: FXM(fb), country_tier: tb } }) });
+    // (1)(2) the first company's extra months / countries, a rate under ₹0.01 apart: no line
+    two({ '2024-01': 80, '2026-10': 88, '2026-11': 89.0004 }, { '2026-10': 88, '2026-11': 89 }, { US: 1, BR: 2 }, { US: 1, AF: 3 });
+    let D = await open('/t/all/');
+    r.quiet = { lines: L().filter(t => /₹|country_tier/.test(t)), tier: D.country_tier };
+    // … a month ₹0.01+ apart, a month the first company has no rate for, one country in two tiers: a line each
+    two({ '2026-10': 88, '2026-11': 89 }, { '2026-10': 88.02, '2026-11': 89, '2026-12': 90 }, { US: 1 }, { US: 2, AF: 3 });
+    D = await open('/t/all/');
+    r.loud = { lines: L().filter(t => /₹|country_tier/.test(t)), tier: D.country_tier };
+    // (3) a file the build writes only with data: another company's 404 = no data yet (no line); a 500 still is one
+    const dd = { dates: ['2026-11-28'], units: { u1: { app_name: 'x' } }, data: { u1: [[0, 5, 4]] } };
+    world(); FILES['/deductions_daily.json'] = Buffer.from(JSON.stringify(dd)); delete FILES['/t/beta/cpi.json.gz'];
+    await open('/t/all/');
+    await run(`dfetch('deductions_daily.json?t=1').then(r=>r.json())`); await run(`fetchGzJson('cpi.json.gz?v=1')`);
+    r.opt404 = L().filter(t => /deductions_daily|cpi\.json/.test(t));
+    world(); FILES['/deductions_daily.json'] = Buffer.from(JSON.stringify(dd)); STATUS['/t/beta/deductions_daily.json'] = 500;
+    await open('/t/all/');
+    await run(`dfetch('deductions_daily.json?t=1').then(r=>r.json())`);
+    r.opt500 = L().filter(t => /deductions_daily/.test(t));
+    // (4) source groups: every company's channels in their group; a channel in two groups is a line
+    const grp = (paid, org) => [['paid', 'Paid', paid], ['notif', 'Notification', []], ['org', 'Organic', org], ['oth', 'Other', ['Unassigned']]];
+    const src = async (b) => { world();
+      FILES['/source.json.gz'] = gz({ v: 1, at: '2026-11-30', apps: [], groups: grp(['Cross-network', 'Display', 'Paid Search'], ['Direct', 'Organic Search', 'Email']) });
+      FILES['/t/beta/source.json.gz'] = gz({ v: 1, at: '2026-11-30', apps: [], groups: b });
+      await open('/t/all/'); const S = await run(`fetchGzJson('source.json.gz?t=1')`);
+      return { lines: L().filter(t => /source/.test(t)), groups: S.groups }; };
+    r.src = await src(grp(['Cross-network', 'Paid Search'], ['Direct', 'SMS']));
+    r.src_bad = await src(grp(['Cross-network'], ['Display', 'Direct']));
+    // (5) Review: two companies' cards of one day built at different times (GA4 a day apart)
+    const rcard = a => ({ key: kOf(a), app_id: a.id, name: a.name, dname: a.name, acct: '', pkg: '', size: 'badi', small: false, k7: 5, kp7: 5, y: 1, us: 1, spend: 0, paisa: 0,
+      tier: 'normal', nb: [], head: { text: 'x', chip: null, age: null }, f: {} });
+    const rdoc = (cards, at, data, fx) => ({ v: 1, day: D30, weekday: 'Mon', built_at: at, ready_ist: '09:00', built_from: { generated_at: 'g' }, data, fx, feats: [['rev', 'Revenue']], consts: {},
+      counts: { apps: cards.length, attn: 0, ok: cards.length, small: 0, nb: 0, red: 0, amber: 0, failed: 0 }, order: { top: [], ok: cards.map(c => c.key), small: [] },
+      how: ['Sab ' + cards.length + ' apps review hote hi Summary khulta hai.'], apps: cards });
+    const rst = (cards, at, meta) => ({ v: 1, day: D30, card_built_at: at, built_at: at, meta, feats: [['rev', 'Revenue']],
+      apps: cards.map((c, i) => ({ key: c.key, id: c.app_id, name: c.name, grp: 'ok', gi: i, rank: i + 1, k7: c.k7, nb: [], small: false, f: {} })) });
+    const ridx = (at, v) => ({ v: 1, go_live: D30, open_day: D30, today_ist: D30, ready_ist: '09:00', pending_today: false, retry: false, next_snapshot: '2026-12-01T09:00:00+05:30',
+      days: [{ d: D30, apps: 1, top: 0, small: 0, file: 'review/days/' + D30 + '.json.gz' }], open_apps: {}, studio: { [D30]: { file: 'review/studio/' + D30 + '.json.gz', v, card: at } } });
+    const GA = { admob_till: D29, ded: null, ga4_lag: 3, ga4_till: '2026-11-27', settled_till: '2026-11-22', usual: { from: '2026-11-22', to: '2026-11-28' }, w7: { from: '2026-11-23', to: D29 }, p7: { from: '2026-11-16', to: '2026-11-22' } };
+    const GB = { ...GA, ga4_lag: 2, ga4_till: '2026-11-28', settled_till: '2026-11-23' };
+    const rv = async (fa, fb, gb) => {
+      world(); const AT = '2026-11-30T03:31:00Z', BT = '2026-11-30T14:23:00Z';
+      FILES['/review/index.json'] = Buffer.from(JSON.stringify(ridx(AT, 'va'))); FILES['/t/beta/review/index.json'] = Buffer.from(JSON.stringify(ridx(BT, 'vb')));
+      FILES['/review/days/' + D30 + '.json.gz'] = gz(rdoc([rcard(A1)], AT, GA, fa)); FILES['/t/beta/review/days/' + D30 + '.json.gz'] = gz(rdoc([rcard(B3)], BT, gb, fb));
+      FILES['/review/studio/' + D30 + '.json.gz'] = gz(rst([rcard(A1)], AT, { ...GA, built_ist: '09:01', d14: [], counts: { apps: 1 }, how: ['x'], gen: 'ga', fx: fa }));
+      FILES['/t/beta/review/studio/' + D30 + '.json.gz'] = gz(rst([rcard(B3)], BT, { ...gb, built_ist: '19:53', d14: [], counts: { apps: 1 }, how: ['x'], gen: 'gb', fx: fb }));
+      await open('/t/all/'); run('RV.hdocs={}');
+      const ir = await run('rvFetchIndex()'); ctx.__idx = ir.idx; run('RV.idx=__idx');
+      const doc = await run(`rvLoadDoc('${D30}')`); ctx.__doc = doc;
+      const P = ir.idx.studio[D30], S = await run(`fetchGzJson(${JSON.stringify(P.file + '?v=' + encodeURIComponent(P.v))})`);
+      const z = c => [c.n, c.m.ga4_till, c.m.ga4_lag, c.m.settled_till, c.m.built_ist];
+      return { co: (doc._co || []).map(z), m: doc.apps.map(a => [a.name, a._m.ga4_till, a._m.built_ist]),
+        strip: run('rvStripHtml(__doc)').replace(/<[^>]*>/g, ' ').replace(/&amp;/g, '&').replace(/\s+/g, ' ').trim(),
+        sco: ((S.meta || {})._co || []).map(z), sm: S.apps.map(a => [a.name, a._m.ga4_till, a._m.built_ist]), lines: L().filter(t => /Review|₹/.test(t)) };
+    };
+    r.rv = await rv(88, 88.004, GB);            // dates apart, ₹ the same (under ₹0.01): no line, each company's dates
+    r.rv_fx = await rv(88, 88.5, GB);           // ₹ apart: the one line (dates still each company's own)
+    r.rv_same = await rv(88, 88, { ...GA });    // the same dates: one header value, no _co
+    return r;
+  });
+
   out.errors = errors;
   process.stdout.write(JSON.stringify(out));
 })();

@@ -524,3 +524,34 @@ def test_every_feature_of_mains_page_has_a_design_row():
     tf, _, tjs = page(os.path.join(ROOT, "frontend", "index.html"))
     assert sorted(mf - tf - set(MERGE)) == [], "a feature of main with no All row: map it in the design §2 first"
     assert sorted(f for f in mx if f not in tjs) == [], "a fixed-name file main fetches that this page (its router / joiners) does not know"
+
+
+@pytest.mark.check("C-U4")
+def test_d21_all_companies_lines_only_for_a_real_difference(rep):
+    r = rep["cu4"]
+    # (1)(2) the first company's own extra months / countries and a ₹0.0004 gap are not differences; the tiers are joined
+    assert r["quiet"] == {"lines": [], "tier": {"US": 1, "BR": 2, "AF": 3}}
+    assert sorted(r["loud"]["lines"]) == sorted([
+        "Beta Demo: Oct 2026, Dec 2026 ka ₹ rate alag — All apps ke ₹ total me Alpha Demo ka rate, app kholne pe uska apna",
+        "Beta Demo: country_tier me US Alpha Demo se alag — All me Alpha Demo wala"]), "₹0.02 apart, a month the first company lacks, one country in two tiers"
+    assert r["loud"]["tier"] == {"US": 1, "AF": 3}, "the first company's tier kept"
+    # (3) no deductions / CPI file yet in a company (404): no line; any other failure still is one
+    assert r["opt404"] == []
+    assert r["opt500"] == ["Beta Demo: deductions_daily.json load nahi hua — ye hissa Beta Demo ke bina"]
+    # (4) source groups: every company's channels, each in its group; a channel in two groups is a line (the first group kept)
+    assert r["src"] == {"lines": [], "groups": [["paid", "Paid", ["Cross-network", "Display", "Paid Search"]], ["notif", "Notification", []],
+                                               ["org", "Organic", ["Direct", "Organic Search", "Email", "SMS"]], ["oth", "Other", ["Unassigned"]]]}
+    assert r["src_bad"]["lines"] == ["Beta Demo: source.json.gz: groups me Display ka group Alpha Demo se alag — All me pehle mila group"]
+    assert r["src_bad"]["groups"][2] == ["org", "Organic", ["Direct", "Organic Search", "Email"]]
+    # (5) Review: each company's own dates (header + its cards), no warning line; the ₹ rate line only from ₹0.01
+    rv = r["rv"]
+    assert rv["co"] == [["Alpha Demo", "2026-11-27", 3, "2026-11-22", "09:01"], ["Beta Demo", "2026-11-28", 2, "2026-11-23", "19:53"]]
+    assert rv["m"] == [["Calc", "2026-11-27", "09:01"], ["Weather", "2026-11-28", "19:53"]], "each card carries its own company's dates"
+    assert rv["sco"] == rv["co"] and rv["sm"] == rv["m"], "the joined Studio file the same"
+    assert rv["strip"] == ("Revenue: till 29 Nov Users & uninstall: till 27 Nov Alpha Demo · till 28 Nov Beta Demo "
+                           "(Google 3 din Alpha Demo · 2 din Beta Demo baad deta hai) Final: till 22 Nov Alpha Demo · till 23 Nov Beta Demo")
+    assert rv["lines"] == [], "dates apart and ₹ under 0.01 apart: no line"
+    assert r["rv_fx"]["lines"] == ["Beta Demo: 30 Nov ke Review cards ka ₹ rate Alpha Demo se alag — upar aur cards pe ₹ Alpha Demo ka"]
+    assert r["rv_fx"]["m"] == rv["m"]
+    s = r["rv_same"]
+    assert s["strip"] == "Revenue: till 29 Nov Users & uninstall: till 27 Nov (Google 3 din baad deta hai) Final: till 22 Nov" and s["lines"] == []

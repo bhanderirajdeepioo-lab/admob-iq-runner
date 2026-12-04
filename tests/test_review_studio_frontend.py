@@ -368,3 +368,26 @@ def test_dates_outside_the_reference_year_carry_their_year(report):
     assert len(yr(y["next"])) >= 10                                                     # read on 3 Jan 2027: the card's dates say 2026
     assert "Revenue by network · 24 Sep 2026–30 Sep 2026" in y["next"]                 # a whole range in the past year: each end with its year
     assert "Daily review · 1 Oct 2026 – 3 Jan 2027" in y["next"]                       # the History span over New Year: both ends
+
+
+@pytest.mark.check("C-U4")
+def test_all_companies_each_companys_own_review_dates_in_the_header_and_on_its_cards(report):
+    # D21: two companies' cards of one day built at different times. The header lists each company's own date where they
+    # differ (no warning line), every card (Studio or the day document's) reads its own company's; one company: as before
+    r = report["cos"]
+    mon = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+    fd = lambda s: f"{int(s[8:10])} {mon[int(s[5:7]) - 1]}" + ("" if s[:4] == DS[:4] else " " + s[:4])
+    mi, ow = r["mine"], r["own"]
+    A, B = fd(mi["admob_till"]), fd(ow["admob_till"])
+    assert f"Revenue till {A} Alpha Demo · {B} Beta Demo" in r["win"]
+    assert f"Cards frozen {fd(r['day'])}, {mi['built_ist']} IST Alpha Demo · {fd(r['day'])}, 19:53 IST Beta Demo" in r["win"]
+    assert mi["ga4_till"] and mi["settled_till"], "the fixture names both"
+    assert f"Users & uninstall till {fd(mi['ga4_till'])} Alpha Demo · {fd(ow['ga4_till'])} Beta Demo" in r["win"]
+    assert f"Final till {fd(mi['settled_till'])} Alpha Demo · {fd(ow['settled_till'])} Beta Demo" in r["win"]
+    assert r["cos"] == 4, "the four chips that differ may wrap (rs-cos)"
+    assert r["tip"]["rev"] == f"💰 Revenue till {A} Alpha Demo · {B} Beta Demo AdMob ka aakhri poora din. “Yesterday” = {A} Alpha Demo · {B} Beta Demo."
+    assert f"ye data {mi['ga4_lag']} din Alpha Demo · {ow['ga4_lag']} din Beta Demo baad deta hai." in r["tip"]["ga4"]
+    assert f"Yesterday · {A}" in r["ca"] and f"Yesterday · {B}" in r["cb"], "each card its own company's day"
+    assert f"Yesterday {B}" in r["db"] and f"Usual {fd(ow['usual']['from'])}–{fd(ow['usual']['to'])}" in r["db"]
+    assert r["raw"] == [{"raw": True, "till": ow["admob_till"]}] and f"Yesterday · {B}" in r["craw"], "a day-document card keeps its company's dates"
+    assert "Alpha Demo" not in r["win1"] and r["cos1"] == 0 and f"Revenue till {A}" in r["win1"], "one company: the header as before"
