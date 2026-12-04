@@ -15497,9 +15497,10 @@ function dcGo(id,day){ let nm=null; try{ nm=CPX.beOpen(String(id||''),String(day
 // 🔎 data checks, managed (owner, 3 Dec 2026: "warning ati he to ak bar dekh lu to manage ho jaye fir permanent na padi
 // rahe — usko alag history ho"; "har device par alag"). A check is a set of items: the Breakeven guard's app-days
 // (DATA.be.dc), or the check alone when it names none. This device remembers each item it saw (localStorage):
-// "Dekh liya ✓" marks the current ones seen and the amber line goes; it comes back only with an item not seen yet (a new
-// day, app or check — or one that went and came again); 🕘 Warning history (Alerts) keeps them. Storage blocked: this
-// page's memory only. The red line (a part not updating) is never hidden this way: it stays until fixed.
+// "Dekh liya ✓" marks the current ones seen and the amber line goes — for that check + app for good (4 Dec: "kahi bar dekh
+// liya kiya fir bhi aa raha he"): its new days, and its items back after a view without them (another company's dashboard,
+// a build without the check), stay seen; only a new app or check brings the line back; 🕘 Warning history (Alerts) keeps
+// them all. Storage blocked: this page's memory only. The red line (a part not updating) is never hidden this way.
 const DCS_KEY='iq_dc_seen_v1', DCS_KEEP=60;   // a check that went: kept 60 days in the history
 let DCS=null;
 function dcsLoad(){ if(DCS) return DCS; let o=null; try{ o=JSON.parse(localStorage.getItem(DCS_KEY)||'null'); }catch(e){}
@@ -15511,12 +15512,14 @@ function dcItems(){ const st=((DATA.build_faults||[]).find(x=>x&&x.kind==='step'
       .filter(d=>typeof d==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(d)).map(d=>[id,d])):[];
     (per.length?per:[['','']]).forEach(([a,d])=>out.push({k:x.name+'|'+a+'|'+d, step:x.name, app:a, day:d})); });
   return out; }
-// this build's items into the device's record (new · back again · still there · gone; gone ones dropped after DCS_KEEP
-// days) → the items not seen yet
+// this build's items into the device's record (new · still there or back again: its record kept · gone, dropped after
+// DCS_KEEP days); a check + app seen once is seen in every item of it → the items not seen yet
 function dcsSync(){ const S=dcsLoad(), it=dcItems(), on=new Set(it.map(x=>x.k)), today=String((DATA&&DATA.today_date)||'').slice(0,10)||new Date().toISOString().slice(0,10);
-  it.forEach(x=>{ const e=S.items[x.k]; if(!e||e.gone) S.items[x.k]={step:x.step, app:x.app, day:x.day, first:today, last:today, seen:null, gone:null}; else e.last=today; });
+  it.forEach(x=>{ const e=S.items[x.k]; if(!e) S.items[x.k]={step:x.step, app:x.app, day:x.day, first:today, last:today, seen:null, gone:null}; else { e.last=today; e.gone=null; } });
   Object.keys(S.items).forEach(k=>{ const e=S.items[k]; if(on.has(k)) return;
     if(!e.gone) e.gone=today; else if((Date.parse(today)-Date.parse(e.gone))/864e5>DCS_KEEP) delete S.items[k]; });
+  const sn={}, ca=e=>e.step+'|'+e.app, L=Object.values(S.items);
+  L.forEach(e=>{ const g=ca(e); if(e.seen&&(!sn[g]||e.seen>sn[g])) sn[g]=e.seen; }); L.forEach(e=>{ if(!e.seen&&sn[ca(e)]) e.seen=sn[ca(e)]; });
   dcsSave(); return it.filter(x=>!S.items[x.k].seen); }
 function dcSeen(){ const S=dcsLoad(), t=new Date().toISOString(); dcItems().forEach(x=>{ const e=S.items[x.k]; if(e&&!e.seen) e.seen=t; }); dcsSave();
   const b=document.querySelector('#banner .banner.dcheck'); if(b) b.remove();
@@ -15530,15 +15533,15 @@ function dcHistoryCard(){ dcsSync(); const S=dcsLoad(), g={}, esc=v=>String(v).r
   const rows=Object.values(g).sort((p,q)=>(q.on-p.on)||(p.first<q.first?1:p.first>q.first?-1:0)).map(o=>{ const n=o.app&&nm(o.app), d=o.days.sort(), last=d[d.length-1];
     return `<div class="dch"><b>${esc((DCHK[o.step]||[o.step])[0])} data check</b>${n?`<span class="dch-app">${appIconId(o.app,n,16)}${esc(n)}</span>`:''}`
       +(d.length?`<span>${d.length} din (${esc(fmtRange(d[0],last,' – '))})</span>`:'')
-      +`<span class="faint">pehli baar ${esc(fmtDY(o.first))} · ${o.un?(o.un===d.length||!d.length?'abhi dekhi nahi':o.un+' din abhi dekhe nahi'):'dekh liya '+esc(fmtDY(String(o.seen).slice(0,10)))}</span>`
+      +`<span class="faint">pehli baar ${esc(fmtDY(o.first))} · ${o.un?'abhi dekhi nahi':'dekh liya '+esc(fmtDY(String(o.seen).slice(0,10)))}</span>`
       +(o.on?`<span class="dch-on">abhi bhi hai</span>${n&&last?` <span class="lnk" data-dcgo="${esc(o.app)}" data-dcday="${esc(last)}">Kholo ›</span>`:''}`:`<span class="dch-off">khatam ${esc(fmtDY(o.gone))}</span>`)+'</div>'; });
   return rows.length?`<div class="card dc-hist"><div class="ct"><h3>🕘 Warning history</h3></div>${rows.join('')}<div style="font-size:11px;color:var(--muted);margin-top:9px">Peeli 🔎 data check warnings, is device pe — "Dekh liya" yahin yaad rehta hai; khatam hui ${DCS_KEEP} din tak dikhti hain.</div></div>`:''; }
 // both banners over every screen: the red one (a part not updating) first, then the amber data check while this device
-// has not seen one of its items
+// has not seen one of its check + apps
 function faultBannersHtml(){ const t=faultBannerText(), L=dataCheckLinks(), d=dataCheckBannerText(!!L), fresh=dcsSync(),
     esc=v=>String(v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   return (t?`<div class="banner fault">${esc(t)}</div>`:'')+(d&&fresh.length?`<div class="banner dcheck">${esc(d)}${L?`<div class="dc-apps">${L}</div>`:''}`
-    +`<div class="dc-act"><button type="button" class="dc-seen" data-dcseen="1">Dekh liya ✓</button><span>ye line hat kar 🔔 Alerts → Warning history me chali jayegi · naya din aaya to fir dikhegi</span></div></div>`:''); }
+    +`<div class="dc-act"><button type="button" class="dc-seen" data-dcseen="1">Dekh liya ✓</button><span>ye line hat kar 🔔 Alerts → Warning history me chali jayegi · naya app ya naya data check aaya tabhi fir dikhegi</span></div></div>`:''); }
 // The install-day ("Day") D0 of an app over the period vs DATA.roas.d0's Day keys: the backend (merge_spend) takes a
 // store's click date ONCE, from a complete read at most day_next.late_h after its Day moment ((date+1 00:00 in its
 // accounts' zone) + Google's lag: the next morning), and never changes it. by_app[app].d0day_next: the app's own next

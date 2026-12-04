@@ -93,18 +93,25 @@ try {
       ecDay:ecPts(dm,W,'','mon:2026-10','day').length, ecMon:ecPts(dm,W,'','mon:2026-10','month').map(p=>p.k)};
     DATA=keep; return JSON.stringify(o); })()`));
 } catch (e) { errors.push('wd: ' + (e.stack || e.message)); }
-// 🔎 the amber line, managed on this device (owner, 3 Dec 2026): seen → gone; a new day → back; an app gone and come again →
-// back; no check → no line, the history says gone; storage blocked → the line as before, "Dekh liya" for this page only
+// 🔎 the amber line, managed on this device (owner, 3 Dec 2026): seen → gone, and (4 Dec: "kahi bar dekh liya kiya fir bhi
+// aa raha he") it stays gone for that check + app: its new days, another company's dashboard and back, an app gone and come
+// again, a day the old rule left unseen — no line; a new app or a new check → back; no check → no line, the history says
+// gone; storage blocked → the line as before, "Dekh liya" for this page only
 let dcs = null;   // (only with the fixture that has the app-days: tests/test_gads_d0_fix.py; test_roas_fx_dated.py has none)
 if (ctx.__FX.dclinks) try {
-  dcs = JSON.parse(run(`(()=>{ const o={}, F=k=>JSON.parse(JSON.stringify(__FX[k])), has=()=>faultBannersHtml().indexOf('banner dcheck')>=0;
+  dcs = JSON.parse(run(`(()=>{ const o={}, F=k=>JSON.parse(JSON.stringify(__FX[k])), has=()=>faultBannersHtml().indexOf('banner dcheck')>=0, P='ca-app-pub-0000000000000000~';
     localStorage.removeItem('iq_dc_seen_v1'); DCS=null; DATA=F('dclinks'); APP=''; CURVIEW='USD';
     o.items=dcItems().map(x=>x.k); o.first=has();
     dcSeen(); o.afterSeen=has(); o.stored=Object.values(JSON.parse(localStorage.getItem('iq_dc_seen_v1')).items).map(e=>!!e.seen);
     DCS=null; o.reload=has();
-    DATA.be.dc['ca-app-pub-0000000000000000~101'].push('2026-01-04'); o.newDay=has(); o.hist1=dcHistoryCard();
-    dcSeen(); delete DATA.be.dc['ca-app-pub-0000000000000000~102']; o.gone=has(); o.hist2=dcHistoryCard();
-    DATA.be.dc['ca-app-pub-0000000000000000~102']=['2026-01-03']; o.back=has();
+    DATA.be.dc[P+'101'].push('2026-01-04'); o.newDay=has(); o.hist1=dcHistoryCard();
+    const mine=DATA; DATA=F('daymiss'); o.other=has(); DATA=mine; o.switchBack=has();
+    delete DATA.be.dc[P+'102']; o.gone=has(); o.hist2=dcHistoryCard();
+    DATA.be.dc[P+'102']=['2026-01-03']; o.back=has();
+    DATA.be.dc[P+'104']=['2026-01-05']; o.newApp=has(); o.hist4=dcHistoryCard(); dcSeen(); o.newAppSeen=has();
+    DATA.build_faults[0].steps.push({name:'fx month',error:'DataWarning'}); o.newCheck=has(); dcSeen();
+    const s=JSON.parse(localStorage.getItem('iq_dc_seen_v1')); s.items['be guard|'+P+'101|2026-01-04'].seen=null;
+    localStorage.setItem('iq_dc_seen_v1',JSON.stringify(s)); DCS=null; o.oldMix=has();
     DATA.build_faults=[]; o.none=faultBannersHtml(); o.hist3=dcHistoryCard();
     const ls=localStorage; DATA=F('dclinks'); DCS=null;
     localStorage={getItem(){ throw new Error('blocked'); }, setItem(){ throw new Error('blocked'); }, removeItem(){}};
