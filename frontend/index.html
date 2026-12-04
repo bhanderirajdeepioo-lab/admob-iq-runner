@@ -347,8 +347,80 @@
     .card.pad0 table td:first-child{box-shadow:1px 0 0 var(--line);overflow-wrap:anywhere}
   }
   @media(max-width:430px){.mv-row .microbar{display:none}.mv-row{gap:8px}.mv-amt{max-width:36%}}
-  /* Accounts & Apps: a long publisher id never pushes the "✓ Connected" pill out (and the pill keeps its shape) */
-  .set-acch{gap:6px 8px;align-items:flex-start;flex-wrap:wrap}.set-acch>div{min-width:0;overflow-wrap:anywhere}.set-acch .pill{flex:none}
+  /* ⚙️ Accounts & Apps (D20, owner: "UX kharab he pura"): one row per partner, user and AdMob account (name · address ·
+     status · counts), its details on a tap; every control on the screen and on a partner's Connect card (its lock page
+     too) in the dashboard's dark style — no browser-default white box. The Connect markup stays as its tests pin it: styled here. */
+  .ac-top{display:flex;justify-content:flex-end;margin:0 0 12px}
+  .ac-card{background:var(--panel);border:1px solid var(--line);border-radius:13px;margin:0 0 14px;min-width:0;overflow:hidden}
+  .ac-hd{display:flex;align-items:center;flex-wrap:wrap;gap:4px 10px;padding:13px 16px;min-width:0}
+  .ac-hd h3,.ac-fold h3{font-size:14px;margin:0;font-weight:700}
+  .ac-n{color:var(--faint);font-size:12px;font-weight:600}
+  .ac-row{border-top:1px solid var(--line);min-width:0}
+  :is(.ac-row,.ac-fold)>summary{list-style:none;cursor:pointer;display:flex;align-items:center;gap:10px;min-height:48px;padding:8px 16px;min-width:0}
+  :is(.ac-row,.ac-fold)>summary::-webkit-details-marker{display:none}
+  :is(.ac-row,.ac-fold)>summary:hover{background:var(--raise)}
+  :is(.ac-row,.ac-fold)>summary:focus-visible{outline:2px solid var(--cyan);outline-offset:-2px}
+  .ac-sm{flex:1;min-width:0;display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px}
+  .ac-nm{font-weight:700;color:#fff;font-size:13.5px;min-width:0;overflow-wrap:anywhere}
+  .ac-add>summary .ac-nm{color:var(--cyan)}
+  .ac-sub{color:var(--faint);font-size:12px;min-width:0;overflow-wrap:anywhere}
+  .ac-chev{flex:none;display:inline-grid;place-items:center;width:22px;height:22px;color:var(--muted);font-size:18px;line-height:1;transition:transform .15s}
+  details[open]>summary>.ac-chev{transform:rotate(90deg)}
+  .ac-in{padding:2px 16px 16px;min-width:0}
+  .ac-lbl{font-size:11px;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:.05em;margin:16px 0 8px}
+  [data-cn-t]>h5{font-size:11px;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:.05em;padding-top:8px}
+  .ac-line{font-size:12.5px;line-height:1.55;color:var(--ink2);margin:8px 0 0;overflow-wrap:anywhere}
+  .ac-acc{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px}
+  .ac-tags{display:flex;flex-wrap:wrap;gap:6px;min-width:0}.ac-tags .tag{overflow-wrap:anywhere}
+  .ac-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,210px),1fr));gap:6px}
+  .ac-tg{display:flex;align-items:center;gap:10px;min-height:40px;padding:6px 10px;border:1px solid var(--line);border-radius:9px;background:var(--panel2);font-size:12.5px;color:var(--ink2);cursor:pointer;min-width:0;overflow-wrap:anywhere}
+  .ac-tg:has(input:disabled){opacity:.6;cursor:default}.ac-tg small{display:block;color:var(--faint);font-size:11px}
+  .ac-chk{display:inline-flex;align-items:center;gap:8px;min-height:36px;padding:5px 12px;border:1px solid var(--line2);border-radius:999px;background:var(--panel2);font-size:12.5px;font-weight:600;color:var(--ink2);cursor:pointer;min-width:0;overflow-wrap:anywhere}
+  .ac-urow{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;border-top:1px solid var(--line);padding:9px 16px;min-height:48px;min-width:0}
+  .ac-urow>.ac-nm{flex:1 1 220px}
+  .ac-act{display:flex;flex-wrap:wrap;gap:6px;margin-left:auto}
+  .ac-form{display:flex;flex-wrap:wrap;align-items:flex-end;gap:12px;min-width:0}
+  .ac-f{display:flex;flex-direction:column;gap:5px;flex:1 1 190px;min-width:0;font-size:11.5px;font-weight:600;color:var(--muted)}
+  .ac-save{display:flex;flex-wrap:wrap;align-items:center;gap:10px 12px;padding:12px 16px}
+  .ac-save>.ac-sp{flex:1 1 300px;min-width:0;font-size:12.5px;line-height:1.55;color:var(--ink2)}
+  .ac-facts{display:flex;flex-wrap:wrap;gap:6px 18px;font-size:12.5px;color:var(--muted)}.ac-facts b{color:var(--ink);font-weight:650}
+  .ac-ph{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:16px 0 2px}
+  .ac-gh{font-size:11.5px;font-weight:700;margin:12px 0 2px}
+  .ac-app{display:flex;align-items:center;gap:11px;padding:8px 4px;border-top:1px solid var(--line);cursor:pointer;min-width:0}
+  .ac-an{flex:1;min-width:0;font-size:13px;overflow-wrap:anywhere}
+  .ac-note{border:1px dashed var(--line2);border-radius:13px;padding:13px 16px;margin:0 0 14px;font-size:13px;color:var(--muted)}
+  #fxm-card{padding:0;margin:0 0 14px;overflow:hidden}
+  #cn-root{margin:0 0 14px}#cn-root>h3{font-size:14px;margin:0 0 10px;font-weight:700}
+  :where([data-cn-t],#cn-root) form{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;margin:4px 0}
+  :where([data-cn-t],#cn-root) form label{display:inline-flex;align-items:center;gap:8px;min-height:34px;font-size:13px;color:var(--ink2);cursor:pointer}
+  :where([data-cn-t],#cn-root) table{display:block;overflow-x:auto;margin:6px 0}
+  :where([data-cn-t],#cn-root) details>summary{cursor:pointer;color:var(--ink2);font-weight:600;padding:4px 0}
+  /* the controls */
+  :where(.screen[data-screen=settings],#cn-root) button,.ac-btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:34px;padding:6px 13px;border-radius:8px;border:1px solid var(--line2);background:var(--raise);color:var(--ink2);font:inherit;font-size:12.5px;font-weight:650;line-height:1.2;cursor:pointer;text-decoration:none;white-space:nowrap}
+  :where(.screen[data-screen=settings],#cn-root) button:hover,.ac-btn:hover{border-color:var(--muted);color:#fff}
+  :where(.screen[data-screen=settings],#cn-root) button:focus-visible,.ac-btn:focus-visible{outline:2px solid var(--cyan);outline-offset:2px}
+  :where(.screen[data-screen=settings],#cn-root) button:disabled{opacity:.45;cursor:not-allowed}
+  .ac-pri,:where([data-cn-t],#cn-root) button[type=submit]{background:linear-gradient(90deg,var(--blue2),var(--cyan2));border-color:transparent;color:#fff}
+  .ac-ok{border-color:#4ade80;background:rgba(74,222,128,.14);color:#fff}
+  .ac-bad,:where([data-cn-t],#cn-root) button[data-cn-del]{color:var(--bad)}
+  :where(.screen[data-screen=settings],#cn-root) :is(input[type=text],input[type=email],input:not([type]),select){width:100%;min-width:0;min-height:38px;background:var(--panel2);border:1px solid var(--line2);border-radius:9px;padding:7px 11px;color:var(--ink);font:inherit;font-size:13px;font-weight:500;color-scheme:dark}
+  :where(.screen[data-screen=settings],#cn-root) :is(input,select):focus{outline:none;border-color:var(--cyan);box-shadow:0 0 0 2px rgba(34,211,238,.2)}
+  :where(.screen[data-screen=settings],#cn-root) input::placeholder{color:var(--faint)}
+  :where(.screen[data-screen=settings],#cn-root) select{cursor:pointer}
+  :where(.screen[data-screen=settings],#cn-root) input[type=checkbox]{-webkit-appearance:none;appearance:none;flex:none;width:18px;height:18px;margin:0;border:1.5px solid var(--muted);border-radius:5px;background:var(--panel2);display:inline-grid;place-content:center;vertical-align:middle;cursor:pointer}
+  :where(.screen[data-screen=settings],#cn-root) input[type=checkbox]:checked{background:var(--cyan2);border-color:var(--cyan2)}
+  :where(.screen[data-screen=settings],#cn-root) input[type=checkbox]:checked::before{content:"";width:5px;height:9px;border:solid #fff;border-width:0 2px 2px 0;transform:translateY(-1px) rotate(45deg)}
+  :where(.screen[data-screen=settings],#cn-root) input[type=checkbox]:disabled{opacity:.55;cursor:default}
+  :where(.screen[data-screen=settings],#cn-root) input[type=checkbox]:focus-visible{outline:2px solid var(--cyan);outline-offset:2px}
+  input[type=checkbox].ac-sw{width:34px;height:20px;border:0;border-radius:999px;background:var(--line2);display:inline-block;position:relative;transition:background .15s}
+  input[type=checkbox].ac-sw::before{content:"";position:absolute;top:3px;left:3px;width:14px;height:14px;border:0;border-radius:50%;background:var(--ink2);transform:none;transition:transform .15s}
+  input[type=checkbox].ac-sw:checked{background:var(--cyan2)}
+  input[type=checkbox].ac-sw:checked::before{width:14px;height:14px;border:0;background:#fff;transform:translateX(14px)}
+  @media(max-width:760px){
+    .ac-hd,:is(.ac-row,.ac-fold)>summary,.ac-urow,.ac-save{padding-left:12px;padding-right:12px}.ac-in{padding:2px 12px 14px}
+    .ac-f{flex-basis:100%}.ac-form>.ac-act{flex:1 1 100%}.ac-form>.ac-act>button{flex:1 1 0}   /* a phone: one field per line, the form's buttons share a full-width line */
+    :where(.screen[data-screen=settings],#cn-root) :is(input[type=text],input[type=email],input:not([type]),select){font-size:16px}   /* iOS Safari: a 16px box never zooms the page on focus */
+  }
   /* a signed ₹ amount in a Studio KPI's small line never splits after its sign */
   :is(#us-root,#us-layer) .us-ks b,:is(#as-root,#as-layer) .as-ks b,:is(#vs-root,#vs-layer) .vs-ks b{white-space:nowrap}
   /* the KPIWINDOW Compare select fits a 360px phone */
@@ -1277,6 +1349,9 @@ body.hub-on .nav-classic{display:none}
 .botbar .tabbtn[data-hnav]{display:none}
 body.hub-on .botbar .tabbtn[data-hnav]{display:flex}
 body.hub-on .botbar .tabbtn.hub-x{display:none}
+/* a left-nav page names itself once, in the top bar (D20 "screen ka naam sirf upar ki bar me"): Alerts and Recommendations
+   drop their own copy (Accounts & Apps draws none; Review and Home never had one) */
+.screen:is([data-screen=alerts],[data-screen=reco])>h2.sc:first-child{display:none}
 .hub-bar{flex:1 1 100%;order:99;display:flex;gap:2px;position:relative;min-width:0;overflow-x:auto;overflow-y:hidden;scrollbar-width:none;-webkit-overflow-scrolling:touch;overscroll-behavior-x:contain;margin:0 -24px -12px;padding:0 18px;border-top:1px solid var(--line)}
 .hub-bar[hidden]{display:none}
 .hub-bar::-webkit-scrollbar{display:none}
@@ -25354,14 +25429,15 @@ function fxmRow(m,lock){ const T=fxT(), F=DATA.fx_month, s=T.src[m]||'', c=FXSRC
     +`<td>${lock?'':`<button type="button" data-rw data-fxm-ed="${m}" onclick="fxmEdit('${m}')" aria-label="Edit ${ml} rate" style="${FXB}">Edit</button>`}</td></tr>`; }
 let FXCO=0;   // All: the company whose 💱 table the card shows and saves to (its own config/fx_month.json; there is no All config)
 function fxmCard(lock){ if(isAll()&&ALLN>1&&ACTX==null){ if(!CO[FXCO]||!CO[FXCO].D) FXCO=allL()[0];
-    const pick=`<label class="faint" style="font-size:12px;display:inline-flex;gap:6px;align-items:center;margin:0 0 8px">Company <select onchange="FXCO=+this.value;FXED='';rerenderSettings()" aria-label="Company for the $ rate table">${allL().map(i=>`<option value="${i}"${i===FXCO?' selected':''}>${hAttr(CO[i].name)}</option>`).join('')}</select></label>`;
+    const pick=`<label class="faint" style="font-size:12px;display:inline-flex;gap:6px;align-items:center;margin:0 0 8px">Company <select style="width:auto" onchange="FXCO=+this.value;FXED='';rerenderSettings()" aria-label="Company for the $ rate table">${allL().map(i=>`<option value="${i}"${i===FXCO?' selected':''}>${hAttr(CO[i].name)}</option>`).join('')}</select></label>`;
     const h=allAt(FXCO,()=>fxmCard(lock)); return h?h.replace('<div style="overflow-x:auto">',pick+'<div style="overflow-x:auto">'):''; }
   const F=DATA&&DATA.fx_month, ms=fxmMonths(); if(!ms.length) return '';
   try{ if(typeof window!=='undefined'&&window.__DEV_VIEW__) return ''; }catch(e){}
   const fin=F.fin_at?smpIst(F.fin_at):'';
-  return `<div class="card" id="fxm-card" style="margin-bottom:14px"><div class="ct"><h3>💱 $ rate · month wise</h3><span class="faint" style="font-size:11.5px">₹ per $ · har mahine ka apna rate (finance)</span></div>`
+  // D20: one line until a tap (its open state kept across the screen's rebuilds, so Edit / Save never fold it away)
+  return `<div class="card" id="fxm-card">${acDet('fx','ac-fold','<h3>💱 $ rate · month wise</h3><span class="ac-n">₹ per $ · har mahine ka apna rate (finance)</span>')}<div class="ac-in">`
     +`<div class="muted" style="font-size:12px;line-height:1.5;margin:2px 0 6px">Revenue aur spend ₹ ⇄ $ <b>us mahine ke rate</b> se hote hain (spend ₹ me wahi jo Google Ads ne bill kiya). <b>Finance</b> = finance site${fin?' ('+hAttr(fin)+' ko padha)':''} · <b>Sheet</b> = sheet ki copy · <b>Manual</b> = yahan badla · <b>Auto</b> = ECB ka mahine ka average. Is mahine ka rate <b>provisional</b> — mahina poora hone tak badal sakta hai.${lock?` <span data-cfg="admin-only" class="faint">🔒 ${CFG_TXT.admin_only}</span>`:''}</div>`
-    +`<div style="overflow-x:auto"><table class="fxm-t"><thead><tr><th>Month</th><th>Rate</th><th>Source</th><th></th></tr></thead><tbody id="fxm-body">${ms.map(m=>fxmRow(m,lock)).join('')}</tbody></table></div></div>`; }
+    +`<div style="overflow-x:auto"><table class="fxm-t"><thead><tr><th>Month</th><th>Rate</th><th>Source</th><th></th></tr></thead><tbody id="fxm-body">${ms.map(m=>fxmRow(m,lock)).join('')}</tbody></table></div></div></details></div>`; }
 // Edit / Cancel: only the table's rows are drawn again (the card and everything above it stay where they are)
 function fxmEdit(m){ if(isAll()&&ALLN>1&&ACTX==null) return allAt(FXCO,()=>fxmEdit(m)); FXED=m||''; const b=document.getElementById('fxm-body'); if(b) b.innerHTML=fxmMonths().map(x=>fxmRow(x,fxmLock())).join(''); }
 async function fxmSave(m,reset){ const co=isAll()?(ALLN>1?FXCO:allL()[0]):null, T=allAt(co==null?0:co,fxT); if(!T.on||!FXMRE.test(m)||!fxOk(T.r[m])) return;   // (All: the picked company, held across the awaits)
@@ -25375,8 +25451,17 @@ async function fxmSave(m,reset){ const co=isAll()?(ALLN>1?FXCO:allL()[0]):null, 
   fxOps(co)[m]=v; FXOPV++; FXED=''; rerender(); }   // (FXOPV: fxT and every memo keyed on fxT().v rebuild)
 
 // ---------- Partners & Users (owner only — /api/admin/*) ----------
-const PU={t:null,u:null,busy:false,form:{email:'',role:'partner_viewer',tenants:[]},tf:{}}, PU_ROLES=['staff','partner_admin','partner_viewer'];
+// D20: two cards — 🤝 Partners (a row each: name · address · status · counts; its OTP line, accounts, sections and Connect
+// on a tap) and 👥 Users (a row each: email · role · partners · Edit / Delete); "＋ Add partner" / "＋ Add user" are the last
+// row of their card. One set of delegated listeners on #pu-root, as before. PU.ed: the user an Edit put in the form ('' = new)
+const PU={t:null,u:null,busy:false,form:{email:'',role:'partner_viewer',tenants:[]},tf:{},ed:''}, PU_ROLES=['staff','partner_admin','partner_viewer'];
+const PU_RL={staff:'Staff',partner_admin:'Partner admin',partner_viewer:'Partner viewer'};
 const puE=v=>String(v==null?'':v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+// D20: a fold of the Accounts & Apps screen (a partner, an account, a form, the $ rate table) keeps its open state across the
+// screen's rebuilds (a tick, a save, a section switch, the 5-minute data reload): a tap never folds away what the reader opened
+const ACO=new Set();
+const acDet=(k,cls,sum)=>'<details class="'+cls+'" data-ac-k="'+puE(k)+'"'+(ACO.has(k)?' open':'')+' ontoggle="acTog(this)"><summary><span class="ac-sm">'+sum+'</span><span class="ac-chev" aria-hidden="true">›</span></summary>';
+function acTog(d){ const k=d.getAttribute('data-ac-k'); if(k) d.open?ACO.add(k):ACO.delete(k); }
 async function puApi(method,path,body,base='/api/admin/'){
   try{ const r=await fetch(base+path,{method,credentials:'same-origin',redirect:'manual',cache:'no-store',
       headers:body?{'Content-Type':'application/json'}:{},body:body?JSON.stringify(body):undefined});
@@ -25387,11 +25472,11 @@ async function puApi(method,path,body,base='/api/admin/'){
 const puOk=r=>r.status===200&&r.data&&typeof r.data==='object'&&r.data.ok!==false;
 const puFail=r=>bToast((r.data&&r.data.msg)||(r.status===401?'Login zaroori — page reload karo':'Server se jawab nahi aaya'));
 // D19: each partner's OTP login (its own Cloudflare Access app): the line under the partner, 🔄 makes / updates it now
-function puAccess(t){ const a=t.access||{}, b=' <button type="button" data-pu-acc="'+puE(t.id)+'">🔄 OTP login '+(a.state==='ok'?'update':'set')+' karo</button>';
-  if(a.state==='ok') return '<div class="faint">🔐 OTP login on — sirf is partner ke users + owner'+(a.at?' · list '+puE(smpIst(a.at))+' ko update':'')+b+'</div>';
-  if(a.state==='error') return '<div style="color:var(--bad)">❌ OTP login: '+puE(a.msg||a.why||'')+(a.made?' (login chal raha hai, purani list se)':' — address abhi band hai')+b+'</div>';
-  if(a.state==='manual') return '<div style="color:var(--bad)">🔐 '+(a.made?'OTP login list update nahi hoti — Worker me Cloudflare Access ka token nahi hai (login purani list se chal raha hai)':'OTP login set nahi — Worker me Cloudflare Access ka token nahi hai (address band hai)')+'</div>';
-  return '<div style="color:var(--bad)">🔐 OTP login abhi set nahi — address band hai'+b+'</div>'; }
+function puAccess(t){ const a=t.access||{}, b='<button type="button" data-pu-acc="'+puE(t.id)+'">🔄 '+(a.state==='ok'||a.made?'Update':'Set up')+' OTP login</button>';
+  if(a.state==='ok') return '<div class="ac-line ac-acc faint">🔐 OTP login on — sirf is partner ke users + owner'+(a.at?' · list '+puE(smpIst(a.at))+' ko update':'')+b+'</div>';
+  if(a.state==='error') return '<div class="ac-line ac-acc" style="color:var(--bad)">❌ OTP login: '+puE(a.msg||a.why||'')+(a.made?' (login chal raha hai, purani list se)':' — address abhi band hai')+b+'</div>';
+  if(a.state==='manual') return '<div class="ac-line" style="color:var(--bad)">🔐 '+(a.made?'OTP login list update nahi hoti — Worker me Cloudflare Access ka token nahi hai (login purani list se chal raha hai)':'OTP login set nahi — Worker me Cloudflare Access ka token nahi hai (address band hai)')+'</div>';
+  return '<div class="ac-line ac-acc" style="color:var(--bad)">🔐 OTP login abhi set nahi — address band hai'+b+'</div>'; }
 const puAccTxt=a=>!a?'':a.manual?' — ⚠️ OTP login list update nahi hui: Worker me Cloudflare Access ka token nahi':a.failed&&a.failed.length?' — ⚠️ OTP login list update nahi hui: '+a.failed.join(', ')+' (Partners me 🔄 dabao)':'';
 async function puEnsure(){ if(!(ME&&ME.admin_api)||PU.busy) return; PU.busy=true;
   try{ const [t,u]=await Promise.all([puApi('GET','tenants'),puApi('GET','users')]);
@@ -25401,25 +25486,41 @@ async function puEnsure(){ if(!(ME&&ME.admin_api)||PU.busy) return; PU.busy=true
   finally{ PU.busy=false; }
   await cnEnsure(); }
 function puPaint(){ const r=document.getElementById('pu-root'); if(r){ uiSaveFocus(); r.innerHTML=puInner(); uiRestoreFocus(); } }
-function puCard(){ return ME&&ME.admin_api?'<div class="card" id="pu-root" oninput="puRead()" onchange="puChange(event)" onclick="puClick(event)">'+puInner()+'</div>':''; }
-function puInner(){ const head='<h3>👥 Partners &amp; Users</h3>';
-  if(!PU.t||!PU.u) return head+'<div class="faint">Loading…</div>';
-  const secs=PU.t.sections||[], T=PU.t.tenants||[], U=PU.u.users||[], F=PU.form, tv=k=>' value="'+puE(PU.tf[k]||'')+'"';
-  const tn=T.map(t=>{ const off=new Set(t.off||[]), eff=new Set(t.eff_off||[]);
-    const boxes=secs.map(s=>{ const byNeed=eff.has(s.id)&&!off.has(s.id), why=byNeed?'Needs '+(s.needs||[]).filter(n=>eff.has(n)).join(', '):'';
-      return '<label style="display:inline-flex;align-items:center;gap:5px;margin:3px 12px 3px 0"'+(why?' title="'+puE(why)+'"':'')+'><input type="checkbox" data-pt="'+puE(t.id)+'" data-ps="'+puE(s.id)+'"'+(eff.has(s.id)?'':' checked')+(byNeed?' disabled':'')+'> '+puE(s.label)+'</label>'; }).join('');
-    const acc=(t.accounts||[]).map(puE).join(', ')||'none', lock=t.locked?'🔒 Locked — build me is partner ke alawa accounts hain (ya list nahi mili), data band hai':'✅ Open — build ke saare accounts is partner ke hain';
-    return '<div style="margin:8px 0"><b>'+puE(t.name)+'</b> <span class="faint">'+puE(t.host)+'</span>'+puAccess(t)+'<div class="faint">Accounts: '+acc+'</div><div class="faint">'+lock+'</div><div>'+boxes+'</div><div data-cn-t="'+puE(t.id)+'" onclick="cnClick(event)">'+cnBlock(t.id)+'</div></div>'; }).join('')||'<div class="faint">No partners yet</div>';
-  const ur=U.map(u=>'<tr><td>'+puE(u.email)+'</td><td>'+puE(u.role)+'</td><td>'+puE((u.tenants||[]).join(', '))+'</td><td><button type="button" data-pu-edit="'+puE(u.email)+'">Edit</button> <button type="button" data-pu-del="'+puE(u.email)+'">Delete</button></td></tr>').join('');
-  const tbx=T.map(t=>'<label style="margin-right:12px"><input type="checkbox" data-put="'+puE(t.id)+'"'+(F.tenants.indexOf(t.id)>=0?' checked':'')+'> '+puE(t.name)+'</label>').join('');
-  return head+'<h4>Partners</h4>'+tn
-    +'<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"><input id="pu-tid" placeholder="id" size="8"'+tv('id')+'><input id="pu-tname" placeholder="name"'+tv('name')+'><input id="pu-thost" placeholder="host (partner.example.com)"'+tv('host')+'>'
-    +'<button type="button" data-pu-tadd="1">Add partner</button></div>'
-    +'<h4>Users</h4><table><tr><th>Email</th><th>Role</th><th>Partners</th><th></th></tr>'+ur+'</table>'
-    +'<div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap;align-items:center"><input id="pu-email" type="email" placeholder="email" value="'+puE(F.email)+'">'
-    +'<select id="pu-role">'+PU_ROLES.map(x=>'<option'+(x===F.role?' selected':'')+'>'+x+'</option>').join('')+'</select>'+tbx
-    +'<button type="button" data-pu-save="1">Save user</button></div>'
-; }
+function puCard(){ return ME&&ME.admin_api?'<div id="pu-root" oninput="puRead()" onchange="puChange(event)" onclick="puClick(event)">'+puInner()+'</div>':''; }
+function puInner(){ const card=(h,n,body)=>'<div class="ac-card"><div class="ac-hd"><h3>'+h+'</h3>'+(n==null?'':'<span class="ac-n">'+n+'</span>')+'</div>'+body+'</div>';
+  if(!PU.t||!PU.u) return card('🤝 Partners',null,'<div class="ac-in faint">Loading…</div>')+card('👥 Users',null,'<div class="ac-in faint">Loading…</div>');
+  const secs=PU.t.sections||[], T=PU.t.tenants||[], U=PU.u.users||[], F=PU.form, tv=k=>' value="'+puE(PU.tf[k]||'')+'"', lab={}, tnm={};
+  secs.forEach(s=>{ lab[s.id]=s.label; }); T.forEach(t=>{ tnm[t.id]=t.name||t.id; });
+  // the row's status: OTP login (green on · amber made, its list not updated · red off = the address closed) and data open / locked
+  const otp=a=>a.state==='ok'?'<span class="pill p-g">🔐 OTP on</span>':a.made&&(a.state==='error'||a.state==='manual')?'<span class="pill p-y">🔐 OTP not updated</span>':'<span class="pill p-r">🔐 OTP off</span>';
+  const tn=T.map(t=>{ const off=new Set(t.off||[]), eff=new Set(t.eff_off||[]), A=t.accounts||[], on=secs.filter(s=>!eff.has(s.id)).length;
+    const boxes=secs.map(s=>{ const byNeed=eff.has(s.id)&&!off.has(s.id), why=byNeed?'Needs '+(s.needs||[]).filter(n=>eff.has(n)).map(n=>lab[n]||n).join(', '):'';
+      return '<label class="ac-tg"'+(why?' title="'+puE(why)+'"':'')+'><input type="checkbox" class="ac-sw" data-pt="'+puE(t.id)+'" data-ps="'+puE(s.id)+'"'+(eff.has(s.id)?'':' checked')+(byNeed?' disabled':'')+'><span>'+puE(s.label)+(why?'<small>'+puE(why)+'</small>':'')+'</span></label>'; }).join('');
+    const lock=t.locked?'🔒 Locked — build me is partner ke alawa accounts hain (ya list nahi mili), data band hai':'✅ Open — build ke saare accounts is partner ke hain';
+    return acDet('t:'+t.id,'ac-row','<span class="ac-nm">'+puE(t.name)+'</span><span class="ac-sub">'+puE(t.host)+'</span>'+otp(t.access||{})
+        +(t.locked?'<span class="pill p-y">🔒 Locked</span>':'<span class="pill p-g">✅ Open</span>')+'<span data-cn-s="'+puE(t.id)+'">'+cnSum(t.id)+'</span>'
+        +'<span class="ac-sub">'+A.length+' account'+(A.length===1?'':'s')+' · '+on+'/'+secs.length+' sections on</span>')
+      +'<div class="ac-in">'+puAccess(t)+'<div class="ac-line">'+lock+'</div>'
+      +'<div class="ac-lbl">AdMob accounts · '+A.length+'</div><div class="ac-tags">'+(A.map(x=>'<span class="tag">'+puE(x)+'</span>').join('')||'<span class="faint">none</span>')+'</div>'
+      +'<div class="ac-lbl">Sections · '+on+' of '+secs.length+' on</div><div class="ac-grid">'+boxes+'</div>'
+      +'<div data-cn-t="'+puE(t.id)+'" onclick="cnClick(event)">'+cnBlock(t.id)+'</div></div></details>'; }).join('')||'<div class="ac-urow faint">No partners yet</div>';
+  const addT=acDet('tadd','ac-row ac-add','<span class="ac-nm">＋ Add partner</span>')+'<div class="ac-in"><div class="ac-form">'
+    +'<label class="ac-f">ID<input id="pu-tid" placeholder="partner-a" autocomplete="off"'+tv('id')+'></label>'
+    +'<label class="ac-f">Name<input id="pu-tname" placeholder="Partner A" autocomplete="off"'+tv('name')+'></label>'
+    +'<label class="ac-f">Website address<input id="pu-thost" placeholder="partner.example.com" autocomplete="off"'+tv('host')+'></label>'
+    +'<span class="ac-act"><button type="button" class="ac-pri" data-pu-tadd="1">Add partner</button></span></div></div></details>';
+  const ur=U.map(u=>{ const ts=(u.tenants||[]).map(x=>tnm[x]||x);
+    return '<div class="ac-urow"><span class="ac-nm">'+puE(u.email)+'</span><span class="ac-sub">'+puE((PU_RL[u.role]||u.role)+(ts.length?' · '+ts.join(', '):''))+'</span>'
+      +'<span class="ac-act"><button type="button" data-pu-edit="'+puE(u.email)+'">Edit</button><button type="button" class="ac-bad" data-pu-del="'+puE(u.email)+'">Delete</button></span></div>'; }).join('')
+    ||'<div class="ac-urow faint">No users yet</div>';
+  const tbx=T.map(t=>'<label class="ac-chk"><input type="checkbox" data-put="'+puE(t.id)+'"'+(F.tenants.indexOf(t.id)>=0?' checked':'')+'>'+puE(t.name)+'</label>').join('');
+  const addU=acDet('uform','ac-row ac-add','<span class="ac-nm">'+(PU.ed?'✏️ Edit user':'＋ Add user')+'</span>'+(PU.ed?'<span class="ac-sub">'+puE(PU.ed)+'</span>':''))
+    +'<div class="ac-in"><div class="ac-form">'
+    +'<label class="ac-f">Email<input id="pu-email" type="email" placeholder="name@example.com" autocomplete="off" value="'+puE(F.email)+'"></label>'
+    +'<label class="ac-f">Role<select id="pu-role">'+PU_ROLES.map(x=>'<option value="'+x+'"'+(x===F.role?' selected':'')+'>'+PU_RL[x]+'</option>').join('')+'</select></label>'
+    +(tbx?'<div class="ac-f">Partners<div class="ac-tags">'+tbx+'</div></div>':'')
+    +'<span class="ac-act"><button type="button" class="ac-pri" data-pu-save="1">Save user</button>'+(PU.ed?'<button type="button" data-pu-cancel="1">Cancel</button>':'')+'</span></div></div></details>';
+  return card('🤝 Partners',T.length,tn+addT)+card('👥 Users',U.length,ur+addU); }
 function puRead(){ const e=document.getElementById('pu-email'); if(!e) return; const v=id=>document.getElementById(id).value;
   PU.form={email:e.value.trim(),role:v('pu-role'),
     tenants:Array.from(document.querySelectorAll('#pu-root input[data-put]')).filter(x=>x.checked).map(x=>x.getAttribute('data-put'))};
@@ -25427,9 +25528,11 @@ function puRead(){ const e=document.getElementById('pu-email'); if(!e) return; c
 async function puChange(ev){ const t=ev.target, tid=t&&t.getAttribute&&t.getAttribute('data-pt'); if(!tid) return;
   const r=await puApi('POST','sections',{tenant:tid,section:t.getAttribute('data-ps'),on:!!t.checked});
   if(!puOk(r)) puFail(r); puEnsure(); }
+const PU_F0=()=>({email:'',role:'partner_viewer',tenants:[]});
 async function puClick(ev){ const t=ev.target&&ev.target.closest?ev.target.closest('button'):null; if(!t) return;
   if(t.hasAttribute('data-pu-edit')){ const u=((PU.u&&PU.u.users)||[]).find(x=>x.email===t.getAttribute('data-pu-edit'));
-    if(u){ PU.form={email:u.email,role:u.role,tenants:(u.tenants||[]).slice()}; puPaint(); } return; }
+    if(u){ PU.form={email:u.email,role:u.role,tenants:(u.tenants||[]).slice()}; PU.ed=u.email; ACO.add('uform'); puPaint(); } return; }
+  if(t.hasAttribute('data-pu-cancel')){ PU.form=PU_F0(); PU.ed=''; ACO.delete('uform'); puPaint(); return; }
   if(t.hasAttribute('data-pu-del')){ const em=t.getAttribute('data-pu-del'); if(!confirm('Delete '+em+'?')) return;
     const r=await puApi('POST','users/delete',{email:em}); if(!puOk(r)) puFail(r); else if(puAccTxt(r.data.access)) bToast('✅ Deleted'+puAccTxt(r.data.access)); puEnsure(); return; }
   if(t.hasAttribute('data-pu-acc')){ t.disabled=true; const r=await puApi('POST','access',{tenant:t.getAttribute('data-pu-acc')});
@@ -25437,10 +25540,10 @@ async function puClick(ev){ const t=ev.target&&ev.target.closest?ev.target.close
   if(t.hasAttribute('data-pu-tadd')){ const v=id=>document.getElementById(id).value.trim();
     const r=await puApi('POST','tenants',{id:v('pu-tid'),name:v('pu-tname'),host:v('pu-thost')});
     if(puOk(r)){ bToast((r.data.domain==='attached'?'✅ Partner added — address juda (DNS/SSL me kuch minute)':'✅ Partner added — address abhi Cloudflare me haath se jodna hai')
-      +(r.data.access==='ok'?' · 🔐 OTP login on':' · ⚠️ OTP login set nahi hua — Partners me dekho')); PU.tf={}; } else puFail(r); puEnsure(); return; }
+      +(r.data.access==='ok'?' · 🔐 OTP login on':' · ⚠️ OTP login set nahi hua — Partners me dekho')); PU.tf={}; ACO.delete('tadd'); } else puFail(r); puEnsure(); return; }
   if(t.hasAttribute('data-pu-save')){ puRead(); const F=PU.form;
     const r=await puApi('POST','users',{email:F.email,role:F.role,tenants:F.tenants});
-    if(puOk(r)){ bToast('✅ Saved'+puAccTxt(r.data.access)); PU.form={email:'',role:'partner_viewer',tenants:[]}; } else puFail(r); puEnsure(); } }
+    if(puOk(r)){ bToast('✅ Saved'+puAccTxt(r.data.access)); PU.form=PU_F0(); PU.ed=''; ACO.delete('uform'); } else puFail(r); puEnsure(); } }
 
 // D19 (C-P13): the owner's line once the account's Cloudflare Zero Trust seats reach 45 of the free 50; a count that cannot be
 // read is a red line (never silent). Asked once per page load (the Worker keeps the count 10 minutes).
@@ -25541,9 +25644,13 @@ function cnBlock(tid){ const L=cnAllowed()&&CNS.by[tid]; if(!L||typeof L!=='obje
       +MH.map(m=>'<div class="faint">'+puE(m.text+' ('+(m.package||m.property)+')')+'</div>').join('')+'</details>'; }
   return h; }
 function cnCard(){ return cnAllowed()&&!ME.admin_api?'<div class="card" id="cn-root" onclick="cnClick(event)">'+CN_H+cnBlock(ME.tenant.id)+'</div>':''; }
-// owner host: only the connect blocks, so the panel's inputs keep what is typed, the focus and the caret
+// D20: the Connect status in a partner's row (owner host): its joined Google lines, or "Not connected" ('' until its list is in)
+function cnSum(tid){ const L=cnHas(CNS.by,tid)?CNS.by[tid]:null, C=L&&Array.isArray(L.connections)?L.connections:null; if(!C) return '';
+  const n=C.filter(c=>!c.disconnected).length; return n?'<span class="pill p-b">🔗 '+n+' connected</span>':'<span class="pill p-y">🔗 Not connected</span>'; }
+// owner host: only the connect blocks (and each row's Connect status), so the panel's inputs keep what is typed, the focus and the caret
 function cnPaint(){ if(!cnAllowed()) return;
-  if(ME.admin_api){ document.querySelectorAll('#pu-root [data-cn-t]').forEach(w=>{ w.innerHTML=cnBlock(w.getAttribute('data-cn-t')); }); return; }
+  if(ME.admin_api){ document.querySelectorAll('#pu-root [data-cn-t]').forEach(w=>{ w.innerHTML=cnBlock(w.getAttribute('data-cn-t')); });
+    document.querySelectorAll('#pu-root [data-cn-s]').forEach(w=>{ w.innerHTML=cnSum(w.getAttribute('data-cn-s')); }); return; }
   const r=document.getElementById('cn-root'); if(r) r.innerHTML=CN_H+cnBlock(ME.tenant.id); }
 async function cnClick(ev){ const w=ev.target&&ev.target.closest?ev.target.closest('[data-cn-t]'):null;
   // owner host: the partner block of the last click (Connect / Reconnect / Update leave the page right after it) gets a cn_err flash
@@ -25566,47 +25673,49 @@ function renderSettings(){
   // /api/config/status: a non-admin cannot save (buttons off)
   const cfgLock=!!(CFGST&&CFGST.reach&&CFGST.admin===false);
   const cfgLockNote=`<span data-cfg="admin-only" class="faint" style="font-size:11.5px">🔒 ${CFG_TXT.admin_only}</span>`;
-  const cards=accts.map(a=>`<div class="card"><div class="set-acch" style="display:flex;justify-content:space-between;margin-bottom:10px"><div><div class="appname">🏢 ${ACCNAMES[a.account_id]||a.label}</div><div class="muted" style="font-size:12px">${a.account_id}</div></div><span class="pill p-g">✓ Connected</span></div><div class="kv"><span class="k">OAuth token</span><span class="v" style="color:var(--good)">${a.token}</span></div><div class="kv"><span class="k">Apps</span><span class="v">${a.apps.length}</span></div><div class="kv"><span class="k">Last sync</span><span class="v">${a.last_sync}</span></div>
-    <div data-rw style="margin-top:12px"><div class="muted" style="font-size:11.5px;margin-bottom:5px">Account name <span class="faint">— jin apps ke naam same hain unpe ye tag lagega</span></div>
-      <input id="accname-${hAttr(a.account_id)}" type="text" value="${(ACCNAMES[a.account_id]||'').replace(/"/g,'&quot;')}" data-rw placeholder="e.g.: Main Studio" oninput="accNameSet('${a.account_id}',this.value)"
-             style="width:100%;background:var(--panel2);border:1px solid var(--line2);border-radius:9px;padding:9px 11px;color:var(--ink);font-size:13px;font-family:inherit"></div>
-    ${PH?'':'<div class="muted" style="font-size:12px;margin-top:12px">🔄 Auto-sync — GitHub ka robot chalata hai</div>'}</div>`).join('')
-    +`<div class="card" data-rw style="display:flex;align-items:center;gap:12px;flex-wrap:wrap"><div style="flex:1;min-width:200px"><div class="appname">✏️ Account naam save karo</div>${PH?'':`<div class="muted" style="font-size:12px;margin-top:3px">Robot agle run me apply karega — phir alerts/tables me <b>pub-6124…</b> ki jagah tumhara naam dikhega.</div>`}</div>${cfgLock?`${cfgLockNote}<span class="abtn pri" aria-disabled="true" title="${CFG_TXT.admin_only}" style="opacity:.45;cursor:not-allowed">💾 Save names</span>`:`<span class="abtn pri" data-rw style="cursor:pointer" onclick="accNameSave()">💾 Save names</span>`}</div>`;
-  // per-account app picker (checkbox = keep; unticked = hide + fetch band). From apps_catalog.
-  const byAcc=appCatByAccount(); const accLabel={}; accts.forEach(a=>accLabel[a.account_id]=a.label||a.account_id);
-  const appRow=(acc,x,on)=>`<label style="display:flex;align-items:center;gap:11px;padding:8px 4px;border-top:1px solid var(--line);cursor:pointer">
-        <input type="checkbox" data-rw ${on?'checked':''} onchange="appPickToggle('${acc}','${x.app_id}')" style="width:17px;height:17px;accent-color:var(--cyan);cursor:pointer">
-        ${appIconId(x.app_id,x.app_name,18)}<span style="flex:1;color:${on?'#fff':'var(--ink2)'};font-size:13px">${x.app_name}</span>
+  // D20: one row per AdMob account — its card (token, apps, last sync, its name) and its app picker (checkbox = keep;
+  // unticked = hide + fetch band; from apps_catalog) together, opened on a tap
+  const byAcc=appCatByAccount(), info={}; accts.forEach(a=>{ info[a.account_id]=a; });
+  const ids=accts.map(a=>a.account_id).concat(Object.keys(byAcc).sort().filter(k=>!info[k]));
+  const appRow=(acc,x,on)=>`<label class="ac-app">
+        <input type="checkbox" data-rw ${on?'checked':''} onchange="appPickToggle('${acc}','${x.app_id}')">
+        ${appIconId(x.app_id,x.app_name,18)}<span class="ac-an" style="color:${on?'#fff':'var(--ink2)'}">${hAttr(x.app_name)}</span>
         <span class="faint" style="font-size:11px">rev ${money(x.rev)}</span></label>`;
   // D17b: a 🆕 app (found after its account's first listing) stays off the dashboard until the company's partner admin (its
   // host) or the owner (that company open) ticks it; everyone else sees it without a box
   const newOk=PH?!!(ME&&ME.role==='partner_admin'&&ME.tenant):!!(ME&&ME.admin_api&&tBase()&&!isAll()), ticked=newTicked();
-  const newRow=(acc,x)=>{ const done=ticked.has(x.app_id); return `<label style="display:flex;align-items:center;gap:11px;padding:8px 4px;border-top:1px solid var(--line)">
-        ${newOk||done?`<input type="checkbox" ${done?'checked disabled':''} onchange="appNewTick(event,'${acc}','${x.app_id}')" style="width:17px;height:17px;accent-color:var(--cyan)${done?'':';cursor:pointer'}">`:''}
-        ${appIconId(x.app_id,x.app_name,18)}<span style="flex:1;color:var(--ink2);font-size:13px">${x.app_name} <span style="font-size:10.5px;font-weight:700;color:#fbbf24">🆕 Nayi</span></span>
+  const newRow=(acc,x)=>{ const done=ticked.has(x.app_id); return `<label class="ac-app"${newOk&&!done?'':' style="cursor:default"'}>
+        ${newOk||done?`<input type="checkbox" ${done?'checked disabled':''} onchange="appNewTick(event,'${acc}','${x.app_id}')">`:''}
+        ${appIconId(x.app_id,x.app_name,18)}<span class="ac-an" style="color:var(--ink2)">${hAttr(x.app_name)} <span style="font-size:10.5px;font-weight:700;color:#fbbf24">🆕 Nayi</span></span>
         <span class="faint" style="font-size:11px">${done?'✅ agle run se dashboard pe':'rev '+money(x.rev)}</span></label>`; };
-  const pick=Object.keys(byAcc).sort().map(acc=>{ const all=byAcc[acc].slice().sort((a,b)=>b.rev-a.rev);
+  const accRow=acc=>{ const a=info[acc], all=(byAcc[acc]||[]).slice().sort((x,y)=>y.rev-x.rev), name=ACCNAMES[acc]||(a&&a.label)||acc;
     const decided=((APPSEL.accounts||{})[acc]||{}).decided, nw=all.filter(x=>x.new===true), apps=all.filter(x=>x.new!==true);
-    const vis=apps.filter(x=>appSelVisible(acc,x.app_id)); const hid=apps.filter(x=>!appSelVisible(acc,x.app_id));
-    const newBlock=nw.length?`<div style="font-size:11.5px;font-weight:700;color:#fbbf24;margin:9px 0 1px">🆕 Nayi — ${nw.length}${newOk?' <span class="faint" style="font-weight:400">(dashboard pe nahi — tick karo to agle run se aayegi)</span>':' <span class="faint" style="font-weight:400">(dashboard pe nahi)</span>'}</div>`
+    const vis=apps.filter(x=>appSelVisible(acc,x.app_id)), hid=apps.filter(x=>!appSelVisible(acc,x.app_id));
+    const cnt=all.length?`${vis.length}/${all.length} visible${decided?'':' · all for now (undecided)'}`:'';
+    const card=a?`<div class="ac-facts"><span>OAuth token <b style="color:var(--good)">${hAttr(a.token)}</b></span><span>Apps <b>${a.apps.length}</b></span><span>Last sync <b>${hAttr(a.last_sync)}</b></span></div>
+      <label class="ac-f" data-rw style="margin-top:12px"><span>Account name <span class="faint" style="font-weight:500">— jin apps ke naam same hain unpe ye tag lagega</span></span>
+        <input id="accname-${hAttr(acc)}" type="text" value="${hAttr(ACCNAMES[acc]||'')}" data-rw placeholder="e.g.: Main Studio" oninput="accNameSet('${acc}',this.value)"></label>
+      ${PH?'':'<div class="ac-line faint">🔄 Auto-sync — GitHub ka robot chalata hai</div>'}`:'';
+    const newBlock=nw.length?`<div class="ac-gh" style="color:#fbbf24">🆕 Nayi — ${nw.length}${newOk?' <span class="faint" style="font-weight:400">(dashboard pe nahi — tick karo to agle run se aayegi)</span>':' <span class="faint" style="font-weight:400">(dashboard pe nahi)</span>'}</div>`
       + nw.map(x=>newRow(acc,x)).join(''):'';
-    const visBlock=`<div style="font-size:11.5px;font-weight:700;color:#4ade80;margin:9px 0 1px">✓ Visible — ${vis.length}</div>`
-      + (vis.length?vis.map(x=>appRow(acc,x,true)).join(''):'<div class="faint" style="font-size:11.5px;padding:5px 4px">koi app select nahi — sab hidden hain</div>');
-    const hidBlock=hid.length?`<div style="font-size:11.5px;font-weight:700;color:#ff9a9a;margin:14px 0 1px">🚫 Hidden — ${hid.length}${PH?'':' <span class="faint" style="font-weight:400">(dashboard + fetch se bahar; tick karke wapas laao)</span>'}</div>`
-      + hid.map(x=>appRow(acc,x,false)).join(''):'';
-    return `<div class="card" style="margin-bottom:14px">
-      <div class="ct"><h3>🏢 ${accLabel[acc]||acc}</h3><span class="faint" style="font-size:11.5px">${vis.length}/${all.length} visible${decided?'':' · all for now (undecided)'}</span></div>
-      <div data-rw style="display:flex;gap:8px;margin:2px 0 2px"><button data-rw onclick="appPickAll('${acc}',true)" style="border:1px solid var(--line2);background:var(--panel);color:var(--ink2);font:inherit;font-size:11.5px;padding:4px 10px;border-radius:7px;cursor:pointer">Select all</button><button data-rw onclick="appPickAll('${acc}',false)" style="border:1px solid var(--line2);background:var(--panel);color:var(--ink2);font:inherit;font-size:11.5px;padding:4px 10px;border-radius:7px;cursor:pointer">Clear all</button></div>
-      ${newBlock}${visBlock}${hidBlock}</div>`;}).join('');
-  s.innerHTML=`<h2 class="sc">Accounts &amp; Apps</h2>${ME&&ME.tenant?'<p class="scd"><a href="/cdn-cgi/access/logout">Logout</a></p>':''}${puCard()}${cnCard()}${PH?'':'<p class="scd">Neeche har account ki apps me se jo chahiye wahi <b>tick</b> karo — untick wali dashboard se hat jaayengi aur aage fetch bhi band (purana data delete nahi hoga). Save karne ke baad robot agle run me poora apply karega.</p>'}
-    <div class="row c2" style="margin-bottom:14px">${cards}</div>
-    ${fxmCard(cfgLock)}
-    <div class="card" data-rw style="margin-bottom:14px;display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:11px 13px">
-      <span data-cfg="server-note" style="font-size:12.5px;color:var(--ink2)">${cfgNote()}</span>
-      ${cfgLock?`<span style="margin-left:auto">${cfgLockNote}</span><button disabled aria-disabled="true" title="${CFG_TXT.admin_only}" style="border:1px solid #4ade80;background:rgba(74,222,128,.14);color:#fff;font:inherit;font-weight:650;font-size:12.5px;padding:6px 14px;border-radius:8px;opacity:.45;cursor:not-allowed">💾 Selection save</button>`
-        :`<button data-rw onclick="appPickSave()" style="border:1px solid #4ade80;background:rgba(74,222,128,.14);color:#fff;font:inherit;font-weight:650;font-size:12.5px;padding:6px 14px;border-radius:8px;cursor:pointer;margin-left:auto">💾 Selection save</button>`}</div>
-    ${pick||'<div class="card"><div class="muted" style="font-size:13px">Apps abhi load nahi hui — robot run ke baad yahan aayengi.</div></div>'}
-    ${PH?'':'<div class="card" style="margin-top:6px;border-style:dashed;border-color:var(--line2)"><div class="muted" style="font-size:13px">➕ <b style="color:var(--ink)">Naya AdMob account add karna hai?</b> Mujhe bolo — step-by-step guide kar dunga (OAuth token → GitHub secret). Naya account add hote hi uski apps yahan selection ke liye aa jaayengi.</div></div>'}`;
+    // one list in revenue order: a tick changes its row in place (the tapped box stays under the finger), the counts on top
+    const visBlock=`<div class="ac-gh"><span style="color:#4ade80">✓ Visible — ${vis.length}</span>${vis.length?'':' <span class="faint" style="font-weight:400">koi app select nahi — sab hidden hain</span>'}`
+      +(hid.length?` · <span style="color:#ff9a9a">🚫 Hidden — ${hid.length}</span>${PH?'':' <span class="faint" style="font-weight:400">(dashboard + fetch se bahar; tick karke wapas laao)</span>'}`:'')+'</div>'
+      + apps.map(x=>appRow(acc,x,appSelVisible(acc,x.app_id))).join('');
+    const pick=all.length?`<div class="ac-ph"><span class="ac-lbl" style="margin:0">Apps</span><span data-rw style="display:flex;gap:6px;margin-left:auto"><button data-rw onclick="appPickAll('${acc}',true)">Select all</button><button data-rw onclick="appPickAll('${acc}',false)">Clear all</button></span></div>${newBlock}${visBlock}`:'';
+    return acDet('acc:'+acc,'ac-row',`<span class="ac-nm">🏢 ${hAttr(name)}</span>${name!==acc?`<span class="ac-sub">${hAttr(acc)}</span>`:''}${a?'<span class="pill p-g">✓ Connected</span>':''}${nw.length?`<span class="pill p-y">🆕 ${nw.length}</span>`:''}${cnt?`<span class="ac-sub">${cnt}</span>`:''}`)
+      +`<div class="ac-in">${card}${pick}</div></details>`; };
+  const accCard=`<div class="ac-card"><div class="ac-hd"><h3>🏢 AdMob accounts</h3><span class="ac-n">${ids.length}</span></div>${ids.map(accRow).join('')}`
+    +(Object.keys(byAcc).length?'':'<div class="ac-urow muted" style="font-size:13px">Apps abhi load nahi hui — robot run ke baad yahan aayengi.</div>')+'</div>';
+  // the two saves of this screen (account names · the app ticks) in one bar, above the accounts
+  const save=`<div class="ac-card ac-save" data-rw><div class="ac-sp"><span data-cfg="server-note">${cfgNote()}</span>${PH?'':'<br><span class="faint">✏️ Account naam: Robot agle run me apply karega — phir alerts/tables me <b>pub-…</b> ki jagah aapka naam dikhega.</span>'}</div>
+      ${cfgLock?`${cfgLockNote}<button disabled aria-disabled="true" title="${CFG_TXT.admin_only}">💾 Save names</button><button disabled aria-disabled="true" title="${CFG_TXT.admin_only}">💾 Save app selection</button>`
+        :`<button data-rw onclick="accNameSave()">💾 Save names</button><button class="ac-ok" data-rw onclick="appPickSave()">💾 Save app selection</button>`}</div>`;
+  s.innerHTML=(ME&&ME.tenant?'<div class="ac-top"><a class="ac-btn" href="/cdn-cgi/access/logout">Logout</a></div>':'')+puCard()+cnCard()
+    +(PH?'':'<p class="scd">Neeche har account ki apps me se jo chahiye wahi <b>tick</b> karo — untick wali dashboard se hat jaayengi aur aage fetch bhi band (purana data delete nahi hoga). Save karne ke baad robot agle run me poora apply karega.</p>')
+    +save+accCard
+    +(PH?'':'<div class="ac-note">➕ <b style="color:var(--ink)">Naya AdMob account add karna hai?</b> Mujhe bolo — step-by-step guide kar dunga (OAuth token → GitHub secret). Naya account add hote hi uski apps yahan selection ke liye aa jaayengi.</div>')
+    +fxmCard(cfgLock);
   return s;
 }
 

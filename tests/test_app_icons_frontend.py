@@ -164,7 +164,7 @@ def test_every_name_helper_and_header_carries_the_icon():
     # the tabs: placements cards + header, the per-app health table, the Accounts & Apps picker, the Review heading
     assert '<div class="appname">${appIcon(ap.name,22,\'ail\')}${ap.name}</div>' in js
     assert '<td class="nm">${appIcon(a.app,16,\'ail\')}${a.app}</td>' in js
-    assert "${appIconId(x.app_id,x.app_name,18)}<span style=\"flex:1;" in js
+    assert "${appIconId(x.app_id,x.app_name,18)}<span class=\"ac-an\"" in js
     assert '<h3 class="rv-app" id="\'+id+"h-"+k+\'">\'+rvIcon(a,22)+' in js
     assert "📱 ${sel}" not in js and 'font-size:26px">📱</div>' not in js and 'font-size:24px">📱</div>' not in js
     # the header App selector: the chosen app's icon beside the native <select> (keyboard / phone picker kept)

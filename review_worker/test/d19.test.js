@@ -371,9 +371,9 @@ test("[C-P13][C-P14] the owner's page: the seat line (from 45 an amber line with
   ctx.set({ err: "Cloudflare <x>" });
   assert.equal(ctx.line(), '<div class="banner fault">⚠️ Cloudflare &lt;x></div>', "the Worker's reason, said once");
   const acc = (access) => ctx.acc({ id: "gamma", access });
-  assert.match(acc({ state: "ok", at: "2026-12-04T09:00:00Z" }), /🔐 OTP login on — sirf is partner ke users \+ owner · list IST\(2026-12-04T09:00:00Z\) ko update.*data-pu-acc="gamma">🔄 OTP login update karo/);
+  assert.match(acc({ state: "ok", at: "2026-12-04T09:00:00Z" }), /🔐 OTP login on — sirf is partner ke users \+ owner · list IST\(2026-12-04T09:00:00Z\) ko update.*data-pu-acc="gamma">🔄 Update OTP login</);
   assert.match(acc({ state: "error", made: true, msg: "m1" }), /❌ OTP login: m1 \(login chal raha hai, purani list se\)/);
-  assert.match(acc({ state: "error", made: false, msg: "m2" }), /❌ OTP login: m2 — address abhi band hai.*🔄 OTP login set karo/);
+  assert.match(acc({ state: "error", made: false, msg: "m2" }), /❌ OTP login: m2 — address abhi band hai.*🔄 Set up OTP login</);
   assert.match(acc({ state: "manual" }), /token nahi hai \(address band hai\)/);
   assert.match(acc({ state: "manual", made: true }), /OTP login list update nahi hoti — Worker me Cloudflare Access ka token nahi hai \(login purani list se chal raha hai\)/);
   assert.match(acc({ state: "none" }), /OTP login abhi set nahi — address band hai/);

@@ -752,14 +752,14 @@ def test_owner_add_partner_inputs_survive_the_automatic_scan_repaint(report):
     assert r["outside"] == r["atScan"]["outside"] and '<input id="pu-tid"' in r["outside"] and '<div data-cn-t="alpha"' in r["outside"]
     # a full repaint (puEnsure after a section toggle / user save) draws the typed "Add partner" values back, escaped
     q = r["repainted"]
-    assert '<input id="pu-tid" placeholder="id" size="8" value="gamma">' in q
-    assert '<input id="pu-tname" placeholder="name" value="Gamma &quot;Demo&quot;">' in q          # escaped, never raw
-    assert '<input id="pu-thost" placeholder="host (partner.example.com)" value="gamma.example.test">' in q
+    assert '<input id="pu-tid" placeholder="partner-a" autocomplete="off" value="gamma">' in q
+    assert '<input id="pu-tname" placeholder="Partner A" autocomplete="off" value="Gamma &quot;Demo&quot;">' in q          # escaped, never raw
+    assert '<input id="pu-thost" placeholder="partner.example.com" autocomplete="off" value="gamma.example.test">' in q
     assert r["refocus"] == ["focus", "2,4"]                     # ...and the field typed in gets its focus and caret back
     # Add partner sends what was typed; after its 200 the inputs are empty again
     a = r["added"]
     assert a["bodies"] == [{"id": "gamma", "name": 'Gamma "Demo"', "host": "gamma.example.test"}]
-    assert '<input id="pu-tid" placeholder="id" size="8" value="">' in a["painted"] and "gamma.example.test" not in a["painted"]
+    assert '<input id="pu-tid" placeholder="partner-a" autocomplete="off" value="">' in a["painted"] and "gamma.example.test" not in a["painted"]
 
 
 @needs_node
