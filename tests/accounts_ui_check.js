@@ -105,6 +105,14 @@
     R.titleOnScreen = [...S().querySelectorAll('*')].filter(e => vis(e) && txt(e) === title && ![...e.children].some(c => txt(c) === title)).length;
     R.headings = [...S().querySelectorAll('h1,h2')].filter(vis).map(txt);
 
+    // D20b: owner wording stays off a partner's $ rate row; the strip keeps no App / Period / month (this page reads none) so the company picker fits
+    R.fxHead = txt(q('#fxm-card summary'));
+    R.strip = { shown: ['apk', 'rangectl', 'rangecustom', 'rangemon', 'smp-pick'].filter(id => { const e = D.getElementById(id); return e && W.getComputedStyle(e).display !== 'none'; }), screen: D.body.getAttribute('data-screen') };
+    const tp = D.getElementById('tpick'); tp.innerHTML = '<option>Partner A</option><option>Partner B</option>'; tp.style.display = '';
+    const tbar = D.querySelector('.topbar'), tr = tp.getBoundingClientRect();
+    R.strip.tpick = { left: Math.round(tr.left), right: Math.round(tr.right), cw, shown: vis(tp), barSW: tbar.scrollWidth, barCW: tbar.clientWidth };
+    tp.style.display = 'none';
+
     if (!owner) {
       R.logout = vis(D.querySelector('a[href="/cdn-cgi/access/logout"]'));
       R.connect = vis(q('#cn-root form button[type=submit]'));

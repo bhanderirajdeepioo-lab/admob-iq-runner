@@ -283,3 +283,22 @@ def test_the_screen_name_shows_once(run):
         assert c["title"] == "Accounts & Apps" and c["titleOnScreen"] == 0 and c["headings"] == [], (k, c["headings"])
     hub = cases["owner_1470"]["hub"]
     assert hub == {"alerts": {"screen": "alerts", "ownName": ""}, "reco": {"screen": "reco", "ownName": ""}}, hub   # drawn, not shown
+
+
+@pytest.mark.check("C-U1")
+def test_owner_only_wording_stays_off_a_partner_hosts_account_rows(run):
+    cases, _ = run
+    for k in OWNER:
+        assert "all for now (undecided)" in cases[k]["accounts"][0]["text"], k
+    for k in PARTNER:
+        assert " visible" in cases[k]["accounts"][0]["text"] and "undecided" not in cases[k]["accounts"][0]["text"], k
+
+
+@pytest.mark.check("C-U1")
+def test_the_control_strip_has_no_app_period_or_month_here_and_the_company_picker_fits(run):
+    cases, _ = run
+    for k in OWNER + PARTNER:
+        st = cases[k]["strip"]
+        assert st["screen"] == "settings" and st["shown"] == [], (k, st)       # App / Period / custom / month / "Dates" are hidden
+        tp = st["tpick"]
+        assert tp["shown"] and 0 <= tp["left"] and tp["right"] <= tp["cw"] and st["tpick"]["barSW"] <= tp["barCW"], (k, tp)   # the picker is on screen, the strip does not scroll sideways

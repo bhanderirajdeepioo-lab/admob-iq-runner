@@ -78,6 +78,9 @@
       R.heading = txt(S.querySelector('.ac-hd h3'));
       R.lines = D.getElementById('lock-run').innerHTML.split('<br>');
       R.title = txt(D.getElementById('tb-title'));
+      R.sub = txt(D.getElementById('tb-sub'));   // the card's own "Data not ready" pill says it: no subtitle
+      R.logout = vis(S.querySelector('a[href="/cdn-cgi/access/logout"]'));
+      R.note = txt(D.getElementById('lock-note'));
       R.bodyText = body.replace(/\s+/g, ' ');
       R.oldNav = [...D.querySelectorAll('#nav button,.hub-nav button,.botbar button,.nav-lbl,.side-foot,.hamb')].filter(vis).map(txt);
       R.oldNote = /Data load nahi ho paya|dashboard\.json/.test(S.innerText);

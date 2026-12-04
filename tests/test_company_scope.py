@@ -269,6 +269,10 @@ def test_the_lock_card_is_new_and_has_no_old_view(run, case):
         m = re.match(r"rgba?\((\d+), (\d+), (\d+)(?:, ([\d.]+))?\)", x)
         return x != "none" if not m else min(map(int, m.groups()[:3])) >= 200 and float(m.group(4) or 1) >= 0.5
     assert (c["controls"] or case == "partner_viewer_locked") and not [x for x in c["controls"] if light(x)], c["controls"]
+    assert c["sub"] == "", "no 'Not ready yet' under the title: the card says it"
+    assert c["logout"] is (not owner), "a partner host's lock page keeps Logout (C-U1); the owner's does not need it"
+    if case == "partner_admin_locked" or case == "partner_admin_locked_375":
+        assert c["note"] == "Neeche 🔗 Connect se apna Google account jodo.", "no Connect line yet: said once the list is in"
     if case == "partner_viewer_locked":
         assert c["connectForms"] == [] and "Owner se baat karo" in c["bodyText"]
     elif owner:

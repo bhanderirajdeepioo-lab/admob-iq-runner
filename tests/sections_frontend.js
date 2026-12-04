@@ -622,5 +622,49 @@ const RENDER_STUBS = `['renderOverview','renderPlacements','renderReport','rende
     } finally { at('/'); }
     return r; });
 
+  // ── D20b design fixes: the owner list's root pill, the lock card's sentence, the Connect line label, a relative time, the badge,
+  // the Settings texts of the owner / a partner company / a partner host, and the order + name of its save bar ──────────────
+  await step('d20bfix', async () => {
+    const r = {}, acc = W.appsel.alpha_acc, CNL = cs => ({ ok: true, tenant: 'alpha', products: C.products, connections: cs, match: { apps: [], hints: [], partial: false }, reasons: C.reasons });
+    const ln = o => Object.assign({ id: 'cn_p1', owner_made: false, disconnected: false, needs_update: [], gmail: 'gmail.1@example.test',
+      items: [{ product: 'admob', state: 'ok', error: null, text: 'Jud gaya ✅', due: false }] }, o);
+    // 1: the root company has no Connect lines by design — no pill; a partner company keeps its "Not connected"
+    await boot('owner_bases', {}, 'owner');
+    run('CNS.by={alpha:' + JSON.stringify(CNL([])) + ',beta:' + JSON.stringify(CNL([])) + '}');
+    r.root_pill = { root: run("cnSum('alpha')"), beta: run("cnSum('beta')") };
+    run('CNS.by.beta=' + JSON.stringify(CNL([ln({})]))); r.beta_connected = run("cnSum('beta')");
+    // 3: "by <who tapped Connect> · 4 Dec" (the Google account before it)
+    run('DATA.today_date="2026-12-04"');
+    r.consent = block('beta', CNL([ln({ consent_by: 'admin-a@example.test', consent_at: '2026-12-04T00:00:00.000Z' })]));
+    // 7: hours and minutes under a day
+    const rel = m => run('relTime(new Date(Date.now()-' + (m * 60000 + 5000) + ').toISOString())');
+    r.rel = [30, 59, 60, 100, 120, 125, 23 * 60 + 59, 25 * 60, 49 * 60].map(rel);
+    // 6: the sidebar badge hides at 0
+    const bd = mk('span');
+    run('DATA={alerts:{counts:{critical:0,warning:0}},range_alerts:[]}'); run('alBadge')(bd); r.badge0 = { hidden: bd.hidden, text: bd.textContent };
+    run('DATA={alerts:{counts:{critical:2,warning:1}},range_alerts:[]}'); run('alBadge')(bd); r.badge3 = { hidden: bd.hidden, text: bd.textContent };
+    // 2 + 4: the lock card's one sentence — a partner admin: only once its Connect list is in and has no line; a viewer: only when idle
+    await boot('partner_admin', {});
+    run('ME.locked=true; CNS.by={}'); const note = mk('span'); note.setAttribute('id', 'lock-note');
+    r.admin_unknown = run('lockNoteTxt()');                                           // the list is not in yet
+    run('CNS.by={alpha:' + JSON.stringify(CNL([ln({})])) + '}'); r.admin_has_line = run('lockNoteTxt()');   // a line, the run going on
+    run('CNS.by={alpha:' + JSON.stringify(CNL([])) + '}'); r.admin_no_line = run('lockNoteTxt()'); run('cnPaint()'); r.admin_el = note.textContent;
+    await boot('partner_all', {});
+    const runLines = l => { run('ME.run=' + JSON.stringify(l ? { lines: l } : {})); return run('lockNoteTxt()'); };
+    r.viewer = { never: runLines(['Abhi tak koi run nahi chala.', 'Agla run: 15:30 IST (har ghante :30 IST pe)']), failed: runLines(['Pichhla run poora nahi hua.', 'x']),
+      running: runLines(['Run chal raha hai — 15:01 IST se (16 min)', 'Step 2/30: Reading AdMob']), done: runLines(['Data aa gaya — dashboard publish ho raha hai.', 'x']), none: runLines(null) };
+    runLines(['Run chal raha hai — 15:01 IST se (1 min)']); run('lockNote()'); r.viewer_el_running = note.textContent;   // the element follows the run
+    runLines(['Abhi tak koi run nahi chala.']); run('lockNote()'); r.viewer_el_never = note.textContent;
+    // 5 + 8 + 9: Settings — undecided account, no (finance), the root-only line, the save bar under the accounts
+    const D = { accounts: [{ account_id: acc, label: 'Main', token: 'ok', apps: [{}, {}], last_sync: '2026-12-04' }], apps_catalog: [{ account_id: acc, app_id: 'a1', app_name: 'Demo One', rev: 5 }],
+      fx_month: { r: { '2026-07': 85.9 }, src: { '2026-07': 'auto' }, prov: '2026-07', fin_at: '2026-07-22T10:00:00Z', cfg: { manual: {} } } };
+    const sett = async (persona, files, path) => { at(path); await settle(); fresh({ me: me(W.me[persona]), files }); await run('loadMe()');
+      run('DATA=' + JSON.stringify(D) + '; HUB.on=false; APPSEL={accounts:{}};'); return run('renderSettings()').innerHTML; };
+    try {
+      r.s_owner_root = await sett('owner_bases', 'owner', '/'); r.s_owner_beta = await sett('owner_bases', 'owner', '/t/beta/');
+      r.s_owner_all = await sett('owner_bases', 'owner', '/t/all/'); r.s_partner = await sett('partner_admin', 'partner', '/');
+    } finally { at('/'); }
+    return r; });
+
   process.stdout.write(JSON.stringify({ errors, out }));
 })().catch(e => { errors.push('MAIN ' + (e.stack || e.message)); process.stdout.write(JSON.stringify({ errors, out })); });

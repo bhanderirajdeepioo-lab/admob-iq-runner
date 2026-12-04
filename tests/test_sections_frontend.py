@@ -695,7 +695,7 @@ def test_connect_status_and_kya_mila_render(report):
     assert _line(O_[cid("op1")], "Update", cid("op1")) == (TXT["update"], False)
     assert _line(O_[cid("op2")], "Reconnect", cid("op2")) == (TXT["disconnected"], False)
     for k in ("op1", "op2"):
-        assert "start?row=" not in O_[cid(k)] and "a@example.test · 2026-11-29" in _text(O_[cid(k)]) and 'data-cn-del="%s"' % cid(k) in O_[cid(k)]
+        assert "start?row=" not in O_[cid(k)] and "by a@example.test · 29 Nov" in _text(O_[cid(k)]) and 'data-cn-del="%s"' % cid(k) in O_[cid(k)]
     assert _line(O_[cid("oo1")], "Update", cid("oo1")) == (TXT["update"], True) and 'data-cn-del="%s"' % cid("oo1") in O_[cid("oo1")]
     assert "Partner ka apna Gmail use karein" in r["ownerPanel"] and "Kya mila: 1 account" in r["ownerPanel"]
     d = r["ownerDel"]
@@ -996,3 +996,57 @@ def test_t_pages_keep_their_own_pending_app_selection(report):
     assert re.findall(r"'app_sel[^']*'", page) == ["'app_sel'"] and "const selK=()=>'app_sel'+" in page
     assert re.findall(r"'navstate[^']*'", page) == ["'navstate'"] and "const navK=()=>'navstate'+" in page
     assert page.index("const selK=") < page.index("function appSelStore") and page.index("const navK=") < page.index("function _navSave")
+
+
+@needs_node
+@pytest.mark.check("C-U1")
+def test_d20b_design_fixes_in_the_owner_list_the_settings_texts_and_the_save_bar(report):
+    r = O(report, "d20bfix")
+    # 1: the root company has no Connect lines by design → no pill (a partner company keeps "Not connected" / "1 connected")
+    assert r["root_pill"]["root"] == "" and "🔗 Not connected" in r["root_pill"]["beta"] and "🔗 1 connected" in r["beta_connected"]
+    # 3: "by <who tapped Connect> · 4 Dec" — the Google account stays in front, the date is the page's own (no ISO)
+    assert "<b>AdMob</b> · gmail.1@example.test <span" in r["consent"] and "by admin-a@example.test · 4 Dec</span>" in r["consent"]
+    assert "2026-12-04" not in r["consent"]
+    # 7: hours and minutes under a day
+    assert r["rel"] == ["30 min ago", "59 min ago", "1 h ago", "1 h 40 min ago", "2 h ago", "2 h 5 min ago", "23 h 59 min ago", "1 days ago", "2 days ago"]
+    # 6: the sidebar badge hides at 0
+    assert r["badge0"] == {"hidden": True, "text": 0} and r["badge3"] == {"hidden": False, "text": 3}
+    # 5: an undecided account's "all for now" and the $ rate row's "(finance)" are the owner's wording
+    assert "har mahine ka apna rate (finance)" in r["s_owner_root"] and "har mahine ka apna rate</span>" in r["s_partner"] and "(finance)" not in r["s_partner"].split("💱 $ rate")[1].split("</summary>")[0]
+    assert "all for now (undecided)" in r["s_owner_root"] and "all for now (undecided)" not in r["s_partner"] and "1/1 visible" in r["s_partner"]
+    # 8: the old-flow line is for the root company only (not a partner company; the owner's All page keeps it)
+    root_only = "Naya AdMob account add karna hai?"
+    assert root_only in r["s_owner_root"] and root_only in r["s_owner_all"]
+    assert root_only not in r["s_owner_beta"] and root_only not in r["s_partner"]
+    # 9: the accounts, then the bar that saves them; "Save account names"
+    for k in ("s_owner_root", "s_owner_beta", "s_partner"):
+        h = r[k]
+        assert h.index("🏢 AdMob accounts") < h.index('ac-card ac-save'), k
+        assert "💾 Save account names</button>" in h and "💾 Save names</button>" not in h, k
+
+
+@needs_node
+@pytest.mark.check("C-U3")
+def test_the_lock_cards_one_sentence_waits_for_the_connect_list_and_the_run(report):
+    r = O(report, "d20bfix")
+    # 2: a partner admin: nothing until its Connect list is in; a line there (the run going on) → nothing; no line → "Connect"
+    assert r["admin_unknown"] == "" and r["admin_has_line"] == ""
+    assert r["admin_no_line"] == "Neeche 🔗 Connect se apna Google account jodo. " and r["admin_el"] == r["admin_no_line"]
+    # 4: a viewer is sent to the owner only when the run failed or never ran
+    assert r["viewer"] == {"never": "Owner se baat karo. ", "failed": "Owner se baat karo. ", "running": "", "done": "", "none": ""}
+    assert r["viewer_el_running"] == "" and r["viewer_el_never"] == "Owner se baat karo. "
+
+
+def test_d20b_design_fixes_in_the_page_source():
+    h = _page()
+    # 10: Accounts & Apps reads no App / Period / month → the strip keeps the company picker + 💱 (as Review's does)
+    for sel in ('body[data-screen="settings"] .topbar label.ctrl', 'body[data-screen="settings"] #rangecustom', 'body[data-screen="settings"] #rangemon',
+                'body[data-screen="settings"] #smp-pick'):
+        assert sel in h, sel
+    # 11 + 12: the lock page drops the "Not ready yet" subtitle and a partner host's lock page has Logout
+    assert "u.textContent='Not ready yet'" not in h
+    assert h.count("LOGOUT_H+lockCard(") == 2 and "LOGOUT_H+lockCard(" not in h.split("function ownerNoData")[1].split("async function load")[0]
+    # 13: a Kya mila row is a 36 px tap target
+    assert re.search(r"details>summary\{cursor:pointer;color:var\(--ink2\);font-weight:600;padding:7px 0\}", h)
+    # 6: the Overview "Needs attention" pill is neutral at 0
+    assert "uni-pn':'p-r'" in h.replace('"', "'") or "'p-r':'uni-pn'" in h.replace('"', "'")

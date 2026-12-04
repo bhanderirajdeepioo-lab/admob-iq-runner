@@ -397,7 +397,7 @@ html.lockmode .topbar>div:first-of-type{flex:none}html.lockmode .tb-ctl{flex:1 1
   :where([data-cn-t],#cn-root) form{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;margin:4px 0}
   :where([data-cn-t],#cn-root) form label{display:inline-flex;align-items:center;gap:8px;min-height:34px;font-size:13px;color:var(--ink2);cursor:pointer}
   :where([data-cn-t],#cn-root) table{display:block;overflow-x:auto;margin:6px 0}
-  :where([data-cn-t],#cn-root) details>summary{cursor:pointer;color:var(--ink2);font-weight:600;padding:4px 0}
+  :where([data-cn-t],#cn-root) details>summary{cursor:pointer;color:var(--ink2);font-weight:600;padding:7px 0}   /* ≥ 36 px to tap at 375 */
   /* the controls */
   :where(.screen[data-screen=settings],#cn-root,html.lockmode #content) button,.ac-btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:34px;padding:6px 13px;border-radius:8px;border:1px solid var(--line2);background:var(--raise);color:var(--ink2);font:inherit;font-size:12.5px;font-weight:650;line-height:1.2;cursor:pointer;text-decoration:none;white-space:nowrap}
   :where(.screen[data-screen=settings],#cn-root,html.lockmode #content) button:hover,.ac-btn:hover{border-color:var(--muted);color:#fff}
@@ -1058,6 +1058,7 @@ html.lockmode .topbar>div:first-of-type{flex:none}html.lockmode .tb-ctl{flex:1 1
   html.ro [data-rw]{display:none!important}   /* a partner's page is read-only: every write control carries data-rw */
   /* ==== RV:BEGIN ==== */
   /* ===== Daily Review (Review tab) — every rule scoped under #rv-root with rv- classes (SPEC_REVIEW §C.10) ===== */
+  body[data-screen="settings"] .topbar label.ctrl,body[data-screen="settings"] #rangecustom,body[data-screen="settings"] #rangemon,body[data-screen="settings"] #smp-pick{display:none!important}   /* Accounts & Apps reads no App / Period / month: the strip keeps the company picker + 💱 */
   body[data-screen="review"] .topbar label.ctrl,body[data-screen="review"] #rangecustom{display:none!important}   /* App / Period do not apply to Review; 💱 stays */
   .nav button .badge.rv-n,.botbar .tbadge.rv-n{background:var(--line2);color:var(--ink)}
   #rv-root{--rv-blue-b:#132a52;--rv-blue-ink:#9cc0ff;--rv-bad-line:#5a2530;--rv-focus:#8fb8ff;--rv-bar0:#344a6c;--rv-bar1:#4c8dff;
@@ -5307,8 +5308,8 @@ function render(){
   if(HUB.on) root.append(renderHubRv());   // ✨ hub: an app's ✅ Review history tab
   root.append(renderReview());   // ONE persistent node: drafts / open panels survive the 5-min refresh and the ₹/$ toggle
   rvRestoreFocus();
-  document.getElementById('nav-alert').textContent=alertsBadgeN();
-  {const _h=document.getElementById('nav-alert-h');if(_h)_h.textContent=alertsBadgeN();}
+  alBadge(document.getElementById('nav-alert'));
+  alBadge(document.getElementById('nav-alert-h'));
   {const _tb=document.getElementById('tab-alert');if(_tb){const _n=alertsBadgeN();_tb.textContent=_n;_tb.classList.toggle('on',_n>0);}}
   appSelSync();
   const rsel=document.getElementById('rangesel'); if(rsel) rsel.value=RANGE;
@@ -5337,13 +5338,14 @@ function render(){
   HUB.hold++; try{ show('overview'); }finally{ HUB.hold--; }   // ✨ hub: not a route — the caller shows the real screen next
 }
 // ---- live freshness + auto-refresh ----
+function alBadge(el){ if(!el) return; const n=alertsBadgeN(); el.textContent=n; el.hidden=n===0||n==='0'; }   // the sidebar badge hides at 0, as the bottom bar does
 function relTime(iso){
   if(!iso) return null;
   const t=new Date(iso).getTime(); if(isNaN(t)) return null;
   const s=Math.max(0,Math.floor((Date.now()-t)/1000));
   if(s<90) return "just updated";
   const m=Math.floor(s/60); if(m<60) return m+" min ago";
-  const h=Math.floor(m/60); if(h<24) return h===1?"1 hour ago":h+" hours ago";
+  const h=Math.floor(m/60); if(h<24) return h+" h"+(m%60?" "+(m%60)+" min":"")+" ago";
   return Math.floor(h/24)+" days ago";
 }
 function updateFreshness(){
@@ -5708,7 +5710,7 @@ function hubBarKey(e){ const k=e.key; if(k!=='ArrowRight'&&k!=='ArrowLeft'&&k!==
 function hubNavSync(id){ const home=HUB.inHub;
   document.querySelectorAll('[data-hnav]').forEach(b=>b.classList.toggle('active',home?b.getAttribute('data-hnav')==='home':b.getAttribute('data-hnav')===id));
   document.querySelectorAll('.botbar .tabbtn[data-screen]').forEach(b=>b.classList.toggle('active',!home&&b.getAttribute('data-screen')===id));
-  const na=document.getElementById('nav-alert-h'); if(na) na.textContent=alertsBadgeN(); }
+  alBadge(document.getElementById('nav-alert-h')); }
 function hubTitle(id){ const tt=document.getElementById('tb-title'), ts=document.getElementById('tb-sub'), L=(HUB_T[HUB.tab]||[''])[0];
   if(APP){ if(tt) tt.innerHTML=`<span class="ain">${appIcon(APP,22)}<span class="ain-t">${hAttr(APP)}</span></span>`; if(ts) ts.textContent=L+(TITLES[id]&&id!=='overview'?' · '+TITLES[id][1]:''); }
   else if(ts&&TITLES[id]) ts.textContent='All apps · '+TITLES[id][1]; }
@@ -6081,7 +6083,7 @@ function renderOverview(){
       <div class="ov-datewise card pad0"><div class="ct" style="padding:16px 17px 0"><h3>Date-wise report <span class="faint" style="font-weight:400;font-size:11px">· latest ${dwRows.length} days</span></h3><span class="lnk" onclick="openDateWise('')">View more →</span></div>${dateWiseTable(dwRows)}</div>
       <div class="ov-chart card"><div class="ct"><h3>${trendTitle}</h3><span class="tag">${trendSeries.length} days</span></div>${bTrendChart(trendDates,trendSeries,{fmt:v=>Math.abs(v*cfx())<10?money(v):csym()+fmtN(v*cfx()),xlab:d=>bDay(d,d.slice(0,4)!==refYear()),color:'#3dd0f0',spend:SHOWSP?spendSeries:null,spendColor:'#e6b84e'})}<div class="lgd"><span><i class="dot" style="background:#3dd0f0"></i> Daily revenue</span>${SHOWSP?'<span><i class="dot" style="background:#e6b84e"></i> Ad spend</span>':''}<span class="faint" style="font-size:11px">· tap / hover a day for its numbers</span></div></div>
       <div class="ov-movers card ov-coll${OVOPEN.movers?' open':''}"><div class="ct" onclick="ovToggle(this)"><h3>📈 Top movers</h3><span class="ov-chev"></span></div><div class="feed">${moversBody}</div></div>
-      <div class="ov-attn card ov-coll${OVOPEN.attn?' open':''}"><div class="ct" onclick="ovToggle(this)"><h3>🔔 Needs attention</h3><span class="pill p-r">${(a.counts.critical||0)+(a.counts.warning||0)} alerts</span><span class="ov-chev"></span></div><div class="feed">${alertItems}</div></div>
+      <div class="ov-attn card ov-coll${OVOPEN.attn?' open':''}"><div class="ct" onclick="ovToggle(this)"><h3>🔔 Needs attention</h3><span class="pill ${(a.counts.critical||0)+(a.counts.warning||0)?'p-r':'uni-pn'}">${(a.counts.critical||0)+(a.counts.warning||0)} alerts</span><span class="ov-chev"></span></div><div class="feed">${alertItems}</div></div>
     </div>`;
   return s;
 }
@@ -25438,7 +25440,7 @@ function fxmCard(lock){ if(isAll()&&ALLN>1&&ACTX==null){ if(!CO[FXCO]||!CO[FXCO]
   try{ if(typeof window!=='undefined'&&window.__DEV_VIEW__) return ''; }catch(e){}
   const fin=F.fin_at?smpIst(F.fin_at):'';
   // D20: one line until a tap (its open state kept across the screen's rebuilds, so Edit / Save never fold it away)
-  return `<div class="card" id="fxm-card">${acDet('fx','ac-fold','<h3>💱 $ rate · month wise</h3><span class="ac-n">₹ per $ · har mahine ka apna rate (finance)</span>')}<div class="ac-in">`
+  return `<div class="card" id="fxm-card">${acDet('fx','ac-fold','<h3>💱 $ rate · month wise</h3><span class="ac-n">₹ per $ · har mahine ka apna rate'+(onPartner()?'':' (finance)')+'</span>')}<div class="ac-in">`
     +`<div class="muted" style="font-size:12px;line-height:1.5;margin:2px 0 6px">Revenue aur spend ₹ ⇄ $ <b>us mahine ke rate</b> se hote hain (spend ₹ me wahi jo Google Ads ne bill kiya). <b>Finance</b> = finance site${fin?' ('+hAttr(fin)+' ko padha)':''} · <b>Sheet</b> = sheet ki copy · <b>Manual</b> = yahan badla · <b>Auto</b> = ECB ka mahine ka average. Is mahine ka rate <b>provisional</b> — mahina poora hone tak badal sakta hai.${lock?` <span data-cfg="admin-only" class="faint">🔒 ${CFG_TXT.admin_only}</span>`:''}</div>`
     +`<div style="overflow-x:auto"><table class="fxm-t"><thead><tr><th>Month</th><th>Rate</th><th>Source</th><th></th></tr></thead><tbody id="fxm-body">${ms.map(m=>fxmRow(m,lock)).join('')}</tbody></table></div></div></details></div>`; }
 // Edit / Cancel: only the table's rows are drawn again (the card and everything above it stay where they are)
@@ -25650,7 +25652,7 @@ function cnBlock(tid){ const L=cnAllowed()&&CNS.by[tid]; if(!L||typeof L!=='obje
     const link=!own||c.owner_made, a=w=>link?'<a href="'+puE('/api/connect/start?row='+encodeURIComponent(c.id))+'">'+w+'</a>':w;
     let r='<div style="margin:6px 0;padding-top:6px;border-top:1px solid var(--line)"><b>'+puE(items.map(it=>name(it.product)).join(' + '))+'</b>'
       +(c.gmail?' · '+puE(c.gmail):'')   // D17 (C-P9): the Google account of this line (a partner host: only its own lines carry it)
-      +(own?' <span class="faint">'+puE(c.consent_by)+' · '+puE(String(c.consent_at||'').slice(0,10))+'</span>':'');
+      +(own?' <span class="faint">by '+puE(c.consent_by)+' · '+puE(fmtDY(String(c.consent_at||'').slice(0,10)))+'</span>':'');   // consent_by = who tapped Connect (the Google account is the one before it)
     if(c.gmail===null) r+='<div>Gmail pata nahi → '+a('🔄 Gmail jodo')+'</div>';   // D17 e2: a line from before D17 (a working one too)
     if(c.disconnected) r+='<div>Disconnected → '+a('Reconnect')+'</div>';
     else{ r+=items.map(it=>'<div>'+puE(name(it.product)+': '+(CNS.busy[c.id+'|'+it.product]?'Jod raha hai…':it.text))+(it.truncated&&!it.found?' +':'')+cnFound(it,R,c.id+'|'+it.product,!c.owner_made&&Array.isArray(L.accounts)?new Set(L.accounts):null)+'</div>').join('');
@@ -25665,13 +25667,14 @@ function cnBlock(tid){ const L=cnAllowed()&&CNS.by[tid]; if(!L||typeof L!=='obje
   return h; }
 function cnCard(){ return cnAllowed()&&!ME.admin_api?'<div class="card" id="cn-root" onclick="cnClick(event)">'+CN_H+cnBlock(ME.tenant.id)+'</div>':''; }
 // D20: the Connect status in a partner's row (owner host): its joined Google lines, or "Not connected" ('' until its list is in)
-function cnSum(tid){ const L=cnHas(CNS.by,tid)?CNS.by[tid]:null, C=L&&Array.isArray(L.connections)?L.connections:null; if(!C) return '';
+const cnRootId=()=>{ const r=((ME&&ME.bases)||[]).find(x=>x.base===''); return r?r.id:null; };   // the root company: its lines are not Connect lines
+function cnSum(tid){ if(tid===cnRootId()) return ''; const L=cnHas(CNS.by,tid)?CNS.by[tid]:null, C=L&&Array.isArray(L.connections)?L.connections:null; if(!C) return '';
   const n=C.filter(c=>!c.disconnected).length; return n?'<span class="pill p-b">🔗 '+n+' connected</span>':'<span class="pill p-y">🔗 Not connected</span>'; }
 // owner host: only the connect blocks (and each row's Connect status), so the panel's inputs keep what is typed, the focus and the caret
 function cnPaint(){ if(!cnAllowed()) return;
   if(ME.admin_api){ document.querySelectorAll('#pu-root [data-cn-t]').forEach(w=>{ w.innerHTML=cnBlock(w.getAttribute('data-cn-t')); });
     document.querySelectorAll('#pu-root [data-cn-s]').forEach(w=>{ w.innerHTML=cnSum(w.getAttribute('data-cn-s')); }); return; }
-  const r=document.getElementById('cn-root'); if(r) r.innerHTML=CN_H+cnBlock(ME.tenant.id); }
+  const r=document.getElementById('cn-root'); if(r) r.innerHTML=CN_H+cnBlock(ME.tenant.id); lockNote(); }
 async function cnClick(ev){ const w=ev.target&&ev.target.closest?ev.target.closest('[data-cn-t]'):null;
   // owner host: the partner block of the last click (Connect / Reconnect / Update leave the page right after it) gets a cn_err flash
   if(w) try{ sessionStorage.setItem('cn_t',w.getAttribute('data-cn-t')); }catch(x){}
@@ -25715,7 +25718,7 @@ function renderSettings(){
   const accRow=acc=>{ const a=info[acc], all=(byAcc[acc]||[]).slice().sort((x,y)=>y.rev-x.rev), name=ACCNAMES[acc]||(a&&a.label)||acc;
     const decided=((APPSEL.accounts||{})[acc]||{}).decided, nw=all.filter(x=>x.new===true), apps=all.filter(x=>x.new!==true);
     const vis=apps.filter(x=>appSelVisible(acc,x.app_id)), hid=apps.filter(x=>!appSelVisible(acc,x.app_id));
-    const cnt=all.length?`${vis.length}/${all.length} visible${decided?'':' · all for now (undecided)'}`:'';
+    const cnt=all.length?`${vis.length}/${all.length} visible${decided||PH?'':' · all for now (undecided)'}`:'';
     const card=a?`<div class="ac-facts"><span>OAuth token <b style="color:var(--good)">${hAttr(a.token)}</b></span><span>Apps <b>${a.apps.length}</b></span><span>Last sync <b>${hAttr(a.last_sync)}</b></span></div>
       <label class="ac-f" data-rw style="margin-top:12px"><span>Account name <span class="faint" style="font-weight:500">— jin apps ke naam same hain unpe ye tag lagega</span></span>
         <input id="accname-${hAttr(acc)}" type="text" value="${hAttr(ACCNAMES[acc]||'')}" data-rw placeholder="e.g.: Main Studio" oninput="accNameSet('${acc}',this.value)"></label>
@@ -25731,14 +25734,14 @@ function renderSettings(){
       +`<div class="ac-in">${card}${pick}</div></details>`; };
   const accCard=`<div class="ac-card"><div class="ac-hd"><h3>🏢 AdMob accounts</h3><span class="ac-n">${ids.length}</span></div>${ids.map(accRow).join('')}`
     +(Object.keys(byAcc).length?'':'<div class="ac-urow muted" style="font-size:13px">Apps abhi load nahi hui — robot run ke baad yahan aayengi.</div>')+'</div>';
-  // the two saves of this screen (account names · the app ticks) in one bar, above the accounts
+  // the two saves of this screen (account names · the app ticks) in one bar, under the accounts they save
   const save=`<div class="ac-card ac-save" data-rw><div class="ac-sp"><span data-cfg="server-note">${cfgNote()}</span>${PH?'':'<br><span class="faint">✏️ Account naam: Robot agle run me apply karega — phir alerts/tables me <b>pub-…</b> ki jagah aapka naam dikhega.</span>'}</div>
-      ${cfgLock?`${cfgLockNote}<button disabled aria-disabled="true" title="${CFG_TXT.admin_only}">💾 Save names</button><button disabled aria-disabled="true" title="${CFG_TXT.admin_only}">💾 Save app selection</button>`
-        :`<button data-rw onclick="accNameSave()">💾 Save names</button><button class="ac-ok" data-rw onclick="appPickSave()">💾 Save app selection</button>`}</div>`;
-  s.innerHTML=(ME&&ME.tenant?'<div class="ac-top"><a class="ac-btn" href="/cdn-cgi/access/logout">Logout</a></div>':'')+puCard()+cnCard()
+      ${cfgLock?`${cfgLockNote}<button disabled aria-disabled="true" title="${CFG_TXT.admin_only}">💾 Save account names</button><button disabled aria-disabled="true" title="${CFG_TXT.admin_only}">💾 Save app selection</button>`
+        :`<button data-rw onclick="accNameSave()">💾 Save account names</button><button class="ac-ok" data-rw onclick="appPickSave()">💾 Save app selection</button>`}</div>`;
+  s.innerHTML=(ME&&ME.tenant?LOGOUT_H:'')+puCard()+cnCard()
     +(PH?'':'<p class="scd">Neeche har account ki apps me se jo chahiye wahi <b>tick</b> karo — untick wali dashboard se hat jaayengi aur aage fetch bhi band (purana data delete nahi hoga). Save karne ke baad robot agle run me poora apply karega.</p>')
-    +save+accCard
-    +(PH?'':'<div class="ac-note">➕ <b style="color:var(--ink)">Naya AdMob account add karna hai?</b> Mujhe bolo — step-by-step guide kar dunga (OAuth token → GitHub secret). Naya account add hote hi uski apps yahan selection ke liye aa jaayengi.</div>')
+    +accCard+save
+    +(PH||(acCur()&&acCur()!==cnRootId())?'':'<div class="ac-note">➕ <b style="color:var(--ink)">Naya AdMob account add karna hai?</b> Mujhe bolo — step-by-step guide kar dunga (OAuth token → GitHub secret). Naya account add hote hi uski apps yahan selection ke liye aa jaayengi.</div>')
     +fxmCard(cfgLock);
   return s;
 }
@@ -27775,16 +27778,24 @@ return {sync, paint, retry, on:()=>ON, ready:()=>!!FILE, view:SV, want,
 // minutes, step, publish / fail, last update; never an estimate) is redrawn, and the page reloads once the data is in —
 // never while a Connect scan runs
 const LOCK_TXT='Ye page har 1 minute me khud dobara dekhta hai; data aate hi dashboard khul jayega.';
+// the lock card's one sentence of help: a partner admin with no Connect line yet is told to Connect (unknown until its list is in,
+// so nothing before then); a viewer is sent to the owner only when the run failed or never ran (the Worker's fixed first lines)
+const LOCK_IDLE=['Pichhla run poora nahi hua.','Abhi tak koi run nahi chala.'];
+function lockNoteTxt(){ if(!ME||!ME.tenant) return '';
+  if(cnAllowed()&&!ME.admin_api){ const L=cnHas(CNS.by,ME.tenant.id)?CNS.by[ME.tenant.id]:null; return L&&Array.isArray(L.connections)&&!L.connections.length?'Neeche '+CN_T+' se apna Google account jodo. ':''; }
+  const l=ME.run&&Array.isArray(ME.run.lines)?ME.run.lines:null; return l&&LOCK_IDLE.includes(l[0])?'Owner se baat karo. ':''; }
+function lockNote(){ const el=document.getElementById('lock-note'); if(el) el.textContent=lockNoteTxt(); }
+const LOGOUT_H='<div class="ac-top"><a class="ac-btn" href="/cdn-cgi/access/logout">Logout</a></div>';
 const lockRun=()=>ME&&ME.run&&Array.isArray(ME.run.lines)?ME.run.lines.map(puE).join('<br>'):'';
 // D20b (C-U3): a company with no data yet (a partner's own page while locked, the owner on /t/<id>/ before its first build): one
 // lock card in the new look — no old sidebar, no "Data load nahi ho paya" — with the real run lines; Connect below it
 function lockMode(){ document.documentElement.classList.add('lockmode');
-  const t=document.getElementById('tb-title'), u=document.getElementById('tb-sub'); if(t) t.textContent='Data'; if(u) u.textContent='Not ready yet'; }
+  const t=document.getElementById('tb-title'), u=document.getElementById('tb-sub'); if(t) t.textContent='Data'; if(u) u.textContent=''; }   // the card's own "Data not ready" pill says it
 function lockCard(name,lines,note){ return '<div class="ac-card"><div class="ac-hd"><h3>🔒 '+puE(name)+'</h3><span class="pill p-y">Data not ready</span></div><div class="ac-in">'
-  +'<div class="ac-line" id="lock-run">'+(lines||[]).map(puE).join('<br>')+'</div><div class="ac-line faint">'+(note||'')+LOCK_TXT+'</div></div></div>'; }
+  +'<div class="ac-line" id="lock-run">'+(lines||[]).map(puE).join('<br>')+'</div><div class="ac-line faint"><span id="lock-note">'+(note||'')+'</span>'+LOCK_TXT+'</div></div></div>'; }
 const puLockCard=(t,cur)=>lockCard((t&&t.name)||cur,t&&t.run&&Array.isArray(t.run.lines)?t.run.lines:[]);
 function lockWait(){ setInterval(async()=>{ if(Object.keys(CNS.busy).length) return; const m=await loadMe(); if(m&&m.locked===false){ location.reload(); return; }
-  const el=document.getElementById('lock-run'); if(el) el.innerHTML=lockRun(); },60000); }
+  const el=document.getElementById('lock-run'); if(el) el.innerHTML=lockRun(); lockNote(); },60000); }
 // the owner's side: the company's own lines come from the admin tenants list; the dashboard file being there opens it
 // the owner's lock card shows only when the company's data file is missing (404) or the admin list says its first build has not run
 async function ownerNoData(){ PU.h404=false;
@@ -27833,8 +27844,8 @@ async function load(){
     const C=document.getElementById('content');
     if(ME&&ME.locked&&ME.tenant){ lockMode(); lockWait(); const ln=ME.run&&Array.isArray(ME.run.lines)?ME.run.lines:[];
       // D15: a partner_admin connects its own Google right here (a new partner has no data until then); others wait for the owner
-      if(cnAllowed()&&!ME.admin_api){ cnBoot(true); C.innerHTML=lockCard(ME.tenant.name,ln,'Neeche '+CN_T+' se apna Google account jodo. ')+cnCard(); cnEnsure(); return; }
-      C.innerHTML=lockCard(ME.tenant.name,ln,'Owner se baat karo. '); return; }
+      if(cnAllowed()&&!ME.admin_api){ cnBoot(true); C.innerHTML=LOGOUT_H+lockCard(ME.tenant.name,ln,lockNoteTxt())+cnCard(); cnEnsure(); return; }
+      C.innerHTML=LOGOUT_H+lockCard(ME.tenant.name,ln,lockNoteTxt()); return; }
     if(ME&&ME.admin_api&&tBase()&&!isAll()&&await ownerNoData()){ lockMode(); PU.lock=true; cnBoot(true); lockWaitOwner(); C.innerHTML=puCard(); puEnsure(); return; }
     C.innerHTML=onPartner()?'<div class="note">Data abhi load nahi ho paya — thodi der baad page reload karo</div>'
       :'<div class="note">Data load nahi ho paya (dashboard.json / '+API_BASE+'/dashboard). Robot chalne ke baad yahan aapka data aa jayega.</div>'; }
