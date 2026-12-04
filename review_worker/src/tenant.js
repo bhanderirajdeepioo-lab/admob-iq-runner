@@ -519,8 +519,11 @@ const ADMIN = {
       tenants: await Promise.all(t.results.map(async (r) => {
         const off = new Set(o.results.filter((x) => x.tenant_id === r.id).map((x) => x.section));
         const accounts = a.results.filter((x) => x.tenant_id === r.id).map((x) => x.account_id);
-        const { locked } = await lockedOf(env, url, r.id, new Set(accounts));
-        return { ...r, off: inRegOrder(off), eff_off: inRegOrder(effectiveOff(off)), accounts, locked, access: accessState(env, x.results.find((y) => y.tenant_id === r.id)) };
+        const { base, locked } = await lockedOf(env, url, r.id, new Set(accounts));
+        // D20b (C-U3): why it is locked — no list in its tree yet (its first build has not run) or a tree that holds other accounts — and
+        // its run status lines (lockLines, as the partner's own page shows them); both owner-only, nothing when the tree is open
+        const lock = locked ? { why: (await buildAccounts(env, url, base)) ? "other_accounts" : "no_build", run: await lockLines(env, r.id) } : {};
+        return { ...r, off: inRegOrder(off), eff_off: inRegOrder(effectiveOff(off)), accounts, locked, ...(lock.why ? { why: lock.why } : {}), ...(lock.run ? { run: { lines: lock.run } } : {}), access: accessState(env, x.results.find((y) => y.tenant_id === r.id)) };
       })),
       sections: REG.sections.map((s) => ({ id: s.id, label: s.label, needs: s.needs })),
     };

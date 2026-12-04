@@ -371,7 +371,7 @@ def test_a_failing_core_on_a_partner_host_never_falls_back_to_the_owner_files(re
 def test_a_locked_partner_gets_the_small_page_and_no_data_request(report):
     r = O(report, "locked")
     assert r["rejected"] is True and r["fetched"] == [] and r["owner_files"] == []
-    assert "Data abhi ready nahi — owner se baat karo" in r["note"]
+    assert "Owner se baat karo" in r["note"] and "Data not ready" in r["note"]   # D20b: the lock card, not the old note
 
 
 @needs_node
@@ -383,13 +383,13 @@ def test_a_locked_page_checks_every_minute_shows_the_runs_real_status_and_opens_
         assert o["polls"] == 1, n
         assert (o["locked"], o["net"], o["busy"], o["open"]) == (0, 0, 0, 1), n   # reloads so far, after each 1-minute check
         assert "har 1 minute me khud dobara dekhta hai" in o["note"], n
-        assert '<div id="lock-run">Abhi tak koi run nahi chala.<br>Agla run: 15:30 IST (har ghante :30 IST pe)</div>' in o["note"], n
+        assert '<div class="ac-line" id="lock-run">Abhi tak koi run nahi chala.<br>Agla run: 15:30 IST (har ghante :30 IST pe)</div>' in o["note"], n
         # each check redraws the Worker's lines (escaped), nothing of its own
         assert o["run"] == "Run chal raha hai — 15:01 IST se (16 min)<br>Step 15/30: Reading GA4<br>&lt;b&gt;x", n
         for w in ("lagbhag", "kuchh ghante", "%", "bacha"):                  # no estimate (D17 d)
             assert w not in o["note"], (n, w)
     assert "🔗 Connect" in r["admin"]["note"]
-    assert "Data abhi ready nahi — owner se baat karo" in r["viewer"]["note"]
+    assert "Owner se baat karo" in r["viewer"]["note"]
 
 
 OWNER_WORDING = ("wahi <b>tick</b> karo", "GitHub ka robot", "tick karke wapas laao", "Naya AdMob account add karna hai", "Robot agle run me apply karega")
@@ -875,7 +875,7 @@ def test_t_page_reads_only_its_relative_files_and_never_the_owner_fallback(repor
     r = O(report, "t_page")
     for k in ("boot", "refresh"):
         assert r["beta"][k]["dash"] == [], (k, r["beta"][k])
-        data = [u for u in r["beta"][k]["fetched"] if u != "GET /api/me"]
+        data = [u for u in r["beta"][k]["fetched"] if u != "GET /api/me" and not u.startswith(("GET /api/admin/", "GET /api/connect/"))]   # (D20b: the owner's lock card asks the admin lists and Connect)
         assert data and all(not u.split(" ", 1)[1].startswith("/") for u in data), data   # relative: the tree's own files
     assert r["root"]["boot"]["dash"] and r["root"]["refresh"]["dash"]       # control: the root page / keeps today's fallback
 

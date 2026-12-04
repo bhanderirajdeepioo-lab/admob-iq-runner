@@ -1,0 +1,97 @@
+// company_scope_check.js — the C-U2 / C-U3 checker (D20b). tests/test_company_scope.py serves it with the engine's mock build and
+// made-up /api/* answers (3 companies, *.example.test); headless Chrome loads it in an outer page, each case opens the dashboard
+// in a same-origin iframe (as the owner at /, /t/<id>/, /t/all/ or as a partner at /), drives the screen the way a tap does and
+// writes the report to <pre id="cu2">. The run's own clock is virtual: the lock page's 1-minute re-check really fires. Example data only.
+(async () => {
+  const OUT = { cases: {}, errors: [] };
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
+  const until = async (f, n = 150, ms = 100) => { for (let i = 0; i < n; i++) { try { const v = f(); if (v) return v; } catch (e) {} await sleep(ms); } return null; };
+  const CASES = [['owner_root', '/', 1300], ['owner_partner_b', '/t/partner-b/', 1300], ['owner_all', '/t/all/', 1300], ['owner_nodata', '/t/nodata/', 1300],
+    ['owner_nodata_375', '/t/nodata/', 375], ['partner_admin_locked', '/', 1300], ['partner_admin_locked_375', '/', 375], ['partner_viewer_locked', '/', 1300], ['partner_admin_data', '/', 1300]];
+  const ctl = async (c, stage) => { await fetch('/__ctl?case=' + c + '&stage=' + stage); };
+  for (const [name, path, w] of CASES) {
+    const R = OUT.cases[name] = { errors: [] };
+    document.cookie = 'cu2=' + name + '; path=/';
+    try { localStorage.clear(); sessionStorage.clear(); } catch (e) {}
+    await ctl(name, 1);
+    const f = document.createElement('iframe');
+    f.style.cssText = 'width:' + w + 'px;height:900px;border:0;display:block';
+    const loaded = new Promise(r => f.addEventListener('load', r, { once: true }));
+    f.src = path;
+    document.body.appendChild(f);
+    await Promise.race([loaded, sleep(30000)]);
+    try { await run(f, name, w, R); } catch (e) { R.errors.push(String((e && e.stack) || e)); }
+    f.remove();
+    await sleep(300);
+  }
+  const pre = document.createElement('pre');
+  pre.id = 'cu2';
+  pre.textContent = JSON.stringify(OUT);
+  document.body.appendChild(pre);
+
+  async function run(f, name, w, R) {
+    const W = f.contentWindow, ev = s => W.eval(s);
+    R.pageErrors = []; W.addEventListener('error', e => R.pageErrors.push(String(e.message)));
+    const lock = /locked|nodata/.test(name);
+    const owner = name.startsWith('owner');
+    if (lock) {
+      if (!await until(() => W.document.getElementById('lock-run') || W.document.getElementById('pu-root'), 200)) throw new Error('no lock card');
+    } else if (!await until(() => ev("typeof DATA!=='undefined'&&!!DATA&&!!document.querySelector('.screen')"))) throw new Error('no dashboard');
+    const D = W.document;
+    const vis = e => !!e && e.checkVisibility({ visibilityProperty: true });
+    const txt = e => (e ? (e.innerText || e.textContent) : '').replace(/\s+/g, ' ').trim();
+    const tap = async (e, ms = 400) => { e.click(); await sleep(ms); };
+
+    if (lock) {   // ---- C-U3: the lock card
+      await until(() => D.getElementById('lock-run') && (owner ? D.querySelector('#pu-root [data-cn-t] form') : (/admin/.test(name) ? D.querySelector('#cn-root form') : true)), 100);
+      await sleep(400);
+      const S = D.getElementById('content'), body = D.body.innerText;
+      R.heading = txt(S.querySelector('.ac-hd h3'));
+      R.lines = D.getElementById('lock-run').innerHTML.split('<br>');
+      R.title = txt(D.getElementById('tb-title'));
+      R.bodyText = body.replace(/\s+/g, ' ');
+      R.oldNav = [...D.querySelectorAll('#nav button,.hub-nav button,.botbar button,.nav-lbl,.side-foot,.hamb')].filter(vis).map(txt);
+      R.oldNote = /Data load nahi ho paya|dashboard\.json/.test(S.innerText);
+      R.html = S.innerHTML;
+      R.connectForms = [...S.querySelectorAll('form[action="/api/connect/start"]')].map(x => (x.querySelector('input[name=tenant]') || {}).value || '(own)');
+      R.picker = vis(D.getElementById('tpick'));
+      R.width = { sw: D.documentElement.scrollWidth, cw: D.documentElement.clientWidth };
+      R.sticksOut = [...S.querySelectorAll('*')].filter(e => { const r = e.getBoundingClientRect(); return r.width && (r.right > R.width.cw + 1 || r.left < -1); }).slice(0, 5).map(e => e.tagName);
+      R.controls = [...S.querySelectorAll('input:not([type=hidden]),select,button')].filter(vis).map(e => { const cs = W.getComputedStyle(e);
+        return e.type === 'checkbox' ? cs.appearance : (/outset|inset/.test(cs.borderTopStyle) ? 'default border' : cs.backgroundColor); });
+      if (/viewer/.test(name) || name.endsWith('_375')) return;
+      // the page asks again every minute (a virtual minute): the run's lines are drawn again ...
+      await ctl(name, 2);
+      R.moved = !!await until(() => D.getElementById('lock-run') && D.getElementById('lock-run').innerHTML.split('<br>').join('|') !== R.lines.join('|'), 400, 500);
+      R.lines2 = D.getElementById('lock-run') ? D.getElementById('lock-run').innerHTML.split('<br>') : [];
+      // ... and the dashboard opens by itself once the data is in
+      await ctl(name, 3);
+      R.opened = !!await until(() => { try { const x = f.contentWindow; return x.document.querySelector('.screen') && !x.document.getElementById('lock-run') && x.eval("typeof DATA!=='undefined'&&!!DATA"); } catch (e) { return false; } }, 400, 500);
+      return;
+    }
+
+    if (name === 'partner_admin_data') { R.ready = true; R.lockCard = !!D.getElementById('lock-run'); R.lockmode = D.documentElement.classList.contains('lockmode'); return; }
+    // ---- C-U2: Accounts & Apps of one company
+    ev("typeof hubNavPage==='function'?hubNavPage('settings'):show('settings')");
+    const S = () => D.querySelector('.screen.on[data-screen=settings]'), q = s => S() && S().querySelector(s);
+    R.ready = !!await until(() => q('#pu-root') && q('#pu-root [data-pu-edit],#pu-root .ac-urow') && q('#pu-root details[data-ac-k^="t:"]') && q('[data-cn-t] form') && q('details[data-ac-k^="acc:"]'), 200);
+    if (!R.ready) throw new Error('the screen never filled');
+    await sleep(800);
+    R.html = S().innerHTML;
+    R.text = S().innerText.replace(/\s+/g, ' ');
+    R.partners = [...S().querySelectorAll('#pu-root details.ac-row[data-ac-k^="t:"]')].map(d => ({ text: txt(d.querySelector('summary')), open: d.open, grid: vis(d.querySelector('.ac-grid')) }));
+    R.users = [...S().querySelectorAll('#pu-root .ac-urow')].filter(r => r.querySelector('[data-pu-edit]')).map(r => txt(r));
+    R.addPartner = !!q('[data-pu-tadd]') && !!q('#pu-tid');
+    R.connectTenants = [...S().querySelectorAll('[data-cn-t] form')].map(x => (x.querySelector('input[name=tenant]') || {}).value);
+    // "+ Add user" starts on the open company, and only that company is offered
+    await tap(q('details[data-ac-k=uform] summary'));
+    R.addUser = { ticked: [...S().querySelectorAll('input[data-put]')].filter(x => x.checked).map(x => x.dataset.put), offered: [...S().querySelectorAll('input[data-put]')].map(x => x.dataset.put) };
+    R.cards = [...S().querySelectorAll('.ac-hd h3')].map(txt);
+    if (name === 'owner_root') {   // editing a user of two companies keeps the one the page does not draw
+      W.confirm = () => true;
+      await tap(q('[data-pu-edit="both@example.test"]'), 400);
+      R.editTicked = [...S().querySelectorAll('input[data-put]')].filter(x => x.checked).map(x => x.dataset.put);
+      await tap(q('[data-pu-save]'), 1200);
+    }
+  }
+})().catch(e => { const pre = document.createElement('pre'); pre.id = 'cu2'; pre.textContent = JSON.stringify({ errors: [String(e)] }); document.body.appendChild(pre); });

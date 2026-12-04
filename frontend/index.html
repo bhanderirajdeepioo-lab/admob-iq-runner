@@ -34,6 +34,9 @@
   main{flex:1;min-width:0}
   .topbar{position:sticky;top:0;z-index:10;background:rgba(10,17,32,.85);backdrop-filter:blur(9px);border-bottom:1px solid var(--line);padding:12px 24px;display:flex;align-items:center;gap:12px;flex-wrap:wrap;row-gap:8px}
   .topbar h1{font-size:17px;margin:0;font-weight:750}.topbar .sub{color:var(--muted);font-size:12px}
+/* D20b: a company with no data yet — only the lock card (no sidebar entries, no controls but the company picker) */
+html.lockmode .hub-nav,html.lockmode .nav-classic,html.lockmode .side-foot,html.lockmode .botbar,html.lockmode .hamb,html.lockmode .hub-bar,html.lockmode .hub-back,html.lockmode #freshness,html.lockmode #tzchip,html.lockmode .tb-ctl>:not(#tpick){display:none!important}
+html.lockmode .topbar>div:first-of-type{flex:none}html.lockmode .tb-ctl{flex:1 1 0;margin:0;padding:0}   /* the title keeps its own width (the empty control row had taken it) */
   .spacer{flex:1}.ctrl{display:inline-flex;align-items:center;gap:7px;background:var(--panel);border:1px solid var(--line2);color:var(--ink2);font-size:12.5px;font-weight:600;padding:7px 12px;border-radius:9px;cursor:pointer;white-space:nowrap}
   .ctrl .cx{color:var(--muted);font-weight:500}
   .seg{display:inline-flex;background:var(--panel);border:1px solid var(--line2);border-radius:9px;overflow:hidden}
@@ -396,22 +399,22 @@
   :where([data-cn-t],#cn-root) table{display:block;overflow-x:auto;margin:6px 0}
   :where([data-cn-t],#cn-root) details>summary{cursor:pointer;color:var(--ink2);font-weight:600;padding:4px 0}
   /* the controls */
-  :where(.screen[data-screen=settings],#cn-root) button,.ac-btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:34px;padding:6px 13px;border-radius:8px;border:1px solid var(--line2);background:var(--raise);color:var(--ink2);font:inherit;font-size:12.5px;font-weight:650;line-height:1.2;cursor:pointer;text-decoration:none;white-space:nowrap}
-  :where(.screen[data-screen=settings],#cn-root) button:hover,.ac-btn:hover{border-color:var(--muted);color:#fff}
-  :where(.screen[data-screen=settings],#cn-root) button:focus-visible,.ac-btn:focus-visible{outline:2px solid var(--cyan);outline-offset:2px}
-  :where(.screen[data-screen=settings],#cn-root) button:disabled{opacity:.45;cursor:not-allowed}
+  :where(.screen[data-screen=settings],#cn-root,html.lockmode #content) button,.ac-btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:34px;padding:6px 13px;border-radius:8px;border:1px solid var(--line2);background:var(--raise);color:var(--ink2);font:inherit;font-size:12.5px;font-weight:650;line-height:1.2;cursor:pointer;text-decoration:none;white-space:nowrap}
+  :where(.screen[data-screen=settings],#cn-root,html.lockmode #content) button:hover,.ac-btn:hover{border-color:var(--muted);color:#fff}
+  :where(.screen[data-screen=settings],#cn-root,html.lockmode #content) button:focus-visible,.ac-btn:focus-visible{outline:2px solid var(--cyan);outline-offset:2px}
+  :where(.screen[data-screen=settings],#cn-root,html.lockmode #content) button:disabled{opacity:.45;cursor:not-allowed}
   .ac-pri,:where([data-cn-t],#cn-root) button[type=submit]{background:linear-gradient(90deg,var(--blue2),var(--cyan2));border-color:transparent;color:#fff}
   .ac-ok{border-color:#4ade80;background:rgba(74,222,128,.14);color:#fff}
   .ac-bad,:where([data-cn-t],#cn-root) button[data-cn-del]{color:var(--bad)}
-  :where(.screen[data-screen=settings],#cn-root) :is(input[type=text],input[type=email],input:not([type]),select){width:100%;min-width:0;min-height:38px;background:var(--panel2);border:1px solid var(--line2);border-radius:9px;padding:7px 11px;color:var(--ink);font:inherit;font-size:13px;font-weight:500;color-scheme:dark}
-  :where(.screen[data-screen=settings],#cn-root) :is(input,select):focus{outline:none;border-color:var(--cyan);box-shadow:0 0 0 2px rgba(34,211,238,.2)}
-  :where(.screen[data-screen=settings],#cn-root) input::placeholder{color:var(--faint)}
-  :where(.screen[data-screen=settings],#cn-root) select{cursor:pointer}
-  :where(.screen[data-screen=settings],#cn-root) input[type=checkbox]{-webkit-appearance:none;appearance:none;flex:none;width:18px;height:18px;margin:0;border:1.5px solid var(--muted);border-radius:5px;background:var(--panel2);display:inline-grid;place-content:center;vertical-align:middle;cursor:pointer}
-  :where(.screen[data-screen=settings],#cn-root) input[type=checkbox]:checked{background:var(--cyan2);border-color:var(--cyan2)}
-  :where(.screen[data-screen=settings],#cn-root) input[type=checkbox]:checked::before{content:"";width:5px;height:9px;border:solid #fff;border-width:0 2px 2px 0;transform:translateY(-1px) rotate(45deg)}
-  :where(.screen[data-screen=settings],#cn-root) input[type=checkbox]:disabled{opacity:.55;cursor:default}
-  :where(.screen[data-screen=settings],#cn-root) input[type=checkbox]:focus-visible{outline:2px solid var(--cyan);outline-offset:2px}
+  :where(.screen[data-screen=settings],#cn-root,html.lockmode #content) :is(input[type=text],input[type=email],input:not([type]),select){width:100%;min-width:0;min-height:38px;background:var(--panel2);border:1px solid var(--line2);border-radius:9px;padding:7px 11px;color:var(--ink);font:inherit;font-size:13px;font-weight:500;color-scheme:dark}
+  :where(.screen[data-screen=settings],#cn-root,html.lockmode #content) :is(input,select):focus{outline:none;border-color:var(--cyan);box-shadow:0 0 0 2px rgba(34,211,238,.2)}
+  :where(.screen[data-screen=settings],#cn-root,html.lockmode #content) input::placeholder{color:var(--faint)}
+  :where(.screen[data-screen=settings],#cn-root,html.lockmode #content) select{cursor:pointer}
+  :where(.screen[data-screen=settings],#cn-root,html.lockmode #content) input[type=checkbox]{-webkit-appearance:none;appearance:none;flex:none;width:18px;height:18px;margin:0;border:1.5px solid var(--muted);border-radius:5px;background:var(--panel2);display:inline-grid;place-content:center;vertical-align:middle;cursor:pointer}
+  :where(.screen[data-screen=settings],#cn-root,html.lockmode #content) input[type=checkbox]:checked{background:var(--cyan2);border-color:var(--cyan2)}
+  :where(.screen[data-screen=settings],#cn-root,html.lockmode #content) input[type=checkbox]:checked::before{content:"";width:5px;height:9px;border:solid #fff;border-width:0 2px 2px 0;transform:translateY(-1px) rotate(45deg)}
+  :where(.screen[data-screen=settings],#cn-root,html.lockmode #content) input[type=checkbox]:disabled{opacity:.55;cursor:default}
+  :where(.screen[data-screen=settings],#cn-root,html.lockmode #content) input[type=checkbox]:focus-visible{outline:2px solid var(--cyan);outline-offset:2px}
   input[type=checkbox].ac-sw{width:34px;height:20px;border:0;border-radius:999px;background:var(--line2);display:inline-block;position:relative;transition:background .15s}
   input[type=checkbox].ac-sw::before{content:"";position:absolute;top:3px;left:3px;width:14px;height:14px;border:0;border-radius:50%;background:var(--ink2);transform:none;transition:transform .15s}
   input[type=checkbox].ac-sw:checked{background:var(--cyan2)}
@@ -419,7 +422,7 @@
   @media(max-width:760px){
     .ac-hd,:is(.ac-row,.ac-fold)>summary,.ac-urow,.ac-save{padding-left:12px;padding-right:12px}.ac-in{padding:2px 12px 14px}
     .ac-f{flex-basis:100%}.ac-form>.ac-act{flex:1 1 100%}.ac-form>.ac-act>button{flex:1 1 0}   /* a phone: one field per line, the form's buttons share a full-width line */
-    :where(.screen[data-screen=settings],#cn-root) :is(input[type=text],input[type=email],input:not([type]),select){font-size:16px}   /* iOS Safari: a 16px box never zooms the page on focus */
+    :where(.screen[data-screen=settings],#cn-root,html.lockmode #content) :is(input[type=text],input[type=email],input:not([type]),select){font-size:16px}   /* iOS Safari: a 16px box never zooms the page on focus */
   }
   /* a signed ₹ amount in a Studio KPI's small line never splits after its sign */
   :is(#us-root,#us-layer) .us-ks b,:is(#as-root,#as-layer) .as-ks b,:is(#vs-root,#vs-layer) .vs-ks b{white-space:nowrap}
@@ -25454,12 +25457,14 @@ async function fxmSave(m,reset){ const co=isAll()?(ALLN>1?FXCO:allL()[0]):null, 
 // D20: two cards — 🤝 Partners (a row each: name · address · status · counts; its OTP line, accounts, sections and Connect
 // on a tap) and 👥 Users (a row each: email · role · partners · Edit / Delete); "＋ Add partner" / "＋ Add user" are the last
 // row of their card. One set of delegated listeners on #pu-root, as before. PU.ed: the user an Edit put in the form ('' = new)
-const PU={t:null,u:null,busy:false,form:{email:'',role:'partner_viewer',tenants:[]},tf:{},ed:''}, PU_ROLES=['staff','partner_admin','partner_viewer'];
+const PU={t:null,u:null,busy:false,fset:false,seen:{},vis:null,lock:false,form:{email:'',role:'partner_viewer',tenants:[]},tf:{},ed:''}, PU_ROLES=['staff','partner_admin','partner_viewer'];
 const PU_RL={staff:'Staff',partner_admin:'Partner admin',partner_viewer:'Partner viewer'};
 const puE=v=>String(v==null?'':v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 // D20: a fold of the Accounts & Apps screen (a partner, an account, a form, the $ rate table) keeps its open state across the
 // screen's rebuilds (a tick, a save, a section switch, the 5-minute data reload): a tap never folds away what the reader opened
 const ACO=new Set();
+// D20b: the company the owner's top picker shows — /t/<id>/, or the root company (the /api/me base ""); null on All companies and off the owner host
+const acCur=()=>{ if(!(ME&&ME.admin_api)||isAll()) return null; const c=tBase(); if(c) return c; const r=(ME.bases||[]).find(x=>x.base===''); return r?r.id:null; };
 const acDet=(k,cls,sum)=>'<details class="'+cls+'" data-ac-k="'+puE(k)+'"'+(ACO.has(k)?' open':'')+' ontoggle="acTog(this)"><summary><span class="ac-sm">'+sum+'</span><span class="ac-chev" aria-hidden="true">›</span></summary>';
 function acTog(d){ const k=d.getAttribute('data-ac-k'); if(k) d.open?ACO.add(k):ACO.delete(k); }
 async function puApi(method,path,body,base='/api/admin/'){
@@ -25488,15 +25493,21 @@ async function puEnsure(){ if(!(ME&&ME.admin_api)||PU.busy) return; PU.busy=true
 function puPaint(){ const r=document.getElementById('pu-root'); if(r){ uiSaveFocus(); r.innerHTML=puInner(); uiRestoreFocus(); } }
 function puCard(){ return ME&&ME.admin_api?'<div id="pu-root" oninput="puRead()" onchange="puChange(event)" onclick="puClick(event)">'+puInner()+'</div>':''; }
 function puInner(){ const card=(h,n,body)=>'<div class="ac-card"><div class="ac-hd"><h3>'+h+'</h3>'+(n==null?'':'<span class="ac-n">'+n+'</span>')+'</div>'+body+'</div>';
+  if(PU.lock&&(!PU.t||!PU.u)) return '<div class="ac-card"><div class="ac-in faint">Loading…</div></div>';
   if(!PU.t||!PU.u) return card('🤝 Partners',null,'<div class="ac-in faint">Loading…</div>')+card('👥 Users',null,'<div class="ac-in faint">Loading…</div>');
-  const secs=PU.t.sections||[], T=PU.t.tenants||[], U=PU.u.users||[], F=PU.form, tv=k=>' value="'+puE(PU.tf[k]||'')+'"', lab={}, tnm={};
-  secs.forEach(s=>{ lab[s.id]=s.label; }); T.forEach(t=>{ tnm[t.id]=t.name||t.id; });
+  // D20b (C-U2): the company the top picker shows (the root company, or /t/<id>/): only its row, its users and its Connect are drawn;
+  // "All companies" (acCur() null) draws the whole list. A user's other companies are kept on Save (puRead) but never named here
+  const cur=acCur(), secs=PU.t.sections||[], T=(PU.t.tenants||[]).filter(t=>!cur||t.id===cur), vis=T.map(t=>t.id), U=(PU.u.users||[]).filter(u=>!cur||(u.tenants||[]).includes(cur)), F=PU.form, tv=k=>' value="'+puE(PU.tf[k]||'')+'"', lab={}, tnm={};
+  secs.forEach(s=>{ lab[s.id]=s.label; }); T.forEach(t=>{ tnm[t.id]=t.name||t.id; }); PU.vis=vis;
+  if(cur&&!PU.fset){ PU.fset=1; if(!PU.ed&&!F.tenants.length) F.tenants=[cur]; }   // "+ Add user" starts on the open company
+  if(cur&&!PU.seen[cur]&&T.length){ PU.seen[cur]=1; ACO.add('t:'+cur); }   // the company's own row starts open
   // the row's status: OTP login (green on · amber made, its list not updated · red off = the address closed) and data open / locked
   const otp=a=>a.state==='ok'?'<span class="pill p-g">🔐 OTP on</span>':a.made&&(a.state==='error'||a.state==='manual')?'<span class="pill p-y">🔐 OTP not updated</span>':'<span class="pill p-r">🔐 OTP off</span>';
   const tn=T.map(t=>{ const off=new Set(t.off||[]), eff=new Set(t.eff_off||[]), A=t.accounts||[], on=secs.filter(s=>!eff.has(s.id)).length;
     const boxes=secs.map(s=>{ const byNeed=eff.has(s.id)&&!off.has(s.id), why=byNeed?'Needs '+(s.needs||[]).filter(n=>eff.has(n)).map(n=>lab[n]||n).join(', '):'';
       return '<label class="ac-tg"'+(why?' title="'+puE(why)+'"':'')+'><input type="checkbox" class="ac-sw" data-pt="'+puE(t.id)+'" data-ps="'+puE(s.id)+'"'+(eff.has(s.id)?'':' checked')+(byNeed?' disabled':'')+'><span>'+puE(s.label)+(why?'<small>'+puE(why)+'</small>':'')+'</span></label>'; }).join('');
-    const lock=t.locked?'🔒 Locked — build me is partner ke alawa accounts hain (ya list nahi mili), data band hai':'✅ Open — build ke saare accounts is partner ke hain';
+    // D20b (c): a company whose first build has not run is not "other accounts": its reason + the run's real lines (the Worker's)
+    const lock=t.locked?(t.why==='no_build'?'🔒 Pehla data abhi nahi bana'+(t.run&&Array.isArray(t.run.lines)?'<br>'+t.run.lines.map(puE).join('<br>'):''):'🔒 Locked — build me is partner ke alawa accounts hain (ya list nahi mili), data band hai'):'✅ Open — build ke saare accounts is partner ke hain';
     return acDet('t:'+t.id,'ac-row','<span class="ac-nm">'+puE(t.name)+'</span><span class="ac-sub">'+puE(t.host)+'</span>'+otp(t.access||{})
         +(t.locked?'<span class="pill p-y">🔒 Locked</span>':'<span class="pill p-g">✅ Open</span>')+'<span data-cn-s="'+puE(t.id)+'">'+cnSum(t.id)+'</span>'
         +'<span class="ac-sub">'+A.length+' account'+(A.length===1?'':'s')+' · '+on+'/'+secs.length+' sections on</span>')
@@ -25504,12 +25515,12 @@ function puInner(){ const card=(h,n,body)=>'<div class="ac-card"><div class="ac-
       +'<div class="ac-lbl">AdMob accounts · '+A.length+'</div><div class="ac-tags">'+(A.map(x=>'<span class="tag">'+puE(x)+'</span>').join('')||'<span class="faint">none</span>')+'</div>'
       +'<div class="ac-lbl">Sections · '+on+' of '+secs.length+' on</div><div class="ac-grid">'+boxes+'</div>'
       +'<div data-cn-t="'+puE(t.id)+'" onclick="cnClick(event)">'+cnBlock(t.id)+'</div></div></details>'; }).join('')||'<div class="ac-urow faint">No partners yet</div>';
-  const addT=acDet('tadd','ac-row ac-add','<span class="ac-nm">＋ Add partner</span>')+'<div class="ac-in"><div class="ac-form">'
+  const addT=cur?'':acDet('tadd','ac-row ac-add','<span class="ac-nm">＋ Add partner</span>')+'<div class="ac-in"><div class="ac-form">'
     +'<label class="ac-f">ID<input id="pu-tid" placeholder="partner-a" autocomplete="off"'+tv('id')+'></label>'
     +'<label class="ac-f">Name<input id="pu-tname" placeholder="Partner A" autocomplete="off"'+tv('name')+'></label>'
     +'<label class="ac-f">Website address<input id="pu-thost" placeholder="partner.example.com" autocomplete="off"'+tv('host')+'></label>'
     +'<span class="ac-act"><button type="button" class="ac-pri" data-pu-tadd="1">Add partner</button></span></div></div></details>';
-  const ur=U.map(u=>{ const ts=(u.tenants||[]).map(x=>tnm[x]||x);
+  const ur=U.map(u=>{ const ts=(u.tenants||[]).filter(x=>vis.includes(x)).map(x=>tnm[x]||x);
     return '<div class="ac-urow"><span class="ac-nm">'+puE(u.email)+'</span><span class="ac-sub">'+puE((PU_RL[u.role]||u.role)+(ts.length?' · '+ts.join(', '):''))+'</span>'
       +'<span class="ac-act"><button type="button" data-pu-edit="'+puE(u.email)+'">Edit</button><button type="button" class="ac-bad" data-pu-del="'+puE(u.email)+'">Delete</button></span></div>'; }).join('')
     ||'<div class="ac-urow faint">No users yet</div>';
@@ -25520,15 +25531,16 @@ function puInner(){ const card=(h,n,body)=>'<div class="ac-card"><div class="ac-
     +'<label class="ac-f">Role<select id="pu-role">'+PU_ROLES.map(x=>'<option value="'+x+'"'+(x===F.role?' selected':'')+'>'+PU_RL[x]+'</option>').join('')+'</select></label>'
     +(tbx?'<div class="ac-f">Partners<div class="ac-tags">'+tbx+'</div></div>':'')
     +'<span class="ac-act"><button type="button" class="ac-pri" data-pu-save="1">Save user</button>'+(PU.ed?'<button type="button" data-pu-cancel="1">Cancel</button>':'')+'</span></div></div></details>';
+  if(PU.lock&&cur) return puLockCard(T[0],cur)+'<div class="ac-card"><div class="ac-in" data-cn-t="'+puE(cur)+'" onclick="cnClick(event)">'+cnBlock(cur)+'</div></div>';
   return card('🤝 Partners',T.length,tn+addT)+card('👥 Users',U.length,ur+addU); }
-function puRead(){ const e=document.getElementById('pu-email'); if(!e) return; const v=id=>document.getElementById(id).value;
+function puRead(){ const e=document.getElementById('pu-email'); if(!e) return; const v=id=>{ const x=document.getElementById(id); return x?x.value:''; };   // (one company's page has no Add partner form)
   PU.form={email:e.value.trim(),role:v('pu-role'),
-    tenants:Array.from(document.querySelectorAll('#pu-root input[data-put]')).filter(x=>x.checked).map(x=>x.getAttribute('data-put'))};
+    tenants:(PU.vis?PU.form.tenants.filter(x=>PU.vis.indexOf(x)<0):[]).concat(Array.from(document.querySelectorAll('#pu-root input[data-put]')).filter(x=>x.checked).map(x=>x.getAttribute('data-put')))};   // a company the page does not draw (C-U2) stays as it was
   PU.tf={id:v('pu-tid'),name:v('pu-tname'),host:v('pu-thost')}; }   // "Add partner" as typed: a full repaint (puEnsure after a section toggle / user save, Settings opened again) keeps it
 async function puChange(ev){ const t=ev.target, tid=t&&t.getAttribute&&t.getAttribute('data-pt'); if(!tid) return;
   const r=await puApi('POST','sections',{tenant:tid,section:t.getAttribute('data-ps'),on:!!t.checked});
   if(!puOk(r)) puFail(r); puEnsure(); }
-const PU_F0=()=>({email:'',role:'partner_viewer',tenants:[]});
+const PU_F0=()=>{ const c=typeof acCur==='function'?acCur():null; return {email:'',role:'partner_viewer',tenants:c?[c]:[]}; };   // D20b: "+ Add user" starts on the open company
 async function puClick(ev){ const t=ev.target&&ev.target.closest?ev.target.closest('button'):null; if(!t) return;
   if(t.hasAttribute('data-pu-edit')){ const u=((PU.u&&PU.u.users)||[]).find(x=>x.email===t.getAttribute('data-pu-edit'));
     if(u){ PU.form={email:u.email,role:u.role,tenants:(u.tenants||[]).slice()}; PU.ed=u.email; ACO.add('uform'); puPaint(); } return; }
@@ -25571,7 +25583,7 @@ function cnTick(ev,tid){ const s=cnHas(CNS.off,tid)?CNS.off[tid]:(CNS.off[tid]=n
 // server gives the second claim to no one, leaving that item at "Jod raha hai…" with no retry
 let cnQ=Promise.resolve(); function cnEnsure(){ return cnQ=cnQ.then(cnEnsure0,cnEnsure0); }
 async function cnEnsure0(){ if(!cnAllowed()) return;
-  const own=!!ME.admin_api, ids=own?(PU.t?(PU.t.tenants||[]).map(t=>t.id):[]):[ME.tenant.id]; if(!ids.length) return;
+  const own=!!ME.admin_api, cur=acCur(), ids=own?(PU.t?(PU.t.tenants||[]).map(t=>t.id).filter(id=>!cur||id===cur):[]):[ME.tenant.id]; if(!ids.length) return;
   for(const tid of ids){ const r=await cnApi('GET','list'+(own?'?tenant='+encodeURIComponent(tid):'')); if(puOk(r)) CNS.by[tid]=r.data; else puFail(r); }
   cnPaint();
   const conns=tid=>(CNS.by[tid]&&Array.isArray(CNS.by[tid].connections))?CNS.by[tid].connections:[];
@@ -27752,8 +27764,20 @@ return {sync, paint, retry, on:()=>ON, ready:()=>!!FILE, view:SV, want,
 // never while a Connect scan runs
 const LOCK_TXT='Ye page har 1 minute me khud dobara dekhta hai; data aate hi dashboard khul jayega.';
 const lockRun=()=>ME&&ME.run&&Array.isArray(ME.run.lines)?ME.run.lines.map(puE).join('<br>'):'';
+// D20b (C-U3): a company with no data yet (a partner's own page while locked, the owner on /t/<id>/ before its first build): one
+// lock card in the new look — no old sidebar, no "Data load nahi ho paya" — with the real run lines; Connect below it
+function lockMode(){ document.documentElement.classList.add('lockmode');
+  const t=document.getElementById('tb-title'), u=document.getElementById('tb-sub'); if(t) t.textContent='Data'; if(u) u.textContent='Not ready yet'; }
+function lockCard(name,lines,note){ return '<div class="ac-card"><div class="ac-hd"><h3>🔒 '+puE(name)+'</h3><span class="pill p-y">Data not ready</span></div><div class="ac-in">'
+  +'<div class="ac-line" id="lock-run">'+(lines||[]).map(puE).join('<br>')+'</div><div class="ac-line faint">'+(note||'')+LOCK_TXT+'</div></div></div>'; }
+const puLockCard=(t,cur)=>lockCard((t&&t.name)||cur,t&&t.run&&Array.isArray(t.run.lines)?t.run.lines:[]);
 function lockWait(){ setInterval(async()=>{ if(Object.keys(CNS.busy).length) return; const m=await loadMe(); if(m&&m.locked===false){ location.reload(); return; }
   const el=document.getElementById('lock-run'); if(el) el.innerHTML=lockRun(); },60000); }
+// the owner's side: the company's own lines come from the admin tenants list; the dashboard file being there opens it
+function lockWaitOwner(){ setInterval(async()=>{ if(Object.keys(CNS.busy).length) return;
+  try{ const h=await fetch('dashboard.json.gz',{method:'HEAD',cache:'no-store'}); if(h.ok){ location.reload(); return; } }catch(e){}
+  const r=await puApi('GET','tenants'); if(!puOk(r)) return; PU.t=r.data;
+  const t=(r.data.tenants||[]).find(x=>x.id===acCur()), el=document.getElementById('lock-run'); if(el) el.innerHTML=t&&t.run?t.run.lines.map(puE).join('<br>'):''; },60000); }
 async function load(){
   try{
     if(!DATA){
@@ -27785,11 +27809,14 @@ async function load(){
     window.addEventListener('pagehide', _navSave);   // save view before unload / mobile tab-discard
     document.addEventListener('visibilitychange', function(){ if(document.visibilityState==='hidden') _navSave(); });
   }
-  catch(e){ if(ME&&ME.locked){ lockWait();
+  catch(e){ if(e&&e.message==='moved') return;
+    const C=document.getElementById('content');
+    if(ME&&ME.locked&&ME.tenant){ lockMode(); lockWait(); const ln=ME.run&&Array.isArray(ME.run.lines)?ME.run.lines:[];
       // D15: a partner_admin connects its own Google right here (a new partner has no data until then); others wait for the owner
-      if(cnAllowed()&&!ME.admin_api){ cnBoot(true); document.getElementById('content').innerHTML='<div class="note">🔒 Data abhi ready nahi — neeche '+CN_T+' se apna Google account jodo. '+LOCK_TXT+'<div id="lock-run">'+lockRun()+'</div></div>'+cnCard(); cnEnsure(); return; }
-      document.getElementById('content').innerHTML='<div class="note">🔒 Data abhi ready nahi — owner se baat karo. '+LOCK_TXT+'<div id="lock-run">'+lockRun()+'</div></div>'; return; }
-    document.getElementById('content').innerHTML=onPartner()?'<div class="note">Data abhi load nahi ho paya — thodi der baad page reload karo</div>'
+      if(cnAllowed()&&!ME.admin_api){ cnBoot(true); C.innerHTML=lockCard(ME.tenant.name,ln,'Neeche '+CN_T+' se apna Google account jodo. ')+cnCard(); cnEnsure(); return; }
+      C.innerHTML=lockCard(ME.tenant.name,ln,'Owner se baat karo. '); return; }
+    if(ME&&ME.admin_api&&tBase()&&!isAll()){ lockMode(); PU.lock=true; lockWaitOwner(); C.innerHTML=puCard(); puEnsure(); return; }
+    C.innerHTML=onPartner()?'<div class="note">Data abhi load nahi ho paya — thodi der baad page reload karo</div>'
       :'<div class="note">Data load nahi ho paya (dashboard.json / '+API_BASE+'/dashboard). Robot chalne ke baad yahan aapka data aa jayega.</div>'; }
 }
 load();
