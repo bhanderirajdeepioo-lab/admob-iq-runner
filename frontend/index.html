@@ -219,6 +219,7 @@
   .ov-datewise.card.pad0{overflow-x:auto}                           /* horizontal scroll, matches Revenue-by-app table */
   .dw-full{overflow-x:auto}
   .ov-datewise table,.dw-full table{min-width:640px}
+  .ov-datewise table.dw2,.dw-full table.dw2{min-width:0}   /* no Google Ads: Date + Revenue only — fits a phone, Revenue never off-screen */
   .ov-datewise th,.ov-datewise td,.dw-full th,.dw-full td{border-right:1px solid var(--line)}   /* Excel-style dividers */
   .ov-datewise th:last-child,.ov-datewise td:last-child,.dw-full th:last-child,.dw-full td:last-child{border-right:none}
   .dw-tot td{border-top:2px solid var(--line2);font-weight:700;background:var(--panel2)}
@@ -4512,7 +4513,7 @@ body.us-lock[data-screen="uninstall"]{overflow:hidden}
 <body>
 <div class="app">
   <aside>
-    <div class="brand"><div class="logo" title="AdMob IQ by Helsy"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="36" height="36" aria-hidden="true"><polygon points="50.00,7.00 87.24,28.50 87.24,71.50 50.00,93.00 12.76,71.50 12.76,28.50" fill="#019EC9" stroke="#019EC9" stroke-width="9" stroke-linejoin="round"/><polygon points="50.00,13.50 81.61,31.75 81.61,68.25 50.00,86.50 18.39,68.25 18.39,31.75" fill="#1C5787" stroke="#1C5787" stroke-width="6" stroke-linejoin="round"/><path d="M37 27 C31 27 31.5 30 31.5 36 L31.5 43 C31.5 47.5 29.5 49.5 25.5 50 C29.5 50.5 31.5 52.5 31.5 57 L31.5 64 C31.5 70 31 73 37 73" fill="none" stroke="#FFFFFF" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M37 27 C31 27 31.5 30 31.5 36 L31.5 43 C31.5 47.5 29.5 49.5 25.5 50 C29.5 50.5 31.5 52.5 31.5 57 L31.5 64 C31.5 70 31 73 37 73" fill="none" stroke="#FFFFFF" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" transform="translate(100,0) scale(-1,1)"/><rect x="39.5" y="56" width="5.6" height="12" rx="1.4" fill="#019EC9"/><rect x="47.2" y="47" width="5.6" height="21" rx="1.4" fill="#7FD3EA"/><rect x="54.9" y="36" width="5.6" height="32" rx="1.4" fill="#F5B82E"/></svg></div><div class="nm">AdMob IQ<small>by Helsy</small></div></div>
+    <div class="brand"><div class="logo" title="AdMob IQ by HELSY Reports"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="36" height="36" aria-hidden="true"><polygon points="50.00,7.00 87.24,28.50 87.24,71.50 50.00,93.00 12.76,71.50 12.76,28.50" fill="#019EC9" stroke="#019EC9" stroke-width="9" stroke-linejoin="round"/><polygon points="50.00,13.50 81.61,31.75 81.61,68.25 50.00,86.50 18.39,68.25 18.39,31.75" fill="#1C5787" stroke="#1C5787" stroke-width="6" stroke-linejoin="round"/><path d="M37 27 C31 27 31.5 30 31.5 36 L31.5 43 C31.5 47.5 29.5 49.5 25.5 50 C29.5 50.5 31.5 52.5 31.5 57 L31.5 64 C31.5 70 31 73 37 73" fill="none" stroke="#FFFFFF" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M37 27 C31 27 31.5 30 31.5 36 L31.5 43 C31.5 47.5 29.5 49.5 25.5 50 C29.5 50.5 31.5 52.5 31.5 57 L31.5 64 C31.5 70 31 73 37 73" fill="none" stroke="#FFFFFF" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" transform="translate(100,0) scale(-1,1)"/><rect x="39.5" y="56" width="5.6" height="12" rx="1.4" fill="#019EC9"/><rect x="47.2" y="47" width="5.6" height="21" rx="1.4" fill="#7FD3EA"/><rect x="54.9" y="36" width="5.6" height="32" rx="1.4" fill="#F5B82E"/></svg></div><div class="nm">AdMob IQ<small>by HELSY Reports</small></div></div>
     <div class="hub-nav" id="hub-nav">
       <ul class="nav">
         <li><button type="button" data-hnav="review" onclick="hubNavPage('review')"><span class="i">✅</span> Review <span class="badge" id="nav-review-h" hidden></span></button></li>
@@ -5851,7 +5852,7 @@ function dateWiseTable(rows,mode){
   const body=rows.slice().reverse().map(r=>`<tr><td class="nm">${mon?`${fmtMon(r.d)} <span class="faint" style="font-weight:500">· ${r.n}d</span>`:fmtDY(r.d)}</td>${on?`<td>${r.spend>0?money(r.spend):'—'}</td><td>${r.inst?Math.round(r.inst).toLocaleString():'—'}</td>`:''}<td style="font-weight:700">${money(r.rev)}</td>${on?`<td>${r.newrev>0?money(r.newrev):'—'}</td><td class="${r.oldrev<0?'down':''}">${plF(r.oldrev)}</td><td class="${r.pl>=0?'up':'down'}">${plF(r.pl)}</td>`:''}</tr>`).join('');
   const T=rows.reduce((t,r)=>({rev:t.rev+r.rev,spend:t.spend+r.spend,inst:t.inst+r.inst,newrev:t.newrev+r.newrev,oldrev:t.oldrev+r.oldrev,pl:t.pl+r.pl}),{rev:0,spend:0,inst:0,newrev:0,oldrev:0,pl:0});
   const foot=`<tr class="dw-tot"><td class="nm">Total · ${mon?rows.length+' months · ':''}${days}d</td>${on?`<td>${money(T.spend)}</td><td>${Math.round(T.inst).toLocaleString()}</td>`:''}<td>${money(T.rev)}</td>${on?`<td>${money(T.newrev)}</td><td class="${T.oldrev<0?'down':''}">${plF(T.oldrev)}</td><td class="${T.pl>=0?'up':'down'}">${plF(T.pl)}</td>`:''}</tr>`;
-  return `<table style="margin-top:10px">${head}<tbody>${body}${foot}</tbody></table>`;
+  return `<table${on?'':' class="dw2"'} style="margin-top:10px">${head}<tbody>${body}${foot}</tbody></table>`;
 }
 // Full-screen date-wise report — windowed to the SELECTED period (curWin). Re-renders on period change.
 let DWAPP="";   // when set, the Date-wise Report screen is scoped to this ONE app (from an app's "View more")
@@ -14670,7 +14671,7 @@ const ALL_STALE=[80,110];   // min: a company's data older than this gets a red 
 const ALL_PTR={file:'root',v:'ver'};   // a Studio pointer: one file name in every tree; versions joined so a new build of any company refetches
 // every dashboard key and its join class (§1); an object = its own keys' classes; a key not here = red line (allGuard)
 const ALL_JOIN={
-  placements:'rows',apps:'rows',apps_catalog:'rows',accounts:'rows',known_accounts:'rows',range_alerts:'rk_ra',build_faults:'faults',
+  placements:'rows',apps:'rows',apps_catalog:'rows',accounts:'rows',known_accounts:'known',range_alerts:'rk_ra',build_faults:'faults',
   app_icons:'map',app_store_ids:'map',bqu:'map',bqu_sum:'map',countries_by_app:'map',countries_daily:'map',
   countries:'co',country_window:'co',currency:'co',fx_month:'co',usd_inr:'co',ecpm_intraday:'co',notify:'co',
   country_tier:'umap',report_tz_label:'root',generated_at:'gen',today_date:'cmax',latest_complete:'cmax',
@@ -14728,11 +14729,13 @@ const ALL_CLS={
     a.forEach(p=>Object.keys(p.v).forEach(k=>{ if(!allOwn(o,k)){ o[k]=p.v[k]; by[k]=p.i; } else if(allCanon(o[k])!==allCanon(p.v[k])) bad.set(p.i,(bad.get(p.i)||[]).concat([k])); }));
     bad.forEach((ks,i)=>allLine(0,CO[i].name+': '+path+' me '+ks.slice(0,4).join(', ')+(ks.length>4?' +'+(ks.length-4):'')+' '+CO[by[ks[0]]].name+' se alag — All me '+CO[by[ks[0]]].name+' wala')); return o; },
   grp:(ps,path)=>{ const a=ps.filter(p=>Array.isArray(p.v)); if(!a.length) return ps[0].v; const G=new Map(), at=new Map(), bad=new Map();   // D21: [id, label, channels] joined by id, channels added; a line only when one channel sits in two groups (or one id has two labels)
-    a.forEach(p=>p.v.forEach(g=>{ if(!Array.isArray(g)) return; let x=G.get(g[0]); if(!x){ x=[g[0],g[1],[]]; G.set(g[0],x); } const b=bad.get(p.i)||[];
-      if(x[1]!==g[1]) b.push(String(g[1])); (Array.isArray(g[2])?g[2]:[]).forEach(c=>{ const w=at.get(c); if(w==null){ at.set(c,g[0]); x[2].push(c); } else if(w!==g[0]) b.push(String(c)); });
+    a.forEach(p=>p.v.forEach(g=>{ if(!Array.isArray(g)) return; let x=G.get(g[0]); if(!x){ x=[g[0],g[1],[],p.i]; G.set(g[0],x); } const b=bad.get(p.i)||[];   // (x[3], w[1]: the company that made the group / placed the channel first)
+      if(x[1]!==g[1]) b.push([String(g[1]),x[3]]); (Array.isArray(g[2])?g[2]:[]).forEach(c=>{ const w=at.get(c); if(w==null){ at.set(c,[g[0],p.i]); x[2].push(c); } else if(w[0]!==g[0]) b.push([String(c),w[1]]); });
       if(b.length) bad.set(p.i,b); }));
-    bad.forEach((b,i)=>allLine(0,CO[i].name+': '+path+' me '+[...new Set(b)].slice(0,4).join(', ')+' ka group '+CO[a[0].i].name+' se alag — All me pehle mila group'));
-    return [...G.values()]; },
+    bad.forEach((b,i)=>allLine(0,CO[i].name+': '+path+' me '+[...new Set(b.map(z=>z[0]))].slice(0,4).join(', ')+' ka group '+CO[b[0][1]].name+' se alag — All me pehle mila group'));
+    return [...G.values()].map(x=>x.slice(0,3)); },
+  known:(ps,path,n)=>{ if(n<2) return ps[0].v; const o=new Set();   // D21: known_accounts null / absent = all of that company's accounts shown (appSelVisible) → its own accounts join the list
+    allL().forEach(i=>{ const V=CO[i].V||CO[i].D||{}, k=V.known_accounts; (Array.isArray(k)?k:[...allAccts(V)]).forEach(a=>o.add(a)); }); return [...o]; },
   worst:ps=>{ for(const s of ['red','amber','green']) if(ps.some(p=>p.v===s)) return s; return ps[0].v; },
   faults:(ps,path,n)=>n<2?ps[0].v:allFaults(ps),
   unl:ps=>allUnl(ps),
@@ -14744,7 +14747,7 @@ const ALL_CLS={
       if(m){ t+=+m[1]; sev=r[0]; if(at<0) at=out.length; } else out.push(Array.isArray(r)&&typeof r[1]==='string'?[r[0],CO[p.i].name+': '+r[1]].concat(r.slice(2)):r); }));
     if(t) out.splice(at,0,[sev,t+' placement(s) with invalid-traffic risk']); return out; },
 };
-const ALL_N=new Set(['every','faults']);   // classes that count the companies in the join, not only the ones with the key
+const ALL_N=new Set(['every','faults','known']);   // classes that count the companies in the join, not only the ones with the key
 function allCls(s,ps,path,n){
   if(allObjQ(s)) return ps.every(p=>allObjQ(p.v))?allObj(s,ps,path+'.',n):ps[0].v;
   if(ps.length===1&&!ALL_N.has(s)) return ps[0].v;   // one company has it: as it is
@@ -14940,7 +14943,7 @@ const FXOPC={};   // All: each company's 💱 saves of this session (FXOPS is th
 function fxOps(i){ if(!isAll()||ALLN<2) return FXOPS; if(i==null){ i=allCoI(); if(i==null) i=allL()[0]; } return FXOPC[i]||(FXOPC[i]={}); }
 // N5: a company whose ₹ month table is not the first company's: All apps' ₹ totals use the first one's (an app view: its own)
 function allFxDiff(L,V){ const r0=(V[L[0]].fx_month||{}).r||{};
-  L.slice(1).forEach(i=>{ const r=(V[i].fx_month||{}).r||{}, ms=Object.keys(r).filter(m=>!allOwn(r0,m)||!(Math.abs(r0[m]-r[m])<0.01)).sort();   // D21: only its own months; under ₹0.01 = the same rate
+  L.slice(1).forEach(i=>{ const r=(V[i].fx_month||{}).r||{}, ms=Object.keys(r).filter(m=>!allOwn(r0,m)||!(Math.abs(r0[m]-r[m])<0.01-1e-9)).sort();   // D21: only its own months; under ₹0.01 = the same rate
     if(ms.length) allLine(0,CO[i].name+': '+ms.slice(0,4).map(fmtMon).join(', ')+(ms.length>4?' +'+(ms.length-4):'')+' ka ₹ rate alag — All apps ke ₹ total me '+CO[L[0]].name+' ka rate, app kholne pe uska apna'); }); }
 // N8: a Google Ads app another company's by_app has (same store id, a campaign of the same Ads account) is not "unmatched" here
 function allUnm(L,V){ const acc=L.map(i=>{ const m=new Map(); Object.values(((V[i].roas||{}).by_app)||{}).forEach(e=>{ if(!e||!e.store_id) return;
@@ -15000,8 +15003,10 @@ function allStudio(t){ return async(ok,nm,oneN)=>{ ok=ok.filter(x=>allObjQ(x.j)&
     (x.j.alerts||[]).forEach(al=>o.alerts.push(allObjQ(al)&&typeof al.a==='number'?Object.assign({},al,{a:al.a+base}):al));
     (x.j.noga||[]).forEach(n=>o.noga.push(n));
     if(allObjQ(x.j.gt)){ Object.assign(gt.apps,x.j.gt.apps||{}); if(!gt.cols) gt.cols=x.j.gt.cols; } });
-  o.meta=allStMeta(ok,{S,E,n:allDd(S,E)+1,H0:M.map(m=>m.H0).filter(Boolean).sort()[0],hist:M.map(m=>m.hist).find(Boolean),apps:o.apps.length,...(t==='a'?{bandDays:B}:{noga:o.noga.length})},nm);
+  o.meta=allStMeta(ok,{S,E,n:allDd(S,E)+1,H0:M.filter(m=>m.hist).map(m=>m.H0).filter(Boolean).sort()[0],hist:M.map(m=>m.hist).find(Boolean),apps:o.apps.length,...(t==='a'?{bandDays:B}:{noga:o.noga.length})},nm);
+  ALL_HG[t]={S,co:ok.map(x=>x.i),g:M.map(m=>m.gen||'')};   // D21: allHist joins the older-days file on this span + gen
   if(gt.cols) o.gt=gt; return o; }); }; }
+const ALL_HG={};   // per day-axis Studio ('a' / 'u'): the joined file's start S, its companies (in order) and their gens
 // the joined meta: the union span, one gen (every company's), the rest the first company's (a differing date: the earliest + a line)
 function allStMeta(ok,u,nm){ const M=ok.map(x=>x.j.meta), m=Object.assign({},M[0],u,{gen:M.map(x=>x.gen||'').join('|')});
   Object.keys(M[0]).forEach(k=>{ if(allOwn(u,k)||k==='gen'||k==='hist') return; const v=M.map(x=>x[k]);
@@ -15010,14 +15015,18 @@ function allStMeta(ok,u,nm){ const M=ok.map(x=>x.j.meta), m=Object.assign({},M[0
     ok.forEach((x,j)=>{ if(JSON.stringify(v[j])!==JSON.stringify(m[k])) allLine(0,CO[x.i].name+': '+nm+' ka '+k+' '+v[j]+' — All me '+m[k]); }); });
   return m; }
 // the older-days file of a day-axis Studio: span H0 … (the joined span's S − 1); a company's days moved into the span leave it
-function allHist(t){ return (ok,nm)=>{ ok=ok.filter(x=>allObjQ(x.j)&&allObjQ(x.j.apps)); if(!ok.length) throw new Error('format'); allKeys(ok,nm,['v','S','n','gen','apps']);
-  const S=ok.map(x=>x.j.S).sort()[0], end=ok.map(x=>allDd('2000-01-01',x.j.S)+(+x.j.n||0)).sort((a,b)=>a-b)[0], n=end-allDd('2000-01-01',S), o={v:ok[0].j.v,S,n,gen:ok.map(x=>x.j.gen||'').join('|'),apps:{}};
+// D21: also when one company has the file (no other has older days): the joined Studio's span and gen (each company's
+// own gen: its file's, else its Studio's), else the module's ensureHist refuses it ("purana data load nahi hua")
+function allHist(t){ const f=(ok,nm)=>{ ok=ok.filter(x=>allObjQ(x.j)&&allObjQ(x.j.apps)); if(!ok.length) throw new Error('format'); allKeys(ok,nm,['v','S','n','gen','apps']);
+  const hg=ALL_HG[t]; if(hg) ok=ok.filter(x=>hg.co.includes(x.i)); if(!ok.length) throw new Error('format');
+  const gen=hg?hg.co.map((i,k)=>{ const x=ok.find(y=>y.i===i); return x?(x.j.gen||''):hg.g[k]; }).join('|'):ok.map(x=>x.j.gen||'').join('|');
+  const S=ok.map(x=>x.j.S).sort()[0], end=hg?allDd('2000-01-01',hg.S):ok.map(x=>allDd('2000-01-01',x.j.S)+(+x.j.n||0)).sort((a,b)=>a-b)[0], n=end-allDd('2000-01-01',S), o={v:ok[0].j.v,S,n,gen,apps:{}};
   ok.forEach(x=>{ const lead=allDd(S,x.j.S), cut=allDd(S,x.j.S)+(+x.j.n||0)-n;
     Object.keys(x.j.apps).forEach(id=>{ const a=x.j.apps[id]; if(!lead&&!cut){ o.apps[id]=a; return; } const b=Object.assign({},a);
       ALL_SK[t].forEach(k=>{ if(typeof a[k]==='string'){ const v=allDec(a[k]); b[k]=allEnc(allNul(lead).concat(v.slice(0,Math.max(0,v.length-cut)))); } });
       if(t==='a'&&allObjQ(a.bnd)){ b.bnd=Object.assign({},a.bnd); ['lo','hi','med'].forEach(k=>{ if(typeof a.bnd[k]==='string') b.bnd[k]='~'.repeat(lead)+a.bnd[k]; }); }
       o.apps[id]=b; }); });
-  return o; }; }
+  return o; }; f.hist=1; return f; }
 // the Install value Studio: weekly from SW (age columns T must match); a later SW: empty weeks in front, an earlier EW: behind
 const ALL_VW=['n','sp','sr','na','jo','q','pp','plo','phi','pf','p365'], ALL_VW10=['v','lo','hi'];
 function allValSt(ok,nm){ ok=ok.filter(x=>allObjQ(x.j)&&allObjQ(x.j.meta)&&Array.isArray(x.j.apps)); if(!ok.length) throw new Error('format'); allKeys(ok,nm,['v','apps','noga','meta']);
@@ -15082,7 +15091,7 @@ async function allGet(url,get){   // get(absolute url) → parsed JSON
   if(!ok.length) throw r[0]?r[0].e:new Error('http 404');
   const f=allOwn(ALL_PF,nm)?ALL_PF[nm]:null; if(f===allMapJoin) ALLSRV[nm]=r.filter(x=>x.e&&allNot404(x.e)).map(x=>({i:x.i,fail:true}));   // (fail: never saved over)
   Object.keys(ALL_LAZY).forEach(q=>{ if(q.startsWith('j:'+nm+':')) delete ALL_LAZY[q]; });   // this file's join lines: its last join's only
-  if(ok.length===1){ allPaint(); return ok[0].j; }
+  if(ok.length===1&&!(f&&f.hist)){ allPaint(); return ok[0].j; }   // (an older-days file: joined even alone — its span + gen are the joined Studio's)
   if(typeof f==='function') return allSink(nm,()=>f(ok,nm,oneN));
   if(f) return allSink(nm,()=>allTab(f,ok,nm));
   allLazy(nm,1,'All: '+nm+' ka jod tay nahi');   // a file with no joiner: the first company's copy + this red line (C-A17)
@@ -15143,7 +15152,7 @@ function allRvDoc(ok,d){ const R=allRvOrd(ok), D=ok.map(x=>x.j), o=Object.assign
   if(co.dif) o._co=co.L;
   o.counts=allSum(D.map(x=>allObjQ(x.counts)?x.counts:{})); o.built_at=rvCardOf(d)||D.map(x=>String(x.built_at||'')).sort().pop(); o.how=allRvHow(o.how,o.apps.length);
   // the ₹ rate: one per day, the first company's (each card's ₹ at it) — a line when another's differs by ₹0.01 or more (D21: the dates are each company's own, above)
-  const dif=ok.slice(1).filter(x=>!(Math.abs((+x.j.fx||0)-(+D[0].fx||0))<0.01));
+  const dif=ok.slice(1).filter(x=>!(Math.abs((+x.j.fx||0)-(+D[0].fx||0))<0.01-1e-9));
   allLazy('rv:hd:'+d,0,dif.length?dif.map(x=>CO[x.i].name).join(', ')+': '+fmtDY(d)+' ke Review cards ka ₹ rate '+CO[ok[0].i].name+' se alag — upar aur cards pe ₹ '+CO[ok[0].i].name+' ka':null);
   allLazy('rv:dup:'+d,0,R.dup>0?fmtDY(d)+': '+R.dup+' app ke Review cards do companies me — baad me bana card dikh raha hai':null);
   return o; }
@@ -25697,7 +25706,7 @@ function rvMoney(usd,s,sign,p,fx){
     else t= x>=1e7? (x/1e7).toFixed(2)+" crore" : x>=1e5? (x/1e5).toFixed(1)+" lakh" : rvInd(x);
     t="₹"+t; }
   else { if(p==2) t=a<10? a.toFixed(2) : a.toFixed(1);
-    else t= a>=10? Math.round(a).toLocaleString("en-US") : a.toFixed(1);
+    else t= a>=10? Math.round(a).toLocaleString("en-US") : a.toFixed(a>=1?1:2);   // (below $1: cents, as money())
     t="$"+t; }
   return neg+t+(s||""); }
 function rvMSpan(seg,fx,tag){ const tg=tag||"span";
@@ -26716,6 +26725,7 @@ const fr=(a,b,sep)=>(sep=sep||'–',String(a).slice(0,4)!==String(b).slice(0,4)?
 const wd=s=>WDN[new Date(P(s)).getUTCDay()]||'';
 const esc=s=>rvEsc(s);
 const MA=a=>a&&a._m?Object.assign({},FILE.meta,a._m):FILE.meta;   // D21: a card's dates — in All companies its own company's (allRvSt / allRvDoc _m)
+const MH=()=>{ const M=FILE.meta, d=DOC(); return M._co||!(d&&d._co)?M:Object.assign({},M,{_co:d._co}); };   // D21: the header's companies — the day document's when the Studio file joined one company only
 const nf=new Intl.NumberFormat('en-US');
 const trim=s=>s.indexOf('.')>=0?s.replace(/0+$/,'').replace(/\.$/,''):s;
 const MI='−';
@@ -26886,7 +26896,7 @@ function revSpark(a){ const ser=a.ser; if(!ser||!ser.length) return '<div class=
   for(const y of [ul,uy-5,uy+13,11,h-pb-2]){ const t=L.at(pl+2,cl(y),'usual '+TM(a.us,{s:'/day'}),{c:'var(--watch)',fs:10.5,h:1},0,w); if(t){ s+=t; break; } }
   if(U.from) s+=L.at(X(n-5),h-2,'usual '+rng(U.from,U.to),{a:'middle',c:'var(--faint)',fs:9.5,fw:500},0,w);
   s+=`<line class="rs-xh" x1="0" x2="0" y1="${pt-4}" y2="${h-pb}" stroke="var(--ink2)" stroke-width="1" opacity="0"/></svg>`;
-  CH[id]={X,n,w,tip:i=>{ const v=ser[i], d=d14[i]; return `<div class="rs-tt">${esc(wd(d).slice(0,3))}, ${fd(d)}</div><div class="rs-row"><span>Revenue</span><b>${mH(v)}</b></div><div class="rs-row"><span>vs usual ${mH(a.us,{s:'/day'})}</span><b>${pct(rel(v,a.us))}</b></div>${i===n-1?`<div class="rs-tsm">Yesterday — card ka number (frozen ${esc(FILE.meta.built_ist)} IST)</div>`:''}`; }};
+  CH[id]={X,n,w,tip:i=>{ const v=ser[i], d=d14[i]; return `<div class="rs-tt">${esc(wd(d).slice(0,3))}, ${fd(d)}</div><div class="rs-row"><span>Revenue</span><b>${mH(v)}</b></div><div class="rs-row"><span>vs usual ${mH(a.us,{s:'/day'})}</span><b>${pct(rel(v,a.us))}</b></div>${i===n-1?`<div class="rs-tsm">Yesterday — card ka number (frozen ${esc(MA(a).built_ist)} IST)</div>`:''}`; }};
   return s; }
 // a bar chart for a card CHART dict (values printed: every bar when there is room, else last + max + min)
 function barChart(ch,W,o){ o=o||{}; const BL=o.bl||'before avg', bv=ch.before!=null?vfmt(+ch.before,ch.fmt,1):'';
@@ -26968,7 +26978,7 @@ function topHtml(){ const M=FILE.meta, I=RV.idx||{}, me=RV.me, v=SV();
    +`<div class="rs-seg" role="group" aria-label="Currency"><button type="button" data-rscur="INR" aria-pressed="${INR()}">₹</button><button type="button" data-rscur="USD" aria-pressed="${!INR()}">$</button></div>`
    +(rvOff()?'':`<span class="rs-me" title="${esc(me&&me.email||'')}">${me?'👤 '+rvWho(me.email)+(me.admin?' · <b>Admin</b>':''):'👤 —'}</span>`)   // off: no review identity to show
    +`<button class="rs-icb" type="button" id="rs-kbd" aria-label="Keyboard shortcuts" title="Keyboard shortcuts (?)">⌨️</button></div></div>`; }
-function winHtml(){ const M=FILE.meta, I=RV.idx||{}, nx=I.next_snapshot?String(I.next_snapshot).slice(0,10):null, B=v=>'<b>'+fd(v)+'</b>', cs=k=>rvCoMany(M,k)?' rs-cos':'';   // D21: rvCoV = each company's own date when they differ
+function winHtml(){ const M=MH(), I=RV.idx||{}, nx=I.next_snapshot?String(I.next_snapshot).slice(0,10):null, B=v=>'<b>'+fd(v)+'</b>', cs=k=>rvCoMany(M,k)?' rs-cos':'';   // D21: rvCoV = each company's own date when they differ
   return `<div class="rs-winline" id="rs-win"><span class="rs-fr rs-day">📅 <b>${esc(M.wday)}, ${fd(M.day)}</b></span>`
    +`<span class="rs-fr${cs('built_ist')}" data-tk="fr:frozen">🧊 Cards frozen ${rvCoV(M,'built_ist',v=>'<b>'+fd(M.day)+', '+esc(v)+' IST</b>')}</span>`
    +`<span class="rs-fr${cs('admob_till')}" data-tk="fr:rev">💰 Revenue till ${rvCoV(M,'admob_till',B)}</span>`
@@ -26983,7 +26993,7 @@ function heroHtml(){ const n=A.length, d=doneN(); const cnt={ok:0,note:0,flag:0,
   const NB=A.filter(a=>nbOf(a).length), nbf={}; NB.forEach(a=>nbOf(a).forEach(f=>{ nbf[f]=(nbf[f]||0)+1; }));
   const fl=(S0().flags||[]).filter(x=>x.status==='open'||x.status==='kaam'), CL=A.filter(a=>!bads(a).length);
   const mv=A.filter(a=>a.y!=null&&a.us!=null).map(a=>({a,d:a.y-a.us})).sort((x,y)=>Math.abs(y.d)-Math.abs(x.d)), big=mv[0];
-  const I=RV.idx||{}, M=FILE.meta, nx=I.next_snapshot?String(I.next_snapshot).slice(0,10):null;
+  const I=RV.idx||{}, M=MH(), nx=I.next_snapshot?String(I.next_snapshot).slice(0,10):null;
   const nost=rvOff(); let h=nost?'':`<div class="rs-panel rs-ringp"><div class="rs-ringw">${ringSvg(d,n)}<div class="rs-rstat"><span class="rs-eyebrow">Today's progress</span><span class="rs-big">${d}<small>of ${n} apps reviewed</small></span><span class="rs-muted">${d>=n?'✅ Aaj ke saare apps ho gaye — Summary dekho':`${n-d} baaki · pehle <b>Needs a look</b> wale`}</span></div></div>`
    +`<div class="rs-bdown" role="list">${[['ok','✅','Reviewed'],['note','📝','+ note'],['flag','🚩','Re-review'],['kal','🔁','Tomorrow'],['pend','⏳','Pending']].map(([k,e,l])=>`<div class="rs-bd ${cnt[k]?'rs-on':''}" role="listitem"><b>${cnt[k]}</b><span>${e} ${l}</span></div>`).join('')}</div>`
    +`<div class="rs-tsl">🧊 Cards ${rvCoV(M,'built_ist',v=>fd(M.day)+', '+esc(v)+' IST')} ko freeze hue — din bhar wahi rahenge${nx?` · ⏭ agle ${fd(nx)}, ${esc(I.ready_ist||'09:00')} IST`:''}</div></div>`;
@@ -27501,7 +27511,7 @@ const TIPS={
   fh(f){ const r=A.filter(a=>effSt(a,f)==='red').length, m=A.filter(a=>effSt(a,f)==='amber').length; return `<div class="rs-tt">${FI(f)} ${esc(FN(f))}</div>${trow('Worse',r+' apps')}${trow('Watch',m+' apps')}<div class="rs-tsm">Click → is feature ke hisaab se sort</div>`; },
   ft(f){ const r=A.filter(a=>effSt(a,f)==='red').length, m=A.filter(a=>effSt(a,f)==='amber').length; return `<div class="rs-tt">${FI(f)} ${esc(FN(f))}</div>${trow('Worse',r+' apps')}${trow('Watch',m+' apps')}<div class="rs-tsm">Har column ke neeche: kitni apps Worse / Watch</div>`; },
   med(k,i){ const a=AK[k], x=a&&a.x&&a.x.med&&a.x.med[+i]; if(!x) return ''; return `<div class="rs-tt">🔀 ${esc(x.n)}</div>${x.usd!=null?trow('Revenue (7 days)',mH(x.usd)):''}${trow('Share',trim(x.s.toFixed(1))+'%')}${x.p!=null?trow('Share before',trim(x.p.toFixed(1))+'%'):''}${x.f!=null?trow('Fill',trim(x.f.toFixed(1))+'%'):''}<div class="rs-tsm">${esc(nameP(a))}</div>`; },
-  fr(k){ const M=FILE.meta, I=RV.idx||{}; return {frozen:`<div class="rs-tt">🧊 Cards frozen</div>Roz ${esc(I.ready_ist||'09:00')} IST ke baad robot har app ka ek card banata hai aur din bhar wahi rehta hai — isliye History me wahi dikhta hai jo review ke waqt tha.`,
+  fr(k){ const M=MH(), I=RV.idx||{}; return {frozen:`<div class="rs-tt">🧊 Cards frozen</div>Roz ${esc(I.ready_ist||'09:00')} IST ke baad robot har app ka ek card banata hai aur din bhar wahi rehta hai — isliye History me wahi dikhta hai jo review ke waqt tha.`,
     rev:`<div class="rs-tt">💰 Revenue till ${rvCoV(M,'admob_till',fd)}</div>AdMob ka aakhri poora din. “Yesterday” = ${rvCoV(M,'admob_till',fd)}.`,
     ga4:`<div class="rs-tt">👥 Users & uninstall till ${rvCoV(M,'ga4_till',fd)}</div>Google (GA4) ye data ${rvCoV(M,'ga4_lag',v=>esc(v)+' din')} baad deta hai.`,
     final:`<div class="rs-tt">⏳ Final till ${rvCoV(M,'settled_till',fd)}</div>Iske baad ke users / uninstall number abhi badal sakte hain (⏳ not final).`,

@@ -78,8 +78,9 @@ def test_overview_profit_loss_in_both_views(rep):
     assert (u["Revenue"], u["Ad spend"], u["Profit / Loss"], u["New revenue"], u["Old revenue"]) == ("$48", "$42", "$6", "$13", "$40")
     assert (i["Revenue"], i["Ad spend"], i["Profit / Loss"], i["New revenue"], i["Old revenue"]) == ("₹5,040", "₹3,600", "₹1,440", "₹1,080", "₹4,320")
     ru, ri = _rows(rep["ov"]["table|USD"])[0], _rows(rep["ov"]["table|INR"])[0]
-    assert ru[2:] == ["$421.14×", "$48", "$80.20×", "$13", "$40", "$6", "$1.20", "1", "70"]          # spend + ROAS, D0 + D0 ROAS …
+    assert ru[2:] == ["$421.14×", "$48", "$8.40.20×", "$13", "$40", "$6", "$1.20", "1", "70"]        # spend + ROAS, D0 ($8.4: cents below $10) + D0 ROAS …
     assert ri[2:] == ["₹3,6001.40×", "₹5,040", "₹7200.20×", "₹1,080", "₹4,320", "₹1,440", "₹126.00", "1", "70"]
+    assert "<th>Spend</th>" in rep["ov"]["table|USD"] and 'class="dw2"' not in rep["ov"]["table|USD"]   # with Google Ads: the wide Date-wise table (sideways scroll)
     ku, ki = _kpis(rep["roas"]["table|USD"]), _kpis(rep["roas"]["table|INR"])
     assert ku == {"AdMob revenue": "$48", "Ad spend": "$42", "Blended ROAS": "1.14×", "Net profit": "+$6"}
     assert ki == {"AdMob revenue": "₹5,040", "Ad spend": "₹3,600", "Blended ROAS": "1.40×", "Net profit": "+₹1,440"}

@@ -321,14 +321,21 @@ async function step(name, code) {
     const art=(L,k)=>{ const i=L.indexOf('id="rs-c-'+k+'"'); return i<0?'':T(L.slice(i,L.indexOf('</article>',i))); };
     const win=()=>{ const h=document.getElementById('rs-root').innerHTML, i=h.indexOf('id="rs-win"'); return i<0?'':h.slice(i,h.indexOf('</div>',i)); };
     RVS._.load(st); RVS._.syncNow(); RVS._.prep();
+    RVS._.A.forEach(x=>{ if((x.key===a.key||x.key===b.key)&&!x.ser) x.ser=Array.from({length:(m.d14||[]).length||14},(_,i)=>1+i); });   // (both cards draw their 14-day chart)
     const r={mine,own,ka:a.key,kb:b.key,day:m.day}, w=win();
     r.win=T(w); r.cos=(w.match(/rs-cos/g)||[]).length;
     r.tip={rev:T(RVS._.TIPS.fr('rev')),ga4:T(RVS._.TIPS.fr('ga4'))};
     const L=RVS._.listHtml(); r.ca=art(L,a.key); r.cb=art(L,b.key); r.db=T(RVS._.drawerHtml(b.key));
+    // the second card's 14-day chart: its last point's tooltip names its own company's freeze time
+    const chOf=k=>{ const i=L.indexOf('id="rs-c-'+k+'"'), seg=i<0?'':L.slice(i,L.indexOf('</article>',i)), q=/data-ch="(rs-ch[0-9]+)"/.exec(seg); return q?q[1]:null; };
+    const cb=chOf(b.key), ca=chOf(a.key); r.spk={a:ca&&RVS._.CH[ca]?T(RVS._.CH[ca].tip(RVS._.CH[ca].n-1)):null,b:cb&&RVS._.CH[cb]?T(RVS._.CH[cb].tip(RVS._.CH[cb].n-1)):null};
     // the second company's card not in the Studio file: the day document's card, its dates carried through fromDoc
     const j=JSON.parse(JSON.stringify(st)); j.apps=j.apps.filter(x=>x.key!==b.key); const d0=RV.doc; RV.doc=JSON.parse(JSON.stringify(d0));
     RV.doc.apps.forEach(x=>{ if(x.key===b.key) x._m=own; }); RVS._.load(j); RVS._.syncNow(); RVS._.prep();
     r.raw=RVS._.A.filter(x=>x.key===b.key).map(x=>({raw:!!x.raw,till:x._m&&x._m.admob_till})); r.craw=art(RVS._.listHtml(),b.key);
+    // the Studio file joined one company only (no meta._co) while the day document has both: the header still names each company's dates
+    { const j2=JSON.parse(JSON.stringify(st)); delete j2.meta._co; RV.doc=JSON.parse(JSON.stringify(d0)); RV.doc._co=m._co;
+      RVS._.load(j2); RVS._.syncNow(); RVS._.prep(); r.win_doc=T(win()); r.cos_doc=(win().match(/rs-cos/g)||[]).length; r.tip_doc=T(RVS._.TIPS.fr('rev')); }
     // one company (no _co / _m): the header exactly as before
     RV.doc=d0; RVS._.load(__FX.studio); RVS._.syncNow(); RVS._.prep(); r.win1=T(win()); r.cos1=(win().match(/rs-cos/g)||[]).length;
     return r; })()`);

@@ -443,7 +443,7 @@ export async function hMe(request, env, url, rc) {
       if (all.some((x) => x.base === "")) {
         out.bases = all.filter((x) => who.admin || (who.tenants || []).includes(x.id)).sort((a, b) => (a.base === "" ? 0 : 1) - (b.base === "" ? 0 : 1)).map(({ id, name, base }) => ({ id, name, base }));
         // plan 3b: the owner's "All companies" view on top; the page joins the companies' own live files (no tree of its own)
-        if (who.admin && out.bases.length >= 2) out.bases.unshift({ id: ALL_ID, name: "All companies (HELSY)", base: "/t/" + ALL_ID });
+        if (who.admin && out.bases.length >= 2) out.bases.unshift({ id: ALL_ID, name: "All companies", base: "/t/" + ALL_ID });
       }
     } catch (e) {
       console.error("tenant: bases", errType(e));

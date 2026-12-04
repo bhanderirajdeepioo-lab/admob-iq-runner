@@ -391,3 +391,9 @@ def test_all_companies_each_companys_own_review_dates_in_the_header_and_on_its_c
     assert f"Yesterday {B}" in r["db"] and f"Usual {fd(ow['usual']['from'])}–{fd(ow['usual']['to'])}" in r["db"]
     assert r["raw"] == [{"raw": True, "till": ow["admob_till"]}] and f"Yesterday · {B}" in r["craw"], "a day-document card keeps its company's dates"
     assert "Alpha Demo" not in r["win1"] and r["cos1"] == 0 and f"Revenue till {A}" in r["win1"], "one company: the header as before"
+    # the Studio file joined one company only (its Studio step failed / not built) while the day document has both: the header
+    # still names each company's dates (it read the Studio file alone and showed the first company's)
+    assert f"Revenue till {A} Alpha Demo · {B} Beta Demo" in r["win_doc"] and r["cos_doc"] == 4
+    assert r["tip_doc"] == r["tip"]["rev"]
+    # each card's 14-day chart: the last point's tooltip names its own company's freeze time (it read the first company's)
+    assert f"frozen {mi['built_ist']} IST" in r["spk"]["a"] and "frozen 19:53 IST" in r["spk"]["b"]

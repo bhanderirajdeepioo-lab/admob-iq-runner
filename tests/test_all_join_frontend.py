@@ -171,7 +171,7 @@ def test_a_moved_account_counts_only_in_its_owners_tree_with_a_line(rep):
 def test_all_on_top_nothing_read_only_and_every_tab_opens_as_on_the_root_page(rep):
     r = rep["tabs"]
     assert r["mock"], "the engine's mock build was used"
-    assert r["tpick"].startswith('<option value="/t/all/" selected>All companies (HELSY)</option>')
+    assert r["tpick"].startswith('<option value="/t/all/" selected>All companies</option>')
     assert r["ro"] is False and r["tabs_off"] == 0
     root, al = r["root"], r["all"]
     assert len(root["res"]) == len(al["res"]) == 20
@@ -555,3 +555,17 @@ def test_d21_all_companies_lines_only_for_a_real_difference(rep):
     assert r["rv_fx"]["m"] == rv["m"]
     s = r["rv_same"]
     assert s["strip"] == "Revenue: till 29 Nov Users & uninstall: till 27 Nov (Google 3 din baad deta hai) Final: till 22 Nov" and s["lines"] == []
+    # (6) known_accounts: a company with no list (null or no key) shows all its accounts on its own page → its apps are seen in All
+    # too (live 4 Dec: a new partner's apps were hidden in All, its All apps count = the root's alone); a company's own account
+    # that is not on its own list stays hidden until its apps are picked (opt-in, as on its page)
+    for k in ("known_null", "known_absent", "known_list"):
+        assert r[k] == {"known": [P2], "vis": [False, True, True]}, k
+    # (7) ₹0.01 apart at the float edge (88.02 − 88.01 = 0.00999…) is ₹0.01: a line
+    assert r["edge"] == ["Beta Demo: Nov 2026 ka ₹ rate alag — All apps ke ₹ total me Alpha Demo ka rate, app kholne pe uska apna"]
+    # (8) only one company has older days: its older-days file is joined on the joined Studio's span + gen, so the module takes it
+    o = r["one_old"]
+    assert o["meta"] == ["2026-11-20", "2026-11-01", "g1|g2", "active_studio_old.json.gz"]
+    assert o["hist"] == ["2026-11-01", 19, "g1|g2", 19] and o["accepted"] and o["lines"] == []
+    # (9) three companies: the line names the company whose group the channel clashes with (Beta placed X first, not Alpha)
+    assert r["grp3"] == {"g": [["paid", "Paid", ["A", "X"]], ["org", "Organic", []]],
+                         "lines": ["Gamma: source.json.gz: groups me X ka group Beta se alag — All me pehle mila group"]}

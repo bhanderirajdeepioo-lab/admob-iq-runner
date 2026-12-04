@@ -13,7 +13,7 @@ import { REG } from "../src/sections.js";
 import { classify, CODE_FILES } from "../src/tenant.js";
 
 const A = HOST.alpha, B = HOST.beta, O = ORIGIN;   // O: the owner host (localhost, so the test Access JWKS applies)
-const ALL_BASE = { id: "all", name: "All companies (HELSY)", base: "/t/all" };   // plan 3b: the owner's All companies entry
+const ALL_BASE = { id: "all", name: "All companies", base: "/t/all" };   // plan 3b: the owner's All companies entry
 const VIEWER_A = "viewer-a@example.test", VIEWER_B = "viewer-b@example.test", ADMIN_B = "admin-b@example.test";
 const STAFF_A = "staff-a@example.test", STAFF_B = "staff-b@example.test", STAFF_AB = "staff-ab@example.test";
 const ROOT_PATHS = Object.keys(partnerSite());

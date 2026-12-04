@@ -230,7 +230,8 @@ const step = async (name, fn) => { try { out[name] = await fn(); } catch (e) { e
     const rows = J(`dateWiseRows(curWinArr())`), mon = J(`dwMonthRows(dateWiseRows(curWinArr()))`);
     const tblM = run(`dateWiseTable(dateWiseRows(curWinArr()),'month')`), tblD = run(`dateWiseTable(dateWiseRows(curWinArr()),'day')`);
     run(`DWMODE='month'`); const box = run(`dwBoxHtml()`); run(`dwSetMode('day')`);
-    const res = { rows, mon, tblM, tblD, box, ls: run(`localStorage.getItem('iq_dwmode')`), mode: run(`DWMODE`) };
+    const tblNo = run(`(()=>{ const R=DATA.roas; DATA.roas=null; try{ return dateWiseTable(dateWiseRows(curWinArr()),'day'); }finally{ DATA.roas=R; } })()`);   // no Google Ads
+    const res = { rows, mon, tblM, tblD, tblNo, box, ls: run(`localStorage.getItem('iq_dwmode')`), mode: run(`DWMODE`) };
     run(`RANGE='today'; window.__ax=null;`); return res; });
   await step('money_fmt', () => { run(`CURVIEW='INR'`); const r = J(`[ecCm(2),ecCmS(-0.26),ecCmS(0.000001),ecMoneyS(-1234.5),ecMoneyS(0.5),ecMoneyS(0),ecPct(-0.0812),ecPct(0.0004),ecPct(null),ecAx(0),ecAx(250/90),ecAx(12000/90)]`);
     run(`CURVIEW=null`); return { inr: r, usd: J(`[ecCm(2),ecCmS(-0.26),ecMoneyS(-1234.5),ecMoneyS(0.5),ecAx(2.5)]`) }; });

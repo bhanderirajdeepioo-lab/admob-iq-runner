@@ -25,8 +25,8 @@ def _png(data):
 
 def test_sidebar_brand_is_the_helsy_mark():
     page = _page()
-    m = re.search(r'<div class="brand"><div class="logo" title="AdMob IQ by Helsy">(<svg .*?</svg>)</div>'
-                  r'<div class="nm">AdMob IQ<small>by Helsy</small></div></div>', page)
+    m = re.search(r'<div class="brand"><div class="logo" title="AdMob IQ by HELSY Reports">(<svg .*?</svg>)</div>'
+                  r'<div class="nm">AdMob IQ<small>by HELSY Reports</small></div></div>', page)
     assert m, "the sidebar brand"
     svg = m.group(1)
     assert 'viewBox="0 0 100 100" width="36" height="36" aria-hidden="true"' in svg

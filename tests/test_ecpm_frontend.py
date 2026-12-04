@@ -702,6 +702,9 @@ def test_datewise_month_rows(report):
     assert re.search(r'>Dec 2025 <span class="faint"[^>]*>· %dd</span>' % first["n"], t)   # a month the period cuts says its days
     assert t.index(">Mar 2026 <") < t.index(">Dec 2025 <")          # newest month first, as the day rows
     assert "<th>Date</th>" in r["tblD"] and "Total · %dd</td>" % len(rows) in r["tblD"]
+    # no Google Ads: Date + Revenue only — the table drops the 640 px floor so Revenue is on a phone's screen (4 Dec: off-screen at 375)
+    for t in (r["tblD"], r["tblNo"]):                                # (this build has no Google Ads; tblNo: roas taken out)
+        assert "<th>Spend</th>" not in t and t.startswith('<table class="dw2" ')
     b = r["box"]
     assert '<div class="ec-seg" role="group" aria-label="Rows by">' in b and \
         '<button type="button" class="on" aria-pressed="true" onclick="dwSetMode(\'month\')">Month</button>' in b

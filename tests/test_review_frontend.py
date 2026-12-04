@@ -44,9 +44,9 @@ OLD = ("⚠️ Important — upar bhejo", "Important (upar bheja)", "udaharan", 
 ACTIONS = (RV_TXT["b_ok"], RV_TXT["b_note"], RV_TXT["b_imp"], RV_TXT["b_kal"], RV_TXT["b_undo"], RV_TXT["b_snz"],
            RV_TXT["b_all"])
 MONEY_USD = ["$166/din", "$3.46", "$12.5", "−$200/din", "+$200", "$3.5", "$1,235", "$100", "$2,000/din", "$200,000",
-             "$0.50", "$0.0"]
+             "$0.50", "$0.00", "$0.42", "$7.6"]   # below $1: cents (a $0.42 day never reads "$0.4"); $1–10: one decimal, as money()
 MONEY_INR = ["₹14,626/din", "₹304", "₹1,100", "−₹17,600/din", "+₹17,600", "₹308", "₹1.1 lakh", "₹8,800", "₹1.8 lakh/din",
-             "₹1.76 crore", "₹44.0", "₹0"]
+             "₹1.76 crore", "₹44.0", "₹0", "₹37", "₹671"]
 pytestmark = pytest.mark.skipif(NODE is None, reason="node is not installed")
 
 

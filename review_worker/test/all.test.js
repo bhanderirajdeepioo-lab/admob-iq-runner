@@ -8,7 +8,7 @@ import { signJwt, claims } from "./jwt.js";
 import { istDay } from "../src/db.js";
 
 const O = ORIGIN, B = HOST.beta;
-const ALL = { id: "all", name: "All companies (HELSY)", base: "/t/all" };
+const ALL = { id: "all", name: "All companies", base: "/t/all" };
 const me = async (t, opt) => (await t.call("GET", "/api/me", opt)).json;
 const owner = (t, path, token) => t.raw("GET", path, { base: O, token });
 const DAY = () => istDay(new Date().toISOString());

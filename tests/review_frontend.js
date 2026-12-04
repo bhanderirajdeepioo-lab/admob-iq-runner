@@ -66,7 +66,7 @@ scen('rt_usd', `CURVIEW='USD'; rvRt(__RT)`);
 scen('rt_plain', `CURVIEW='USD'; rvRt('plain <b>bold</b>')`);
 scen('rt_inr', `(() => { CURVIEW='INR'; try { return rvRt(__RT); } finally { CURVIEW='USD'; } })()`);
 const MONEY = [[166.2, '/din', 0, 0], [3.456, '', 0, 2], [12.5, '', 0, 2], [-200, '/din', 1, 0], [200, '', 1, 0], [3.5, '', 0, 0],
-               [1234.5, '', 0, 0], [100, '', 0, 0], [2000, '/din', 0, 0], [200000, '', 0, 0], [0.5, '', 0, 2], [0, '', 1, 0]];
+               [1234.5, '', 0, 0], [100, '', 0, 0], [2000, '/din', 0, 0], [200000, '', 0, 0], [0.5, '', 0, 2], [0, '', 1, 0], [0.42, '', 0, 0], [7.62, '', 0, 0]];
 ctx.__MONEY = MONEY;
 scen('money_usd', `CURVIEW='USD'; __MONEY.map(a => rvMoney(a[0], a[1], a[2], a[3]))`);
 scen('money_inr', `(() => { CURVIEW='INR'; try { return __MONEY.map(a => rvMoney(a[0], a[1], a[2], a[3])); } finally { CURVIEW='USD'; } })()`);

@@ -90,7 +90,7 @@ const canon = v => JSON.stringify(v, (k, x) => (x && typeof x === 'object' && !A
 // ── synthetic companies (made-up names, ids and money; ids shaped like AdMob's) ───────────────────────────────────────
 const pubN = d => 'pub-' + String(d).repeat(10), PA = pubN(1), PB = pubN(2), PM = pubN(3);   // (built at run time: no pub-<digits> literal in the repo)
 const DAYS = Array.from({ length: 30 }, (_, i) => '2026-11-' + String(i + 1).padStart(2, '0'));
-const ALPHA = { id: 'alpha', name: 'Alpha Demo', base: '' }, BETA = { id: 'beta', name: 'Beta Demo', base: '/t/beta' }, ALL = { id: 'all', name: 'All companies (HELSY)', base: '/t/all' };
+const ALPHA = { id: 'alpha', name: 'Alpha Demo', base: '' }, BETA = { id: 'beta', name: 'Beta Demo', base: '/t/beta' }, ALL = { id: 'all', name: 'All companies', base: '/t/all' };
 const acctOf = id => id.slice(7).split('~')[0];
 const uidOf = a => 'ca-app-' + acctOf(a.id) + '/' + a.id.split('~')[1] + '1';
 function dash(apps, o = {}) {
@@ -1009,6 +1009,33 @@ const tAll = () => FETCHED.filter(u => / \/t\/all\//.test(u));
     r.rv = await rv(88, 88.004, GB);            // dates apart, ₹ the same (under ₹0.01): no line, each company's dates
     r.rv_fx = await rv(88, 88.5, GB);           // ₹ apart: the one line (dates still each company's own)
     r.rv_same = await rv(88, 88, { ...GA });    // the same dates: one header value, no _co
+    // (6) known_accounts: a company with no list (null, or no key at all) = all its accounts shown on its own page → also in All;
+    // a company's own new account that is not on its list stays hidden until its apps are picked (opt-in)
+    const kn = async (bk) => { const b = dash([B1, B2, B3], { gen: '2026-11-30T09:30:00+00:00' }); if (bk === undefined) delete b.known_accounts; else b.known_accounts = bk;
+      const a = dash([A1, A2], { gen: '2026-11-30T10:00:00+00:00', extra: { known_accounts: [] } });   // Alpha's one account: not on its own list (new)
+      world({ a, b }); const D = await open('/t/all/');
+      return { known: D.known_accounts, vis: [A1, B1, B3].map(x => run(`appSelVisible(${JSON.stringify(acctOf(x.id))}, ${JSON.stringify(x.id)})`)) }; };
+    r.known_null = await kn(null); r.known_absent = await kn(undefined); r.known_list = await kn([acctOf(B1.id)]);
+    // (7) ₹0.01 apart at the float edge (88.02 − 88.01 = 0.00999…): still a line
+    two({ '2026-11': 88.01 }, { '2026-11': 88.02 }, { US: 1 }, { US: 1 });
+    await open('/t/all/'); r.edge = L().filter(t => /₹/.test(t));
+    // (8) the older-days Studio file when only one company has older days: joined on the joined Studio's span + gen (the module's
+    // ensureHist checks S === meta.H0 and gen === meta.gen) — one company's file alone was refused ("purana data load nahi hua")
+    { const enc = v => run(`allEnc(${JSON.stringify(v)})`);
+      const st = (S, n, ids, seed, hist) => ({ v: 1, meta: Object.assign({ S, E: '2026-11-27', n, gen: 'g' + seed, bandDays: 3, today: '2026-11-30', lag: 2 }, hist ? { H0: '2026-11-01', hist: 'active_studio_old.json.gz' } : {}),
+        apps: ids.map(id => ({ id, nw: enc(Array.from({ length: n }, (_, i) => i)), a1: enc(Array.from({ length: n }, (_, i) => i)), bnd: { lo: enc([1]), hi: enc([2]), med: enc([1]) } })), alerts: [], noga: [] });
+      world();
+      FILES['/active_studio.json.gz'] = gz(st('2026-11-20', 8, ['ia1'], 1, true));
+      FILES['/t/beta/active_studio.json.gz'] = gz(st('2026-11-22', 6, ['ib1'], 2, false));
+      FILES['/active_studio_old.json.gz'] = gz({ v: 1, S: '2026-11-01', n: 19, gen: 'g1', apps: { ia1: { nw: enc(Array.from({ length: 19 }, (_, i) => 100 + i)), a1: enc([]) } } });
+      await open('/t/all/');
+      const J = await run(`fetchGzJson('active_studio.json.gz?t=1')`), H = await run(`fetchGzJson('active_studio_old.json.gz?t=1')`);
+      r.one_old = { meta: [J.meta.S, J.meta.H0, J.meta.gen, J.meta.hist], hist: [H.S, H.n, H.gen, run(`allDec(${JSON.stringify(H.apps.ia1.nw)}).length`)],
+        accepted: H.S === J.meta.H0 && H.gen === J.meta.gen, lines: L().filter(t => /studio/.test(t)) }; }
+    // (9) three companies' source groups: the line names the company whose group the channel clashes with
+    r.grp3 = run(`(()=>{ const o=CO, l=ALL_LINES; CO=[{name:'Alpha'},{name:'Beta'},{name:'Gamma'}]; ALL_LINES=[];
+      try{ const g=ALL_CLS.grp([{i:0,v:[['paid','Paid',['A']]]},{i:1,v:[['paid','Paid',['X']]]},{i:2,v:[['org','Organic',['X']]]}],'source.json.gz: groups');
+        return {g, lines:ALL_LINES.map(x=>x.t)}; }finally{ CO=o; ALL_LINES=l; } })()`);
     return r;
   });
 
