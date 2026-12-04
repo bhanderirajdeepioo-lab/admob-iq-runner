@@ -16,7 +16,7 @@
     s => s.replace(/(animation[a-z-]*|transition[a-z-]*|will-change)\s*:[^;"]*;?/gi, '')];
   const norm = s => RULES.reduce((t, r) => r(t), s).replace(/\s+/g, ' ').trim();
   const ON = EventTarget.prototype.addEventListener;   // this page's own: the dashboard's shell takes back what its own pages add
-  const CASES = [['chain', '/', 1300], ['phone', '/', 375], ['inflight', '/', 1300]];
+  const CASES = [['chain', '/', 1300], ['phone', '/', 375], ['inflight', '/', 1300], ['backsave', '/', 1300], ['gc', '/', 1300]];
   const loads = async c => (await (await fetch('/__count?case=' + c)).json()).loads;
 
   function frame(f, R) {   // the helpers for one iframe (its document changes on a refresh; the window handle stays)
@@ -27,17 +27,24 @@
     const watch = () => ON.call(W, 'error', e => R.pageErrors.push(String(e.message)));
     const names = () => { const t = D().body.innerText; return { A: NAMES.A.filter(n => t.includes(n)), B: NAMES.B.filter(n => t.includes(n)) }; };
     const pickOf = () => { const p = q('tpick'); return p && p.selectedIndex >= 0 ? p.options[p.selectedIndex].text : null; };
+    // where the top bar's parts sit (the tab row, the picker, the bar's height) and which of the company's own parts show
+    const geo = () => { const r = e => { if (!e) return null; const x = e.getBoundingClientRect(); return [Math.round(x.left), Math.round(x.top), Math.round(x.width), Math.round(x.height)]; };
+      return { bar: r(q('hub-bar')), pick: r(q('tpick')), tb: r(D().querySelector('.topbar')) }; };
+    const shown = () => { const hd = D().querySelector('.topbar>div:first-of-type'), af = hd ? W.getComputedStyle(hd, '::after') : null;
+      return { fresh: vis(q('freshness')), title: vis(q('tb-title')), appName: vis(q('apk-nm')), skeleton: !!af && af.animationName === 'iqshim', holdCss: !!q('iqhold') }; };
     const SNAP = () => { const h = e => (e ? e.innerHTML : '∅');
       return norm(['SCREEN', h(D().querySelector('.screen.on')), 'BAR', h(q('hub-bar')), 'TITLE', h(q('tb-title')), 'SUB', h(q('tb-sub')), 'PICK', pickOf() || '∅'].join('\n§§\n')); };
     const state = () => { const hp = ev('hubParse(location.hash)');
       return { path: W.location.pathname, hash: W.location.hash, hashKey: hp ? hp.key : null, hashTab: hp ? hp.tab : null, app: ev('APP'), tab: ev('HUB.tab'),
         inHub: ev('HUB.inHub'), pick: pickOf(), pickVis: vis(q('tpick')), title: txt(q('tb-title')), apps: [...ev('(DATA.apps||[]).map(a=>a.name)')].sort(),
-        names: names(), t0: W.performance.timeOrigin, doc: W.__iqDoc, gen: W.__iqGen, url: W.location.pathname + W.location.hash }; };
+        names: names(), t0: W.performance.timeOrigin, doc: W.__iqDoc, gen: W.__iqGen, url: W.location.pathname + W.location.hash, geo: geo(), shown: shown(),
+        range: ev('RANGE'), fx: ev('kR') === W.kR && ev('fxM') === W.fxM && ev('show') === W.show }; };   // (fx: the ₹-rate helpers on the window are this instance's)
     // the first moment after a pick (no await in between): what the owner sees while the new company's data is on its way
     const held = () => { const b = q('bootload');
       return { boot: b ? txt(b) : null, pageLoader: [...D().querySelectorAll('h2')].map(txt).filter(t => /loading/i.test(t)), pick: pickOf(),
         pickVis: vis(q('tpick')), bar: q('hub-bar') && !q('hub-bar').hidden ? txt(q('hub-bar')) : null, barInert: !!(q('hub-bar') && q('hub-bar').inert),
-        hubOn: D().body.classList.contains('hub-on'), path: W.location.pathname, hash: W.location.hash, names: names(), t0: W.performance.timeOrigin, doc: W.__iqDoc }; };
+        hubOn: D().body.classList.contains('hub-on'), path: W.location.pathname, hash: W.location.hash, names: names(), t0: W.performance.timeOrigin, doc: W.__iqDoc,
+        geo: geo(), shown: shown() }; };
     const ready = (path, also) => until(() => W.location.pathname === path && D().readyState === 'complete' && !q('bootload') && q('tpick') && q('tpick').options.length >= 3 &&
       ev("typeof DATA!=='undefined'&&!!DATA&&!!document.querySelector('.screen.on')&&HUB.boot") && (!also || also()));
     const settle = async () => { let a = SNAP(); for (let i = 0; i < 40; i++) { await sleep(600); const b = SNAP(); if (a === b) return b; a = b; } return null; };
@@ -87,6 +94,30 @@
       return;
     }
     if (!await F.ready('/')) throw new Error('A never loaded');
+    if (name === 'backsave') {   // a Back onto another company: the view being left is saved under its own company, not the arriving one
+      R.a = F.state();
+      F.pick('/t/partner-b/'); if (!await F.ready('/t/partner-b/')) throw new Error('B never loaded'); await F.settle();
+      const rs = W.document.getElementById('rangesel'); rs.value = '7d'; rs.dispatchEvent(new W.Event('change', { bubbles: true })); await F.settle();
+      R.b = F.state();
+      W.history.back(); if (!await F.ready('/')) throw new Error('Back never reached A'); await F.settle();
+      R.back = F.state();
+      R.saved = { a: JSON.parse(W.localStorage.getItem('navstate') || 'null'), b: JSON.parse(W.localStorage.getItem('navstate:partner-b') || 'null') };
+      R.loads = await loads(name);
+      return;
+    }
+    if (name === 'gc') {   // after a switch nothing keeps the old company's data or code alive (Chrome runs with --js-flags=--expose-gc)
+      if (typeof window.gc !== 'function') throw new Error('no gc(): Chrome needs --js-flags=--expose-gc');
+      const sweep = async () => { for (let i = 0; i < 3; i++) { await sleep(50); window.gc(); } };
+      let refs = [new WeakRef(ev('DATA')), new WeakRef(ev('hubParse'))];   // A's data and one of A's functions
+      F.pick('/t/partner-b/'); if (!await F.ready('/t/partner-b/')) throw new Error('B never loaded'); await F.settle();
+      await sweep(); R.aFreed = refs.map(r => r.deref() === undefined);
+      refs = [new WeakRef(ev('DATA')), new WeakRef(ev('hubParse'))];   // B's
+      F.pick('/t/all/'); if (!await F.ready('/t/all/')) throw new Error('All never loaded'); await F.settle();
+      await sweep(); R.bFreed = refs.map(r => r.deref() === undefined);
+      refs = null;
+      R.loads = await loads(name);
+      return;
+    }
     if (name === 'phone') {   // the phone's top bar holds while B loads, then B's All apps on the same tab
       await F.open('Puzzle Blast', 'overview');
       R.a = F.state();
@@ -107,9 +138,14 @@
     R.clash = [...ids].filter(n => Object.prototype.hasOwnProperty.call(window, n)).filter(n => { try { return ev(n) !== W[n]; } catch (e) { return false; } });
     await F.open('Puzzle Blast', 'revenue');
     R.a1 = F.state();
+    const spA = W.scrollTo, fcA = W.HTMLElement.prototype.focus;   // A's scroll layer wraps these two
     R.h1 = F.pick('/t/partner-b/');                       // 1. B has no Puzzle Blast: B's All apps, Revenue
     if (!await F.ready('/t/partner-b/')) throw new Error('B never loaded');
     R.b1 = F.state(); R.b1.snap = await F.settle();
+    // what A's instance wrapped is back to the browser's own, and B wrapped it afresh: a code scroll counts on B's layer (not A's,
+    // which would keep A's whole page — its data too — alive and let B's layer undo B's own scrolls)
+    const i0 = ev('SP.st.intent'); W.scrollTo(W.scrollX, W.scrollY); const i1 = ev('SP.st.intent');
+    R.own = { aScroll: W.scrollTo === spA, aFocus: W.HTMLElement.prototype.focus === fcA, bScroll: !!W.scrollTo.__sp, bFocus: !!W.HTMLElement.prototype.focus.__sp, counted: i1 > i0 };
     await F.open('Rocket Racer', 'overview');
     R.b2 = F.state();
     R.h2 = F.pick('/t/all/');                             // 2. an app open + "All companies" picked: All's list, Overview
@@ -125,6 +161,7 @@
     F.pick('/t/all/'); await until(() => ev("APP===''")); await F.settle();
     R.allPickAll = Object.assign(F.state(), { sameInstance: W.__iqGen === g0 });   // "All companies" with an app open: All's list, no switch
     await F.open('Photo Editor Pro', 'revenue');
+    R.allC = F.state();
     R.h4 = F.pick('/t/partner-b/');                       // 4. All (A's app open) → B: B has no such app, B's All apps on Revenue
     if (!await F.ready('/t/partner-b/')) throw new Error('B never came back');
     R.b3 = F.state(); R.b3.snap = await F.settle();

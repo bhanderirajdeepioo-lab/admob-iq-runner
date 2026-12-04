@@ -4683,7 +4683,8 @@ body.us-lock[data-screen="uninstall"]{overflow:hidden}
 <template id="iqapp"><script>
 const API_BASE = window.__API_BASE__ || "";
 // multi-publisher Phase 3: the owner host shows a partner's dashboard at /t/<id>/ (a function: tests move location.pathname)
-const tBase=()=>{ const m=/^\/t\/([a-z0-9][a-z0-9_-]{0,31})\//.exec(location.pathname||''); return m?m[1]:null; };
+const tBase=()=>{ const v=typeof window!=='undefined'&&window?window.__iqT:undefined; if(v===null||typeof v==='string') return v;   // D22: the company the shell started this page for (a Back onto another company changes the address before the leaving view is saved)
+  const m=/^\/t\/([a-z0-9][a-z0-9_-]{0,31})\//.exec(location.pathname||''); return m?m[1]:null; };
 const selK=()=>'app_sel'+(tBase()?':'+tBase():'');     // pending app picks per dashboard: a tick on / never lands in a partner's config, nor the reverse
 const navK=(t=tBase())=>'navstate'+(t?':'+t:'');   // the last view per dashboard: a partner's app never opens on / (and the reverse); t: another dashboard's (the company picker)
 const tQ=(p,t=tBase())=>t?(String(p).includes('?')?'&':'?')+'t='+t:'';   // a partner's own Review / 📌 / levels store (plan §8, 30 Nov)
@@ -4871,6 +4872,9 @@ function kS(d){ const u=+((typeof DATA!=='undefined'&&DATA&&DATA.usd_inr)||0); r
 function kI(usd,inr){ const u=+((typeof DATA!=='undefined'&&DATA&&DATA.usd_inr)||83); return inr!=null&&isFinite(+inr)&&u>0&&curView()==='INR'&&baseCur()==='USD'&&fxOn()?+inr/u:usd; }
 // a USD total with its month split rm {YYYY-MM: USD} → the factor that puts it at each month's rate (Σ rm·kR ÷ Σ rm; 1 without)
 function kRm(rm){ let a=0,b=0; for(const m in rm||{}){ const v=+rm[m]||0; a+=v*kR(m); b+=v; } return b>0?a/b:1; }
+// D22: the page runs inside one function, so a module that keeps its own kR / fxOn / show (SCR, CPX, ROI, SRC, NVR) reaches the
+// page's through globalThis — put there here (the shell takes them off again when a company switch ends this instance)
+Object.assign(globalThis,{kR,fxOn,fxT,fxM,kI,show});
 // "now" money (an engine's per-day estimate, a this-vs-before pair): ONE rate, the newest complete day's month (rule C)
 function kNow(){ return kR((typeof DATA!=='undefined'&&DATA&&(DATA.latest_complete||DATA.today_date))||''); }
 // a Review card's own rate (its file's fx): with a month table, R(month of the card's day)
@@ -27881,7 +27885,7 @@ const oST=W.setTimeout, oCT=W.clearTimeout, oSI=W.setInterval, oCI=W.clearInterv
 const oF=W.fetch, oMO=W.MutationObserver, hasOwn=(o,k)=>Object.prototype.hasOwnProperty.call(o,k);
 const tpl=D.getElementById('iqapp'), sEl=tpl&&(tpl.content||tpl).querySelector('script'), SRC=sEl?sEl.text:'';
 const baseOf=p=>{ const m=/^\/t\/([a-z0-9][a-z0-9_-]{0,31})\//.exec(String(p||'')); return m?m[1]:null; };   // = the page's tBase()
-let G=1, EV=null, EVS=null, WP=null, CUR=null, SKIPHASH='';
+let G=1, EV=null, EVS=null, PB=null, CUR=null, SKIPHASH='';
 const TM=new Set(), RF=new Set(), LS=[], EX=new Set(), SEEN=new Set();   // this instance's timers · frames · listeners on lasting targets · handler names made · handler texts read
 // the first state to come back to: the body as parsed (without the code), the head's own nodes, <html>'s attributes
 const B0=D.body.cloneNode(true); ['iqapp','iqshell'].forEach(id=>{ const x=B0.querySelector('#'+id); if(x) x.remove(); });
@@ -27916,8 +27920,24 @@ function expo(code){ if(!EV||SEEN.has(code)) return; SEEN.add(code); const s=Str
 const TYPES=new Set('click dblclick change input keydown keyup submit toggle error load focus blur focusin focusout mousedown mouseup mousemove mouseover mouseout mouseenter mouseleave pointerdown pointerup pointermove pointerenter pointerleave touchstart touchmove touchend wheel scroll contextmenu'.split(' '));
 (SRC+B0.innerHTML).replace(/\bon([a-z]{3,20})\s*=\s*\\?["'`]/g,(x,t)=>{ TYPES.add(t); return x; });
 TYPES.forEach(t=>oAdd.call(D,t,e=>{ try{ const p=e.composedPath?e.composedPath():[]; for(const x of p){ const c=x&&x.getAttribute&&x.getAttribute('on'+t); if(c) expo(c); } }catch(err){} },true));
+// what an instance may change on the window, the document and the DOM / JS prototypes (its scroll layer wraps window.scrollTo and
+// HTMLElement.prototype.focus): taken just before it starts, put back when it stops, so the next one starts on the same ground and
+// nothing the old one made (and the old company's data its functions hold) stays reachable
+const chain=o=>{ const a=[]; for(let p=o&&Object.getPrototypeOf(o);p;p=Object.getPrototypeOf(p)) a.push(p); return a; };
+const OBJS=[...new Set([W,D,...chain(D),...chain(D.body),...chain(D.createElement('canvas')),...chain(D.createElement('a')),...chain(D.createElement('input')),
+  ...['Object','Array','String','Number','Boolean','Function','Date','RegExp','Promise','Map','Set','JSON','Math','Intl','Reflect','Response','Request','Headers','URL',
+    'URLSearchParams','Storage','History','Location','Navigator','Event','Text','Range','Selection','DOMTokenList','CSSStyleDeclaration','CanvasRenderingContext2D']
+    .flatMap(k=>{ const c=W[k]; return c?[c,c.prototype]:[]; })])].filter(o=>o&&(typeof o==='object'||typeof o==='function'));
+const shellOwn=(o,k)=>o===W&&typeof k==='string'&&/^__iq/.test(k);   // the shell's window.__iq… (never taken back: the next instance sets them)
+// (left out of the snapshot too: taken as the new instance starts, it would hold the old instance's __iqEval — and through it the old
+// company's whole data — until the next switch)
+const snap=()=>OBJS.map(o=>{ const m=new Map(); try{ Reflect.ownKeys(o).forEach(k=>{ if(shellOwn(o,k)) return; try{ m.set(k,Object.getOwnPropertyDescriptor(o,k)); }catch(e){} }); }catch(e){} return [o,m]; });
+function undo(P){ (P||[]).forEach(([o,m])=>{ let ks=[]; try{ ks=Reflect.ownKeys(o); }catch(e){}
+  ks.forEach(k=>{ if(shellOwn(o,k)) return; const b=m.get(k); let d; try{ d=Object.getOwnPropertyDescriptor(o,k); }catch(e){ return; }
+    if(!b){ try{ delete o[k]; }catch(e){} } else if(d&&!(Object.is(d.value,b.value)&&d.get===b.get&&d.set===b.set)){ try{ Object.defineProperty(o,k,b); }catch(e){} } });
+  m.forEach((b,k)=>{ if(!hasOwn(o,k)) try{ Object.defineProperty(o,k,b); }catch(e){} }); }); }
 // ---- one instance ----
-function run(){ WP=new Set(Object.getOwnPropertyNames(W)); CUR=baseOf(location.pathname); EV=EVS=null;
+function run(){ PB=snap(); CUR=baseOf(location.pathname); W.__iqT=CUR; EV=EVS=null;   // (__iqT: the page's tBase() — a Back has changed the address before the old view is saved)
   const s=D.createElement('script');
   s.text='(function(){window.__iqEval=function(__s){return eval(__s)};window.__iqSet=function(__n,__v){eval(\'"use strict";\'+__n+\'=__v\')};\n'+SRC+'\n}).call(window)\n//# sourceURL=admob-iq.js';
   D.head.appendChild(s); s.remove(); EV=W.__iqEval; EVS=W.__iqSet; W.__iqGen=G; }
@@ -27926,19 +27946,24 @@ function stop(){ G++;
   TM.forEach(id=>{ oCT.call(W,id); oCI.call(W,id); }); TM.clear(); RF.forEach(id=>oCAF.call(W,id)); RF.clear();
   LS.splice(0).forEach(x=>{ try{ oRem.call(x[0],x[1],x[2],x[3]); }catch(e){} });
   EX.forEach(n=>{ try{ delete W[n]; }catch(e){} }); EX.clear(); SEEN.clear();
-  Object.getOwnPropertyNames(W).forEach(k=>{ if(!WP.has(k)&&!/^__iq/.test(k)){ try{ delete W[k]; }catch(e){} } });
+  undo(PB); PB=null;   // window / document / prototypes as before it started (what it added goes, what it replaced comes back)
   ['onresize','onscroll','onpopstate','onhashchange','onpagehide','onpageshow','onbeforeunload','onkeydown','onkeyup','onfocus','onblur','onmessage'].forEach(k=>{ try{ if(W[k]) W[k]=null; if(D[k]) D[k]=null; }catch(e){} });
   [...D.head.childNodes].forEach(n=>{ if(!H0.has(n)&&n.nodeName!=='LINK') n.remove(); });   // (a font's stylesheet stays: the page adds it once)
   [...HTML.attributes].forEach(a=>HTML.removeAttribute(a.name)); A0.forEach(([k,v])=>HTML.setAttribute(k,v));
   D.documentElement.replaceChild(B0.cloneNode(true),D.body); }
 // ---- the top bar while the new company loads: as it was (no old company's name or number), the new company in the picker ----
-function grab(){ const q=id=>D.getElementById(id), b=D.body, a=D.activeElement;
+// Every piece of the bar keeps its old box (display, width, height) until the new company's first screen is drawn, so the tab row and
+// the picker do not move; what is the old company's own (the "x min ago" chip, the time zone, an open app's name) is kept as an empty box.
+const BOX=['.topbar>.hamb','#hub-back','.topbar>div:first-of-type','.topbar>.spacer','.topbar>.tb-ctl','#apk','#smp-pick','#rangectl','#rangecustom','#rangemon','#tpick','#curtoggle','#freshness','#tzchip','#hub-bar'];
+function grab(){ const q=id=>D.getElementById(id), b=D.body, a=D.activeElement, tc=D.querySelector('.topbar>.tb-ctl');
   return {cls:['hub-on','hub-in','hub-app'].filter(c=>b.classList.contains(c)), scr:b.getAttribute('data-screen'),
     bar:q('hub-bar')?q('hub-bar').innerHTML:'', barOn:!!(q('hub-bar')&&!q('hub-bar').hidden),
     tt:q('tb-title')?q('tb-title').innerHTML:'', ts:q('tb-sub')?q('tb-sub').textContent:'',
     rng:q('rangesel')?[q('rangesel').innerHTML,q('rangesel').value]:null, mon:q('rangemon')?q('rangemon').innerHTML:'',
     cur:q('curtoggle')?q('curtoggle').innerHTML:'', tp:q('tpick')?q('tpick').innerHTML:'',
-    nav:[...D.querySelectorAll('[data-hnav]')].map(x=>x.className), foc:!!(a&&a.id==='tpick')}; }
+    nav:[...D.querySelectorAll('[data-hnav]')].map(x=>x.className), foc:!!(a&&a.id==='tpick'),
+    box:BOX.map(s=>{ const e=D.querySelector(s); if(!e) return null; const r=e.getBoundingClientRect(); return [s,W.getComputedStyle(e).display,r.width,r.height]; }).filter(Boolean),
+    sl:[tc?tc.scrollLeft:0,q('hub-bar')?q('hub-bar').scrollLeft:0]}; }
 function hold(o,u){ const q=id=>D.getElementById(id), b=D.body, inApp=o.cls.includes('hub-app');
   o.cls.forEach(c=>{ if(c!=='hub-app') b.classList.add(c); }); if(o.scr) b.setAttribute('data-screen',o.scr);
   const bar=q('hub-bar'); if(bar&&o.barOn){ bar.innerHTML=o.bar; bar.removeAttribute('data-sig'); bar.hidden=false; bar.inert=true; }
@@ -27950,8 +27975,17 @@ function hold(o,u){ const q=id=>D.getElementById(id), b=D.body, inApp=o.cls.incl
   const tp=q('tpick'); let name='';
   if(tp&&o.tp){ tp.innerHTML=o.tp; tp.value=u.pathname; tp.style.display=''; const op=tp.options[tp.selectedIndex]; if(op&&op.value===u.pathname) name=op.text; if(o.foc) try{ tp.focus({preventScroll:true}); }catch(e){} }
   const bl=q('bootload'); if(bl){ bl.innerHTML=''; const p=D.createElement('p'); p.className='lsub'; p.append('⏳ '); if(name){ const x=D.createElement('b'); x.textContent=name; p.append(x,' ka data load ho raha hai…'); } else p.append('Data load ho raha hai…'); bl.append(p); }
+  // the old boxes, as a style of their own (the new instance's own inline styles stay untouched underneath and apply once it goes)
+  const st=D.createElement('style'); st.id='iqhold';
+  st.textContent=(o.box||[]).map(([s,d,w,h])=>s+(d==='none'||d==='contents'?'{display:'+d+'!important}'
+    :'{display:'+d+'!important;box-sizing:border-box!important;flex:none!important;width:'+w+'px!important;min-width:0!important;max-width:none!important;height:'+h+'px!important;min-height:0!important;max-height:none!important}')).join('\n')
+    +'\n#freshness,#tzchip'+(inApp?',#hub-back,#apk-nm,.topbar>div:first-of-type':'')+'{visibility:hidden!important}'
+    +'\n#hub-bar,#rangemon{pointer-events:none!important}'   // (the copies are inert too; this also holds where inert is unknown: iOS < 15.5)
+    +(inApp?'\n.topbar>div:first-of-type{position:relative!important}.topbar>div:first-of-type::after{content:"";visibility:visible;position:absolute;left:0;top:50%;width:min(70%,240px);height:12px;margin-top:-6px;border-radius:6px;background:linear-gradient(90deg,var(--panel) 25%,var(--raise) 37%,var(--panel) 63%);background-size:200% 100%;animation:iqshim 1.4s ease-in-out infinite}':'');   // the app's name: a loading line (the page's own skeleton look)
+  D.head.appendChild(st);
+  const tc=D.querySelector('.topbar>.tb-ctl'); if(tc&&o.sl) tc.scrollLeft=o.sl[0]; if(bar&&o.sl) bar.scrollLeft=o.sl[1];
   // the new instance draws the real bar: the held parts open up again once its first screen (or its lock / error note) replaced the loader
-  const g=G, done=()=>{ if(g!==G) return true; if(q('bootload')) return false; [q('hub-bar'),q('rangemon')].forEach(x=>{ if(x) x.inert=false; }); return true; };
+  const g=G, done=()=>{ if(g!==G) return true; if(q('bootload')) return false; st.remove(); [q('hub-bar'),q('rangemon')].forEach(x=>{ if(x) x.inert=false; }); return true; };
   const mo=new oMO(()=>{ if(done()) mo.disconnect(); }); mo.observe(b,{childList:true,subtree:true}); }
 // ---- the switch ----
 function go(url,push){ let u; try{ u=new URL(url,location.href); }catch(e){ return; }

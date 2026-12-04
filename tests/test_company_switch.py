@@ -175,7 +175,7 @@ def run(tmp_path_factory):
         out = subprocess.run([CHROME, "--headless=new", "--disable-gpu", "--hide-scrollbars", "--no-first-run", "--no-default-browser-check",
                               "--disable-extensions", "--disable-background-networking", "--disable-component-update", "--disable-sync",
                               "--user-data-dir=" + prof, "--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE 127.0.0.1",
-                              "--window-size=1600,1000", "--virtual-time-budget=900000", "--dump-dom",
+                              "--window-size=1600,1000", "--virtual-time-budget=900000", "--js-flags=--expose-gc", "--dump-dom",
                               "http://127.0.0.1:%d/__cu5.html" % srv.server_port], capture_output=True, text=True, timeout=600)
     finally:
         srv.shutdown()
@@ -221,6 +221,19 @@ def test_the_top_bar_stays_while_the_new_company_loads(run):
         assert h["pick"] == name and h["pickVis"] and h["hubOn"] and h["bar"] and h["barInert"], (case, key, h)
     c = cases["chain"]
     assert c["h1"]["names"]["A"] == [] and c["h4"]["names"]["A"] == [] and c["h5"]["names"]["B"] == [], "no app of the old company"
+    # the tab row, the picker and the bar's height do not move while the data is on its way (owner: "upar ki bar aur dropdown wahin
+    # rahen"); the old company's own parts — the "x min ago" chip, an open app's name — are empty boxes, the app's name a loading line
+    for case, key, before, in_app in (("chain", "h1", "a1", True), ("chain", "h2", "b2", True), ("chain", "h4", "allC", True),
+                                      ("chain", "h5", "b3", False), ("phone", "h", "a", True)):
+        h, b = cases[case][key], cases[case][before]
+        assert h["geo"] == b["geo"], (case, key, b["geo"], h["geo"])
+        assert b["shown"]["fresh"] and not h["shown"]["fresh"] and h["shown"]["holdCss"], (case, key, h["shown"])
+        if in_app:
+            assert b["shown"]["title"] and not h["shown"]["title"] and not h["shown"]["appName"] and h["shown"]["skeleton"], (case, key, h["shown"])
+        else:
+            assert h["shown"]["title"] and h["shown"]["appName"] and not h["shown"]["skeleton"], (case, key, h["shown"])
+    for case, key in (("chain", "b1"), ("chain", "all1"), ("chain", "b3"), ("chain", "a2"), ("phone", "b")):
+        assert not cases[case][key]["shown"]["holdCss"] and cases[case][key]["shown"]["fresh"], (case, key, "the new company's own bar, held parts let go")
 
 
 @pytest.mark.check("C-U5")
@@ -309,6 +322,40 @@ def test_the_page_runs_as_one_app_instance_started_by_the_shell():
         assert k in m.group(2), k
 
 
+@pytest.mark.check("C-U5")
+def test_the_old_instance_leaves_nothing_on_the_window_or_the_prototypes(run):
+    c = run[0]["chain"]
+    # A's scroll layer had wrapped window.scrollTo and HTMLElement.prototype.focus: after the switch they are the browser's own again,
+    # wrapped by B's layer (a wrapper left behind kept A's whole page alive — its data too — and made B's layer undo B's own scrolls)
+    assert c["own"] == {"aScroll": False, "aFocus": False, "bScroll": True, "bFocus": True, "counted": True}, c["own"]
+    for k in ("a1", "b1", "b2", "all1", "b3", "a2", "back1", "back2", "fwd", "refresh"):
+        assert c[k]["fx"], (k, "the ₹ month-rate helpers (kR, fxM …) and show on the window are the open company's")
+
+
+@pytest.mark.check("C-U5")
+def test_a_back_onto_another_company_saves_the_view_under_its_own_company(run):
+    c = run[0]["backsave"]
+    assert c["a"]["range"] != "7d" and c["b"]["range"] == "7d", (c["a"]["range"], c["b"]["range"])
+    # Back from B to A: A opens as A was left; B's "7 days" is B's own (on a Back the address changes before the leaving view is saved)
+    assert c["back"]["path"] == "/" and c["back"]["range"] == c["a"]["range"], c["back"]
+    assert c["saved"]["a"]["range"] == c["a"]["range"] and c["saved"]["b"]["range"] == "7d", c["saved"]
+    assert c["loads"] == 1 and c["errors"] == [] and c["pageErrors"] == [], c
+
+
+@pytest.mark.check("C-U5")
+def test_a_page_name_read_through_the_window_is_put_there_by_the_page():
+    # the page's code runs inside one function: `globalThis.kR` / `window.show` reach a page name only when the page puts it on the
+    # window (a module that keeps its own local kR / show reads the page's this way; D22 lost five modules' ₹ month rates until it did)
+    app = _parts()[1].group(1)
+    names = {m.group(1) or m.group(2) for m in re.finditer(r"^(?:async\s+)?function\s*\*?\s*([A-Za-z_$][\w$]*)|^(?:const|let|var|class)\s+([A-Za-z_$][\w$]*)", app, re.M)}
+    put = {m.group(1) for m in re.finditer(r"\b(?:window|globalThis|self)\.([A-Za-z_$][\w$]*)\s*=(?!=)", app)}
+    for m in re.finditer(r"Object\.assign\(\s*(?:window|globalThis)\s*,\s*\{([^}]*)\}\s*\)", app):
+        put |= {x.split(":")[0].strip() for x in m.group(1).split(",") if x.strip()}
+    read = {m.group(1) or m.group(3) for m in re.finditer(r"\b(?:window|globalThis|self)\.([A-Za-z_$][\w$]*)|\b(?:window|globalThis|self)\[\s*(['\"])([A-Za-z_$][\w$]*)\2\s*\]", app)}
+    assert len(names) > 1000 and {"kR", "fxM", "show"} <= read & put
+    assert sorted((read & names) - put) == []
+
+
 # a callback of these would still run after a company switch (the shell holds timers, frames, fetch and its bodies, observers,
 # fonts.ready, the clipboard and listeners on the window / document): the old company's work could land under the new one
 ASYNC_NOT_HELD = ["XMLHttpRequest", "WebSocket", "EventSource", "requestIdleCallback", "MessageChannel", "postMessage", "Worker(",
@@ -320,3 +367,13 @@ def test_the_app_uses_no_async_api_the_shell_does_not_hold():
     app = _parts()[1].group(1)
     assert [k for k in ASYNC_NOT_HELD if k in app] == []
     assert app.count(".decode(") == app.count("new TextDecoder().decode(")   # (no img.decode(): TextDecoder only)
+
+
+def test_the_old_company_is_gone_from_memory_after_a_switch(run):
+    """D22: once the new company is on screen nothing keeps the old one's data or code alive. 4 Dec: the shell's snapshot of the
+    window, taken as the new company started, still held the old company's window.__iqEval, so its whole data stayed in memory
+    until the next switch."""
+    c = run[0]["gc"]
+    assert c["aFreed"] == [True, True], c      # A's data and code, with B on screen
+    assert c["bFreed"] == [True, True], c      # B's, with All companies on screen
+    assert c["loads"] == 1, c                  # one page load the whole time
