@@ -59,7 +59,7 @@ def api(method, path, query, case, body, st):
     if method == "GET" and path == "/api/me":
         if owner:
             return 200, {"email": "owner@example.test", "role": "owner", "tenant": None, "ro": False, "admin": True, "admin_api": True, "locked": False,
-                         "stores": True, **view, "bases": [{"id": "all", "name": "All companies (HELSY)", "base": "/t/all"},
+                         "stores": True, **view, "bases": [{"id": "all", "name": "All companies", "base": "/t/all"},
                                                          {"id": A, "name": "Partner A", "base": ""}, {"id": B, "name": "Partner B", "base": "/t/" + B},
                                                          {"id": N, "name": "Partner N", "base": "/t/" + N}]}
         locked = "locked" in case and stage < 3
