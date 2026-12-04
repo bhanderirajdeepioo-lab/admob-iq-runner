@@ -102,7 +102,7 @@ test("[C-P4] Kya mila marks each AdMob account: this company's ✅ or another co
   assert.doesNotMatch(ctx.cnFound(it, {}, "k", null), /company me/);
 });
 
-test("[C-P4] a locked partner (no data yet): its partner_admin gets the page code and Connect only; a viewer still gets the lock page", async () => {
+test("[C-P4][C-U3] a locked partner (no data yet): its partner_admin gets the page code and Connect; a viewer gets the page code only (the lock card is drawn client-side), never a data byte", async () => {
   const t = await world();
   const VIEW_Z = "view-z@example.test";
   await seedUser(t.db, { email: VIEW_Z, role: "partner_viewer", tenants: ["zeta"] });
@@ -111,7 +111,8 @@ test("[C-P4] a locked partner (no data yet): its partner_admin gets the page cod
   for (const p of ["/", "/index.html", "/manifest.webmanifest"]) assert.equal((await get(p, t.ck)).status, 200, p);
   assert.equal((await t.call("GET", "/api/connect/list", { base: Z, token: null, cookie: t.ck })).status, 200);
   for (const p of ["/sec/_core.json.gz", "/_accounts.json", "/dashboard.json.gz", "/api/config/status"]) assert.equal((await get(p, t.ck)).status, 404, p);
-  assert.equal((await get("/", cv)).status, 503, "a viewer: the lock page");
+  assert.equal((await get("/", cv)).status, 200, "a viewer: the page code (it draws the lock card); every data file below stays closed");
+  for (const p of ["/sec/_core.json.gz", "/_accounts.json", "/dashboard.json.gz"]) assert.equal((await get(p, cv)).status, 404, p);
   assert.equal((await t.call("GET", "/api/connect/list", { base: Z, token: null, cookie: cv })).status, 404);
   const html = readFileSync(new URL("../../frontend/index.html", import.meta.url), "utf8");
   assert.match(html, /if\(cnAllowed\(\)&&!ME\.admin_api\)\{ cnBoot\(true\);[^\n]*cnCard\(\); cnEnsure\(\); return; \}/, "the locked page shows Connect to a partner_admin");

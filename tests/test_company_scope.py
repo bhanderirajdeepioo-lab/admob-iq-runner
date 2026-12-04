@@ -49,6 +49,11 @@ def tenants(stage):
 
 def api(method, path, query, case, body, st):
     stage = st.get(case, 1)
+    if case == "owner_nodata_fail" and path == "/api/admin/users":
+        return 500, {"ok": False, "error": "boom"}
+    if case == "owner_nodata_fail" and path == "/api/admin/tenants" and not st.get("tfail"):
+        st["tfail"] = 1   # the first list fails once
+        return 500, {"ok": False, "error": "boom"}
     owner = case.startswith("owner")
     view = {"sections": IDS, "sec": [s["id"] for s in REG["sections"] if s.get("keys")], "tabs_off": []}
     if method == "GET" and path == "/api/me":
@@ -87,7 +92,7 @@ def api(method, path, query, case, body, st):
 
 def serve(site, posts, gets):
     check_js = open(os.path.join(ROOT, "tests", "company_scope_check.js"), "rb").read()
-    lock, st = threading.Lock(), {}
+    lock, st, loads = threading.Lock(), {}, {}
     case_of = lambda h: (re.search(r"(?:^|;\s*)cu2=([^;]*)", h.headers.get("Cookie") or "") or [None, ""])[1]
 
     class H(http.server.BaseHTTPRequestHandler):
@@ -107,6 +112,12 @@ def serve(site, posts, gets):
         def route(self, method):
             u = urlsplit(self.path)
             case = case_of(self)
+            if u.path == "/__count":
+                return self.send(200, {"loads": loads.get(parse_qs(u.query)["case"][0], 0)})
+            if u.path.endswith("/") or u.path.endswith("index.html"):
+                loads[case] = loads.get(case, 0) + 1
+            if case == "owner_unreadable" and u.path.endswith(("dashboard.json.gz", "dashboard.json")):
+                return self.send(200, b"not json at all", "application/octet-stream")
             if u.path == "/__ctl":
                 q = parse_qs(u.query)
                 st[q["case"][0]] = int(q["stage"][0])
@@ -139,7 +150,7 @@ def serve(site, posts, gets):
 
         def do_HEAD(self):   # the owner's lock card asks whether the data file is there yet
             rel = re.sub(r"^/t/[a-z0-9-]+/", "", urlsplit(self.path).path)
-            ok = st.get(case_of(self), 1) >= 3 and os.path.isfile(os.path.join(site, rel))
+            ok = case_of(self) == "owner_unreadable" or st.get(case_of(self), 1) >= 3 and os.path.isfile(os.path.join(site, rel))
             self.send_response(200 if ok else 404)
             self.send_header("Content-Length", "0")
             self.end_headers()
@@ -232,7 +243,9 @@ def test_add_user_starts_on_the_open_company_and_a_save_keeps_the_others(run):
     assert cases["owner_all"]["addUser"]["offered"] == list(CO) and cases["owner_all"]["addUser"]["ticked"] == []
     assert cases["owner_root"]["editTicked"] == [A], "the form shows only the open company ..."
     saved = [p["body"] for p in posts if p["case"] == "owner_root" and p["path"] == "/api/admin/users"]
-    assert len(saved) == 1 and saved[0]["email"] == "both@example.test" and sorted(saved[0]["tenants"]) == [A, B], saved   # ... its save keeps the other
+    assert [(x["email"], sorted(x["tenants"])) for x in saved] == [("both@example.test", [A, B])] * 2 + [("both@example.test", [B])], saved
+    # ... its save keeps the other; "+ Add user" with that email keeps it too; Delete removes only the open company (no delete call)
+    assert not [p for p in posts if p["case"] == "owner_root" and p["path"] == "/api/admin/users/delete"]
     for case, me in (("owner_root", A), ("owner_partner_b", B)):   # Connect is asked for the open company only
         assert {re.sub(r"^tenant=", "", g["query"]) for g in gets if g["case"] == case} == {me}, case
 
@@ -278,3 +291,28 @@ def test_a_partner_with_data_gets_its_dashboard_not_the_card(run):
     cases, _, _ = run
     c = cases["partner_admin_data"]
     assert c["ready"] and not c["lockCard"] and not c["lockmode"]
+
+
+@pytest.mark.check("C-U2")
+def test_connect_returns_to_the_company_whose_connect_was_clicked(run):
+    cases, _, _ = run
+    c = cases["owner_connect_return"]
+    assert (c["path"], c["search"]) == ("/t/partner-b/", ""), c   # (cnBoot drops the query once it has used it)
+    assert "Fail ❌ (gmail)" in c["flash"], "the flash is shown in that company's Connect block"
+    assert len(c["rows"]) == 1 and "Partner B" in c["rows"][0] and "Partner A" not in c["rows"][0]
+
+
+@pytest.mark.check("C-U3")
+def test_an_unreadable_data_file_is_a_load_error_not_a_lock_card_and_never_reloads(run):
+    cases, _, _ = run
+    c = cases["owner_unreadable"]
+    assert c["note"] and not c["lockCard"] and not c["lockmode"], c
+    assert c["loads"] == 1, "no reload loop"
+
+
+@pytest.mark.check("C-U3")
+def test_the_owner_lock_card_is_never_stuck_on_loading(run):
+    cases, _, _ = run
+    c = cases["owner_nodata_fail"]
+    assert c["first"] == "" and not c["loading"] and c["heading"] == "🔒 Partner N", c
+    assert c["later"] is True

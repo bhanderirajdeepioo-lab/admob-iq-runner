@@ -428,7 +428,7 @@ test("[C-L2][C-D4] the lock: one build account that is not the partner's → no 
     t.resetCaches();
   };
   setAlpha([ACCOUNTS[0]]);
-  for (const p of ["/sec/_core.json.gz", "/sec/value.json.gz", "/value_a1a1a1a1a1a1.json.gz", "/dashboard.json.gz", "/manifest.webmanifest", "/api/config/status",
+  for (const p of ["/sec/_core.json.gz", "/sec/value.json.gz", "/value_a1a1a1a1a1a1.json.gz", "/dashboard.json.gz", "/api/config/status",
     "/review/index.json", "/nope"]) {
     const r = await raw(t, A, p, c.a);
     assert.equal(r.status, 404, p);
@@ -437,11 +437,9 @@ test("[C-L2][C-D4] the lock: one build account that is not the partner's → no 
   for (const method of ["POST", "PUT"]) assert.equal((await t.raw(method, "/api/config/save", { base: A, token: null, cookie: c.a, body: {}, origin: A })).status, 404);
   for (const p of ["/", "/index.html"]) {
     const r = await raw(t, A, p, c.a, { accept: "text/html" });
-    assert.equal(r.status, 503, p);
-    const page = Buffer.from(r.bytes).toString("utf8");
-    assert.match(page, /Data abhi ready nahi — owner se baat karo/);
-    assert.equal(/MK_|<title>dash/.test(page), false);
-    assert.equal(r.headers.get("cache-control"), "no-store");
+    assert.equal(r.status, 200, p);   // D20b: the page code (it draws the lock card from /api/me); never a data byte
+    assert.match(Buffer.from(r.bytes).toString("utf8"), /<title>dash/);
+    assert.doesNotMatch(Buffer.from(r.bytes).toString("utf8"), /MK_/);
   }
   const j = await me(t, A, c.a);
   assert.deepEqual([j.locked, j.sections, j.sec, j.email, j.role], [true, [], [], VIEWER_A, "partner_viewer"]);
@@ -582,21 +580,17 @@ test("[C-P8] the lock page and a locked partner's /api/me: asked again every min
   t.resetCaches();
   const page = async () => {
     const r = await raw(t, A, "/", c.a, { accept: "text/html" });
-    assert.deepEqual([r.status, r.headers.get("cache-control")], [503, "no-store"]);
+    assert.equal(r.status, 200);   // D20b: the page code for a viewer too; the lock card is drawn from /api/me
     return Buffer.from(r.bytes).toString("utf8");
   };
   const both = async (lines) => {
     const m = await me(t, A, c.a);
     assert.equal(m.locked, true);
     assert.deepEqual(m.run, { lines });
-    assert.ok((await page()).endsWith("<p>" + lines.join("<br>") + "</p>"), lines[0]);
     assert.deepEqual((await me(t, A, c.admin)).run, { lines }, "partner_admin: the same");
   };
-  const p0 = await page();
   assert.equal(LOCK_REFRESH_S, 60);
-  assert.match(p0, /<meta http-equiv="refresh" content="60">/);
-  assert.match(p0, /Data abhi ready nahi — owner se baat karo/);
-  assert.match(p0, /Ye page har 1 minute me khud dobara dekhta hai; data aate hi dashboard khul jayega\./);
+  assert.match(await page(), /<title>dash/, "a viewer gets the page code, which asks /api/me again every minute");
   const NEXT = "Agla run: 15:30 IST (har ghante :30 IST pe)";
   await both(["Abhi tak koi run nahi chala.", NEXT]);
   // the run: its manifest at 15:01 IST, the job's last report at 15:16 IST
@@ -628,7 +622,7 @@ test("[C-P8] the lock page and a locked partner's /api/me: asked again every min
   const prep = t.db.prepare.bind(t.db);
   t.db.prepare = (sql) => { if (/FROM partner_runs/.test(sql)) throw new Error("D1_ERROR: test"); return prep(sql); };
   assert.equal("run" in (await me(t, A, c.a)), false);
-  assert.match(await page(), /khul jayega\.<\/p>$/);
+  assert.match(await page(), /<title>dash/);
 });
 
 test("no Access-Control-* header on any response seen in this file", () => {

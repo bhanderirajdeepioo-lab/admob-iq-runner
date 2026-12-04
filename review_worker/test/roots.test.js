@@ -112,8 +112,8 @@ test("[C-D4] beta's host reads only /t/beta/* and the root code files, plus exac
   const cu = await people(u);
   for (const p of Object.keys(u.assets.files)) if (p.startsWith("/t/")) delete u.assets.files[p];
   const lp = await raw(u, B, "/", cu.b, { accept: "text/html" });
-  assert.equal(lp.status, 503);
-  assert.match(Buffer.from(lp.bytes).toString("utf8"), /Data abhi ready nahi/);
+  assert.equal(lp.status, 200);   // D20b: the page code (the lock card is drawn from /api/me), no data
+  assert.match(Buffer.from(lp.bytes).toString("utf8"), /MK_CODE/);
   assert.equal((await raw(u, B, "/sec/_core.json.gz", cu.b)).status, 404);
   assert.equal((await me(u, B, { token: null, cookie: cu.b })).locked, true);
   // alpha (the root tenant): the paths of today, nothing under /t/

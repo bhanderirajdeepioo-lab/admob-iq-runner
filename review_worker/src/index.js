@@ -29,7 +29,7 @@ import { CFG_MSG, CONFIG_MAX_BYTES, serverSaveReady, githubConfig, validateSave,
 import { levelsList, levelsAct, auditLevel, _resetLevelsForTests } from "./levels.js";
 import { openSigned, _resetGoogleForTests } from "./google.js";
 import {
-  classify, resolveSite, identify, partnerWho, partnerView, lockPage, lockLines, loginPage, hMe as meApi, adminApi, assetHeaders, CODE_FILES, TENANT_ID_RE, ALL_ID,
+  classify, resolveSite, identify, partnerWho, partnerView, loginPage, hMe as meApi, adminApi, assetHeaders, CODE_FILES, TENANT_ID_RE, ALL_ID,
   tenantBases, _resetTenantForTests,
 } from "./tenant.js";
 import { _resetAccessForTests } from "./access.js";
@@ -679,11 +679,9 @@ async function route(request, env, ctx) {
       throw e;
     }
     Object.assign(rc, await partnerView(env, url, site, who));   // {locked, base, off}
-    // D15: a partner_admin still gets the page code and Connect while locked: a new partner has no data until its own Connect
-    if (rc.locked && p !== "/api/me" && !(who.role === "partner_admin" && (CODE_FILES.has(p) || p.startsWith("/api/connect/")))) {
-      if ((p === "/" || p === "/index.html") && (request.method === "GET" || request.method === "HEAD")) return lockPage(await lockLines(env, site.tenant.id));
-      throw new ApiError(404, "not_found");
-    }
+    // D15 + D20b: while locked every signed-in role gets the page code (it draws the lock card with the company's name and run lines from
+    // /api/me); a partner_admin also gets Connect. Every data file and every other API stays closed: no data byte while locked.
+    if (rc.locked && p !== "/api/me" && !CODE_FILES.has(p) && !(who.role === "partner_admin" && p.startsWith("/api/connect/"))) throw new ApiError(404, "not_found");
     const cls = classify(p);
     if (cls === null || cls === "owner" || (cls !== "shared" && rc.off.has(cls))) throw new ApiError(404, "not_found");
     if (request.method !== "GET" && request.method !== "HEAD" && !(who.role === "partner_admin" && CONNECT_WRITES.has(p))) throw new ApiError(403, "read_only");

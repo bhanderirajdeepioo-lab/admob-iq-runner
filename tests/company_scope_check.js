@@ -3,17 +3,19 @@
 // in a same-origin iframe (as the owner at /, /t/<id>/, /t/all/ or as a partner at /), drives the screen the way a tap does and
 // writes the report to <pre id="cu2">. The run's own clock is virtual: the lock page's 1-minute re-check really fires. Example data only.
 (async () => {
-  const OUT = { cases: {}, errors: [] };
+  const OUT = { cases: {}, errors: [] }, B = 'partner-b';
   const sleep = ms => new Promise(r => setTimeout(r, ms));
   const until = async (f, n = 150, ms = 100) => { for (let i = 0; i < n; i++) { try { const v = f(); if (v) return v; } catch (e) {} await sleep(ms); } return null; };
   const CASES = [['owner_root', '/', 1300], ['owner_partner_b', '/t/partner-b/', 1300], ['owner_all', '/t/all/', 1300], ['owner_nodata', '/t/nodata/', 1300],
-    ['owner_nodata_375', '/t/nodata/', 375], ['partner_admin_locked', '/', 1300], ['partner_admin_locked_375', '/', 375], ['partner_viewer_locked', '/', 1300], ['partner_admin_data', '/', 1300]];
+    ['owner_nodata_375', '/t/nodata/', 375], ['partner_admin_locked', '/', 1300], ['partner_admin_locked_375', '/', 375], ['partner_viewer_locked', '/', 1300], ['partner_admin_data', '/', 1300],
+    ['owner_connect_return', '/?cn_err=gmail', 1300], ['owner_unreadable', '/t/partner-b/', 1300], ['owner_nodata_fail', '/t/nodata/', 1300]];
   const ctl = async (c, stage) => { await fetch('/__ctl?case=' + c + '&stage=' + stage); };
   for (const [name, path, w] of CASES) {
     const R = OUT.cases[name] = { errors: [] };
     document.cookie = 'cu2=' + name + '; path=/';
     try { localStorage.clear(); sessionStorage.clear(); } catch (e) {}
     await ctl(name, 1);
+    if (name === 'owner_connect_return') sessionStorage.setItem('cn_t', B);   // Connect was clicked in partner-b's block; Google comes back to /
     const f = document.createElement('iframe');
     f.style.cssText = 'width:' + w + 'px;height:900px;border:0;display:block';
     const loaded = new Promise(r => f.addEventListener('load', r, { once: true }));
@@ -32,6 +34,33 @@
   async function run(f, name, w, R) {
     const W = f.contentWindow, ev = s => W.eval(s);
     R.pageErrors = []; W.addEventListener('error', e => R.pageErrors.push(String(e.message)));
+    if (name === 'owner_connect_return') {   // Google returns to "/": the clicked company's page, with its flash
+      const at = () => f.contentWindow;
+      await until(() => at().location.pathname === '/t/partner-b/' && at().document.querySelector('.screen.on[data-screen=settings] #pu-root [data-cn-t] form'), 300);
+      await sleep(600);
+      R.path = at().location.pathname; R.search = at().location.search;
+      const e = at().document.querySelector('.screen.on[data-screen=settings] [data-cn-t]');
+      R.flash = e ? e.innerText.replace(/\s+/g, ' ') : '';
+      R.rows = [...at().document.querySelectorAll('#pu-root details.ac-row[data-ac-k^="t:"]')].map(d => d.innerText.replace(/\s+/g, ' '));
+      return;
+    }
+    if (name === 'owner_unreadable') {   // the file is there but unreadable: the old load-error note, no lock card, no reload loop
+      const D0 = () => f.contentWindow.document;
+      await until(() => /Data load nahi ho paya/.test((D0().getElementById('content') || {}).innerText || ''), 200);
+      await sleep(250000);   // four virtual minutes
+      R.note = /Data load nahi ho paya/.test(D0().getElementById('content').innerText);
+      R.lockCard = !!D0().getElementById('lock-run'); R.lockmode = D0().documentElement.classList.contains('lockmode');
+      R.loads = (await (await fetch('/__count?case=' + name)).json()).loads;
+      return;
+    }
+    if (name === 'owner_nodata_fail') {   // the first lists fail: the card is there at once, the lines come with the next minute
+      const D0 = () => f.contentWindow.document;
+      await until(() => D0().getElementById('lock-run'), 200);
+      R.first = D0().getElementById('lock-run').innerHTML; R.loading = /Loading/.test(D0().getElementById('content').innerText);
+      R.heading = (D0().querySelector('#content .ac-hd h3') || {}).innerText;
+      R.later = !!await until(() => D0().getElementById('lock-run') && D0().getElementById('lock-run').innerHTML.includes('Abhi tak koi run nahi chala.'), 400, 500);
+      return;
+    }
     const lock = /locked|nodata/.test(name);
     const owner = name.startsWith('owner');
     if (lock) {
@@ -92,6 +121,10 @@
       await tap(q('[data-pu-edit="both@example.test"]'), 400);
       R.editTicked = [...S().querySelectorAll('input[data-put]')].filter(x => x.checked).map(x => x.dataset.put);
       await tap(q('[data-pu-save]'), 1200);
+      // "+ Add user" with an email that exists keeps its other company; Delete removes it from the open company only
+      q('#pu-email').value = 'both@example.test'; q('#pu-role').value = 'staff';
+      await tap(q('[data-pu-save]'), 1200);
+      await tap(q('[data-pu-del="both@example.test"]'), 1200);
     }
   }
 })().catch(e => { const pre = document.createElement('pre'); pre.id = 'cu2'; pre.textContent = JSON.stringify({ errors: [String(e)] }); document.body.appendChild(pre); });
