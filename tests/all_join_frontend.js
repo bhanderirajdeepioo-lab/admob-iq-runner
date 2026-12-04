@@ -386,7 +386,7 @@ const tAll = () => FETCHED.filter(u => / \/t\/all\//.test(u));
       daily: Object.fromEntries(DAYS.map((d, j) => [d, 1000000 * (j + 1 + k)])), daily_dated: Object.fromEntries(DAYS.map((d, j) => [d, 990000 * (j + 1 + k)])),
       installs_daily: Object.fromEntries(DAYS.map(d => [d, 3])), convval_daily: Object.fromEntries(DAYS.map((d, j) => [d, 0.5 * (j + 1)])),
       convval_day1_daily: Object.fromEntries(DAYS.map((d, j) => [d, 0.25 * (j + 1)])) }])) });
-  const FXM = r => ({ v: 1, r, src: Object.fromEntries(Object.keys(r).map(m => [m, 'finance'])), prov: '2026-11', fin_at: '2026-11-30T00:00:00Z', cfg: { manual: {} } });
+  const FXM = (r, prov = '2026-11') => ({ v: 1, r, src: Object.fromEntries(Object.keys(r).map(m => [m, 'finance'])), prov, fin_at: '2026-11-30T00:00:00Z', cfg: { manual: {} } });
   const cut = (d, last) => Object.assign(d, { placements: d.placements.map(p => Object.assign({}, p, { daily: p.daily.filter(r => r[0] <= last) })) });
 
   // ── C-A2: the root + its re-keyed copy (names, ids, accounts made new; pooled numbers made different) ─────────────────
@@ -1016,9 +1016,19 @@ const tAll = () => FETCHED.filter(u => / \/t\/all\//.test(u));
       world({ a, b }); const D = await open('/t/all/');
       return { known: D.known_accounts, vis: [A1, B1, B3].map(x => run(`appSelVisible(${JSON.stringify(acctOf(x.id))}, ${JSON.stringify(x.id)})`)) }; };
     r.known_null = await kn(null); r.known_absent = await kn(undefined); r.known_list = await kn([acctOf(B1.id)]);
-    // (7) ₹0.01 apart at the float edge (88.02 − 88.01 = 0.00999…): still a line
-    two({ '2026-11': 88.01 }, { '2026-11': 88.02 }, { US: 1 }, { US: 1 });
+    // (7) ₹0.01 apart at the float edge (88.02 − 88.01 = 0.00999…): still a line (a closed month: the running one never is, 7b)
+    two({ '2026-10': 88.01 }, { '2026-10': 88.02 }, { US: 1 }, { US: 1 });
     await open('/t/all/'); r.edge = L().filter(t => /₹/.test(t));
+    // (7b) a company's running month (fx_month.prov: the mean of the days so far, so two builds an hour apart differ by paise) is
+    // never a line — the same running month, or the month that has already turned in one company; a closed month still is
+    const twoP = (fa, pa, fb, pb) => world({ a: dash([A1, A2], { gen: '2026-11-30T10:00:00+00:00', extra: { fx_month: FXM(fa, pa), country_tier: { US: 1 } } }),
+      b: dash([B1, B2, B3], { gen: '2026-11-30T09:30:00+00:00', extra: { fx_month: FXM(fb, pb), country_tier: { US: 1 } } }) });
+    twoP({ '2026-10': 88, '2026-11': 89.5 }, '2026-11', { '2026-10': 88, '2026-11': 89.46 }, '2026-11');
+    await open('/t/all/'); r.prov_same = L().filter(t => /₹/.test(t));
+    twoP({ '2026-10': 88, '2026-11': 89.5 }, '2026-11', { '2026-10': 88, '2026-11': 89.46, '2026-12': 90 }, '2026-12');
+    await open('/t/all/'); r.prov_turn = L().filter(t => /₹/.test(t));
+    twoP({ '2026-10': 88, '2026-11': 89.5 }, '2026-11', { '2026-10': 88.05, '2026-11': 89.46 }, '2026-11');
+    await open('/t/all/'); r.prov_closed = L().filter(t => /₹/.test(t));
     // (8) the older-days Studio file when only one company has older days: joined on the joined Studio's span + gen (the module's
     // ensureHist checks S === meta.H0 and gen === meta.gen) — one company's file alone was refused ("purana data load nahi hua")
     { const enc = v => run(`allEnc(${JSON.stringify(v)})`);

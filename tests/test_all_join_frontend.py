@@ -561,7 +561,10 @@ def test_d21_all_companies_lines_only_for_a_real_difference(rep):
     for k in ("known_null", "known_absent", "known_list"):
         assert r[k] == {"known": [P2], "vis": [False, True, True]}, k
     # (7) ₹0.01 apart at the float edge (88.02 − 88.01 = 0.00999…) is ₹0.01: a line
-    assert r["edge"] == ["Beta Demo: Nov 2026 ka ₹ rate alag — All apps ke ₹ total me Alpha Demo ka rate, app kholne pe uska apna"]
+    assert r["edge"] == ["Beta Demo: Oct 2026 ka ₹ rate alag — All apps ke ₹ total me Alpha Demo ka rate, app kholne pe uska apna"]
+    # (7b) either company's running month (fx_month.prov) is never a line (owner, 5 Dec: "Haan, chhupao"); a closed month still is
+    assert r["prov_same"] == [] and r["prov_turn"] == [], "the running month: paise apart at two build times"
+    assert r["prov_closed"] == ["Beta Demo: Oct 2026 ka ₹ rate alag — All apps ke ₹ total me Alpha Demo ka rate, app kholne pe uska apna"]
     # (8) only one company has older days: its older-days file is joined on the joined Studio's span + gen, so the module takes it
     o = r["one_old"]
     assert o["meta"] == ["2026-11-20", "2026-11-01", "g1|g2", "active_studio_old.json.gz"]

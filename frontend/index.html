@@ -15040,8 +15040,10 @@ const allTq=i=>CO[i]&&CO[i].base?CO[i].id:'';   // a company's ?t= for its own s
 const FXOPC={};   // All: each company's 💱 saves of this session (FXOPS is the page's own outside All)
 function fxOps(i){ if(!isAll()||ALLN<2) return FXOPS; if(i==null){ i=allCoI(); if(i==null) i=allL()[0]; } return FXOPC[i]||(FXOPC[i]={}); }
 // N5: a company whose ₹ month table is not the first company's: All apps' ₹ totals use the first one's (an app view: its own)
-function allFxDiff(L,V){ const r0=(V[L[0]].fx_month||{}).r||{};
-  L.slice(1).forEach(i=>{ const r=(V[i].fx_month||{}).r||{}, ms=Object.keys(r).filter(m=>!allOwn(r0,m)||!(Math.abs(r0[m]-r[m])<0.01-1e-9)).sort();   // D21: only its own months; under ₹0.01 = the same rate
+// (owner, 5 Dec: "Haan, chhupao") a company's running month (prov) is never a difference: its rate is the mean of the days so
+// far, so two builds an hour apart differ by paise every month; the month that has turned in one company (prov) waits too
+function allFxDiff(L,V){ const F0=V[L[0]].fx_month||{}, r0=F0.r||{};
+  L.slice(1).forEach(i=>{ const F=V[i].fx_month||{}, r=F.r||{}, ms=Object.keys(r).filter(m=>m!==F0.prov&&m!==F.prov&&(!allOwn(r0,m)||!(Math.abs(r0[m]-r[m])<0.01-1e-9))).sort();   // D21: only its own months; under ₹0.01 = the same rate
     if(ms.length) allLine(0,CO[i].name+': '+ms.slice(0,4).map(fmtMon).join(', ')+(ms.length>4?' +'+(ms.length-4):'')+' ka ₹ rate alag — All apps ke ₹ total me '+CO[L[0]].name+' ka rate, app kholne pe uska apna'); }); }
 // N8: a Google Ads app another company's by_app has (same store id, a campaign of the same Ads account) is not "unmatched" here
 function allUnm(L,V){ const acc=L.map(i=>{ const m=new Map(); Object.values(((V[i].roas||{}).by_app)||{}).forEach(e=>{ if(!e||!e.store_id) return;
