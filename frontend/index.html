@@ -25721,6 +25721,7 @@ function puRead(){ const v=id=>{ const x=document.getElementById(id); return x?x
 // D28 (2): the one "pakka?" box (in the page, never the browser's pop-up): resolves '1' on its yes button, '0' on its no button,
 // null when closed without an answer (✕, Esc, a tap outside). The page under it never moves; the focus goes back where it was
 let pkOpen=null;   // the open box's close (a second box closes the first, unanswered)
+const PK_KEYS=['ArrowUp','ArrowDown','PageUp','PageDown','Home','End',' '];
 function pkAsk(o){ if(pkOpen) pkOpen(null); return new Promise(res=>{ const back=document.activeElement, L=document.createElement('div');
   const btn=(v,c,t)=>'<button type="button" class="ac-btn'+(c?' '+c:'')+'" data-pk="'+v+'">'+puE(t)+'</button>';
   L.id='pk-layer';
@@ -25731,7 +25732,10 @@ function pkAsk(o){ if(pkOpen) pkOpen(null); return new Promise(res=>{ const back
   const done=v=>{ pkOpen=null; L.remove(); document.removeEventListener('keydown',key,true); if(back&&back.isConnected&&back.focus) back.focus({preventScroll:true}); res(v); };
   const key=e=>{ if(e.key==='Escape'){ e.preventDefault(); e.stopPropagation(); done(null); }
     else if(e.key==='Tab'){ const B=[...box.querySelectorAll('button')], i=B.indexOf(document.activeElement);   // the focus stays in the box
-      if(e.shiftKey?i<=0:i===B.length-1){ e.preventDefault(); B[e.shiftKey?B.length-1:0].focus({preventScroll:true}); } } };
+      if(e.shiftKey?i<=0:i===B.length-1){ e.preventDefault(); B[e.shiftKey?B.length-1:0].focus({preventScroll:true}); } }
+    // a key that scrolls moves only the box, while it has more to show that way — never the page under it (Space on a button presses it)
+    else if(PK_KEYS.includes(e.key)&&!(e.key===' '&&e.target.closest&&e.target.closest('button'))){ const up=/Up|Home/.test(e.key)||e.key===' '&&e.shiftKey;
+      if(up?box.scrollTop<=0:box.scrollTop+box.clientHeight>=box.scrollHeight-1) e.preventDefault(); } };
   // a wheel / swipe outside the box, or on a box with nothing to scroll, never scrolls the page under it
   const hold=e=>{ const b=e.target.closest&&e.target.closest('.pk-box'); if(!b||b.scrollHeight<=b.clientHeight) e.preventDefault(); };
   L.addEventListener('wheel',hold,{passive:false}); L.addEventListener('touchmove',hold,{passive:false});
@@ -25936,14 +25940,15 @@ function cnBlock(tid){ const L=cnAllowed()&&CNS.by[tid]; if(!L||typeof L!=='obje
     const c=cnRowOf(c0), items=c.items||[], ids=[], up=Array.isArray(c.needs_update)&&c.needs_update.length;
     // the owner's click on a partner-made row would put the owner's browser Gmail into the partner's row: text only there
     const link=!own||c.owner_made, a=w=>link?'<a href="'+puE('/api/connect/start?row='+encodeURIComponent(c.id))+'">'+w+'</a>':w;
-    const busy=it=>!!CNS.busy[c.id+'|'+it.product], txt=it=>busy(it)?'Jod raha hai…':it.text;
+    // (D28: a line waiting for its "Haan" never says "Jud gaya" — only what it found; its pill's tooltip: it waits)
+    const busy=it=>!!CNS.busy[c.id+'|'+it.product], txt=it=>busy(it)?'Jod raha hai…':it.text, wt=it=>c.pending&&!busy(it)&&it.state==='ok';
     const st=it=>{ const s=busy(it)?'pending':it.state; return s==='ok'?['p-g','✓']:s==='error'?['p-r','✗']:s==='skipped'?['p-y','—']:['p-b','…']; };
     // the row's line: the Google account (D17 C-P9; a partner host: only its own lines carry it), who tapped Connect + when (owner), a pill per product
     let r=cnDet(c.id,'ac-row cn-row','<span class="ac-nm">'+puE(c.gmail||items.map(it=>name(it.product)).join(' + '))+'</span>'
         +(own?'<span class="ac-sub">by '+puE(c.consent_by)+' · '+puE(fmtDY(String(c.consent_at||'').slice(0,10)))+'</span>':'')
         // a disconnected line with a Gmail still says which products it had (grey); without one its products are its name
         +(c.pending&&!c.disconnected?cnP('p-y','⏳ Pakka karna baaki'):'')
-        +(c.disconnected?cnP('p-r','Disconnected')+(c.gmail?items.map(it=>cnP('cn-no',name(it.product))).join(''):''):items.map(it=>{ const [k,m]=st(it); return cnP(k,name(it.product)+' '+m,name(it.product)+': '+txt(it)); }).join('')+(up?cnP('p-y','Update'):''))
+        +(c.disconnected?cnP('p-r','Disconnected')+(c.gmail?items.map(it=>cnP('cn-no',name(it.product))).join(''):''):items.map(it=>{ const [k,m]=st(it); return cnP(k,name(it.product)+' '+m,name(it.product)+': '+(wt(it)?'⏳ '+CN_CF:txt(it))); }).join('')+(up?cnP('p-y','Update'):''))
         +(c.gmail===null?cnP('p-y','🔄 Gmail jodo'):''))+'<div class="ac-in">';
     // D28: a line waiting for its "Haan": nothing from it is used yet; who may Disconnect it answers (the same box as on the way back from Google)
     if(c.pending&&!c.disconnected) r+='<div class="cn-do">⏳ Pakka karna baaki — tab tak is Gmail se kuchh use nahi hota'+(own||!c.owner_made?'<button type="button" class="ac-pri" data-cn-ok="'+puE(c.id)+'">Pakka karein</button>':'')+'</div>';
@@ -25955,8 +25960,7 @@ function cnBlock(tid){ const L=cnAllowed()&&CNS.by[tid]; if(!L||typeof L!=='obje
     // D27b: the owner's line of a partner joins its AdMob accounts as the partner's own line does: both say which are this
     // company's; the root company's lines none (its build is not the partner job's) — cnMark
     else{ const M=cnMark(c,L,tid), AP={r:[],done:{}};
-      // (D28: a line waiting for its "Haan" never says "Jud gaya" — only what it found)
-      r+=items.map(it=>'<div class="cn-sec"><div class="cn-sh"><b>'+puE(name(it.product))+'</b>'+(c.pending&&!busy(it)&&it.state==='ok'?'':': '+puE(txt(it)))+(it.truncated&&!it.found?' +':'')+'</div>'+cnFound(it,R,M,ids,nm,AP)+'</div>').join('')+cnApps(AP,nm,name);
+      r+=items.map(it=>'<div class="cn-sec"><div class="cn-sh"><b>'+puE(name(it.product))+'</b>'+(wt(it)?'':': '+puE(txt(it)))+(it.truncated&&!it.found?' +':'')+'</div>'+cnFound(it,R,M,ids,nm,AP)+'</div>').join('')+cnApps(AP,nm,name);
       wh(AP);
       if(up) r+='<div class="cn-do">Naye feature ke liye permission chahiye → '+a('Update')+'</div>'; }
     if(ids.length) r+=cnDet(c.id+'|ids','cn-ids','IDs')+ids.map(([n,v,ic])=>'<div class="cn-idr">'+(ic?'<span class="cn-ic">'+ic+'</span>':'')+'<span class="cn-idn">'+cnWb(n)+'</span><span class="cn-idv">'+v.map(x=>'<span class="tid">'+cnWbId(x)+'</span>').join('')+'</span></div>').join('')+'</details>';
@@ -26013,8 +26017,9 @@ async function cnAsk(id){ const f=cnLine(id); if(!f) return; const [L,c,tid]=f, 
   const v=await pkAsk({title:'🔗 Connect ka nateeja',body,yes:c.pending?'✅ Haan, jodo':'✅ Theek hai',no:c.pending?'✋ Nahi, galti se hua — hatao':null});
   if(!c.pending||!v) return;
   const r=await cnApi('POST',v==='1'?'confirm':'delete',{id});
-  if(puOk(r)&&r.data.tenant){ CNS.by[r.data.tenant]=r.data; bToast(v==='1'?'✅ Pakka ho gaya':'✋ Hata diya — is Gmail se kuchh nahi juda'); } else puFail(r);
-  cnPaint(); if(own) puEnsure(); }
+  // the line's own copy from before the answer (a line cut for size: list?row=) goes: the re-read loads its new one
+  if(puOk(r)&&r.data.tenant){ CNS.by[r.data.tenant]=r.data; delete CNS.rows[id]; bToast(v==='1'?'✅ Pakka ho gaya':'✋ Hata diya — is Gmail se kuchh nahi juda'); } else puFail(r);
+  cnPaint(); if(own) puEnsure(); else cnEnsure(); }
 // back from Google: /?cn=ok or /?cn_err=<code> → the flash, the query dropped, Settings (its due items get looked at there)
 function cnBoot(stay){ let q; try{ q=new URLSearchParams(location.search||''); }catch(e){ return; }
   const e=q.get('cn_err'), err=e&&/^[a-z_]{1,24}$/.test(e)?e:null; if(q.get('cn')!=='ok'&&!err) return;
@@ -28125,8 +28130,12 @@ const LOCK_TXT='Ye page har 1 minute me khud dobara dekhta hai; data aate hi das
 // AdMob is not connected yet (D27: run.k 'connect')
 const LOCK_IDLE=['Pichhla run poora nahi hua.','Abhi tak koi run nahi chala.'];
 function lockNoteTxt(){ if(!ME||!ME.tenant) return '';
-  if(cnAllowed()&&!ME.admin_api){ const L=cnHas(CNS.by,ME.tenant.id)?CNS.by[ME.tenant.id]:null; return L&&Array.isArray(L.connections)&&!L.connections.length?'Neeche '+CN_T+' se apna Google account jodo. ':''; }
-  const l=ME.run&&Array.isArray(ME.run.lines)?ME.run.lines:null; return l&&(LOCK_IDLE.includes(l[0])||ME.run.k==='connect')?'Owner se baat karo. ':''; }
+  const k=ME.run&&ME.run.k;
+  if(cnAllowed()&&!ME.admin_api){ const L=cnHas(CNS.by,ME.tenant.id)?CNS.by[ME.tenant.id]:null, C=L&&Array.isArray(L.connections)?L.connections:null;
+    if(C&&!C.length) return 'Neeche '+CN_T+' se apna Google account jodo. ';
+    // D28: the run waits for a "Haan" only the owner can give (no waiting line of this company's own: its "Pakka karein" is not here)
+    return C&&k==='confirm'&&!C.some(c=>c.pending&&!c.owner_made&&!c.disconnected)?'Owner se baat karo. ':''; }
+  const l=ME.run&&Array.isArray(ME.run.lines)?ME.run.lines:null; return l&&(LOCK_IDLE.includes(l[0])||k==='connect'||k==='confirm')?'Owner se baat karo. ':''; }
 function lockNote(){ const el=document.getElementById('lock-note'); if(el) el.textContent=lockNoteTxt(); }
 const LOGOUT_A='<a class="ac-btn" href="/cdn-cgi/access/logout">Logout</a>', LOGOUT_H='<div class="ac-top">'+LOGOUT_A+'</div>';
 const lockRun=()=>ME&&ME.run&&Array.isArray(ME.run.lines)?ME.run.lines.map(puE).join('<br>'):'';

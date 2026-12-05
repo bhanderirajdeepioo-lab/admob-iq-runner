@@ -78,9 +78,20 @@
     // the focus; ask(): a tap → the box, the page under it unmoved → "Ruko" (or Esc) sends nothing (a switch goes back), the focus
     // back on the tapped control → a tap again → "Haan" sends it; plain(): a tap that goes straight on (no box)
     const box = () => D.getElementById('pk-layer'), mv = (e, y0, s0) => [Math.round((e.getBoundingClientRect().top - y0) * 10) / 10, Math.round(W.scrollY - s0)];
+    // the keys that scroll, pressed on the box as it opens (at its top): which the page lets through — a box with more to show lets
+    // the "down" ones scroll it, every other one is held (the page under it never moves); Space on a button presses it
+    const keys = P => { const free = [];
+      for (const [k, sh, on] of [['ArrowDown'], ['PageDown'], ['End'], [' '], ['ArrowUp'], ['PageUp'], ['Home'], [' ', 1], [' ', 0, 1]]) {
+        const ev = new W.KeyboardEvent('keydown', { key: k, shiftKey: !!sh, bubbles: true, cancelable: true });
+        (on ? P.querySelector('.pk-act button') : P).dispatchEvent(ev);
+        if (!ev.defaultPrevented) free.push((on ? 'btn:' : '') + (sh ? 'shift+' : '') + (k === ' ' ? 'Space' : k)); }
+      return { scroll: P.scrollHeight > P.clientHeight + 1, free }; };
+    // a box with more to show (made short here): at its top the "down" keys scroll it, at its end the "up" ones — the rest held
+    const tall = b => { const P = b.querySelector('.pk-box'), h = P.style.maxHeight; P.style.maxHeight = '120px';
+      const top = keys(P); P.scrollTop = P.scrollHeight; const end = keys(P); P.scrollTop = 0; P.style.maxHeight = h; return { top, end }; };
     const read = b => { const P = b.querySelector('.pk-box'), r = P.getBoundingClientRect();
       return { title: txt(b.querySelector('#pk-h')), who: txt(b.querySelector('.pk-who')), notes: [...b.querySelectorAll('.pk-note')].map(txt),
-        btns: [...b.querySelectorAll('.pk-act button')].map(txt), focus: P.contains(D.activeElement),
+        btns: [...b.querySelectorAll('.pk-act button')].map(txt), focus: P.contains(D.activeElement), keys: keys(P),
         fits: r.top >= -1 && r.left >= -1 && r.bottom <= W.innerHeight + 1 && r.right <= W.innerWidth + 1, design: design(P, facts()) }; };
     R.pk = {}; R.nobox = {};
     const ask = async (k, e, haan = true, esc = false) => {
@@ -108,7 +119,7 @@
     async function back() {
       const P0 = 'cn_rowp0123456789ab', lq = id => '[data-cn-k="' + id + '"]';
       const b = await until(box, 150); if (!b) throw new Error('no Connect box');
-      R.ret = { first: Object.assign(read(b), { secs: [...b.querySelectorAll('.cn-sec')].map(s => [txt(s.querySelector('.cn-sh')), txt(s.querySelector('.cn-km'))].filter(Boolean).join(' | ')),
+      R.ret = { tall: tall(b), first: Object.assign(read(b), { secs: [...b.querySelectorAll('.cn-sec')].map(s => [txt(s.querySelector('.cn-sh')), txt(s.querySelector('.cn-km'))].filter(Boolean).join(' | ')),
         accts: [...b.querySelectorAll('.cn-gh')].map(txt) }) };
       const n0 = sent.length;
       if (who === 'owner_ok') { b.querySelector('[data-pk="1"]').click(); await sleep(800); R.ret.after = { gone: !box(), sent: sent.slice(n0) };
@@ -127,14 +138,14 @@
       const row = () => q('details[data-ac-k="t:partner-d"]'), ln = () => q(lq(P0));
       if (!row().open) await tap(row().querySelector('summary'), 300);
       if (!ln().open) await tap(ln().querySelector('summary'), 300);
-      const pills = () => [...ln().querySelector('summary').querySelectorAll('.pill')].map(txt);
-      R.ret.wait = { row: txt(row().querySelector('summary')), pills: pills(), note: txt(ln().querySelector('.cn-do')), ok: vis(ln().querySelector('[data-cn-ok="' + P0 + '"]')),
+      const pills = () => [...ln().querySelector('summary').querySelectorAll('.pill')].map(txt), tips = () => [...ln().querySelector('summary').querySelectorAll('.pill[title]')].map(p => p.title);
+      R.ret.wait = { row: txt(row().querySelector('summary')), pills: pills(), tips: tips(), note: txt(ln().querySelector('.cn-do')), ok: vis(ln().querySelector('[data-cn-ok="' + P0 + '"]')),
         data: [...row().querySelectorAll('.ac-line')].map(txt).find(t => t.startsWith('⏳ Pehla data')) || '', design: design(row(), facts()) };
       ln().querySelector('[data-cn-ok]').click(); const b2 = await until(box, 30);
       R.ret.again = b2 && { title: txt(b2.querySelector('#pk-h')), btns: [...b2.querySelectorAll('.pk-act button')].map(txt) };
       if (!b2) return;
       b2.querySelector('[data-pk="1"]').click(); await until(() => sent.length > n0, 30); await sleep(1500);
-      R.ret.after = { gone: !box(), sent: sent.slice(n0), toast: txt(D.getElementById('btoast')), pills: ln() ? pills() : null, row: txt(row().querySelector('summary')) };
+      R.ret.after = { gone: !box(), sent: sent.slice(n0), toast: txt(D.getElementById('btoast')), pills: ln() ? pills() : null, tips: ln() ? tips() : null, row: txt(row().querySelector('summary')) };
     }
     R.tabs ={ ids: T, start: S().dataset.aa || '', parts: {}, labels: {}, sel: {}, heads: {} };
     const bar = q('.aa-tabs');

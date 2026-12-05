@@ -485,7 +485,8 @@ async function markPending(c, tenant, conns) {
     return it ? list(it.found.accounts).filter((a) => a && !a.err && PUB_RE.test(a.id || "")).map((a) => a.id) : []; };
   const wait = conns.filter((x) => x.pending && ids(x).length);
   if (!wait.length) return;
-  const plan = await claimPlan(c, tenant, [...new Set(wait.flatMap(ids))]);
+  // a read that fails leaves the marks out (as no root list does): never a 500 on an action that already happened
+  const plan = await claimPlan(c, tenant, [...new Set(wait.flatMap(ids))]).catch((x) => { console.error("connect: marks", errType(x)); return null; });
   if (!plan) return;
   for (const x of wait) x.marks = Object.fromEntries(ids(x).map((a) => [a, c.partner && plan[a] === "root" ? "other" : plan[a]]));
 }
@@ -646,14 +647,17 @@ async function hCallback(c) {
     // tied to the rows as read: a Reconnect that landed during the exchange (e.g. the owner's) is never overwritten, a
     // joined line is removed only with this update (the new token in place)
     const both = gone ? " AND EXISTS (SELECT 1 FROM connections WHERE id = ? AND enc_token = ?)" : "";
-    // D28: a line already confirmed stays confirmed (its box only says "Theek hai"); a line joined into it (e2) brings its own "Haan"
+    // D28: a line already confirmed stays confirmed (its box only says "Theek hai"); a line joined into it (e2) brings its own "Haan".
+    // A Haan holds for its Gmail only: another Gmail on the line (a Reconnect across sides skips e1) waits again, and a
+    // joined line of another Gmail brings none (SET reads the row as it was: google_sub here is the old Gmail)
     const r = await db.batch([
       db.prepare("UPDATE connections SET products=?, skipped=?, granted=?, enc_token=?, iv=?, disconnected=0, found_json='{}', scan_at=NULL, "
         + "owner_made=?, consent_by=?, consent_at=?, google_sub=?, google_email=?, "
-        + "pending = CASE WHEN pending = 1 AND COALESCE((SELECT pending FROM connections WHERE id = ?), 1) = 1 THEN 1 ELSE 0 END "
+        + "pending = CASE WHEN google_sub IS NOT NULL AND google_sub != ? THEN 1 WHEN pending = 1 AND COALESCE((SELECT pending FROM "
+        + "connections WHERE id = ? AND (google_sub IS NULL OR google_sub = ?)), 1) = 1 THEN 1 ELSE 0 END "
         + "WHERE id=? AND tenant_id=? AND enc_token=?" + both)
-        .bind(P, S, keep, sealed.enc, sealed.iv, ownerMade, actor, at, gid.sub, gid.email, gone ? gone.id : "", id, st.t, into.enc_token,
-          ...(gone ? [gone.id, gone.enc_token] : [])),
+        .bind(P, S, keep, sealed.enc, sealed.iv, ownerMade, actor, at, gid.sub, gid.email, gid.sub, gone ? gone.id : "", gid.sub, id, st.t,
+          into.enc_token, ...(gone ? [gone.id, gone.enc_token] : [])),
       ...(gone ? [db.prepare("DELETE FROM connections WHERE id = ? AND tenant_id = ? AND enc_token = ? AND EXISTS "
         + "(SELECT 1 FROM connections WHERE id = ? AND enc_token = ?)").bind(gone.id, st.t, gone.enc_token, id, sealed.enc)] : []),
       db.prepare("INSERT INTO audit_log (at, actor, tenant_id, action, detail) SELECT ?,?,?,?,? WHERE EXISTS "

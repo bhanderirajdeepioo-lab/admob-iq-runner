@@ -216,6 +216,81 @@ test("[C-U11] a confirmed line stays confirmed on its Reconnect / Update / Gmail
   }
 });
 
+test("[C-U11] a Reconnect across sides with another Gmail waits for its Haan (the line's Haan was for another Google account): a partner_admin taking the owner's disconnected line, the owner Reconnecting a partner's line; the same Gmail stays confirmed; a line joined into another Gmail's waiting line (e2) never brings its Haan", async (tc) => {
+  const G1 = { sub: "3000000000000000002", email: "g.one@example.test" }, G2 = { sub: "3000000000000000003", email: "g.two@example.test" };
+  const gmail = (u, id, who) => u.db.sqlite.prepare("UPDATE connections SET google_sub = ?, google_email = ? WHERE id = ?").run(who.sub, who.email, id);
+  const side = (u, id) => u.db.q("SELECT owner_made, pending FROM connections WHERE id = ?", id)[0];
+  const run = async (u, who, o) => {
+    tc.mock.restoreAll();
+    const g = mockGoogle(tc, { api: apiOf(threeAccounts()) });
+    g.ident = who;
+    return connectFlow(u, tc, { g, confirm: false, ...o });
+  };
+  // the owner's confirmed, disconnected line (Gmail G1) of zeta, Reconnected by zeta's partner_admin
+  for (const [who, expect] of [[G2, 1], [G1, 0]]) {
+    const u = await world();
+    const a = await seedRow(u, { tenant: "zeta", products: ["admob"], owner_made: true, disconnected: true });
+    gmail(u, a, G1);
+    const f = await run(u, who, { base: Z, cookie: u.ck, row: a });
+    assert.equal(f.callback.headers.get("location"), "/?cn=ok&row=" + a, who.email);
+    assert.deepEqual(side(u, a), { owner_made: 0, pending: expect }, who.email);
+    if (!expect) continue;
+    assert.deepEqual([mine(u, "zeta"), audit(u, "accounts_auto")], [[], []], "nothing joins before its Haan");
+    assert.equal((await answer(u, "confirm", a, P(u))).status, 200);
+    assert.deepEqual(mine(u, "zeta"), [pub(9)], "its Haan joins what it found");
+  }
+  // a partner's confirmed line (Gmail G1) Reconnected by the owner
+  for (const [who, expect] of [[G2, 1], [G1, 0]]) {
+    const u = await world();
+    const p = await seedRow(u, { tenant: "zeta", products: ["admob"] });
+    gmail(u, p, G1);
+    const f = await run(u, who, { row: p, scan: false });
+    assert.equal(f.callback.headers.get("location"), "/?cn=ok&row=" + p, who.email);
+    assert.deepEqual(side(u, p), { owner_made: 1, pending: expect }, who.email);
+  }
+  // zeta's waiting line of G2 + the owner's confirmed, disconnected line of G1: the partner_admin Reconnects the owner's
+  // line and picks G2 → joined into G2's line (e2), which still waits: G1's Haan was not for G2
+  const u = await world();
+  const w = await seedRow(u, { tenant: "zeta", products: ["admob"], pending: true, created_at: "2026-09-01T00:00:00.000Z" });
+  gmail(u, w, G2);
+  const o = await seedRow(u, { tenant: "zeta", products: ["admob"], owner_made: true, disconnected: true });
+  gmail(u, o, G1);
+  const f = await run(u, G2, { base: Z, cookie: u.ck, row: o, scan: false });
+  assert.equal(f.callback.headers.get("location"), "/?cn=ok&row=" + w);
+  assert.deepEqual(u.db.q("SELECT id, pending FROM connections WHERE tenant_id = 'zeta'"), [{ id: w, pending: 1 }]);
+});
+
+test("[C-U11] a line cut for size gets its marks by list?row=; the owner's waiting line reaches the partner as status only (it waits, no Gmail, no marks); a failed marks read leaves them out (no 500); a teammate of the owner host answers no line", async (tc) => {
+  const t = await world();
+  let g = mockGoogle(tc, { api: apiOf(threeAccounts()) });
+  const p = await connectFlow(t, tc, { g, base: Z, cookie: t.ck, products: ["admob"], confirm: false });
+  const [pid] = p.ids;
+  const MK = { [pub(9)]: "join", [pub(1)]: "other", [pub(3)]: "other" };
+  const one = async (as) => { const r = await t.call("GET", "/api/connect/list?row=" + pid, as); assert.equal(r.status, 200, r.text); return r.json.connections[0]; };
+  assert.deepEqual((await one(P(t))).marks, MK, "the partner's box of a cut line");
+  assert.deepEqual((await one(O(t))).marks, { ...MK, [pub(1)]: "root" }, "the owner's");
+  tc.mock.restoreAll();
+  g = mockGoogle(tc, { api: apiOf(threeAccounts()) });
+  const o = await connectFlow(t, tc, { g, tenant: "zeta", products: ["admob"], confirm: false });   // the owner's line of zeta
+  const [oid] = o.ids;
+  const so = line(await t.call("GET", "/api/connect/list", P(t)), oid);
+  assert.deepEqual([so.pending, so.owner_made, "gmail" in so, "marks" in so], [true, true, false, false]);
+  // the marks' D1 read fails: the list and the row still answer, with no marks (logged)
+  const batch = t.db.batch.bind(t.db), err = tc.mock.method(console, "error", () => {});
+  tc.mock.method(t.db, "batch", async (st) => {
+    if (st.some((s) => s._sql.includes("WHERE account_id IN (SELECT value FROM json_each(?))"))) throw new Error("D1_ERROR: boom");
+    return batch(st);
+  });
+  const l = await t.call("GET", "/api/connect/list", P(t));
+  assert.equal(l.status, 200, l.text);
+  assert.equal("marks" in line(l, pid), false);
+  assert.equal("marks" in (await one(P(t))), false);
+  assert.ok(err.mock.calls.some((x) => x.arguments[0] === "connect: marks"));
+  tc.mock.restoreAll();
+  for (const how of ["confirm", "delete"]) assert.equal((await answer(t, how, pid, { token: t.tokens.team })).status, 403, how);
+  assert.deepEqual([pend(t, pid), pend(t, oid)], [1, 1]);
+});
+
 test("[C-U11] a Haan given while the line's AdMob scan runs still joins (the scan claims when it saves: the line is confirmed by then); a Nahi given meanwhile joins nothing", async (tc) => {
   for (const how of ["confirm", "delete"]) {
     tc.mock.restoreAll();
@@ -369,4 +444,44 @@ test("[C-U11] the page: a waiting line's AdMob account says what Haan does (jude
   assert.equal(ctx.cnMark({ pending: true }, { accounts: [] }, "zeta"), null, "no marks from the Worker: none guessed");
   assert.equal(ctx.cnMark({ pending: true, marks }, { accounts: [] }, "alpha"), null, "the root company's line");
   assert.match(ctx.cnMark({}, { accounts: [pub(9)] }, "zeta")(pub(9)), /✅ is company me juda/);
+});
+
+test("[C-U11] the page: after Haan / Nahi the line's own copy (a line cut for size: list?row=) goes and the lists are read again — no stale \"Pakka karna baaki\" whose Nahi would remove a confirmed line; a failed answer keeps it", async () => {
+  const html = readFileSync(new URL("../../frontend/index.html", import.meta.url), "utf8");
+  const src = html.slice(html.indexOf("async function cnAsk("), html.indexOf("// back from Google: /?cn=ok"));
+  const run = async (own, status) => {
+    const calls = [], c = { id: "cn_x", pending: true, owner_made: false, items: [] };
+    const ctx = { ME: { admin_api: own }, CNS: { by: {}, rows: { cn_x: c } }, cnLine: () => [{ products: [] }, c, "zeta"], cnMark: () => null, cnNames: () => null,
+      pkWho: () => "", puTName: (x) => x, cnHas: () => false, puE: String, cnFound: () => "", pkAsk: async () => "1",
+      cnApi: async (m, p, b) => { calls.push(m + " " + p + " " + b.id); return { status, data: status === 200 ? { ok: true, tenant: "zeta", connections: [] } : { error: "x" } }; },
+      puOk: (r) => r.status === 200, bToast: () => calls.push("toast"), puFail: () => calls.push("fail"), cnPaint: () => calls.push("paint"),
+      puEnsure: () => calls.push("puEnsure"), cnEnsure: () => calls.push("cnEnsure") };
+    vm.runInNewContext(src + ";this.cnAsk=cnAsk;", ctx);
+    await ctx.cnAsk("cn_x");
+    return [calls, "cn_x" in ctx.CNS.rows];
+  };
+  assert.deepEqual(await run(false, 200), [["POST confirm cn_x", "toast", "paint", "cnEnsure"], false], "partner: re-read here");
+  assert.deepEqual(await run(true, 200), [["POST confirm cn_x", "toast", "paint", "puEnsure"], false], "owner: puEnsure re-reads Connect too");
+  assert.deepEqual(await run(false, 409), [["POST confirm cn_x", "fail", "paint", "cnEnsure"], true], "a failed answer: the copy stays");
+});
+
+test("[C-U11] the page: the lock card's note for a run waiting for a \"Haan\" says who gives it — the owner, when this login has no \"Pakka karein\" of its own (a viewer; a partner_admin whose only waiting line is the owner's)", () => {
+  const html = readFileSync(new URL("../../frontend/index.html", import.meta.url), "utf8");
+  const src = html.slice(html.indexOf("function lockNoteTxt("), html.indexOf("function lockNote("));
+  const note = (role, conns, k = "confirm") => {
+    const ctx = { ME: { tenant: { id: "zeta" }, role, run: { k, lines: ["x"] } }, cnAllowed: () => role === "partner_admin", CNS: { by: conns ? { zeta: { connections: conns } } : {} },
+      cnHas: (o, key) => !!o && Object.prototype.hasOwnProperty.call(o, key), CN_T: "Connect", LOCK_IDLE: [] };
+    vm.runInNewContext(src + ";this.f=lockNoteTxt;", ctx);
+    return ctx.f();
+  };
+  const OWN = { id: "a", owner_made: false, pending: true }, OWNERS = { id: "b", owner_made: true, pending: true };
+  assert.equal(note("partner_admin", [OWNERS]), "Owner se baat karo. ");
+  assert.equal(note("partner_admin", [OWNERS, OWN]), "", "its own Pakka karein is on the page");
+  assert.equal(note("partner_admin", [OWNERS, { ...OWN, disconnected: true }]), "Owner se baat karo. ", "a disconnected line has no Pakka karein");
+  assert.equal(note("partner_admin", []), "Neeche Connect se apna Google account jodo. ");
+  assert.equal(note("partner_admin", null), "", "lists not read yet: nothing guessed");
+  assert.equal(note("partner_admin", [OWNERS], "account"), "");
+  assert.equal(note("partner_viewer", null), "Owner se baat karo. ");
+  assert.equal(note("partner_viewer", null, "connect"), "Owner se baat karo. ");
+  assert.equal(note("partner_viewer", null, "account"), "");
 });

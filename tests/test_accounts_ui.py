@@ -737,7 +737,7 @@ def test_pakka_box_before_each_action_that_changes_a_company(run):
             assert isinstance(b, dict), (k, a, b)
             if a in BOX:
                 assert (b["title"], b["who"], b["btns"]) == BOX[a][:3], (k, a, b)
-            assert b["focus"] and b["fits"] and b["design"] == CLEAN, (k, a, b)                  # the box holds the focus, fits, the guard on it
+            assert b["focus"] and b["fits"] and b["design"] == CLEAN and _keys_held(b), (k, a, b)   # the box holds the focus and the keys, fits, the guard on it
             assert _still(b["moved"]) and _still(b["ruko"]["moved"]), (k, a, b["moved"], b["ruko"]["moved"])   # the page never moves
             assert b["ruko"]["gone"] and b["ruko"]["sent"] == [] and b["ruko"]["focus"], (k, a, b["ruko"])   # Ruko: nothing sent, focus back
             assert b["haan"] == [BOX[a][3] if a in BOX else "/api/admin/sections"], (k, a, b["haan"])   # Haan: sent
@@ -745,7 +745,7 @@ def test_pakka_box_before_each_action_that_changes_a_company(run):
     for k in PARTNER:                                                    # its own Gmail's line: the same box (no company name: its own page)
         b = cases[k]["pk"]["disc"]
         assert (b["title"], b["who"], b["btns"]) == ("Disconnect karein?", "second.login.with.a.long.address@example.test", ["Ruko", "Haan, Disconnect"]), (k, b)
-        assert b["focus"] and b["fits"] and b["design"] == CLEAN and _still(b["moved"]), (k, b)
+        assert b["focus"] and b["fits"] and b["design"] == CLEAN and _keys_held(b) and _still(b["moved"]), (k, b)
         assert b["ruko"]["gone"] and b["ruko"]["sent"] == [] and b["ruko"]["focus"] and _still(b["ruko"]["moved"]), (k, b["ruko"])   # Esc: nothing sent
         assert cases[k]["browserConfirm"] == 0, k
 
@@ -759,6 +759,18 @@ def test_no_box_on_connect_otp_and_the_save_buttons(run):
                                      "fx": {"box": False, "sent": ["/api/config/save"]}}, (k, cases[k]["nobox"])
 
 
+def _keys_held(b):
+    """No key scrolls the page under a box: pressed as it opens (at its top), only a box with more to show lets the "down" keys
+    through (they scroll the box); every other key is held; Space on a button presses it."""
+    k = b["keys"]
+    return k["free"] == (["ArrowDown", "PageDown", "End", "Space", "btn:Space"] if k["scroll"] else ["btn:Space"])
+
+
+# a box with more to show, pressed at its top and at its end: only the keys that scroll it that way go through
+TALL = {"top": {"scroll": True, "free": ["ArrowDown", "PageDown", "End", "Space", "btn:Space"]},
+        "end": {"scroll": True, "free": ["ArrowUp", "PageUp", "Home", "shift+Space", "btn:Space"]}}
+
+
 def _box_says(b, who, accts):
     """The Connect box of a line waiting for its Haan: the Gmail (+ its company on the owner's page), each AdMob account with what
     Haan does (and why not), GA4 / Ads as found, the note that nothing is used before Haan, Nahi / Haan."""
@@ -769,7 +781,7 @@ def _box_says(b, who, accts):
                          "Firebase + GA4 | Kya mila: 1 GA4 property · 1 app stream · 1 Firebase project",
                          "Google Ads: Nahi juda (Google pe Allow nahi hua)"], b["secs"]
     assert b["notes"] == ['Jab tak "Haan" nahi dabate, is Gmail se kuchh use nahi hoga — koi account nahi judega, iska data nahi banega.'], b["notes"]
-    assert b["focus"] and b["fits"] and b["design"] == CLEAN, b
+    assert b["focus"] and b["fits"] and b["design"] == CLEAN and _keys_held(b), b
 
 
 OTHER, NO = "nahi judega kisi aur company ka account", "nahi judega "
@@ -779,12 +791,14 @@ OTHER, NO = "nahi judega kisi aur company ka account", "nahi judega "
 def test_back_from_google_the_owners_new_line_waits_then_haan(run):
     cases, posts = run
     r = cases["owner_ret_1470"]["ret"]
+    assert r["tall"] == TALL, r["tall"]
     # per account: join · another company's · the owner's own build (this page has no name for it: "another company") · taken away before
     _box_says(r["first"], "new.login.connected.by.mistake@example.test · Partner D",
               ["✅ is company me judega", OTHER, OTHER, NO + "owner ne is company se hataya tha"])
     assert r["closed"] == {"gone": True, "sent": []}, r["closed"]                                  # ✕: nothing sent ...
     w = r["wait"]                                                                                # ... the line waits, and says so
     assert w["pills"][0] == "⏳ Pakka karna baaki" and "AdMob ✓" in w["pills"], w["pills"]
+    assert "AdMob: ⏳ Connect pakka karna baaki" in w["tips"] and not any("Jud gaya" in t for t in w["tips"]), w["tips"]   # its tooltips too
     assert w["ok"] and w["note"].startswith("⏳ Pakka karna baaki — tab tak is Gmail se kuchh use nahi hota") and w["note"].endswith("Pakka karein"), w
     # its partner's row: the next step and the run line say it (never "Not connected", the line's own pill not twice)
     assert "⏳ Connect pakka karna baaki" in w["row"] and "Not connected" not in w["row"] and "⏳ Pakka karna baaki" not in w["row"], w["row"]
@@ -792,7 +806,7 @@ def test_back_from_google_the_owners_new_line_waits_then_haan(run):
     assert r["again"] == {"title": "🔗 Connect ka nateeja", "btns": ["✋ Nahi, galti se hua — hatao", "✅ Haan, jodo"]}, r["again"]   # "Pakka karein": the box again
     a = r["after"]                                                                               # Haan: sent; the line joins, the row moves on
     assert a["gone"] and a["sent"] == ["/api/connect/confirm"] and a["toast"] == "✅ Pakka ho gaya", a
-    assert "⏳ Pakka karna baaki" not in a["pills"] and "AdMob ✓" in a["pills"], a["pills"]
+    assert "⏳ Pakka karna baaki" not in a["pills"] and "AdMob ✓" in a["pills"] and "AdMob: Jud gaya ✅" in a["tips"], (a["pills"], a["tips"])
     assert "🔗 1 connected" in a["row"] and "pakka karna baaki" not in a["row"].lower(), a["row"]
     assert [(p["path"], p["body"]) for p in posts if p["case"] == "owner_ret_1470"] == [("/api/connect/confirm", {"id": PEND})]
 
@@ -801,6 +815,7 @@ def test_back_from_google_the_owners_new_line_waits_then_haan(run):
 def test_back_from_google_the_partners_new_line_nahi_removes_it(run):
     cases, posts = run
     r = cases["partner_ret_375"]["ret"]
+    assert r["tall"] == TALL, r["tall"]
     # a partner's page never names the owner's own build: an account of it is "another company's"
     _box_says(r["first"], "new.login.connected.by.mistake@example.test",
               ["✅ is company me juda", OTHER, OTHER, NO + "is company ka ek account doosri build me bhi hai"])
@@ -815,9 +830,10 @@ def test_back_from_google_the_partners_new_line_nahi_removes_it(run):
 def test_back_from_a_reconnect_of_a_confirmed_line_only_theek_hai(run):
     cases, posts = run
     r = cases["owner_ok_1000"]["ret"]
+    assert r["tall"] == TALL, r["tall"]
     b = r["first"]
     assert b["title"] == "🔗 Connect ka nateeja" and b["who"] == "partner.admin.with.a.long.address@example.test · Partner A", b
-    assert b["btns"] == ["✅ Theek hai"] and b["notes"] == [] and b["focus"] and b["fits"] and b["design"] == CLEAN, b
+    assert b["btns"] == ["✅ Theek hai"] and b["notes"] == [] and b["focus"] and b["fits"] and b["design"] == CLEAN and _keys_held(b), b
     assert b["secs"][0].startswith("AdMob: Jud gaya ✅ | Kya mila: 2 accounts"), b["secs"]
     assert r["after"] == {"gone": True, "sent": []}, r["after"]
     assert cases["owner_ok_1000"]["nobox"] == {"same": {"box": False, "sent": ["/api/admin/users"]}}   # a user's Save that changes nothing: no box
