@@ -5,7 +5,9 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import vm from "node:vm";
-import { setupRoots, seedTenants, seedUser, seedRow, partnerCookie, mockGoogle, ghKey, ghJwt, connectFlow, fixture, apiOf, appId, pub, ACCOUNTS, OWNER } from "./harness.js";
+import { setupRoots, rootsSite, seedTenants, seedUser, seedRow, partnerCookie, mockGoogle, mockGh, ghKey, ghJwt, connectFlow, fixture, apiOf, appId, pub, fakeToken, ACCOUNTS, OWNER } from "./harness.js";
+import { b64url } from "./jwt.js";
+import { REG } from "../src/sections.js";
 import { API } from "../src/connect.js";
 import { sign } from "../src/google.js";
 import { RUNNER } from "../src/runner.js";
@@ -418,6 +420,44 @@ test("[C-U11] a waiting line feeds no build even while its company builds from a
   assert.equal(m2.status, 200, m2.text);
   assert.ok(Object.values(m2.json.ga4).includes(bid) || m2.json.ads_logins.some((x) => x.refresh_token === bid), JSON.stringify(m2.json));
   assert.equal((await token(bid)).status, 200);
+});
+
+test("[C-U11] D26 × D28: the owner's Google Ads line on the root company waits for its Haan too — while waiting no partner's manifest lends it (no ads_owner / ads_apps, no o in the ticket) and the token route mints it for no ticket, one naming it either; after its Haan it is lent (Google Ads scope); back to waiting (a Reconnect with another Gmail) → the ticket a run got meanwhile mints it no more", async (tc) => {
+  const t = await setupRoots({ files: { ...rootsSite(), "/_apps.json": JSON.stringify(["com.example.alpha", "com.example.alpha2"]) } });
+  const key = await ghKey();
+  const g = mockGh(tc, key);
+  const AT = "2026-10-01T00:00:00.000Z";
+  const admob = (accounts) => ({ admob: { at: AT, error: null, truncated: false, accounts: accounts.map(([id, pkgs]) => ({ id, apps_total: pkgs.length, ad_units_total: 0,
+    apps: pkgs.map((p, i) => ({ id: appId(i + 1, id), platform: "ANDROID", store_id: p, name: "Demo " + p })) })) } });
+  await seedRow(t, { tenant: "alpha", products: ["admob"], owner_made: true, found: admob([[pub(1), ["com.example.alpha"]], [pub(2), ["com.example.alpha2"]]]) });
+  await seedRow(t, { tenant: "beta", products: ["admob"], found: admob([[pub(3), ["com.example.beta"]]]) });
+  const plain = fakeToken("rt");
+  const o1 = await seedRow(t, { tenant: "alpha", products: ["ads"], owner_made: true, pending: true, token: plain, found: { ads: { at: AT, error: null, truncated: false,
+    customers: [{ id: "9876500100", name: "Owner MCC", manager: true, children_total: 0, children: [] }] } } });
+  const k = await sign(t.env, "rk1", "beta");
+  const manifest = async () => { const m = await job(t, key, "manifest", { key: k }); assert.equal(m.status, 200, m.text); return m; };
+  const body = (ticket) => JSON.parse(Buffer.from(ticket.split(".")[0], "base64url").toString());
+  const token = (ticket, row) => t.call("POST", "/api/runner/token", { token: null, origin: null, raw: true, ct: "application/x-www-form-urlencoded",
+    body: new URLSearchParams({ grant_type: "refresh_token", client_id: RUNNER.CLIENT, client_secret: ticket, refresh_token: row }).toString() });
+  const m = await manifest();
+  assert.deepEqual(["ads_owner" in m.json, "ads_apps" in m.json, "o" in body(m.json.ticket), m.text.includes(o1)], [false, false, false, false]);
+  // a ticket naming it (as if a manifest bug put it there): refused, Google never asked
+  const q = b64url(JSON.stringify({ ...body(m.json.ticket), o: [o1] }));
+  assert.deepEqual((await token(q + "." + (await sign(t.env, "rt1", q)), o1)).json, { error: "invalid_grant" });
+  assert.equal(g.google().length, 0);
+  // its Haan (the owner page): lent from the next manifest on
+  const h = await answer(t, "confirm", o1, O(t));
+  assert.deepEqual([h.status, h.json.confirmed], [200, 1], h.text);
+  const m2 = await manifest();
+  assert.deepEqual([m2.json.ads_owner, m2.json.ads_apps, body(m2.json.ticket).o], [[{ refresh_token: o1, login_customer_id: "9876500100" }], ["com.example.beta"], [o1]]);
+  const r = await token(m2.json.ticket, o1);
+  assert.equal(r.status, 200, r.text);
+  assert.deepEqual(g.google().map((c) => [c.form.refresh_token, c.form.scope]), [[plain, REG.connect.ads.scopes[0]]], "the owner's vault token, Google Ads scope only");
+  // back to waiting: that run's ticket mints it no more, the next manifest lends nothing
+  t.db.sqlite.prepare("UPDATE connections SET pending = 1 WHERE id = ?").run(o1);
+  assert.deepEqual((await token(m2.json.ticket, o1)).json, { error: "invalid_grant" });
+  assert.equal(g.google().length, 1, "no further Google call");
+  assert.equal("ads_owner" in (await manifest()).json, false);
 });
 
 test("[C-U11] an answer holds for the line as its box showed it: Haan / Nahi carry the line's Gmail (and Nahi \"still waiting\") — a line changed meanwhile (another Gmail, already confirmed) is left as it is (confirmed / deleted 0, no audit row); a plain Disconnect is unchanged; a bad gmail is a 400; an older line with no Gmail answers to null", async (tc) => {
