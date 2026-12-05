@@ -393,7 +393,6 @@ html.lockmode .topbar>div:first-of-type{flex:none}html.lockmode .tb-ctl{flex:1 1
   .ac-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,210px),1fr));gap:6px}
   .ac-tg{display:flex;align-items:center;gap:10px;min-height:40px;padding:6px 10px;border:1px solid var(--line);border-radius:9px;background:var(--panel2);font-size:12.5px;color:var(--ink2);cursor:pointer;min-width:0;overflow-wrap:anywhere}
   .ac-tg:has(input:disabled){opacity:.6;cursor:default}.ac-tg small{display:block;color:var(--faint);font-size:11px}
-  .ac-chk{display:inline-flex;align-items:center;gap:8px;min-height:36px;padding:5px 12px;border:1px solid var(--line2);border-radius:999px;background:var(--panel2);font-size:12.5px;font-weight:600;color:var(--ink2);cursor:pointer;min-width:0;overflow-wrap:anywhere}
   .ac-urow{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;border-top:1px solid var(--line);padding:9px 16px;min-height:48px;min-width:0}
   .ac-urow>.ac-nm{flex:1 1 220px}
   .ac-act{display:flex;flex-wrap:wrap;gap:6px;margin-left:auto}
@@ -25636,8 +25635,8 @@ async function puEnsure(){ if(!(ME&&ME.admin_api)||PU.busy) return; PU.busy=true
 function puPaint(){ const r=document.getElementById('pu-root'); if(r){ uiSaveFocus(); r.innerHTML=puInner(); uiRestoreFocus(); aaCounts(r.closest('.screen')); } }
 function puCard(){ return ME&&ME.admin_api?'<div id="pu-root" oninput="puRead()" onchange="puChange(event)" onclick="puClick(event)">'+puInner()+'</div>':''; }
 // D27: each of a company's users is drawn inside that company's row (a user of two companies in both), never in a list of its own
-// shortcut: a staff user with no company (only the API can make one — the page's Add user always gives it one; none on 5 Dec) is drawn
-// nowhere; give such users a row of their own if one ever appears
+// shortcut: a staff user with no company (the page before D27 could make one: Add user as Staff with no partner ticked; D27's forms always
+// give one; none in D1 on 5 Dec) is drawn nowhere; give such users a row of their own if one ever appears
 const puUsersOf=id=>((PU.u&&PU.u.users)||[]).filter(u=>(u.tenants||[]).includes(id));
 const puT=id=>((PU.t&&PU.t.tenants)||[]).find(x=>x.id===id), puTName=id=>{ const t=puT(id); return t?(t.name||t.id):id; };
 // D27: a partner's state in one pill [colour, emoji, words]: open, locked by other accounts, or — before its first data — the next step,
@@ -25726,7 +25725,7 @@ async function puClick(ev){ const t=ev.target&&ev.target.closest?ev.target.close
   if(t.hasAttribute('data-pu-save')){ puRead(); const k=t.getAttribute('data-pu-save'), F=cnHas(PU.uf,k)?PU.uf[k]:{email:'',role:'partner_viewer'}, em=String((cnHas(PU.ed,k)&&PU.ed[k])||F.email||'').trim().toLowerCase(),
       ex=((PU.u&&PU.u.users)||[]).find(x=>x.email===em), tenants=ex?Array.from(new Set((ex.tenants||[]).concat([k]))):[k];
     // a partner role has one company (POST users refuses more): say so, naming the user's other companies, instead of the request's 400
-    if(F.role!=='staff'&&tenants.length>1){ bToast('⚠️ '+em+' pehle se '+tenants.filter(x=>x!==k).map(puTName).join(', ')+' me hai — partner role ka user ek hi company me rehta hai. Staff role chunein, ya pehle wahan se Delete karein.'); return; }
+    if(F.role!=='staff'&&tenants.length>1){ bToast('⚠️ '+em+' pehle se '+tenants.filter(x=>x!==k).map(puTName).join(', ')+' me hai — partner role ka user ek hi company me rehta hai. Pehle wahan se Delete karein.'); return; }
     const r=await puApi('POST','users',{email:em,role:F.role,tenants});
     if(puOk(r)){ bToast('✅ Saved'+puAccTxt(r.data.access)); delete PU.uf[k]; delete PU.ed[k]; ACO.delete('uf:'+k); } else puFail(r); puEnsure(); } }
 

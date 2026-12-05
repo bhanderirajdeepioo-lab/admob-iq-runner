@@ -1306,13 +1306,14 @@ def test_partners_flow_users_inside_each_partner_its_next_step_and_per_partner_a
     assert r["editSave"] == [{"email": "two@example.test", "role": "staff", "tenants": ["op", "nc"]}]
     assert r["editC"] == '<span class="ac-nm">✏️ Edit user</span><span class="ac-sub">c@example.test</span>'
     assert r["saveC"] == [{"email": "c@example.test", "role": "partner_viewer", "tenants": ["constructor"]}]
+    assert r["seenC"] is True, "the constructor company's own row starts open on its page"
     assert r["typedC"] == {"bodies": [{"email": "typed@example.test", "role": "partner_admin", "tenants": ["constructor"]}], "leak": []}, r["typedC"]
     # Add: a new email → this partner only; one that exists (any case, spaces) → this partner added to its others
     assert r["addNew"] == [{"email": "new@example.test", "role": "partner_viewer", "tenants": ["nu"]}]
     assert r["addOld"] == [{"email": "two@example.test", "role": "staff", "tenants": ["op", "nc", "nw"]}]
     # a partner-role user of another company: the page says why, naming it, and sends nothing (partner role = one company)
     assert r["addPartnerRole"] == {"posts": [], "toast": "⚠️ v-nl@example.test pehle se P nl me hai — partner role ka user ek hi company me rehta hai. "
-                                                         "Staff role chunein, ya pehle wahan se Delete karein."}, r["addPartnerRole"]
+                                                         "Pehle wahan se Delete karein."}, r["addPartnerRole"]
     # Delete in one partner: with other companies → only off this one (POST users); its only company → deleted; No → nothing
     assert r["delRest"] == {"posts": ["POST /api/admin/users"], "bodies": [{"email": "two@example.test", "role": "staff", "tenants": ["op"]}]}
     assert r["delOnly"] == {"posts": ["POST /api/admin/users/delete"], "bodies": [{"email": "v-nl@example.test"}]}

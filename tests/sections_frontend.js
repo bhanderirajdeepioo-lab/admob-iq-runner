@@ -742,6 +742,8 @@ const RENDER_STUBS = `['renderOverview','renderPlacements','renderReport','rende
       // the partner list came three hours ago (:10 past): its "wait" is the job's next run after that, not after the clock's now
       r.at = (Math.floor(Date.now() / 36e5) - 3) * 36e5 + 6e5; run('PU.at=' + r.at);
       const h = run('puInner()'); r.rows = {}; for (const t of ADMIN.tenants.tenants) r.rows[t.id] = rowOf(h, t.id);
+      // the company the picker shows starts open — an id that is an Object.prototype key too
+      at('/t/constructor/'); run('PU.seen={}; ACO.delete("t:constructor"); puInner()'); r.seenC = run('ACO.has("t:constructor")'); at('/');
       r.loginTxt = run('smpIst(' + JSON.stringify(AT) + ')');
       r.lone = h.includes('lone@example.test');
       const S = run('renderSettings()').innerHTML; r.tabs = [...S.matchAll(/id="aa-t-([a-z]+)"/g)].map(m => m[1]); r.usersCard = S.includes('👥 Users');
