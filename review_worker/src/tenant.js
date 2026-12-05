@@ -279,11 +279,22 @@ const H = 3600000;
 export const nextRunAt = (ms) => (Math.floor(ms / H) + 1) * H;
 const hm = (ms) => new Date(ms + 19800000).toISOString().slice(11, 16) + " IST";   // the website's clock (IST has no DST)
 
-/** A partner's last run row (null: none yet) → its status lines at `now`. Fixed words, times and labels only (no escaping needed). */
-export function runLines(r, now) {
+/** The partners with a live AdMob login (the partner job builds only these: runner.js eligible). */
+export const LIVE_ADMOB = "SELECT DISTINCT c.tenant_id FROM connections c, json_each(c.products) j WHERE c.disconnected = 0 AND j.value = 'admob'";
+// D27: why the hourly job does not build a partner yet (runner.js eligible: a live AdMob login, ≥ 1 account of its own, none in the
+// root build) — its lock card says that, never an "Agla run" the job would skip
+const GATE = {
+  connect: "AdMob abhi Connect nahi hua — Connect ke baad agle run (har ghante :30 IST pe) me pehla data banega.",
+  account: "AdMob juda hai, par uska koi account is company me nahi juda — owner se baat karo.",
+  root: "Is company ka AdMob account doosri build me bhi hai — owner se baat karo.",
+};
+/** A partner's last run row (null: none yet) → its status lines at `now`; `gate` (runGate): why no run will build it. Fixed words,
+ * times and labels only (no escaping needed). */
+export function runLines(r, now, gate = null) {
+  const last = r ? "Aakhri update " + hm(Date.parse(r.updated_at)) : null;
+  if (GATE[gate] && !(r && r.state === "running")) return [GATE[gate], ...(last ? [last] : [])];
   const next = "Agla run: " + hm(nextRunAt(now)) + " (har ghante :30 IST pe)";
   if (!r) return ["Abhi tak koi run nahi chala.", next];
-  const last = "Aakhri update " + hm(Date.parse(r.updated_at));
   if (r.state === "failed") return ["Pichhla run poora nahi hua.", next, last];
   if (r.state !== "running") return ["Data aa gaya — dashboard publish ho raha hai.", last];   // built / pushed
   const start = Date.parse(r.started_at), i = RUN_STEPS.findIndex((s) => s[0] === r.step);
@@ -291,11 +302,30 @@ export function runLines(r, now) {
     ...(i < 0 ? [] : [`Step ${i + 1}/${RUN_STEPS.length}: ${RUN_STEPS[i][1]}`]), last];
 }
 
-/** D17 (C-P8): a locked partner's own run status lines (runLines), or null when D1 cannot say (then none, never an error). */
-export async function lockLines(env, tenantId) {
+/** D27: runner.js eligible for one partner — "connect" (no live AdMob login), "account" (no AdMob account of its own), "root" (an
+ * account the root build holds) or null: the next run builds it (also when the root list cannot be read: that run fails closed). */
+async function runGate(env, db, tenantId, url) {
+  const [live, acc] = await db.batch([
+    db.prepare(LIVE_ADMOB + " AND c.tenant_id = ?").bind(tenantId),
+    db.prepare("SELECT account_id FROM tenant_accounts WHERE tenant_id = ?").bind(tenantId),
+  ]);
+  if (!live.results.length) return "connect";
+  if (!acc.results.length) return "account";
+  const root = url ? await buildAccounts(env, url) : null;
+  return root && acc.results.some((x) => root.includes(x.account_id)) ? "root" : null;
+}
+
+/** D17 (C-P8): a locked partner's own run status {lines (runLines), k: the gate (D27) · wait · running · failed · done}, or null when D1
+ * cannot say (then none, never an error). */
+export async function lockLines(env, tenantId, url) {
   try {
     const db = await dbReady(env);
-    return runLines(await db.prepare("SELECT state, step, started_at, updated_at FROM partner_runs WHERE tenant_id = ?").bind(tenantId).first(), Date.now());
+    const [r, gate] = await Promise.all([
+      db.prepare("SELECT state, step, started_at, updated_at FROM partner_runs WHERE tenant_id = ?").bind(tenantId).first(),
+      runGate(env, db, tenantId, url),
+    ]);
+    const k = GATE[gate] && !(r && r.state === "running") ? gate : !r ? "wait" : r.state === "failed" ? "failed" : r.state === "running" ? "running" : "done";
+    return { lines: runLines(r, Date.now(), gate), k };
   } catch (e) {
     console.error("tenant: run", errType(e));
     return null;
@@ -432,8 +462,8 @@ export async function hMe(request, env, url, rc) {
   };
   // D17 (C-P8): a locked partner gets its own run's status (never another partner's, nor on the owner host)
   if (rc.site.mode === "partner" && rc.locked) {
-    const lines = await lockLines(env, rc.site.tenant.id);
-    if (lines) out.run = { lines };
+    const run = await lockLines(env, rc.site.tenant.id, url);
+    if (run) out.run = run;
   }
   // owner host: the partner dropdown, only while some tenant covers the root (else nobody is moved); never a 503
   if (rc.site.mode === "owner") {
@@ -522,8 +552,8 @@ const ADMIN = {
         const { base, locked } = await lockedOf(env, url, r.id, new Set(accounts));
         // D20b (C-U3): why it is locked — no list in its tree yet (its first build has not run) or a tree that holds other accounts — and
         // its run status lines (lockLines, as the partner's own page shows them); both owner-only, nothing when the tree is open
-        const lock = locked ? { why: (await buildAccounts(env, url, base)) ? "other_accounts" : "no_build", run: await lockLines(env, r.id) } : {};
-        return { ...r, off: inRegOrder(off), eff_off: inRegOrder(effectiveOff(off)), accounts, locked, ...(lock.why ? { why: lock.why } : {}), ...(lock.run ? { run: { lines: lock.run } } : {}), access: accessState(env, x.results.find((y) => y.tenant_id === r.id)) };
+        const lock = locked ? { why: (await buildAccounts(env, url, base)) ? "other_accounts" : "no_build", run: await lockLines(env, r.id, url) } : {};
+        return { ...r, off: inRegOrder(off), eff_off: inRegOrder(effectiveOff(off)), accounts, locked, ...(lock.why ? { why: lock.why } : {}), ...(lock.run ? { run: lock.run } : {}), access: accessState(env, x.results.find((y) => y.tenant_id === r.id)) };
       })),
       sections: REG.sections.map((s) => ({ id: s.id, label: s.label, needs: s.needs })),
       zone: zoneOf(env),   // D25: the domain partner addresses are attached in — the Add partner box writes <name>.<zone>
@@ -531,11 +561,14 @@ const ADMIN = {
   },
 
   async "GET users"({ db }) {
-    const [u, t] = await db.batch([
+    const [u, t, l] = await db.batch([
       db.prepare("SELECT email, role, disabled, created_at, created_by FROM users ORDER BY email"),
       db.prepare("SELECT email, tenant_id FROM user_tenants ORDER BY tenant_id"),
+      // D27: each user's last OTP login per company (auditLogin: a row per login; "owner" = an owner's own visit, not a user's)
+      db.prepare("SELECT actor, tenant_id, max(at) AS at FROM audit_log WHERE action = 'login' AND detail != 'owner' GROUP BY actor, tenant_id"),
     ]);
-    return { users: u.results.map((r) => userOut(r, t.results.filter((x) => x.email === r.email).map((x) => x.tenant_id))) };
+    return { users: u.results.map((r) => ({ ...userOut(r, t.results.filter((x) => x.email === r.email).map((x) => x.tenant_id)),
+      logins: Object.fromEntries(l.results.filter((x) => x.actor === r.email).map((x) => [x.tenant_id, x.at])) })) };
   },
 
   async "POST tenants"({ db, env, body: b, who, now }) {

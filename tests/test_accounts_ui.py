@@ -93,7 +93,7 @@ TENANTS = [
     {"id": "partner-a", "name": "Partner A", "host": "a.example.test", "off": [], "eff_off": [], "accounts": [PUB_A],
      "locked": False, "access": {"state": "ok", "at": "2026-07-22T09:00:00Z"}},
     {"id": "partner-b", "name": "Partner B", "host": "b.example.test", "off": ["roas"], "eff_off": eff_off({"roas"}), "accounts": [],
-     "locked": True, "access": {"state": "none"}},
+     "locked": True, "why": "other_accounts", "access": {"state": "none"}},
 ]
 # D23 (check C-U6): Partner A's Connect list as long as a real one — three Google logins in every state a row can be in, long
 # names and packages, a Match with hints — so the design guard meets what a reader meets. Made-up values; ids built at run time.
@@ -173,8 +173,9 @@ def cn_rows(owner):
     return [dict(r, consent_by="admin@example.test", consent_at=AT) if owner else r for r in CN_ROWS]
 
 
-USERS = [{"email": "viewer@example.test", "role": "partner_viewer", "disabled": False, "tenants": ["partner-a"]},
-         {"email": "staff@example.test", "role": "staff", "disabled": False, "tenants": []}]
+# (D27) each user's last OTP login per company (GET users "logins"); the staff of both partners is drawn in both rows
+USERS = [{"email": "viewer@example.test", "role": "partner_viewer", "disabled": False, "tenants": ["partner-a"], "logins": {"partner-a": "2026-07-22T09:00:00.000Z"}},
+         {"email": "staff@example.test", "role": "staff", "disabled": False, "tenants": ["partner-a", "partner-b"], "logins": {}}]
 
 
 def me(case):
@@ -352,14 +353,17 @@ def test_one_row_per_partner_user_and_account_details_on_a_tap(run):
             assert want in a, (k, want, a)
         for want in ("b.example.test", "🔐 OTP off", "🔒 Locked", "🔗 Not connected", "0 accounts ·"):
             assert want in b, (k, want, b)
-        assert [(u["text"].split(" ")[0], u["edit"], u["del"]) for u in c["users"]] == [
-            ("viewer@example.test", True, True), ("staff@example.test", True, True)], k
-        assert "Partner viewer · Partner A" in c["users"][0]["text"] and "Staff" in c["users"][1]["text"]
+        # (D27) each partner's users inside its row: email · role · its last login on that partner (IST); a staff of both in both
+        assert [(u["text"].split(" ")[0], u["edit"], u["del"], u["t"]) for u in c["users"]] == [
+            ("viewer@example.test", True, True, "partner-a"), ("staff@example.test", True, True, "partner-a"), ("staff@example.test", True, True, "partner-b")], k
+        assert re.search(r"Partner viewer · login .*14:30 IST", c["users"][0]["text"]), c["users"]
+        assert "Staff · login abhi nahi" in c["users"][1]["text"] and "Staff · login abhi nahi" in c["users"][2]["text"], c["users"]
         assert len(c["accounts"]) == 1 and PUB_A in c["accounts"][0]["text"] and "26/26 visible" in c["accounts"][0]["text"], k
         assert c["closed"] == {"partner": True, "account": True}, k        # nothing of a row's details before its tap ...
         assert c["opened"] == {"partner": True, "account": True}, k        # ... all of it after
     for k in ("owner_1000", "owner_1470"):                                 # a wide screen: each row one line (a 2nd line ≥ 70 px)
-        assert all(r["h"] <= 56 for r in cases[k]["partners"] + cases[k]["accounts"] + cases[k]["users"]), cases[k]
+        rows = cases[k]["partners"] + cases[k]["accounts"] + cases[k]["users"]
+        assert all(r["h"] <= 56 for r in rows), (k, [(r["text"][:40], r["h"]) for r in rows])
 
 
 @pytest.mark.check("C-U1")
@@ -369,24 +373,25 @@ def test_every_action_still_there_and_wired(run):
         h = cases[k]["hooks"]
         assert "46 / 50" in h["seatLine"], k
         assert h["addPartner"] and h["addUser"] and h["edit"] and h["del"] and h["accName"] and h["selectAll"], k
-        assert h["otp"] == 2 and h["sections"] == 2 * len(IDS) and h["appTicks"] == 26, k
+        assert h["userForms"] == ["uf:partner-a|partner-a", "uf:partner-b|partner-b"], k     # (D27) each partner its own "＋ Add user"
+        assert h["otp"] == 1 and h["sections"] == 2 * len(IDS) and h["appTicks"] == 26, k   # (D27) 🔄 OTP only where it is off (B)
         assert h["connect"] == ["/api/connect/start|get|partner-a", "/api/connect/start|get|partner-b"], k
         assert h["saveNames"] and h["saveApps"] and h["fxSave"], k
         assert cases[k]["fxEdit"] and cases[k]["fxInput"], k
-        assert cases[k]["editForm"] == {"email": "viewer@example.test", "role": "partner_viewer", "ticked": ["partner-a"], "open": True,
-                                        "sum": "✏️ Edit user viewer@example.test ›"}, k
+        assert cases[k]["editForm"] == {"email": False, "role": "partner_viewer", "open": True, "sum": "✏️ Edit user viewer@example.test ›"}, k
         got = [(p["path"], p["body"]) for p in posts if p["case"] == k]
         sec = [b for p, b in got if p == "/api/admin/sections"]
         assert len(sec) == 1 and set(sec[0]) == {"tenant", "section", "on"} and sec[0]["on"] is False, (k, sec)
         rest = [(p, b) for p, b in got if p != "/api/admin/sections"]
-        assert [p for p, _ in rest] == ["/api/admin/tenants", "/api/admin/users", "/api/admin/users/delete", "/api/admin/access",
+        assert [p for p, _ in rest] == ["/api/admin/tenants", "/api/admin/users", "/api/admin/users", "/api/admin/users/delete", "/api/admin/access",
                                         "/api/config/save", "/api/config/save", "/api/config/save"], (k, rest)
         assert rest[0][1] == {"id": "partner-c", "name": "Partner C", "host": "c.example.test"}
         assert rest[1][1] == {"email": "viewer@example.test", "role": "partner_viewer", "tenants": ["partner-a"]}
-        assert rest[2][1] == {"email": "staff@example.test"} and rest[3][1] == {"tenant": "partner-b"}
-        assert [b["file"] for _, b in rest[4:]] == ["account_names", "selected_apps", "fx_month"], k
-        assert rest[4][1]["content"]["ops"] == [{"path": [PUB_A], "value": "Main Demo"}]
-        assert rest[6][1]["content"]["op"] == {"m": "2026-07", "rate": 86.4}
+        assert rest[2][1] == {"email": "staff@example.test", "role": "staff", "tenants": ["partner-a"]}   # (D27) Delete in B: off B, A kept
+        assert rest[3][1] == {"email": "viewer@example.test"} and rest[4][1] == {"tenant": "partner-b"}    # its only company: deleted
+        assert [b["file"] for _, b in rest[5:]] == ["account_names", "selected_apps", "fx_month"], k
+        assert rest[5][1]["content"]["ops"] == [{"path": [PUB_A], "value": "Main Demo"}]
+        assert rest[7][1]["content"]["op"] == {"m": "2026-07", "rate": 86.4}
     for k in PARTNER:                                                       # a partner's address: Logout + its Connect card, read-only apps
         c = cases[k]
         assert c["logout"] and c["connect"] and not c["puRoot"] and c["saveVisible"] == [], k
@@ -526,9 +531,9 @@ def test_design_guard_every_screen(run):
 
 
 # ── D24 (check C-U7): ⚙️ Accounts & Apps in tabs — one part at a time ─────────────────────────────────────────────────────────
-TABS = {"owner": ["partners", "users", "accounts", "fx"], "partner_admin": ["connect", "accounts"]}   # (the partner's mock has no $ rate table)
-NAMES = {True: {"connect": "🔗 Connect", "partners": "🤝 Partners", "users": "👥 Users", "accounts": "🏢 AdMob accounts", "fx": "$ rate"},
-         False: {"connect": "Connect", "partners": "Partners", "users": "Users", "accounts": "Accounts", "fx": "$ rate"}}   # wide · a phone
+TABS = {"owner": ["partners", "accounts", "fx"], "partner_admin": ["connect", "accounts"]}   # (the partner's mock has no $ rate table; D27: no 👥 Users)
+NAMES = {True: {"connect": "🔗 Connect", "partners": "🤝 Partners", "accounts": "🏢 AdMob accounts", "fx": "$ rate"},
+         False: {"connect": "Connect", "partners": "Partners", "accounts": "Accounts", "fx": "$ rate"}}   # wide · a phone
 
 
 @pytest.mark.check("C-U7")
@@ -550,14 +555,14 @@ def test_tabs_one_part_at_a_time_each_with_its_count(run):
     for k in OWNER:
         L = cases[k]["tabs"]["labels"]
         assert (L["partners"]["n"], L["accounts"]["n"]) == (str(len(cases[k]["partners"])), str(len(cases[k]["accounts"]))), (k, L)
-        assert int(L["users"]["n"]) >= len(cases[k]["users"]) and L["fx"]["n"] == "", (k, L)
+        assert L["fx"]["n"] == "", (k, L)
 
 
 @pytest.mark.check("C-U7")
 def test_every_action_of_the_screen_is_in_one_of_its_tabs(run):
     cases, _ = run
-    want = {"addPartner": "partners", "otp": "partners", "sections": "partners", "connect": "partners", "addUser": "users", "edit": "users",
-            "del": "users", "appTicks": "accounts", "selectAll": "accounts", "saveNames": "accounts", "saveApps": "accounts", "accName": "accounts",
+    want = {"addPartner": "partners", "otp": "partners", "sections": "partners", "connect": "partners", "addUser": "partners", "edit": "partners",
+            "del": "partners", "appTicks": "accounts", "selectAll": "accounts", "saveNames": "accounts", "saveApps": "accounts", "accName": "accounts",
             "fxSave": "fx"}
     for k in OWNER:
         assert cases[k]["reach"] == {h: [t] for h, t in want.items()}, (k, cases[k]["reach"])
@@ -569,8 +574,8 @@ def test_every_action_of_the_screen_is_in_one_of_its_tabs(run):
 def test_the_open_tab_is_remembered_and_one_this_page_lacks_falls_back_to_the_first(run):
     cases, _ = run
     assert cases["owner_1470"]["tabs"]["start"] == "fx", "this browser picked $ rate last: the page (a reload) opens there"
-    for k in ("owner_375", "owner_1000"):
-        assert cases[k]["tabs"]["start"] == "partners", k                 # nothing remembered: the first tab
+    assert cases["owner_375"]["tabs"]["start"] == "partners"              # nothing remembered: the first tab
+    assert cases["owner_1000"]["tabs"]["start"] == "partners"             # (D27) it remembered 👥 Users, which is gone: the first tab
     for k in PARTNER:
         assert cases[k]["tabs"]["start"] == "connect", k                  # it remembered Users, which a partner's page has not: its first tab
     for k in OWNER + PARTNER:

@@ -12,9 +12,9 @@
     const name = who + '_' + w, R = OUT.cases[name] = { errors: [] };
     document.cookie = 'cu1=' + name + '; path=/';
     try { localStorage.clear(); sessionStorage.clear(); } catch (e) {}   // each case starts clean (the page keeps unsaved ticks there)
-    // (D24, C-U7) the tab this browser picked last: the wide owner page opens on it ($ rate); a partner's admin remembered a tab its
-    // page does not have (Users) → its first tab
-    try { if (name === 'owner_1470') localStorage.setItem('aa_tab', 'fx'); if (who === 'partner_admin') localStorage.setItem('aa_tab', 'users'); } catch (e) {}
+    // (D24, C-U7) the tab this browser picked last: the wide owner page opens on it ($ rate); a partner's admin, and (D27) an owner
+    // whose browser picked 👥 Users before it went, remembered a tab the page does not have → its first tab
+    try { if (name === 'owner_1470') localStorage.setItem('aa_tab', 'fx'); if (who === 'partner_admin' || name === 'owner_1000') localStorage.setItem('aa_tab', 'users'); } catch (e) {}
     const f = document.createElement('iframe');
     f.style.cssText = 'width:' + w + 'px;height:' + h + 'px;border:0;display:block';
     const loaded = new Promise(r => f.addEventListener('load', r, { once: true }));
@@ -94,15 +94,14 @@
     // one row each; a row's details only after a tap on it
     const rowsOf = sel => [...S().querySelectorAll(sel)].map(d => ({ text: txt(d.querySelector('summary') || d), h: Math.round((d.querySelector('summary') || d).getBoundingClientRect().height) }));
     await inTab('partners'); R.partners = rowsOf('#pu-root details.ac-row[data-ac-k^="t:"]');
-    await inTab('users');
-    R.users = [...S().querySelectorAll('#pu-root .ac-urow')].filter(r => r.querySelector('[data-pu-edit]')).map(r => ({
-      text: txt(r), h: Math.round(r.getBoundingClientRect().height), edit: !!r.querySelector('[data-pu-edit]'), del: !!r.querySelector('[data-pu-del]') }));
     await inTab('accounts'); R.accounts = rowsOf('details.ac-row[data-ac-k^="acc:"]');
     const firstT = q('#pu-root details[data-ac-k^="t:"]'), firstA = q('details[data-ac-k^="acc:"]');
     await inTab('partners');
-    const closedT = !!firstT && !firstT.open && !vis(firstT.querySelector('.ac-grid')) && !vis(firstT.querySelector('[data-pu-acc]'));
+    const closedT = !!firstT && !firstT.open && !vis(firstT.querySelector('.ac-grid')) && !vis(firstT.querySelector('.ac-urow'));
     if (firstT) await tap(firstT.querySelector('summary'));
-    const openedT = !!firstT && firstT.open && vis(firstT.querySelector('.ac-grid')) && vis(firstT.querySelector('[data-pu-acc]')) && vis(firstT.querySelector('[data-cn-t] form'));
+    // (D27) its users inside it; an "OTP on" partner has its pill alone (the OTP line + 🔄 only when something is wrong)
+    const openedT = !!firstT && firstT.open && vis(firstT.querySelector('.ac-grid')) && vis(firstT.querySelector('.ac-urow')) && vis(firstT.querySelector('[data-cn-t] form'))
+      && !firstT.querySelector('[data-pu-acc]');
     await inTab('accounts');
     R.closed = { partner: closedT, account: !firstA.open && !vis(firstA.querySelector('.ac-app')) };
     await tap(firstA.querySelector('summary'));
@@ -111,7 +110,11 @@
     // IDs, the Match (the D20 check opened the rows only, so the raw Kya mila inside never met it) — and a $ rate row in Edit. (A fold
     // no tab shows stays shut: the count below then fails.)
     for (const k of tabs) { await inTab(k); for (const d of S().querySelectorAll('details')) if (!d.open && vis(d.querySelector('summary'))) await tap(d.querySelector('summary'), 150); }
-    await inTab('fx');
+    // (D27) each partner's users inside its row (a user of two partners in both), read on screen with the rows open
+    await inTab('partners');
+    R.users = [...S().querySelectorAll('#pu-root details[data-ac-k^="t:"] .ac-urow')].filter(r => r.querySelector('[data-pu-edit]')).map(r => ({
+      text: txt(r), h: Math.round(r.getBoundingClientRect().height), edit: vis(r.querySelector('[data-pu-edit]')), del: vis(r.querySelector('[data-pu-del]')),
+      t: r.querySelector('[data-pu-edit]').getAttribute('data-t') }));    await inTab('fx');
     const fxEd = q('[data-fxm-ed]');
     R.fxEdit = !!fxEd;
     if (fxEd) await tap(fxEd);
@@ -255,7 +258,8 @@
     const has = s => !!q(s);
     R.hooks = {
       seatLine: txt(D.getElementById('seatbn')), addPartner: has('[data-pu-tadd]') && has('#pu-tid') && has('#pu-tname') && has('#pu-thost'),
-      addUser: has('[data-pu-save]') && has('#pu-email') && has('#pu-role') && has('input[data-put]'), edit: has('[data-pu-edit]'), del: has('[data-pu-del]'),
+      addUser: has('[data-pu-save]') && has('[data-pu-uf="email"]') && has('[data-pu-uf="role"]'), edit: has('[data-pu-edit]'), del: has('[data-pu-del]'),
+      userForms: [...S().querySelectorAll('details[data-ac-k^="uf:"]')].map(d => d.getAttribute('data-ac-k') + '|' + (d.querySelector('[data-pu-save]') || { dataset: {} }).dataset.puSave),
       otp: S().querySelectorAll('[data-pu-acc]').length, sections: S().querySelectorAll('input[data-pt][data-ps]').length,
       connect: [...S().querySelectorAll('[data-cn-t] form')].map(x => x.getAttribute('action') + '|' + x.getAttribute('method') + '|' + (x.querySelector('input[name=tenant]') || {}).value),
       appTicks: S().querySelectorAll('.ac-app input[type=checkbox]').length, selectAll: has('button[onclick*="appPickAll"]'),
@@ -291,12 +295,14 @@
     W.confirm = () => true;
     type(q('#pu-tid'), 'partner-c'); type(q('#pu-tname'), 'Partner C'); type(q('#pu-thost'), 'c');   // (D25: the name alone, the domain follows)
     await tap(q('[data-pu-tadd]'), 1200);
-    await inTab('users');   // (the user's form is read where a reader sees it: its tab)
-    await tap(q('[data-pu-edit="viewer@example.test"]'), 400);
-    R.editForm = { email: q('#pu-email').value, role: q('#pu-role').value, ticked: [...S().querySelectorAll('input[data-put]')].filter(x => x.checked).map(x => x.dataset.put),
-      open: q('details[data-ac-k=uform]').open, sum: txt(q('details[data-ac-k=uform] summary')) };
-    await tap(q('[data-pu-save]'), 1200);
-    await tap(q('[data-pu-del="staff@example.test"]'), 1200);
+    // (D27) a user's Edit / Save / Delete in the row of the partner it is drawn in (read where a reader sees it: the Partners tab)
+    await inTab('partners');
+    await tap(q('[data-pu-edit="viewer@example.test"][data-t="partner-a"]'), 400);
+    const uf = q('details[data-ac-k="uf:partner-a"]');
+    R.editForm = { email: !!q('[data-pu-uf="email"][data-t="partner-a"]'), role: q('[data-pu-uf="role"][data-t="partner-a"]').value, open: uf.open, sum: txt(uf.querySelector('summary')) };
+    await tap(q('[data-pu-save="partner-a"]'), 1200);
+    await tap(q('[data-pu-del="staff@example.test"][data-t="partner-b"]'), 1200);   // a staff of A and B: off B only
+    await tap(q('[data-pu-del="viewer@example.test"][data-t="partner-a"]'), 1200);   // its only company: deleted
     await tap(q('[data-pu-acc="partner-b"]'), 1200);
     const nm = q('input[id^="accname-"]'); type(nm, 'Main Demo');
     await tap(q('button[onclick="accNameSave()"]'), 1200);

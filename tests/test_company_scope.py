@@ -4,7 +4,8 @@ tree under /t/partner-b/, "nodata" whose tree has no files yet; *@example.test, 
 tests/company_scope_check.js, which loads the dashboard in a same-origin iframe per case and reports. Checked:
   C-U2  the owner on a company's page sees only that company's partner row (open), users, Connect and AdMob accounts: a byte search
         of the screen finds no name, host, email or pub id of any other company; "All companies" shows every company, "+ Add partner"
-        and every user; "+ Add user" starts on the open company and only offers it; saving a user of two companies keeps the other one;
+        and every user (D27: inside each of its companies' rows); "＋ Add user" sits in the open company's row only; saving a user of two
+        companies keeps the other one;
         the Connect list is asked for the open company only;
   C-U3  a company with no data (a partner's own page while locked, the owner on /t/<id>/ before its first build) shows one lock card:
         the company's name, the run lines word for word as the server gave them, Connect (a partner admin: its own; the owner: that
@@ -219,8 +220,9 @@ def test_a_company_page_shows_only_that_company(run, case, me):
     assert [p["text"].split(" ")[0:2] for p in c["partners"]] == [CO[me][0].split(" ")] and c["partners"][0]["open"] and c["partners"][0]["grid"], case
     assert not c["addPartner"], "no + Add partner on one company's page"
     assert sorted(u.split(" ")[0] for u in c["users"]) == sorted(e for e, _, ts in USERS if me in ts), c["users"]
+    assert all(u.endswith(" @" + me) for u in c["users"]), c["users"]      # (D27) inside the company's own row
     assert c["connectTenants"] == [me], "only this company's Connect"
-    assert c["cards"][:2] == ["🤝 Partners", "👥 Users"] and "🏢 AdMob accounts" in c["cards"]
+    assert c["cards"][0] == "🤝 Partners" and "👥 Users" not in c["cards"] and "🏢 AdMob accounts" in c["cards"], c["cards"]
 
 
 @pytest.mark.check("C-U2")
@@ -229,9 +231,11 @@ def test_all_companies_lists_every_company_user_and_add_partner(run):
     c = cases["owner_all"]
     assert c["ready"] and c["addPartner"]
     assert [p["text"].split(" ")[1] for p in c["partners"]] == ["A", "B", "N"], "one row each (details on a tap)"
-    for s in [x for tid in CO for x in own(tid)] + ["lone@example.test", "both@example.test"]:
+    for s in [x for tid in CO for x in own(tid)] + ["both@example.test"]:
         assert s in c["html"], s
-    assert len(c["users"]) == len(USERS)
+    # (D27) each user in the row of every company it has (both@ in A and B); a staff with no company (API only) in none
+    assert sorted((u.split(" ")[0], u.split(" @")[1]) for u in c["users"]) == sorted((e, t) for e, _, ts in USERS for t in ts), c["users"]
+    assert "lone@example.test" not in c["html"]
     assert sorted(c["connectTenants"]) == sorted(CO), "each company's Connect, as before"
 
 
@@ -239,9 +243,9 @@ def test_all_companies_lists_every_company_user_and_add_partner(run):
 def test_add_user_starts_on_the_open_company_and_a_save_keeps_the_others(run):
     cases, posts, gets = run
     for case, me in (("owner_root", A), ("owner_partner_b", B)):
-        assert cases[case]["addUser"] == {"ticked": [me], "offered": [me]}, case
-    assert cases["owner_all"]["addUser"]["offered"] == list(CO) and cases["owner_all"]["addUser"]["ticked"] == []
-    assert cases["owner_root"]["editTicked"] == [A], "the form shows only the open company ..."
+        assert cases[case]["addUser"] == [me], case                         # (D27) inside the open company's row only
+    assert cases["owner_all"]["addUser"] == list(CO)                        # every company's row its own
+    assert cases["owner_root"]["editForm"] == "✏️ Edit user both@example.test ›", "the open company's form edits it ..."
     saved = [p["body"] for p in posts if p["case"] == "owner_root" and p["path"] == "/api/admin/users"]
     assert [(x["email"], sorted(x["tenants"])) for x in saved] == [("both@example.test", [A, B])] * 2 + [("both@example.test", [B])], saved
     # ... its save keeps the other; "+ Add user" with that email keeps it too; Delete removes only the open company (no delete call)

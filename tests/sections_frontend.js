@@ -135,7 +135,7 @@ const out = {};
 const step = async (name, fn) => { try { out[name] = await fn(); } catch (e) { errors.push(name + ': ' + (e.stack || e.message)); } };
 const canon = v => JSON.stringify(v, (k, x) => (x && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.keys(x).sort().map(q => [q, x[q]])) : x));
 const me = (json, status) => ({ status: status || 200, json });
-function fresh(sc) { SC = sc; SS.clear(); LS.clear(); ELS.tpick.style.display = 'none'; ELS.tpick.innerHTML = ''; document.cookie = sc.cookie || ''; FETCHED.length = 0; BODIES.length = 0; run('PU.t=null; PU.u=null; PU.tf={}; ME=null; TABS_OFF=new Set(); DATA=null; SEC_FAILED=[]; CNS.by={}; CNS.busy={}; CNS.flash=null; CNS.scanned=new Set(); CNS.off={}; CNS.rows={}; CNS.open=new Set();'); ELS.content.innerHTML = ''; ELS.banner.innerHTML = '';
+function fresh(sc) { SC = sc; SS.clear(); LS.clear(); ELS.tpick.style.display = 'none'; ELS.tpick.innerHTML = ''; document.cookie = sc.cookie || ''; FETCHED.length = 0; BODIES.length = 0; run('PU.t=null; PU.u=null; PU.tf={}; PU.uf={}; PU.ed={}; PU.lock=false; ME=null; TABS_OFF=new Set(); DATA=null; SEC_FAILED=[]; CNS.by={}; CNS.busy={}; CNS.flash=null; CNS.scanned=new Set(); CNS.off={}; CNS.rows={}; CNS.open=new Set();'); ELS.content.innerHTML = ''; ELS.banner.innerHTML = '';
   DOC_ROOT.classList.remove('ro'); BTNS.forEach(b => { (b.li || b).hidden = false; }); }
 const loaded = async () => canon(await run('loadDashboardData()'));
 const noOwnerFiles = () => FETCHED.filter(u => /dashboard\.json|\/dashboard($|\?)/.test(u));   // what a partner's page must never ask for
@@ -308,9 +308,9 @@ const RENDER_STUBS = `['renderOverview','renderPlacements','renderReport','rende
     fresh({ me: me(W.me.owner), files: 'owner' }); await run('loadMe()'); D0();
     FETCHED.length = 0; await run('puEnsure()'); r.ownerFetched = FETCHED.slice();
     r.painted = run('puInner()');
-    // saving a user sends no "disabled"
-    run("PU.form={email:'n@example.test',role:'partner_viewer',tenants:['alpha']}");
-    const btn = { hasAttribute: a => a === 'data-pu-save', getAttribute: () => null };
+    // saving a user (D27: from its partner's own form) sends no "disabled"
+    run("PU.uf={alpha:{email:'n@example.test',role:'partner_viewer'}}; PU.ed={};");
+    const btn = { hasAttribute: a => a === 'data-pu-save', getAttribute: a => (a === 'data-pu-save' ? 'alpha' : null) };
     BODIES.length = 0; await run('puClick')({ target: { closest: () => btn } });
     r.saveBody = BODIES[0] || null;
     return r; });
@@ -391,7 +391,7 @@ const RENDER_STUBS = `['renderOverview','renderPlacements','renderReport','rende
   // ── the owner host: a scan repaint draws only the connect blocks (the panel's inputs stay as they are), a full repaint
   //    keeps what the owner typed in "Add partner"; a cn_err flash only in the clicked partner's block ──
   await step('cn_owner_typing', async () => {
-    const typed = { 'pu-email': '', 'pu-role': 'partner_viewer', 'pu-tid': 'gamma', 'pu-tname': 'Gamma "Demo"', 'pu-thost': 'gamma.example.test' };
+    const typed = { 'pu-tid': 'gamma', 'pu-tname': 'Gamma "Demo"', 'pu-thost': 'gamma.example.test' };
     const ids = Object.keys(typed), r = {};
     await boot('owner', C.own_due, 'owner');
     // Settings opens; the owner types while the automatic scan of the due item is on its way (oninput → puRead)
@@ -685,6 +685,10 @@ const RENDER_STUBS = `['renderOverview','renderPlacements','renderReport','rende
       running: runLines(['Run chal raha hai — 15:01 IST se (16 min)', 'Step 2/30: Reading AdMob']), done: runLines(['Data aa gaya — dashboard publish ho raha hai.', 'x']), none: runLines(null) };
     runLines(['Run chal raha hai — 15:01 IST se (1 min)']); run('lockNote()'); r.viewer_el_running = note.textContent;   // the element follows the run
     runLines(['Abhi tak koi run nahi chala.']); run('lockNote()'); r.viewer_el_never = note.textContent;
+    // D27 (C-U9): the run gate "connect" (no AdMob login yet): the viewer is sent to the owner; once a run goes on, nothing
+    const gate = (k, l) => { run('ME.run=' + JSON.stringify({ lines: l, k })); return run('lockNoteTxt()'); };
+    r.viewer_gate = { connect: gate('connect', ['AdMob abhi Connect nahi hua — Connect ke baad agle run (har ghante :30 IST pe) me pehla data banega.']),
+      running: gate('running', ['Run chal raha hai — 15:01 IST se (1 min)']) };
     // 5 + 8 + 9: Settings — undecided account, no (finance), the root-only line, the save bar under the accounts
     const D = { accounts: [{ account_id: acc, label: 'Main', token: 'ok', apps: [{}, {}], last_sync: '2026-12-04' }], apps_catalog: [{ account_id: acc, app_id: 'a1', app_name: 'Demo One', rev: 5 }],
       fx_month: { r: { '2026-07': 85.9 }, src: { '2026-07': 'auto' }, prov: '2026-07', fin_at: '2026-07-22T10:00:00Z', cfg: { manual: {} } } };
@@ -694,6 +698,69 @@ const RENDER_STUBS = `['renderOverview','renderPlacements','renderReport','rende
       r.s_owner_root = await sett('owner_bases', 'owner', '/'); r.s_owner_beta = await sett('owner_bases', 'owner', '/t/beta/');
       r.s_owner_all = await sett('owner_bases', 'owner', '/t/all/'); r.s_partner = await sett('partner_admin', 'partner', '/');
     } finally { at('/'); }
+    return r; });
+
+  // ── D27 (check C-U9): 🤝 Partners — each partner's users inside its row, its next-step pill in every state, the order inside it,
+  // the OTP line only on trouble, Delete / Add / Edit per partner (a user's other companies kept), All companies' next step ──────────
+  await step('pu_flow', async () => {
+    const r = {}, T0 = ADMIN.tenants.tenants, U0 = ADMIN.users.users, AT = '2026-12-04T09:00:00.000Z', PUB = 'pub-' + '5'.repeat(10);
+    const GC = 'AdMob abhi Connect nahi hua — Connect ke baad agle run (har ghante :30 IST pe) me pehla data banega.';
+    const P = (id, o = {}) => Object.assign({ id, name: 'P ' + id, host: id + '.example.test', off: [], eff_off: [], accounts: [PUB], locked: true, why: 'no_build',
+      access: { state: 'ok', at: AT } }, o);
+    const G = (k, l) => ({ run: { lines: l || ['x'], k } });
+    const open = { locked: false, why: undefined };
+    ADMIN.tenants.tenants = [P('op', open), P('lk', { why: 'other_accounts' }), P('nu', G('connect', [GC])), P('nl', G('connect', [GC])), P('nc', G('connect', [GC])),
+      P('na', G('account')), P('nr', G('root')), P('nw', G('wait')), P('ng', G('running')), P('nd', G('done')), P('nf', G('failed')),
+      P('ox', { ...open, access: { state: 'error', made: true, msg: 'x' } }), P('oy', { ...open, access: { state: 'none' } })];
+    ADMIN.users.users = [
+      { email: 'two@example.test', role: 'staff', disabled: false, tenants: ['op', 'nc'], logins: { nc: AT } },   // a staff of two companies: in both rows
+      { email: 'v-nl@example.test', role: 'partner_viewer', disabled: false, tenants: ['nl'], logins: {} },
+      { email: 's-nl@example.test', role: 'staff', disabled: false, tenants: ['nl', 'op'], logins: { op: AT } },   // its login on another company: not nl's
+      { email: 'lone@example.test', role: 'staff', disabled: false, tenants: [], logins: {} }];
+    const CL = (t, cs) => ({ ok: true, tenant: t, products: C.products, connections: cs, match: { apps: [], hints: [], partial: false }, reasons: C.reasons });
+    const ln = { id: 'cn_p1', owner_made: false, disconnected: false, needs_update: [], gmail: 'gmail.1@example.test', items: [{ product: 'admob', state: 'ok', error: null, text: 'Jud gaya ✅', due: false }] };
+    const lists = {}; for (const t of ['op', 'ox', 'oy', 'na', 'nr', 'nw', 'ng', 'nd', 'nf']) lists[t] = CL(t, [ln]);
+    const btn = attrs => ({ target: { closest: () => ({ hasAttribute: a => a in attrs, getAttribute: a => (a in attrs ? attrs[a] : null), disabled: false }) } });
+    const block = (h, id) => { const o = h.indexOf('<details class="ac-row" data-ac-k="t:' + id + '"'); if (o < 0) return null;
+      const n = h.indexOf('<details class="ac-row" data-ac-k="t:', o + 10), e = h.indexOf('<details class="ac-row ac-add" data-ac-k="tadd"', o); return h.slice(o, [n, e, h.length].filter(x => x > o).sort((a, b) => a - b)[0]); };
+    const rowOf = (h, id) => { const b = block(h, id); if (b == null) return null; const sum = b.slice(0, b.indexOf('</summary>')), inner = b.slice(b.indexOf('</summary>'));
+      const at = k => inner.indexOf(k);
+      return { pills: [...sum.matchAll(/<span class="pill p-(\w)">([^<]*)<\/span>/g)].map(m => [m[1], m[2]]),
+        users: [...inner.matchAll(/<div class="ac-urow"><span class="ac-nm">([^<]*)<\/span><span class="ac-sub">([^<]*)<\/span>/g)].map(m => [m[1], m[2]]),
+        btns: [...inner.matchAll(/data-pu-(edit|del)="([^"]*)" data-t="([^"]*)"/g)].map(m => m[1] + ':' + m[2] + '@' + m[3]),
+        empty: inner.includes('<div class="ac-urow faint">No users yet</div>'), form: inner.includes('data-ac-k="uf:' + id + '"') && inner.includes('data-pu-save="' + id + '"'),
+        order: [at('class="ac-lbl">Users · '), at('<div data-cn-t="' + id + '"'), at('class="ac-lbl">Data</div>'), at('class="ac-lbl">AdMob accounts · '), at('class="ac-lbl">Sections · ')],
+        otpLine: at('data-pu-acc="' + id + '"') >= 0 ? inner.slice(inner.lastIndexOf('<div class="ac-line', at('data-pu-acc="' + id + '"')), inner.indexOf('</div>', at('data-pu-acc="' + id + '"'))) : null,
+        otpAfter: at('data-pu-acc=') < 0 || at('data-pu-acc=') > at('class="ac-lbl">Sections · ') }; };
+    try {
+      await boot('owner', { lists }, 'owner'); run('show("settings")'); for (let i = 0; i < 6; i++) await settle();   // (13 Connect lists, one after another)
+      const n = new Date(); n.setUTCMinutes(0, 0, 0); n.setUTCHours(n.getUTCHours() + 1);   // the job's next run: every :30 IST = :00 UTC
+      r.nextIst = String((n.getUTCHours() + 5) % 24).padStart(2, '0') + ':30 IST';
+      const h = run('puInner()'); r.rows = {}; for (const t of ADMIN.tenants.tenants) r.rows[t.id] = rowOf(h, t.id);
+      r.loginTxt = run('smpIst(' + JSON.stringify(AT) + ')');
+      r.lone = h.includes('lone@example.test');
+      const S = run('renderSettings()').innerHTML; r.tabs = [...S.matchAll(/id="aa-t-([a-z]+)"/g)].map(m => m[1]); r.usersCard = S.includes('👥 Users');
+      // Edit (the partner's own form, the email fixed), Cancel, Save: the user's other companies kept
+      ctx.confirm = m => { (r.confirms = r.confirms || []).push(m); return true; };
+      await run('puClick')(btn({ 'data-pu-edit': 'two@example.test', 'data-t': 'op' }));
+      const ed = block(puHtml, 'op'); r.edit = { sum: (ed.match(/data-ac-k="uf:op" open[^>]*><summary><span class="ac-sm">(.*?)<\/span><span class="ac-chev"/) || [])[1] || null,
+        emailInput: /data-pu-uf="email" data-t="op"/.test(ed), role: (ed.match(/<option value="([a-z_]+)" selected>/) || [])[1] || null, cancel: ed.includes('data-pu-cancel="op"') };
+      await run('puClick')(btn({ 'data-pu-cancel': 'op' })); r.cancelled = /data-ac-k="uf:op"[^>]*><summary><span class="ac-sm"><span class="ac-nm">＋ Add user<\/span>/.test(block(puHtml, 'op'));
+      await run('puClick')(btn({ 'data-pu-edit': 'two@example.test', 'data-t': 'op' }));
+      BODIES.length = 0; await run('puClick')(btn({ 'data-pu-save': 'op' })); await settle(); r.editSave = BODIES.slice();
+      // Add: a new email → this partner; an email that exists (typed in any case) → this partner added to its others
+      run("PU.uf.nu={email:'new@example.test',role:'partner_viewer'}"); BODIES.length = 0; await run('puClick')(btn({ 'data-pu-save': 'nu' })); await settle(); r.addNew = BODIES.slice();
+      run("PU.uf.nw={email:' Two@Example.TEST ',role:'staff'}"); BODIES.length = 0; await run('puClick')(btn({ 'data-pu-save': 'nw' })); await settle(); r.addOld = BODIES.slice();
+      // Delete in one partner: a user with other companies loses only this one; a user of this one company is deleted
+      const del = async (em, t) => { FETCHED.length = 0; BODIES.length = 0; await run('puClick')(btn({ 'data-pu-del': em, 'data-t': t })); await settle();
+        return { posts: FETCHED.filter(u => u.startsWith('POST')), bodies: BODIES.slice() }; };
+      r.delRest = await del('two@example.test', 'nc'); r.delOnly = await del('v-nl@example.test', 'nl');
+      ctx.confirm = m => { r.confirms.push(m); return false; }; r.delNo = await del('two@example.test', 'op');   // the confirm answered No: nothing sent
+      // All companies: a company with no data yet names its next step (once both lists are in); open or unknown: nothing more
+      r.step = { nu: run("puStepLine('nu')"), nc: run("puStepLine('nc')"), nf: run("puStepLine('nf')"), op: run("puStepLine('op')"), zz: run("puStepLine('zz')") };
+      at('/t/all/'); run("ALL_LINES=[{red:false,t:'P nu: abhi data nahi bana',id:'nu'},{red:true,t:'other line'}]"); r.allHtml = run('allLinesHtml()');
+      run('PU.u=null'); r.allNoUsers = run('allLinesHtml()');
+    } finally { at('/'); ctx.confirm = () => false; ADMIN.tenants.tenants = T0; ADMIN.users.users = U0; }
     return r; });
 
   process.stdout.write(JSON.stringify({ errors, out }));

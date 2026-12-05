@@ -283,6 +283,15 @@ const tAll = () => FETCHED.filter(u => / \/t\/all\//.test(u));
     const r = {};
     world(); STATUS['/t/beta/dashboard.json.gz'] = 404; let D = await open('/t/all/');
     r.s404 = { apps: D.apps.map(a => a.name), lines: lines() };
+    // D27 (C-U9): once the owner's partner + user lists are in, that line names the company's next step (here: no user yet)
+    await settle();   // (the line above asked the lists too: its answers land first, never into the case below)
+    world(); STATUS['/t/beta/dashboard.json.gz'] = 404;
+    API['/api/admin/tenants'] = [200, { tenants: [{ id: 'alpha', name: 'Alpha Demo', accounts: [PA], locked: false },
+      { id: 'beta', name: 'Beta Demo', accounts: [PB], locked: true, why: 'no_build', run: { lines: ['x'], k: 'connect' } }], sections: [] }];
+    API['/api/admin/users'] = [200, { users: [] }];
+    run('PU.t=null; PU.u=null;'); D = await open('/t/all/'); await settle();
+    r.s404step = { lines: lines(), html: run('allLinesHtml()'), asked: FETCHED.filter(u => /\/api\/admin\//.test(u)) };
+    run('PU.t=null; PU.u=null;');
     world(); STATUS['/t/beta/dashboard.json.gz'] = 500; D = await open('/t/all/');
     r.s500 = { apps: D.apps.map(a => a.name), lines: lines() };
     world(); STATUS['/t/beta/dashboard.json.gz'] = 'net'; D = await open('/t/all/');

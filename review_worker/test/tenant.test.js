@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { gunzipSync } from "node:zlib";
 import { readFileSync } from "node:fs";
 import {
-  setup, setupPartner, partnerSite, partnerDashboard, partnerCookie, seedUser, seedOff, siteFiles, HOST, ACCOUNTS, pub, K, D1, LABEL, SEEN,
+  setup, setupPartner, partnerSite, partnerDashboard, partnerCookie, seedUser, seedOff, seedRow, siteFiles, HOST, ACCOUNTS, pub, K, D1, LABEL, SEEN,
 } from "./harness.js";
 import { signJwt, claims, jwksOf, TEAM, TEAMMATE, OWNER } from "./jwt.js";
 import { REG } from "../src/sections.js";
@@ -575,44 +575,49 @@ test("[C-P8] the lock page and a locked partner's /api/me: asked again every min
   tc.mock.timers.enable({ apis: ["Date"], now: Date.UTC(2026, 11, 4, 9, 47, 30) });   // 15:17:30 IST
   const t = await setupPartner();
   const c = await partners(t);
+  // alpha holds an account of its own the build does not (the build's accounts are not alpha's → locked); none of the root build's,
+  // so once AdMob is connected the hourly job builds it (D27: runner.js eligible)
   t.db.sqlite.exec("DELETE FROM tenant_accounts WHERE tenant_id = 'alpha'");
-  t.db.sqlite.prepare("INSERT INTO tenant_accounts (tenant_id, account_id) VALUES ('alpha', ?)").run(ACCOUNTS[0]);
+  t.db.sqlite.prepare("INSERT INTO tenant_accounts (tenant_id, account_id) VALUES ('alpha', ?)").run(pub(7));
   t.resetCaches();
   const page = async () => {
     const r = await raw(t, A, "/", c.a, { accept: "text/html" });
     assert.equal(r.status, 200);   // D20b: the page code for a viewer too; the lock card is drawn from /api/me
     return Buffer.from(r.bytes).toString("utf8");
   };
-  const both = async (lines) => {
+  const both = async (lines, k) => {
     const m = await me(t, A, c.a);
     assert.equal(m.locked, true);
-    assert.deepEqual(m.run, { lines });
-    assert.deepEqual((await me(t, A, c.admin)).run, { lines }, "partner_admin: the same");
+    assert.deepEqual(m.run, { lines, k });
+    assert.deepEqual((await me(t, A, c.admin)).run, { lines, k }, "partner_admin: the same");
   };
   assert.equal(LOCK_REFRESH_S, 60);
   assert.match(await page(), /<title>dash/, "a viewer gets the page code, which asks /api/me again every minute");
+  // D27: no AdMob login yet → the job skips alpha: the Connect step, never an "Agla run" no run would keep
+  await both(["AdMob abhi Connect nahi hua — Connect ke baad agle run (har ghante :30 IST pe) me pehla data banega."], "connect");
+  await seedRow(t, { tenant: "alpha", products: ["admob"] });
   const NEXT = "Agla run: 15:30 IST (har ghante :30 IST pe)";
-  await both(["Abhi tak koi run nahi chala.", NEXT]);
+  await both(["Abhi tak koi run nahi chala.", NEXT], "wait");
   // the run: its manifest at 15:01 IST, the job's last report at 15:16 IST
   const set = (state, step) => t.db.sqlite.prepare("INSERT OR REPLACE INTO partner_runs (tenant_id, run, started_at, state, step, updated_at) VALUES "
     + "('alpha', 1, '2026-12-04T09:31:10.000Z', ?, ?, '2026-12-04T09:46:05.000Z')").run(state, step);
   set("running", null);
-  await both(["Run chal raha hai — 15:01 IST se (16 min)", "Aakhri update 15:16 IST"]);
+  await both(["Run chal raha hai — 15:01 IST se (16 min)", "Aakhri update 15:16 IST"], "running");
   set("running", "ga4");
-  await both(["Run chal raha hai — 15:01 IST se (16 min)", "Step 15/30: Reading GA4", "Aakhri update 15:16 IST"]);
+  await both(["Run chal raha hai — 15:01 IST se (16 min)", "Step 15/30: Reading GA4", "Aakhri update 15:16 IST"], "running");
   tc.mock.timers.tick(5 * 60000);   // live: the minutes move on, the rest is what the job sent
-  await both(["Run chal raha hai — 15:01 IST se (21 min)", "Step 15/30: Reading GA4", "Aakhri update 15:16 IST"]);
+  await both(["Run chal raha hai — 15:01 IST se (21 min)", "Step 15/30: Reading GA4", "Aakhri update 15:16 IST"], "running");
   for (const s of ["built", "pushed"]) {
     set(s, "teardown");
-    await both(["Data aa gaya — dashboard publish ho raha hai.", "Aakhri update 15:16 IST"]);
+    await both(["Data aa gaya — dashboard publish ho raha hai.", "Aakhri update 15:16 IST"], "done");
   }
   set("failed", "ga4");
-  await both(["Pichhla run poora nahi hua.", NEXT, "Aakhri update 15:16 IST"]);
+  await both(["Pichhla run poora nahi hua.", NEXT, "Aakhri update 15:16 IST"], "failed");
   tc.mock.timers.tick(15 * 60000);   // 15:37 IST: the next run is the one after
-  await both(["Pichhla run poora nahi hua.", "Agla run: 16:30 IST (har ghante :30 IST pe)", "Aakhri update 15:16 IST"]);
+  await both(["Pichhla run poora nahi hua.", "Agla run: 16:30 IST (har ghante :30 IST pe)", "Aakhri update 15:16 IST"], "failed");
   // only its own run: beta's never reaches alpha; the owner host and an unlocked partner get none
   t.db.sqlite.exec("UPDATE partner_runs SET tenant_id = 'beta'");
-  await both(["Abhi tak koi run nahi chala.", "Agla run: 16:30 IST (har ghante :30 IST pe)"]);
+  await both(["Abhi tak koi run nahi chala.", "Agla run: 16:30 IST (har ghante :30 IST pe)"], "wait");
   assert.equal("run" in (await me(t, B, c.b)), false, "beta is not locked: no run");
   assert.equal("run" in (await t.call("GET", "/api/me", {})).json, false, "the owner host");
   // no estimate, anywhere

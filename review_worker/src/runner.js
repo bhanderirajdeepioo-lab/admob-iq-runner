@@ -9,7 +9,7 @@
 
 import { ApiError, b64urlBytes, b64urlJson, jwkMap, importJwk } from "./auth.js";
 import { b64url, keyOk, sign, openSigned } from "./google.js";
-import { dbReady, TENANT_ID_RE, buildAccounts, tenantRows, RUN_STEPS, RUN_ENDS } from "./tenant.js";
+import { dbReady, TENANT_ID_RE, buildAccounts, tenantRows, RUN_STEPS, RUN_ENDS, LIVE_ADMOB } from "./tenant.js";
 import { openToken, refresh, refreshScopes, configOk, rescanDue } from "./connect.js";
 
 import { json, readCapped } from "./index.js";
@@ -31,7 +31,6 @@ const KEY_RE = /^[A-Za-z0-9_-]{43}$/;
 const ROW_RE = /^cn_[A-Za-z0-9_-]{16}$/;
 const PROP_RE = /^properties\/\d{1,20}$/;   // the same text as connect.js (module-private there)
 const ADS_ID_RE = /^\d{1,12}$/;
-const LIVE_ADMOB = "SELECT DISTINCT c.tenant_id FROM connections c, json_each(c.products) j WHERE c.disconnected = 0 AND j.value = 'admob'";
 
 const enc = new TextEncoder();
 const errType = (e) => (e && e.constructor && e.constructor.name) || typeof e;

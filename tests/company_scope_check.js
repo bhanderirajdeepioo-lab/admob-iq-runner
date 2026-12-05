@@ -112,23 +112,24 @@
     R.html = S().innerHTML;
     R.text = S().innerText.replace(/\s+/g, ' ');
     R.partners = [...S().querySelectorAll('#pu-root details.ac-row[data-ac-k^="t:"]')].map(d => ({ text: txt(d.querySelector('summary')), open: d.open, grid: vis(d.querySelector('.ac-grid')) }));
-    if (q('#aa-t-users')) await tap(q('#aa-t-users'));   // (D24) the users are read in their own tab, as a reader sees them
-    R.users = [...S().querySelectorAll('#pu-root .ac-urow')].filter(r => r.querySelector('[data-pu-edit]')).map(r => txt(r));
+    // (D27) the users inside their partner's row (one row each per company it has): read from the rows drawn here
+    R.users = [...S().querySelectorAll('#pu-root details[data-ac-k^="t:"] .ac-urow')].filter(r => r.querySelector('[data-pu-edit]'))
+      .map(r => txt(r.querySelector('.ac-nm')) + ' ' + txt(r.querySelector('.ac-sub')) + ' @' + r.querySelector('[data-pu-edit]').getAttribute('data-t'));   // (a closed row's text has no spaces between its parts)
     R.addPartner = !!q('[data-pu-tadd]') && !!q('#pu-tid');
     R.connectTenants = [...S().querySelectorAll('[data-cn-t] form')].map(x => (x.querySelector('input[name=tenant]') || {}).value);
-    // "+ Add user" starts on the open company, and only that company is offered
-    await tap(q('details[data-ac-k=uform] summary'));
-    R.addUser = { ticked: [...S().querySelectorAll('input[data-put]')].filter(x => x.checked).map(x => x.dataset.put), offered: [...S().querySelectorAll('input[data-put]')].map(x => x.dataset.put) };
+    // "＋ Add user" sits inside each company's row drawn here: only the open company's on its page
+    R.addUser = [...S().querySelectorAll('#pu-root details[data-ac-k^="uf:"]')].map(d => d.getAttribute('data-ac-k').slice(3));
     R.cards = [...S().querySelectorAll('.ac-hd h3')].map(txt);
     if (name === 'owner_root') {   // editing a user of two companies keeps the one the page does not draw
       W.confirm = () => true;
-      await tap(q('[data-pu-edit="both@example.test"]'), 400);
-      R.editTicked = [...S().querySelectorAll('input[data-put]')].filter(x => x.checked).map(x => x.dataset.put);
-      await tap(q('[data-pu-save]'), 1200);
-      // "+ Add user" with an email that exists keeps its other company; Delete removes it from the open company only
-      q('#pu-email').value = 'both@example.test'; q('#pu-role').value = 'staff';
-      await tap(q('[data-pu-save]'), 1200);
-      await tap(q('[data-pu-del="both@example.test"]'), 1200);
+      await tap(q('[data-pu-edit="both@example.test"][data-t="partner-a"]'), 400);
+      R.editForm = txt(q('details[data-ac-k="uf:partner-a"] summary'));
+      await tap(q('[data-pu-save="partner-a"]'), 1200);
+      // "＋ Add user" with an email that exists keeps its other company; Delete removes it from the open company only
+      const em = q('[data-pu-uf="email"][data-t="partner-a"]'), rl = q('[data-pu-uf="role"][data-t="partner-a"]');
+      em.value = 'both@example.test'; rl.value = 'staff'; em.dispatchEvent(new W.Event('input', { bubbles: true }));
+      await tap(q('[data-pu-save="partner-a"]'), 1200);
+      await tap(q('[data-pu-del="both@example.test"][data-t="partner-a"]'), 1200);
     }
   }
 })().catch(e => { const pre = document.createElement('pre'); pre.id = 'cu2'; pre.textContent = JSON.stringify({ errors: [String(e)] }); document.body.appendChild(pre); });

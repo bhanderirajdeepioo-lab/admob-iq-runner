@@ -996,10 +996,10 @@ def test_an_admob_account_with_no_name_is_named_never_by_its_id(report):
 def test_owner_connect_block_has_the_partner_cards_connect_heading(report):
     r, head, sub = O(report, "cn_button"), "<h3>🔗 Connect</h3>", "<h5>🔗 Connect</h5>"
     assert _page().count("🔗 Connect") == 1                    # the partner_admin card's one heading string, reused (no new wording)
-    for h in (r["owner"], r["ownerAfter"]):                     # each partner: after its section ticks, above its picker; a scan repaint keeps it
+    for h in (r["owner"], r["ownerAfter"]):                     # each partner (D27): after its users and their form, above its Data line; a scan repaint keeps it
         assert h.count(sub) == 2 and head not in h              # one level under <h4>Partners</h4>, not the panel title's <h3>
         for t in ("alpha", "beta"):
-            assert '</label></div><div data-cn-t="%s" onclick="cnClick(event)">%s<form method="get"' % (t, sub) in h, t
+            assert '</details><div data-cn-t="%s" onclick="cnClick(event)">%s<form method="get"' % (t, sub) in h, t
     assert r["partner"].count(head) == 1 and r["partnerAfter"].count(head) == 1    # the partner card keeps its one heading
     assert "<h5>" not in r["partner"] and "<h5>" not in r["partnerAfter"]
     assert "\n  [data-cn-t] h5{margin:8px 0 4px}" in _page()
@@ -1241,6 +1241,66 @@ def test_the_lock_cards_one_sentence_waits_for_the_connect_list_and_the_run(repo
     # 4: a viewer is sent to the owner only when the run failed or never ran
     assert r["viewer"] == {"never": "Owner se baat karo. ", "failed": "Owner se baat karo. ", "running": "", "done": "", "none": ""}
     assert r["viewer_el_running"] == "" and r["viewer_el_never"] == "Owner se baat karo. "
+    # D27 (C-U9): AdMob not connected yet (the run gate "connect") → the viewer is sent to the owner; a run going on → nothing
+    assert r["viewer_gate"] == {"connect": "Owner se baat karo. ", "running": ""}
+
+
+@needs_node
+@pytest.mark.check("C-U9")
+def test_partners_flow_users_inside_each_partner_its_next_step_and_per_partner_actions(report):
+    r = O(report, "pu_flow")
+    rows, at = r["rows"], r["loginTxt"]
+    on, cn1 = ["g", "🔐 OTP on"], ["b", "🔗 1 connected"]
+    # the next-step pill in every state (users? a login? the Worker's run gate run.k), never "Not connected" on the Connect step
+    assert {k: v["pills"] for k, v in rows.items()} == {
+        "op": [on, ["g", "✅ Open"], cn1],
+        "lk": [on, ["r", "🔒 Locked"], ["y", "🔗 Not connected"]],          # other accounts in its build
+        "nu": [on, ["y", "👤 User add karein"]],
+        "nl": [on, ["y", "⏳ User ka login baaki"]],                         # a login on another company is not this one's
+        "nc": [on, ["y", "🔗 AdMob Connect baaki"]],
+        "na": [on, ["r", "⚠️ AdMob account nahi juda"], cn1],
+        "nr": [on, ["r", "⚠️ AdMob account nahi juda"], cn1],              # an account the root build holds too
+        "nw": [on, ["y", "⏳ Pehla run " + r["nextIst"]], cn1],
+        "ng": [on, ["y", "⏳ Run chal raha hai"], cn1],
+        "nd": [on, ["y", "⏳ Publish ho raha hai"], cn1],
+        "nf": [on, ["r", "⚠️ Pichhla run fail"], cn1],
+        "ox": [["y", "🔐 OTP not updated"], ["g", "✅ Open"], cn1],
+        "oy": [["r", "🔐 OTP off"], ["g", "✅ Open"], cn1],
+    }, {k: v["pills"] for k, v in rows.items()}
+    # each partner's users inside its row: email · role · its last login on THIS partner; a staff of two companies in both
+    assert rows["op"]["users"] == [["two@example.test", "Staff · login abhi nahi"], ["s-nl@example.test", "Staff · login " + at]]
+    assert rows["nc"]["users"] == [["two@example.test", "Staff · login " + at]]
+    assert rows["nl"]["users"] == [["v-nl@example.test", "Partner viewer · login abhi nahi"], ["s-nl@example.test", "Staff · login abhi nahi"]]
+    assert rows["nu"]["users"] == [] and rows["nu"]["empty"] and not rows["op"]["empty"]
+    assert rows["op"]["btns"] == ["edit:two@example.test@op", "del:two@example.test@op", "edit:s-nl@example.test@op", "del:s-nl@example.test@op"]
+    assert r["lone"] is False                                                # (a staff with no company: API only, drawn nowhere)
+    for k, v in rows.items():
+        assert v["form"], k                                                  # each partner its own "＋ Add user"
+        o = v["order"]
+        assert all(x >= 0 for x in o) and o == sorted(o), (k, o)            # Users → Connect → Data → AdMob accounts → Sections
+        assert v["otpAfter"], k
+    # the OTP line + 🔄 only when something is wrong (off / not updated); "on" is the pill alone
+    assert [k for k, v in rows.items() if v["otpLine"] is not None] == ["ox", "oy"]
+    assert "🔄 Update OTP login" in rows["ox"]["otpLine"] and "🔄 Set up OTP login" in rows["oy"]["otpLine"]
+    # no 👥 Users tab or card any more
+    assert "users" not in r["tabs"] and r["tabs"][:1] == ["partners"] and r["usersCard"] is False, r["tabs"]
+    # Edit: in the partner's own form, the email fixed, the role picked; Cancel goes back to Add; Save keeps the other companies
+    assert r["edit"] == {"sum": '<span class="ac-nm">✏️ Edit user</span><span class="ac-sub">two@example.test</span>', "emailInput": False, "role": "staff", "cancel": True}
+    assert r["cancelled"] is True
+    assert r["editSave"] == [{"email": "two@example.test", "role": "staff", "tenants": ["op", "nc"]}]
+    # Add: a new email → this partner only; one that exists (any case, spaces) → this partner added to its others
+    assert r["addNew"] == [{"email": "new@example.test", "role": "partner_viewer", "tenants": ["nu"]}]
+    assert r["addOld"] == [{"email": "two@example.test", "role": "staff", "tenants": ["op", "nc", "nw"]}]
+    # Delete in one partner: with other companies → only off this one (POST users); its only company → deleted; No → nothing
+    assert r["delRest"] == {"posts": ["POST /api/admin/users"], "bodies": [{"email": "two@example.test", "role": "staff", "tenants": ["op"]}]}
+    assert r["delOnly"] == {"posts": ["POST /api/admin/users/delete"], "bodies": [{"email": "v-nl@example.test"}]}
+    assert r["delNo"] == {"posts": [], "bodies": []}
+    assert r["confirms"] == ["Remove two@example.test from P nc?", "Delete v-nl@example.test?", "Remove two@example.test from P op?"]
+    # All companies: "abhi data nahi bana" + the next step, once the lists are in; open / unknown / no list: nothing added
+    assert r["step"] == {"nu": " — User add karein", "nc": " — AdMob Connect baaki", "nf": " — Pichhla run fail", "op": "", "zz": ""}
+    assert '<div class="banner dcheck">⚠️ P nu: abhi data nahi bana — User add karein</div>' in r["allHtml"]
+    assert '<div class="banner fault">⚠️ other line</div>' in r["allHtml"]
+    assert "P nu: abhi data nahi bana</div>" in r["allNoUsers"]
 
 
 def test_d20b_design_fixes_in_the_page_source():

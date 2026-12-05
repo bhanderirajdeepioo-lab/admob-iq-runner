@@ -2,7 +2,7 @@
 // Synthetic only: alpha = the root, beta = a partner with a tree, gamma = a partner whose first build has not run.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { setupRoots, seedTenants, pub, HOST } from "./harness.js";
+import { setupRoots, seedTenants, seedRow, pub, HOST } from "./harness.js";
 
 const tenants = async (t, opt = {}) => (await t.call("GET", "/api/admin/tenants", { token: t.tokens.owner, ...opt }));
 const by = (r, id) => r.json.tenants.find((x) => x.id === id);
@@ -14,12 +14,18 @@ test("[C-U3] admin tenants: no list in the tree → why no_build + the run lines
   assert.equal(r.status, 200);
   const g = by(r, "gamma");
   assert.deepEqual([g.locked, g.why], [true, "no_build"], "no /t/gamma/_accounts.json");
-  assert.deepEqual(g.run.lines.slice(0, 1), ["Abhi tak koi run nahi chala."]);
-  assert.match(g.run.lines[1], /^Agla run: \d\d:\d\d IST \(har ghante :30 IST pe\)$/);
+  // D27 (C-U9): no AdMob login yet → the hourly job skips gamma: its next step is Connect, never an "Agla run"
+  assert.deepEqual(g.run, { lines: ["AdMob abhi Connect nahi hua — Connect ke baad agle run (har ghante :30 IST pe) me pehla data banega."], k: "connect" });
+  await seedRow(t, { tenant: "gamma", products: ["admob"] });
+  const g1 = by(await tenants(t), "gamma");
+  assert.equal(g1.run.k, "wait");
+  assert.deepEqual(g1.run.lines.slice(0, 1), ["Abhi tak koi run nahi chala."]);
+  assert.match(g1.run.lines[1], /^Agla run: \d\d:\d\d IST \(har ghante :30 IST pe\)$/);
   // a run row is word for word what the partner's own page gets
   t.db.sqlite.prepare("INSERT INTO partner_runs (tenant_id, run, started_at, state, step, updated_at) VALUES ('gamma', 1, ?, 'running', 'ga4', ?)")
     .run(new Date(Date.now() - 5 * 60000).toISOString(), new Date(Date.now() - 60000).toISOString());
   const g2 = by(await tenants(t), "gamma");
+  assert.equal(g2.run.k, "running");
   assert.match(g2.run.lines[0], /^Run chal raha hai — \d\d:\d\d IST se \(5 min\)$/);
   assert.equal(g2.run.lines[1], "Step 15/30: Reading GA4");
   assert.match(g2.run.lines[2], /^Aakhri update \d\d:\d\d IST$/);
