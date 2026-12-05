@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import {
   setup, setupPartner, seedUser, seedOff, partnerCookie, mockGoogle, connectFlow, seedRow, connRows, fixture, apiOf, appId, pub,
-  adsFailure, HOST, ORIGIN, OWNER,
+  adsFailure, HOST, ORIGIN, OWNER, CN_OK
 } from "./harness.js";
 import { signJwt, claims } from "./jwt.js";
 import { REG } from "../src/sections.js";
@@ -67,7 +67,7 @@ const ADS_ENTRY = () => ({ error: null, truncated: false, customers: [
 test("[C-D7] every googleads call is a read with Authorization + Content-Type only (+ login-customer-id on the child query), never developer-token", async (tc) => {
   const t = await setupPartner();
   const f = await connectFlow(t, tc, { tenant: "alpha" });
-  assert.equal(f.callback.headers.get("location"), "/?cn=ok");
+  assert.match(f.callback.headers.get("location"), CN_OK);
   assert.deepEqual(f.scans.map((r) => r.status), [200, 200, 200]);
   const ads = adsCalls(f.g);
   assert.equal(ads.length, 6, "D1 + 2 × (D2 + D3/D3m) + 1 D3c");
@@ -122,7 +122,7 @@ test("[C-D8@2] partner_admin connects, scans and disconnects its own tenant from
   const ck = await adminA(t);
   const f = await connectFlow(t, tc, { base: A, cookie: ck });
   assert.equal(f.start.status, 302);
-  assert.equal(f.callback.headers.get("location"), "/?cn=ok");
+  assert.match(f.callback.headers.get("location"), CN_OK);
   const [row] = connRows(t.db);
   assert.deepEqual([row.tenant_id, row.owner_made, row.consent_by, JSON.parse(row.products)], ["alpha", 0, ADMIN_A, ALL]);
   assert.deepEqual(f.scans.map((r) => r.status), [200, 200, 200], "POST scan passes the partner read-only gate");
@@ -260,13 +260,13 @@ test("[C-D9] start and callback work on the owner host for any tenant and on the
   assert.equal(o.start.status, 302);
   assert.ok(o.start.headers.get("location").startsWith("https://accounts.google.com/o/oauth2/v2/auth"));
   assert.match(o.start.headers.getSetCookie()[0], /^__Host-hc_st=/);
-  assert.equal(new URL(o.callback.headers.get("location"), ORIGIN).search, "?cn=ok");
+  assert.match(o.callback.headers.get("location"), CN_OK);
   assert.equal(o.loc.searchParams.has("tenant"), false);
   const ck = await adminA(t);
   const p = await connectFlow(t, tc, { g, base: A, cookie: ck, scan: false });
   assert.ok(p.start.headers.get("location").startsWith(GOOGLE.AUTH_URL));
   assert.match(p.start.headers.getSetCookie()[0], /^__Host-hc_st=/);
-  assert.equal(p.callback.headers.get("location"), "/?cn=ok");
+  assert.match(p.callback.headers.get("location"), CN_OK);
   // by id, not list order: two rows made in the same millisecond sort by their random ids
   const made = (id) => connRows(t.db).filter((r) => r.id === id).map((r) => [r.tenant_id, r.owner_made]);
   assert.deepEqual([connRows(t.db).length, ...made(o.ids[0]), ...made(p.ids[0])], [2, ["alpha", 1], ["alpha", 0]]);
@@ -418,7 +418,7 @@ test("[C-D11][C-P2] start asks exactly the ticked products' scopes + openid emai
 test("[C-D11] only AdMob ticked → only AdMob joined, even when Google also returns earlier grants", async (tc) => {
   const t = await setupPartner();
   const f = await connectFlow(t, tc, { tenant: "alpha", products: ["admob"], grant: [SC("admob"), SC("ga4"), "openid"].join(" ") });
-  assert.equal(f.callback.headers.get("location"), "/?cn=ok");
+  assert.match(f.callback.headers.get("location"), CN_OK);
   const [row] = connRows(t.db);
   assert.deepEqual([JSON.parse(row.products), JSON.parse(row.skipped), row.granted], [["admob"], [], SC("admob")]);
   assert.deepEqual(f.list.connections[0].items.map((x) => x.product), ["admob"]);
@@ -641,7 +641,7 @@ test("[C-D12] invalid_grant → Disconnected → Reconnect; Reconnect replaces t
   const r = await connectFlow(t, tc, { g, row: id, tenant: "alpha" });
   // D17: a Reconnect too (its consent may join its Gmail's other line, whose products the token must still cover)
   assert.equal(r.loc.searchParams.get("include_granted_scopes"), "true");
-  assert.equal(r.callback.headers.get("location"), "/?cn=ok");
+  assert.match(r.callback.headers.get("location"), CN_OK);
   const now = connRows(t.db);
   assert.equal(now.length, 1);
   assert.equal(now[0].id, id);
@@ -690,7 +690,7 @@ test("[C-D12] a replaced registry scope shows Update, not Nahi juda", async (tc)
   const r = await connectFlow(t, tc, { g, row: id, tenant: "alpha", scan: false });
   assert.equal(r.loc.searchParams.get("scope"), [NEW, ...ID_SCOPES].join(" "));
   assert.equal(r.loc.searchParams.get("include_granted_scopes"), "true");
-  assert.equal(r.callback.headers.get("location"), "/?cn=ok");
+  assert.match(r.callback.headers.get("location"), CN_OK);
   const [row] = connRows(t.db);
   assert.deepEqual([row.id, JSON.parse(row.products), row.granted], [id, ["admob"], NEW]);
   assert.deepEqual((await ownerList(t)).connections[0].needs_update, []);
@@ -825,7 +825,8 @@ test("[C-D12] a cold worst-case scan stays within its budget and marks truncated
     assert.equal(r.status, 200, r.text);
     const google = g.calls.length - n0, platform = (t.assets.calls.length - a0) + (g.access - j0) + (t.db.calls - d0);
     assert.equal(google, LIMITS.GA4_FETCHES, host);
-    assert.ok(platform <= 12 && google + platform <= 1000, `${host}: ${google} Google + ${platform} platform (Workers Paid: 10,000 subrequests, 1,000 D1)`);
+    // ≤ 12, + 2 (D28) for a line waiting for its "Haan" (this one): its marks read the root list and one D1 batch
+    assert.ok(platform <= 14 && google + platform <= 1000, `${host}: ${google} Google + ${platform} platform (Workers Paid: 10,000 subrequests, 1,000 D1)`);
     assert.equal(peak, 6, "property reads six at a time");
     assert.equal(g.access - j0, 1, host + ": the Access JWKS fetch is real and counted");
     const e = item(r.json.connections[0], "ga4").found;
@@ -980,7 +981,7 @@ test("[C-D12] a stopped item waits DUE_OK_MS, every other failed item DUE_ERR_MS
   // Reconnect resets the entry, so the stopped item is scanned right away
   t.db.sqlite.prepare("UPDATE connections SET disconnected = 1 WHERE id = ?").run(s1);
   const r = await connectFlow(t, tc, { g, row: s1, tenant: "alpha" });
-  assert.equal(r.callback.headers.get("location"), "/?cn=ok");
+  assert.match(r.callback.headers.get("location"), CN_OK);
   assert.deepEqual(r.scans.map((x) => x.status), [200], "Reconnect");
   assert.equal(item(r.list.connections.find((c) => c.id === s1), "admob").state, "ok");
 });
@@ -1063,7 +1064,7 @@ test("[C-D12] a reconnect during a scan keeps the new token", async (tc) => {
   g.routes.api = async (url) => {
     if (!after && url.startsWith(`${API.ADMOB}/accounts?`)) {
       const r = await connectFlow(t, tc, { g, row: id, tenant: "alpha", scan: false });
-      assert.equal(r.callback.headers.get("location"), "/?cn=ok");
+      assert.match(r.callback.headers.get("location"), CN_OK);
       after = connRows(t.db)[0];
     }
     return fx(url);
@@ -1091,7 +1092,7 @@ test("[C-D12] a scan that read the row before an Update landed cannot claim it: 
     if (!fired && sql.includes("scan_at IS NULL OR scan_at <")) {
       fired = true;
       return { bind: (...a) => ({ run: async () => {
-        assert.equal((await connectFlow(t, tc, { g, row: id, tenant: "alpha", scan: false })).callback.headers.get("location"), "/?cn=ok");
+        assert.match((await connectFlow(t, tc, { g, row: id, tenant: "alpha", scan: false })).callback.headers.get("location"), CN_OK);
         return st.bind(...a).run();
       } }) };
     }
@@ -1233,7 +1234,7 @@ test("[C-D12] an Update where the new scope is unticked on Google's screen keeps
   tc.after(() => { REG.connect.admob.scopes = orig; });
   REG.connect.admob.scopes = [...orig, "https://www.googleapis.com/auth/admob.example-extra"];
   const u = await connectFlow(t, tc, { g, row: id, tenant: "alpha", grant: orig.join(" ") });
-  assert.equal(u.callback.headers.get("location"), "/?cn=ok");
+  assert.match(u.callback.headers.get("location"), CN_OK);
   const [row] = connRows(t.db);
   assert.deepEqual([row.id, JSON.parse(row.products), JSON.parse(row.skipped), row.granted], [id, ["admob"], [], orig.join(" ")]);
   const c = u.list.connections[0];
@@ -1375,14 +1376,14 @@ test("[C-L2] an owner-made connection is status-only on the partner host", async
   t.db.sqlite.exec("UPDATE connections SET disconnected = 1");
   g.routes.api = apiOf(fixture());
   const r = await connectFlow(t, tc, { g, base: A, cookie: ck, row: id, scan: false });
-  assert.equal(r.callback.headers.get("location"), "/?cn=ok");
+  assert.match(r.callback.headers.get("location"), CN_OK);
   const [row] = connRows(t.db);
   assert.deepEqual([row.owner_made, row.found_json, row.consent_by], [0, "{}", ADMIN_A]);
   const after = await t.call("GET", "/api/connect/list", pa(ck));
   for (const s of MARKS) assert.equal(after.text.includes(s), false, s);
   // an owner Update of a partner-made row makes it owner-made: status only for the partner again
   const pid = (await connectFlow(t, tc, { g, base: A, cookie: ck, products: ["admob"] })).ids[0];
-  assert.equal((await connectFlow(t, tc, { g, row: pid, tenant: "alpha", scan: false })).callback.headers.get("location"), "/?cn=ok");
+  assert.match((await connectFlow(t, tc, { g, row: pid, tenant: "alpha", scan: false })).callback.headers.get("location"), CN_OK);
   const pc = (await t.call("GET", "/api/connect/list", pa(ck))).json.connections.find((x) => x.id === pid);
   assert.deepEqual([pc.owner_made, "due" in pc.items[0], "found" in pc.items[0]], [true, false, false]);
 });
@@ -1402,7 +1403,7 @@ test("[C-L2] a token-dead result after a Reconnect / Update landed during the re
   g.routes.refresh = async () => {
     // the partner's Update lands while the owner's refresh is at Google, which then answers invalid_grant
     const u = await connectFlow(t, tc, { g, base: A, cookie: ck, row: id, scan: false });
-    assert.equal(u.callback.headers.get("location"), "/?cn=ok");
+    assert.match(u.callback.headers.get("location"), CN_OK);
     after = dump(t);
     return new Response(JSON.stringify({ error: "invalid_grant" }), { status: 400 });
   };
@@ -1427,7 +1428,7 @@ test("[C-D2a] roas OFF for alpha → the Ads Kya mila never reaches alpha's host
     const ck = await adminA(t);
     const g = mockGoogle(tc);
     const f = await connectFlow(t, tc, { g, base: A, cookie: ck });
-    assert.equal(f.callback.headers.get("location"), "/?cn=ok");
+    assert.match(f.callback.headers.get("location"), CN_OK);
     const id = f.ids[0];
     assert.deepEqual(f.scans.map((r) => r.status), off ? [200, 200] : [200, 200, 200], "Ads is due on alpha's host only with roas ON");
     if (off) {
@@ -1487,7 +1488,7 @@ test("[C-P9] a line shows the Gmail of its consent (the id_token checked like a 
   const p = await connectFlow(t, tc, { g, base: A, cookie: ck, products: ["admob"] });   // the partner's own line
   g.ident = GM(2);
   const o = await connectFlow(t, tc, { g, tenant: "alpha", products: ["ga4"] });          // the owner's line for alpha
-  assert.deepEqual([p.callback.headers.get("location"), o.callback.headers.get("location")], ["/?cn=ok", "/?cn=ok"]);
+  for (const x of [p, o]) assert.match(x.callback.headers.get("location"), CN_OK);
   const bySide = (a, b) => a[0] - b[0];
   assert.deepEqual(connRows(t.db).map((r) => [r.owner_made, r.google_sub, r.google_email]).sort(bySide), [[0, GM(1).sub, gm(1)], [1, GM(2).sub, gm(2)]]);
   assert.deepEqual((await ownerList(t)).connections.map((c) => [+c.owner_made, c.gmail]).sort(bySide), [[0, gm(1)], [1, gm(2)]]);
@@ -1512,7 +1513,7 @@ test("[C-P9] the same Gmail connecting again updates its own line (one line, pro
   const [r1] = connRows(t.db);
   // GA4 ticked now; Google also returns the earlier AdMob grant (include_granted_scopes)
   const f = await connectFlow(t, tc, { g, base: A, cookie: ck, products: ["ga4"], grant: [SC("admob"), SC("ga4"), ID].join(" "), scan: false });
-  assert.equal(f.callback.headers.get("location"), "/?cn=ok");
+  assert.match(f.callback.headers.get("location"), CN_OK);
   let rows = connRows(t.db);
   assert.equal(rows.length, 1, "one line");
   assert.deepEqual([rows[0].id, rows[0].created_at, JSON.parse(rows[0].products), JSON.parse(rows[0].skipped), rows[0].google_email, rows[0].found_json],
@@ -1562,7 +1563,7 @@ test("[C-P9] two consents of one Gmail landing together (two tabs) never make tw
   assert.deepEqual(connRows(t.db).map((r) => r.id), [other], "one line");
   assert.deepEqual(audits(t, "connect"), []);
   const again = await connectFlow(t, tc, { g, base: A, cookie: ck, products: ["admob"], scan: false });
-  assert.equal(again.callback.headers.get("location"), "/?cn=ok");
+  assert.match(again.callback.headers.get("location"), CN_OK);
   const rows = connRows(t.db);
   assert.deepEqual([rows.length, rows[0].id, rows[0].google_email, JSON.parse(rows[0].products)], [1, other, gm(1), ["admob"]]);
   assert.deepEqual(audits(t, "connect").map((a) => JSON.parse(a.detail).row), [other]);
@@ -1615,7 +1616,7 @@ test("[C-P9] (e1) a Reconnect or an Update of this side's own line with another 
   const row = () => connRows(t.db).find((x) => x.id === id);
   const tok0 = row().enc_token;
   g.ident = GM(1);
-  assert.equal((await connectFlow(t, tc, { g, row: id, tenant: "alpha", scan: false })).callback.headers.get("location"), "/?cn=ok");
+  assert.match((await connectFlow(t, tc, { g, row: id, tenant: "alpha", scan: false })).callback.headers.get("location"), CN_OK);
   assert.deepEqual([row().disconnected, row().google_sub, row().google_email], [0, GM(1).sub, gm(1)]);
   assert.notEqual(row().enc_token, tok0, "the new consent's token");
   // an Update (a new registry scope): another Gmail refused the same way, its own taken
@@ -1629,7 +1630,7 @@ test("[C-P9] (e1) a Reconnect or an Update of this side's own line with another 
   assert.equal(u.callback.headers.get("location"), "/?cn_err=gmail");
   assert.equal(dump(t), snap2);
   g.ident = GM(1);
-  assert.equal((await connectFlow(t, tc, { g, row: id, tenant: "alpha", scan: false })).callback.headers.get("location"), "/?cn=ok");
+  assert.match((await connectFlow(t, tc, { g, row: id, tenant: "alpha", scan: false })).callback.headers.get("location"), CN_OK);
   assert.deepEqual([connRows(t.db).length, row().google_email, row().granted.includes("admob.example-extra")], [2, gm(1), true]);
 });
 
@@ -1651,7 +1652,7 @@ test("[C-P9] (e2) a line from before D17 (no Gmail) takes the Gmail of its Gmail
   g.ident = GM(1);
   const j = await connectFlow(t, tc, { g, row: old1, base: A, cookie: ck, scan: false });
   assert.equal(j.loc.searchParams.get("scope"), [SC("admob"), ID].join(" "));
-  assert.equal(j.callback.headers.get("location"), "/?cn=ok");
+  assert.match(j.callback.headers.get("location"), CN_OK);
   const by = () => Object.fromEntries(connRows(t.db).map((r) => [r.id, r]));
   assert.deepEqual([by()[old1].google_email, JSON.parse(by()[old1].products), by()[old1].owner_made], [gm(1), ["admob"], 0]);
 
@@ -1659,20 +1660,20 @@ test("[C-P9] (e2) a line from before D17 (no Gmail) takes the Gmail of its Gmail
   g.ident = GM(2);
   const p2 = (await connectFlow(t, tc, { g, base: A, cookie: ck, products: ["ga4"], scan: false })).ids[0];
   const k = await connectFlow(t, tc, { g, row: old2, base: A, cookie: ck, grant: [SC("admob"), SC("ga4"), ID].join(" "), scan: false });
-  assert.equal(k.callback.headers.get("location"), "/?cn=ok");
+  assert.match(k.callback.headers.get("location"), CN_OK);
   assert.equal(old2 in by(), false, "the line consented again is removed");
   assert.deepEqual([JSON.parse(by()[p2].products), JSON.parse(by()[p2].skipped), by()[p2].google_email, by()[p2].found_json], [["admob", "ga4"], [], gm(2), "{}"]);
   assert.deepEqual(JSON.parse(audits(t, "connect").at(-1).detail), { row: p2, products: ["admob", "ga4"], joined: old2 });
 
   // the partner reconnects the owner's closed AdMob line with Gmail 2: joined into the partner's Gmail-2 line
   const r1 = await connectFlow(t, tc, { g, row: own1, base: A, cookie: ck, grant: [SC("admob"), SC("ga4"), ID].join(" "), scan: false });
-  assert.equal(r1.callback.headers.get("location"), "/?cn=ok");
+  assert.match(r1.callback.headers.get("location"), CN_OK);
   assert.equal(own1 in by(), false);
   assert.deepEqual([JSON.parse(by()[p2].products), by()[p2].owner_made], [["admob", "ga4"], 0]);
   assert.deepEqual(JSON.parse(audits(t, "connect").at(-1).detail), { row: p2, products: ["admob", "ga4"], joined: own1 });
   // … and the owner's closed GA4 line with Gmail 5 (no partner line of it): the line becomes the partner's, with Gmail 5
   g.ident = GM(5);
-  assert.equal((await connectFlow(t, tc, { g, row: own2, base: A, cookie: ck, scan: false })).callback.headers.get("location"), "/?cn=ok");
+  assert.match((await connectFlow(t, tc, { g, row: own2, base: A, cookie: ck, scan: false })).callback.headers.get("location"), CN_OK);
   assert.deepEqual([by()[own2].owner_made, by()[own2].disconnected, by()[own2].google_email, JSON.parse(by()[own2].products)], [0, 0, gm(5), ["ga4"]]);
 
   // the owner side is its own: the owner's Gmail-2 Connect is a new owner line, the partner's line untouched

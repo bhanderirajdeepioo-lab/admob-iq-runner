@@ -13,7 +13,7 @@ import { ApiError } from "./auth.js";
 
 export const FEATS = ["kamai", "uninstall", "active", "value", "update", "ads", "deduct", "mediation", "health", "setup"];
 
-export const SCHEMA_VERSION = 9;
+export const SCHEMA_VERSION = 10;
 
 // The exact DDL of the spec (§B.5). review_worker/schema.sql must stay equal to this (a test checks).
 export const SCHEMA = `CREATE TABLE IF NOT EXISTS rv_meta (k TEXT PRIMARY KEY, v TEXT NOT NULL);
@@ -168,6 +168,9 @@ export const TENANT_APPS_DDL = `CREATE TABLE IF NOT EXISTS tenant_apps (
 export const TENANT_ACCESS_DDL = `CREATE TABLE IF NOT EXISTS tenant_access (
   tenant_id TEXT PRIMARY KEY, host TEXT NOT NULL, app_id TEXT, policy_id TEXT, aud TEXT,
   made_at TEXT NOT NULL, synced_at TEXT, sync_error TEXT)`;
+// 10 (D28): a Connect line waits for its "Haan, jodo" (pending = 1): nothing is used from it until then — no AdMob account
+//    joins, the partner job neither counts nor builds it. Every line made before this is confirmed (the DEFAULT 0).
+export const CONNECT_PENDING_DDL = "ALTER TABLE connections ADD COLUMN pending INTEGER NOT NULL DEFAULT 0 CHECK (pending IN (0,1))";
 export const MIGRATIONS = {
   2: ["ALTER TABLE rv_flags ADD COLUMN dec_day TEXT", "ALTER TABLE rv_flags ADD COLUMN done_day TEXT"],
   3: [CONFIG_LOG_DDL],
@@ -177,6 +180,7 @@ export const MIGRATIONS = {
   7: TENANT_DDL,
   8: [...CONNECT_GMAIL_DDL, RUNS_DDL, TENANT_APPS_DDL],
   9: [TENANT_ACCESS_DDL],
+  10: [CONNECT_PENDING_DDL],
 };
 
 /** One statement per entry (a ';' inside a trailing comment is not a statement end). */

@@ -44,7 +44,7 @@ export const REASONS = {
 const HINT = { admob: "AdMob↔Firebase link baaki ho sakta hai", ga4: "GA4 property ka Firebase link baaki" };
 
 const PREFIX = "/api/connect/";
-const ROUTES = { start: "GET", callback: "GET", list: "GET", scan: "POST", delete: "POST", tick: "POST" };
+const ROUTES = { start: "GET", callback: "GET", list: "GET", scan: "POST", delete: "POST", tick: "POST", confirm: "POST" };
 const ID_RE = /^cn_[A-Za-z0-9_-]{16}$/;
 const PUB_RE = /^pub-\d{10,20}$/;
 const APP_RE = /^ca-app-pub-(\d{10,20})~\d{1,24}$/;
@@ -55,7 +55,7 @@ const ADS_ID_RE = /^\d{1,12}$/;
 const STATE_TTL_S = 600;
 const TIMEOUT_MS = 10000;
 const BODY_MAX = 8192;
-const LIST_SQL = "SELECT id, products, skipped, granted, disconnected, found_json, owner_made, consent_by, consent_at, google_email "
+const LIST_SQL = "SELECT id, products, skipped, granted, disconnected, found_json, owner_made, consent_by, consent_at, google_email, pending "
   + "FROM connections WHERE tenant_id = ? ORDER BY created_at, id";
 const SET_ENTRY = "UPDATE connections SET found_json = json_set(found_json, '$.' || ?, json(?)), scan_at = ";
 
@@ -435,7 +435,8 @@ function rowOut(c, r, statusOnly, cut) {
     else sent[p] = { error: "pending" };   // not read yet (or Disconnected before its scan): missing data, so matchFound guesses no link from it
     return it;
   });
-  const out = { id: r.id, owner_made: !!r.owner_made, disconnected, needs_update: needsUpdate(r) };
+  // D28: a line waiting for its "Haan" says so (status only too: the partner sees the owner's line wait, the owner confirms it)
+  const out = { id: r.id, owner_made: !!r.owner_made, disconnected, needs_update: needsUpdate(r), ...(r.pending ? { pending: true } : {}) };
   // an owner-made row on a partner host: status only (what the owner's login found never reaches the partner, LD7)
   if (statusOnly) return { row: { ...out, items: items.map(({ product, state, error, text }) => ({ product, state, error, text })) }, found: null };
   // D17: the Gmail the consent came from (the owner's own Gmail never reaches a partner host: status only above)
@@ -467,10 +468,26 @@ function view(c, rows, first = null) {
 async function listOut(c, tenant, first = null) {
   const [rows, mine] = await Promise.all([c.db.prepare(LIST_SQL).bind(tenant).all(),
     c.db.prepare("SELECT account_id FROM tenant_accounts WHERE tenant_id = ? ORDER BY account_id").bind(tenant).all()]).then((x) => [x[0].results, x[1].results]);
+  const v = view(c, rows, first);
+  await markPending(c, tenant, v.connections);
   return {
     ok: true, tenant, accounts: mine.map((x) => x.account_id), products: Object.keys(REG.connect).map((id) => ({ id, label: REG.connect[id].label })),
-    ...view(c, rows, first), reasons: REASONS,
+    ...v, reasons: REASONS,
   };
+}
+
+/**
+ * D28: each line waiting for its "Haan" gets `marks` {AdMob account id → what Haan does with it} (claimPlan; a partner host never
+ * hears of the root build: "other"). None when nothing would join at all (the root company, or the root list unreadable).
+ */
+async function markPending(c, tenant, conns) {
+  const ids = (x) => { const it = (x.items || []).find((i) => i.product === "admob" && i.found);
+    return it ? list(it.found.accounts).filter((a) => a && !a.err && PUB_RE.test(a.id || "")).map((a) => a.id) : []; };
+  const wait = conns.filter((x) => x.pending && ids(x).length);
+  if (!wait.length) return;
+  const plan = await claimPlan(c, tenant, [...new Set(wait.flatMap(ids))]);
+  if (!plan) return;
+  for (const x of wait) x.marks = Object.fromEntries(ids(x).map((a) => [a, c.partner && plan[a] === "root" ? "other" : plan[a]]));
 }
 
 // ── gates ──────────────────────────────────────────────────────────────────────────────────────
@@ -629,10 +646,14 @@ async function hCallback(c) {
     // tied to the rows as read: a Reconnect that landed during the exchange (e.g. the owner's) is never overwritten, a
     // joined line is removed only with this update (the new token in place)
     const both = gone ? " AND EXISTS (SELECT 1 FROM connections WHERE id = ? AND enc_token = ?)" : "";
+    // D28: a line already confirmed stays confirmed (its box only says "Theek hai"); a line joined into it (e2) brings its own "Haan"
     const r = await db.batch([
       db.prepare("UPDATE connections SET products=?, skipped=?, granted=?, enc_token=?, iv=?, disconnected=0, found_json='{}', scan_at=NULL, "
-        + "owner_made=?, consent_by=?, consent_at=?, google_sub=?, google_email=? WHERE id=? AND tenant_id=? AND enc_token=?" + both)
-        .bind(P, S, keep, sealed.enc, sealed.iv, ownerMade, actor, at, gid.sub, gid.email, id, st.t, into.enc_token, ...(gone ? [gone.id, gone.enc_token] : [])),
+        + "owner_made=?, consent_by=?, consent_at=?, google_sub=?, google_email=?, "
+        + "pending = CASE WHEN pending = 1 AND COALESCE((SELECT pending FROM connections WHERE id = ?), 1) = 1 THEN 1 ELSE 0 END "
+        + "WHERE id=? AND tenant_id=? AND enc_token=?" + both)
+        .bind(P, S, keep, sealed.enc, sealed.iv, ownerMade, actor, at, gid.sub, gid.email, gone ? gone.id : "", id, st.t, into.enc_token,
+          ...(gone ? [gone.id, gone.enc_token] : [])),
       ...(gone ? [db.prepare("DELETE FROM connections WHERE id = ? AND tenant_id = ? AND enc_token = ? AND EXISTS "
         + "(SELECT 1 FROM connections WHERE id = ? AND enc_token = ?)").bind(gone.id, st.t, gone.enc_token, id, sealed.enc)] : []),
       db.prepare("INSERT INTO audit_log (at, actor, tenant_id, action, detail) SELECT ?,?,?,?,? WHERE EXISTS "
@@ -640,10 +661,11 @@ async function hCallback(c) {
     ]);
     if (!r[0].meta.changes) return back("cn_err=state");
   } else {
-    // a line of this Gmail that landed during the exchange (another tab's consent) → nothing saved; the retry updates it
+    // a line of this Gmail that landed during the exchange (another tab's consent) → nothing saved; the retry updates it.
+    // D28: a new line waits for its "Haan, jodo" (pending): nothing is used from it until then
     const r = await db.batch([
       db.prepare("INSERT INTO connections (id, tenant_id, products, skipped, granted, enc_token, iv, disconnected, found_json, owner_made, "
-        + "created_at, consent_by, consent_at, google_sub, google_email) SELECT ?,?,?,?,?,?,?,0,'{}',?,?,?,?,?,? WHERE NOT EXISTS "
+        + "created_at, consent_by, consent_at, google_sub, google_email, pending) SELECT ?,?,?,?,?,?,?,0,'{}',?,?,?,?,?,?,1 WHERE NOT EXISTS "
         + "(SELECT 1 FROM connections WHERE tenant_id = ? AND owner_made = ? AND google_sub = ?)")
         .bind(id, st.t, P, S, keep, sealed.enc, sealed.iv, ownerMade, at, actor, at, gid.sub, gid.email, st.t, ownerMade, gid.sub),
       db.prepare("INSERT INTO audit_log (at, actor, tenant_id, action, detail) SELECT ?,?,?,?,? WHERE EXISTS "
@@ -651,42 +673,58 @@ async function hCallback(c) {
     ]);
     if (!r[0].meta.changes) return back("cn_err=state");
   }
-  return back("cn=ok");
+  return back("cn=ok&row=" + id);   // D28: the page opens this line's box (what it found; Haan / Nahi while it waits)
 }
 
 async function hList(c) {
   const rowId = c.url.searchParams.get("row");
   if (rowId === null) return json(200, await listOut(c, await tenantOf(c)));
   const r = await rowOf(c, rowId, "row");
-  return json(200, { ok: true, tenant: r.tenant_id, connections: view(c, [r]).connections });
+  const conns = view(c, [r]).connections;
+  await markPending(c, r.tenant_id, conns);
+  return json(200, { ok: true, tenant: r.tenant_id, connections: conns });
+}
+
+/**
+ * D15 / D27b: what a claim by company `tenant` does with each AdMob account id — this (already its own) · root (in the root
+ * build) · other (another company holds it) · away (the owner took it from this company: it stays away) · hold (the company
+ * holds a root-build account, its run gate "root": the owner sorts it out by hand, nothing more joins on its own) · join.
+ * null: nothing joins at all — the root company (its build is not the partner job's) or no root list (fails closed).
+ */
+async function claimPlan(cx, tenant, ids) {
+  const root = await buildAccounts(cx.env, cx.url);
+  if (!root) return null;
+  const [mine, held, before] = (await cx.db.batch([
+    cx.db.prepare("SELECT account_id FROM tenant_accounts WHERE tenant_id = ?").bind(tenant),
+    cx.db.prepare("SELECT account_id FROM tenant_accounts WHERE account_id IN (SELECT value FROM json_each(?))").bind(JSON.stringify(ids)),
+    // an account this tenant joined before (auto, or the owner's own list) and no longer holds was taken away by the owner
+    cx.db.prepare("SELECT detail FROM audit_log WHERE action IN ('accounts_auto', 'accounts_set') AND tenant_id = ?").bind(tenant),
+  ])).map((x) => x.results);
+  const own = new Set(mine.map((x) => x.account_id)), taken = new Set(held.map((x) => x.account_id));
+  if (baseOf(root, tenant, own) === "") return null;
+  const away = new Set(before.flatMap((r) => list(parse(r.detail, {}).accounts))), hold = [...own].some((a) => root.includes(a));
+  return Object.fromEntries(ids.map((a) => [a, own.has(a) ? "this" : root.includes(a) ? "root" : taken.has(a) ? "other"
+    : away.has(a) ? "away" : hold ? "hold" : "join"]));
 }
 
 /**
  * D15: the AdMob accounts a partner's Connect read become that partner's (no owner step) — its own line and (D27b) the
- * owner's line of that partner alike, so every account the Gmail sees that no company holds joins it. Never one that
- * another company already has, nor one in the root build, nor one the owner took away; first come keeps it. The root
- * tenant gets none (the owner's line of the root adds nothing). No root list = nothing this time (fails closed; the next
- * due scan tries again).
+ * owner's line of that partner alike: every "join" of claimPlan; first come keeps it. (D28) Only a confirmed line's: one
+ * waiting for its "Haan" joins nothing (its Haan claims), checked in the same transaction, so a Haan or Nahi given meanwhile
+ * always wins. No root list = nothing this time (the next due scan tries again).
  */
 async function claimAccounts(c, row, entry, at) {
-  const root = await buildAccounts(c.env, c.url);
-  if (!root) return;
-  const mine = (await c.db.prepare("SELECT account_id FROM tenant_accounts WHERE tenant_id = ?").bind(row.tenant_id).all()).results;
-  if (baseOf(root, row.tenant_id, new Set(mine.map((x) => x.account_id))) === "") return;   // the root tenant's build is not the partner job's
-  // D27b: a company already holding a root-build account (its run gate "root": the owner sorts it out by hand) gets nothing more on its own
-  if (mine.some((x) => root.includes(x.account_id))) return;
-  // an account this tenant joined before (auto, or the owner's own list) and no longer holds was taken away by the owner: it stays away
-  const before = new Set((await c.db.prepare("SELECT detail FROM audit_log WHERE action IN ('accounts_auto', 'accounts_set') AND tenant_id = ?").bind(row.tenant_id).all())
-    .results.flatMap((r) => list(parse(r.detail, {}).accounts)));
-  const ids = list(entry.accounts).filter((a) => a && !a.err && PUB_RE.test(a.id || "")).map((a) => a.id);
-  const add = JSON.stringify([...new Set(ids)].filter((a) => !root.includes(a) && !before.has(a)).sort());
+  const ids = [...new Set(list(entry.accounts).filter((a) => a && !a.err && PUB_RE.test(a.id || "")).map((a) => a.id))];
+  const plan = ids.length ? await claimPlan(c, row.tenant_id, ids) : null;
+  const add = JSON.stringify(plan ? ids.filter((a) => plan[a] === "join").sort() : []);
   if (add === "[]") return;
-  const free = "FROM json_each(?) WHERE value NOT IN (SELECT account_id FROM tenant_accounts)";   // no company holds it
+  // no company holds it, and the line is (still) there and confirmed
+  const free = "FROM json_each(?) WHERE value NOT IN (SELECT account_id FROM tenant_accounts) AND EXISTS (SELECT 1 FROM connections WHERE id = ? AND pending = 0)";
   // one transaction: the audit row names exactly the accounts the insert takes (none free → no row)
   await c.db.batch([
     c.db.prepare(`INSERT INTO audit_log (at, actor, tenant_id, action, detail) SELECT ?, ?, ?, 'accounts_auto', json_object('row', ?, 'accounts', json_group_array(value)) ${free} HAVING count(*) > 0`)
-      .bind(at, c.who.email, row.tenant_id, row.id, add),
-    c.db.prepare(`INSERT OR IGNORE INTO tenant_accounts (tenant_id, account_id) SELECT ?, value ${free}`).bind(row.tenant_id, add),
+      .bind(at, c.who.email, row.tenant_id, row.id, add, row.id),
+    c.db.prepare(`INSERT OR IGNORE INTO tenant_accounts (tenant_id, account_id) SELECT ?, value ${free}`).bind(row.tenant_id, add, row.id),
   ]);
 }
 
@@ -719,9 +757,11 @@ async function noteApps(cx, row, entry, at) {
       if (m && "pub-" + m[1] === a.id) rows.push({ app: x.id, acct: a.id, name: String(x.name || "").replace(CTRL_G, "").trim().slice(0, 80) || x.id, state });
     }
   }
-  // one statement (a batch statement each would count against the Worker's D1 query limit, ~300 apps an account)
+  // one statement (a batch statement each would count against the Worker's D1 query limit, ~300 apps an account); (D28) only
+  // from a line that is there and confirmed (one waiting for its "Haan" notes nothing: its Haan does)
   await cx.db.prepare("INSERT OR IGNORE INTO tenant_apps (tenant_id, app_id, account_id, name, state, found_at) SELECT ?, json_extract(value, '$.app'), "
-    + "json_extract(value, '$.acct'), json_extract(value, '$.name'), json_extract(value, '$.state'), ? FROM json_each(?)").bind(row.tenant_id, at, JSON.stringify(rows)).run();
+    + "json_extract(value, '$.acct'), json_extract(value, '$.name'), json_extract(value, '$.state'), ? FROM json_each(?) "
+    + "WHERE EXISTS (SELECT 1 FROM connections WHERE id = ? AND pending = 0)").bind(row.tenant_id, at, JSON.stringify(rows), row.id).run();
 }
 
 /**
@@ -762,7 +802,7 @@ async function hScan(c) {
 
 /**
  * D17: the partner job's hourly look (POST /api/runner/rescan, before its tenants list): every due item of every live row
- * of a partner company — what a page load there would scan — oldest look first, one at a time, at most RESCAN_MAX item
+ * (D28: confirmed) of a partner company — what a page load there would scan — oldest look first, one at a time, at most RESCAN_MAX item
  * scans or RESCAN_MS per call; the rest wait for the next call. Never the root company's rows (its build is not the
  * partner job's). No root list → nothing (fails closed, as a D15 claim does). One item's failure never stops the rest.
  */
@@ -775,7 +815,7 @@ export async function rescanDue(env, url, ctx) {
   const off = new Set((await db.prepare("SELECT tenant_id, section FROM section_off").all()).results.map((x) => x.tenant_id + "|" + x.section));
   const shown = (t, p) => typeof REG.connect[p].section !== "string" || !off.has(t + "|" + REG.connect[p].section);
   const due = [], now = Date.now();
-  for (const r of (await db.prepare("SELECT * FROM connections WHERE disconnected = 0").all()).results) {
+  for (const r of (await db.prepare("SELECT * FROM connections WHERE disconnected = 0 AND pending = 0").all()).results) {
     if (!partners.has(r.tenant_id)) continue;
     const found = parse(r.found_json, {});
     for (const p of inReg(parse(r.products, [])).filter((x) => discovers(x) && shown(r.tenant_id, x))) {
@@ -850,15 +890,44 @@ async function hDelete(c) {
   const cond = "id = ? AND tenant_id = ?" + (c.partner ? " AND owner_made = 0" : "");
   const r = await db.batch([
     db.prepare(`INSERT INTO audit_log (at, actor, tenant_id, action, detail) SELECT ?,?,?,?,? WHERE EXISTS (SELECT 1 FROM connections WHERE ${cond})`)
-      .bind(new Date().toISOString(), c.who.email, row.tenant_id, "disconnect", JSON.stringify({ row: row.id }), row.id, row.tenant_id),
+      .bind(new Date().toISOString(), c.who.email, row.tenant_id, "disconnect", JSON.stringify({ row: row.id, ...(row.pending ? { pending: 1 } : {}) }), row.id, row.tenant_id),
     db.prepare(`DELETE FROM connections WHERE ${cond}`).bind(row.id, row.tenant_id),
   ]);
   return json(200, { ok: true, deleted: r[1].meta.changes ? 1 : 0, ...(await listOut(c, row.tenant_id)) });
 }
 
-const HANDLERS = { start: hStart, callback: hCallback, list: hList, scan: hScan, delete: hDelete, tick: hTick };
+/**
+ * D28: POST confirm {id} — "✅ Haan, jodo" on a line waiting for it, by whoever may Disconnect it (the owner any line, a
+ * partner_admin its own): from now on the line is used, and its AdMob accounts join as a D15 / D27b claim of its scan as saved
+ * (a scan still running claims when it saves). Audit 'connect_confirm'. A confirmed line changes nothing. No root list →
+ * nothing changes (503): its claim could not run.
+ */
+async function hConfirm(c) {
+  const { db } = c;
+  const row = await rowOf(c, c.body.id, "id");
+  let done = 0;
+  if (row.pending) {
+    if (!(await buildAccounts(c.env, c.url))) throw new ApiError(503, "root_unavailable");
+    const at = new Date().toISOString(), cond = "id = ? AND tenant_id = ? AND pending = 1" + (c.partner ? " AND owner_made = 0" : "");
+    const r = await db.batch([
+      db.prepare(`INSERT INTO audit_log (at, actor, tenant_id, action, detail) SELECT ?,?,?,?,? WHERE EXISTS (SELECT 1 FROM connections WHERE ${cond})`)
+        .bind(at, c.who.email, row.tenant_id, "connect_confirm", JSON.stringify({ row: row.id }), row.id, row.tenant_id),
+      db.prepare(`UPDATE connections SET pending = 0 WHERE ${cond}`).bind(row.id, row.tenant_id),
+    ]);
+    done = r[1].meta.changes ? 1 : 0;
+    const cur = done ? await db.prepare("SELECT * FROM connections WHERE id = ?").bind(row.id).first() : null;
+    const e = cur && parse(cur.products, []).includes("admob") ? entryOf(parse(cur.found_json, {}), "admob") : null;
+    if (e && !e.error) {
+      await claimAccounts(c, cur, e, at).catch((x) => console.error("connect: claim", errType(x)));
+      await noteApps(c, cur, e, at).catch((x) => console.error("connect: apps", errType(x)));
+    }
+  }
+  return json(200, { ok: true, confirmed: done, ...(await listOut(c, row.tenant_id)) });
+}
 
-/** /api/connect/{start,callback,list} GET · {scan,delete,tick} POST — the owner (owner host) or a partner_admin (its host). */
+const HANDLERS = { start: hStart, callback: hCallback, list: hList, scan: hScan, delete: hDelete, tick: hTick, confirm: hConfirm };
+
+/** /api/connect/{start,callback,list} GET · {scan,delete,tick,confirm} POST — the owner (owner host) or a partner_admin (its host). */
 export async function connectApi(request, env, url, rc, ctx) {
   if (rc.site.mode === "legacy") throw notFound();   // before any D1 or env read
   const name = url.pathname.slice(PREFIX.length);

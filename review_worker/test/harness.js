@@ -428,11 +428,23 @@ export async function connectFlow(t, tc, o = {}) {
       if (r.status === 200) list = r.json;
     }
   }
+  // D28: the box's "✅ Haan, jodo" on each new line still waiting for it (o.confirm === false: the box left unanswered)
+  out.confirms = [];
+  for (const id of o.confirm === false ? [] : out.ids) {
+    const c = list && list.connections && list.connections.find((x) => x.id === id);
+    if (!c || !c.pending) continue;
+    const r = await t.call("POST", "/api/connect/confirm", { base, ...auth, origin: base, body: { id } });
+    out.confirms.push(r);
+    if (r.status === 200) list = r.json;
+  }
   out.list = list;
   return out;
 }
 
-/** Insert a connection row directly (its refresh token sealed with the env's SESSION_KEY); returns its id. */
+/** D28: a Connect's way back from Google: "/?cn=ok&row=<its line>" (the page opens that line's box). */
+export const CN_OK = /^\/\?cn=ok&row=cn_[A-Za-z0-9_-]{16}$/;
+
+/** Insert a connection row directly (its refresh token sealed with the env's SESSION_KEY; o.pending: waiting for its "Haan"); returns its id. */
 export async function seedRow(t, o = {}) {
   const id = o.id || "cn_" + Buffer.from(crypto.getRandomValues(new Uint8Array(12))).toString("base64url");
   const tenant = o.tenant || "alpha";
@@ -444,6 +456,7 @@ export async function seedRow(t, o = {}) {
     + "created_at, consent_by, consent_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)").run(id, tenant, JSON.stringify(products), JSON.stringify(o.skipped || []),
     granted, s.enc, s.iv, o.disconnected ? 1 : 0, typeof o.found === "string" ? o.found : JSON.stringify(o.found || {}), o.owner_made ? 1 : 0,
     o.created_at || "2026-10-01T00:00:00.000Z", o.consent_by || OWNER, "2026-10-01T00:00:00.000Z");
+  if (o.pending) t.db.sqlite.prepare("UPDATE connections SET pending = 1 WHERE id = ?").run(id);
   return id;
 }
 

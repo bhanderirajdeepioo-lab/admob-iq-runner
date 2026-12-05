@@ -7,7 +7,7 @@ import { readFileSync } from "node:fs";
 import vm from "node:vm";
 import {
   setupRoots, seedTenants, seedUser, seedRow, partnerCookie, mockGoogle, mockGh, ghKey, ghJwt, connectFlow, fixture, apiOf, appId, fakeToken, pub,
-  ACCOUNTS, OWNER,
+  ACCOUNTS, OWNER, CN_OK
 } from "./harness.js";
 import { API, RESCAN_ACTOR } from "../src/connect.js";
 import { sign } from "../src/google.js";
@@ -41,7 +41,7 @@ test("[C-P4] a partner's own Connect makes the AdMob accounts it read that partn
   const t = await world();
   const g = mockGoogle(tc, { api: apiOf(threeAccounts()) });
   const f = await connectFlow(t, tc, { g, base: Z, cookie: t.ck, products: ["admob"] });
-  assert.equal(f.callback.headers.get("location"), "/?cn=ok");
+  assert.match(f.callback.headers.get("location"), CN_OK);
   assert.deepEqual(f.scans.map((r) => r.status), [200]);
   assert.deepEqual(mine(t, "zeta"), [pub(9)], "only the account no company has");
   assert.deepEqual(mine(t, "beta"), [pub(3)], "beta keeps its account");
@@ -91,20 +91,23 @@ test("[C-P4][C-U10] the owner's Connect on the root's line assigns nothing; a re
   assert.equal(autos(t).length, 0);
 });
 
-test("[C-P4] Kya mila marks each AdMob account: this company's ✅ or another company's; an owner-made row shows no mark", () => {
+test("[C-P4] Kya mila marks each AdMob account: this company's ✅ or another company's (D27b: the owner's line of a partner too); the root company's lines show no mark", () => {
   const html = readFileSync(new URL("../../frontend/index.html", import.meta.url), "utf8");
   // (D23) cnFound + the helpers drawn before it (pills, app lines, names); an account the page has no name for is "AdMob account"
   // (numbered when the login has 2+), its id only in the login's IDs fold
   const src = html.slice(html.indexOf("const cnP="), html.indexOf("function cnBlock("));
   const ctx = { puE: (v) => String(v), cnN: (n, one, many) => n + " " + (n === 1 ? one : many), cnHas: (o, k) => !!o && k in o,
-    appIconId: () => "<i></i>", appIcon: () => "<i></i>", CNS: { rows: {} } };
-  vm.runInNewContext(src + ";this.cnFound=cnFound;", ctx);
+    appIconId: () => "<i></i>", appIcon: () => "<i></i>", CNS: { rows: {} }, cnRootId: () => "alpha", ME: { admin_api: true }, puTName: (id) => id };
+  vm.runInNewContext(src + ";this.cnFound=cnFound;this.cnMark=cnMark;", ctx);
   const it = { product: "admob", found: { error: null, truncated: false, accounts: [{ id: pub(9), apps_total: 0, ad_units_total: 0, apps: [] },
     { id: pub(3), apps_total: 0, ad_units_total: 0, apps: [] }] } };
-  const out = ctx.cnFound(it, {}, new Set([pub(9)]));
-  assert.match(out, /<span>🏢 AdMob account 1<\/span><span class="pill p-g">✅ is company me juda<\/span>/);
-  assert.match(out, /<span>🏢 AdMob account 2<\/span><span class="pill p-y">is company me nahi juda<\/span><span class="cn-why">kisi aur company ka account<\/span>/);
-  assert.ok(!out.includes(pub(9)) && !out.includes(pub(3)));
+  for (const owner_made of [false, true]) {
+    const out = ctx.cnFound(it, {}, ctx.cnMark({ owner_made }, { accounts: [pub(9)] }, "zeta"));
+    assert.match(out, /<span>🏢 AdMob account 1<\/span><span class="pill p-g">✅ is company me juda<\/span>/);
+    assert.match(out, /<span>🏢 AdMob account 2<\/span><span class="pill p-y">is company me nahi juda<\/span><span class="cn-why">kisi aur company ka account<\/span>/);
+    assert.ok(!out.includes(pub(9)) && !out.includes(pub(3)));
+  }
+  assert.equal(ctx.cnMark({ owner_made: true }, { accounts: [pub(9)] }, "alpha"), null, "the root company's own line");
   assert.doesNotMatch(ctx.cnFound(it, {}, null), /company me/);
 });
 

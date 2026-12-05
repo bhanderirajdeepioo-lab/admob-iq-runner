@@ -25896,9 +25896,10 @@ function cnFound(it,R,M,ids,nm,AP,km){ const f=it.found;   // M: an AdMob accoun
   if(AP) AP.done[it.product]=whole;
   return '<div class="cn-km">Kya mila: '+puE(s)+'</div>'+(km?'':(body?'<div class="cn-list">'+body+'</div>':'')+foot); }
 // D28: an AdMob account's mark on a Connect line. A line waiting for its "Haan": what Haan does, from the Worker (c.marks: this ·
-// join · other · root); a confirmed line, the partner's or the owner's for it (D15/D27b): whether the account is this company's;
+// join · other · root · away · hold); a confirmed line, the partner's or the owner's for it (D15/D27b): whether the account is this company's;
 // none on the root company's own lines
-const CN_CF='Connect pakka karna baaki', CN_MK={this:['p-g','✅ is company me juda'],join:['p-g','✅ is company me judega'],other:['p-y','kisi aur company ka — nahi judega']};
+const CN_CF='Connect pakka karna baaki', CN_MK={this:['p-g','✅ is company me juda'],join:['p-g','✅ is company me judega'],other:['p-y','kisi aur company ka — nahi judega'],
+  away:['p-y','nahi judega — owner ne is company se hataya tha'],hold:['p-y','nahi judega — is company ka ek account doosri build me bhi hai']};
 function cnMark(c,L,tid){ if(tid===cnRootId()) return null;
   if(c.pending){ const m=c.marks&&typeof c.marks==='object'?c.marks:null; if(!m) return null;
     return id=>{ let k=cnHas(m,id)?m[id]:''; if(k==='root'&&!ME.admin_api) k='other';   // a partner's page never names the owner's own company

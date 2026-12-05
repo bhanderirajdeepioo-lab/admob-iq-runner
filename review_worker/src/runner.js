@@ -238,7 +238,8 @@ async function hManifest(c) {
   if (!tenant) throw new ApiError(404, "not_found");
   const db = await dbReady(env);
   // a partner-made row wins; an owner-made one (the owner's Gmail also sees the root's accounts) only where none serves
-  const rows = (await d1(() => db.prepare("SELECT id, products, owner_made, found_json FROM connections WHERE tenant_id = ? AND disconnected = 0 "
+  // (D28) a line waiting for its "Haan" feeds nothing: not its AdMob, GA4 or Ads
+  const rows = (await d1(() => db.prepare("SELECT id, products, owner_made, found_json FROM connections WHERE tenant_id = ? AND disconnected = 0 AND pending = 0 "
     + "ORDER BY owner_made, created_at, id").bind(tenant.id).all())).results;
   const admobRows = rows.filter((r) => products(r).includes("admob"));
   if (!admobRows.length) throw new ApiError(404, "not_found");
@@ -283,8 +284,9 @@ async function hManifest(c) {
   const adsOwner = [];
   let ownerApps = [], left = 0, unread = false;
   if (rootId && rootId !== tenant.id) {
+    // (D28) only a confirmed line: the owner's new Gmail lends nothing before its "Haan"
     const mine = (await d1(() => db.prepare("SELECT id, products, found_json FROM connections WHERE tenant_id = ? AND owner_made = 1 "
-      + "AND disconnected = 0 ORDER BY created_at, id").bind(rootId).all())).results;
+      + "AND disconnected = 0 AND pending = 0 ORDER BY created_at, id").bind(rootId).all())).results;
     for (const r of mine) {
       const e = products(r).includes("ads") && okEntry(r, "ads");
       for (const cu of e ? list(e.customers) : []) {
@@ -351,11 +353,12 @@ async function hToken(c) {
   let db, row, owner = false;
   try {
     db = await dbReady(env);
-    row = await db.prepare("SELECT * FROM connections WHERE id = ? AND tenant_id = ? AND disconnected = 0").bind(id, tenant).first();
+    // D28: never a waiting line's token — the company's own line, nor the owner's line D26 lends it
+    row = await db.prepare("SELECT * FROM connections WHERE id = ? AND tenant_id = ? AND disconnected = 0 AND pending = 0").bind(id, tenant).first();
     if (!row && Array.isArray(tk.o) && tk.o.includes(id)) {   // D26: an owner line (the owner's, on the root company) this run's manifest gave
       const root = await rootTenant(env, c.url);
       row = root && root !== tenant
-        ? await db.prepare("SELECT * FROM connections WHERE id = ? AND tenant_id = ? AND owner_made = 1 AND disconnected = 0").bind(id, root).first() : null;
+        ? await db.prepare("SELECT * FROM connections WHERE id = ? AND tenant_id = ? AND owner_made = 1 AND disconnected = 0 AND pending = 0").bind(id, root).first() : null;
       owner = !!row;
     }
   } catch (e) {

@@ -8,7 +8,7 @@ import { readFileSync } from "node:fs";
 import vm from "node:vm";
 import {
   setupPartner, seedTenants, seedUser, partnerCookie, mockGoogle, connectFlow, connRows, audOf, testKey, HOST, ORIGIN, OWNER,
-  ACC, mockAccess,
+  ACC, mockAccess, CN_OK
 } from "./harness.js";
 import { signJwt, claims, unsignedJwt, signHs256, makeKey } from "./jwt.js";
 import { ensureAccess } from "../src/access.js";
@@ -407,7 +407,7 @@ test("[C-P12] after an OTP login, 🔗 Connect with another Gmail on Google's sc
   const g = mockGoogle(tc);
   g.ident = { sub: "300000000000000000001", email: "other.gmail@example.test" };
   const f = await connectFlow(t, tc, { g, base: HOST.alpha, cookie: ck, products: ["admob"] });
-  assert.equal(f.callback.headers.get("location"), "/?cn=ok");
+  assert.match(f.callback.headers.get("location"), CN_OK);
   const [r] = connRows(t.db);
   assert.deepEqual([r.tenant_id, r.consent_by, r.google_email, r.owner_made], ["alpha", ADMIN, "other.gmail@example.test", 0]);
   assert.deepEqual(f.scans.map((x) => x.status), [200]);

@@ -279,12 +279,14 @@ const H = 3600000;
 export const nextRunAt = (ms) => (Math.floor(ms / H) + 1) * H;
 const hm = (ms) => new Date(ms + 19800000).toISOString().slice(11, 16) + " IST";   // the website's clock (IST has no DST)
 
-/** The partners with a live AdMob login (the partner job builds only these: runner.js eligible). */
-export const LIVE_ADMOB = "SELECT DISTINCT c.tenant_id FROM connections c, json_each(c.products) j WHERE c.disconnected = 0 AND j.value = 'admob'";
+/** The partners with a live AdMob login (the partner job builds only these: runner.js eligible); (D28) a line waiting for its "Haan" is not one. */
+export const LIVE_ADMOB = "SELECT DISTINCT c.tenant_id FROM connections c, json_each(c.products) j WHERE c.disconnected = 0 AND c.pending = 0 AND j.value = 'admob'";
 // D27: why the hourly job does not build a partner yet (runner.js eligible: a live AdMob login, ≥ 1 account of its own, none in the
 // root build) — its lock card says that, never an "Agla run" the job would skip
 const GATE = {
   connect: "AdMob abhi Connect nahi hua — Connect ke baad agle run (har ghante :30 IST pe) me pehla data banega.",
+  // D28: connected, its "Haan, jodo" not given yet (the Connect line's "Pakka karein")
+  confirm: "AdMob Connect pakka karna baaki — \"Pakka karein\" ke baad agle run (har ghante :30 IST pe) me pehla data banega.",
   account: "AdMob juda hai, par uska koi account is company me nahi juda — owner se baat karo.",
   root: "Is company ka AdMob account doosri build me bhi hai — owner se baat karo.",
 };
@@ -305,16 +307,18 @@ export function runLines(r, now, gate = null, open = false) {
 }
 
 /** D27: runner.js eligible for one partner — "unknown" (the root list cannot be read: eligible fails closed, the job builds no partner),
- * "connect" (no live AdMob login), "account" (no AdMob account of its own), "root" (an account the root build holds) or null: the
- * next run builds it. */
+ * "connect" (no live AdMob login), (D28) "confirm" (only one waiting for its "Haan"), "account" (no AdMob account of its own), "root"
+ * (an account the root build holds) or null: the next run builds it. */
 async function runGate(env, db, tenantId, url) {
   const [live, acc] = await db.batch([
-    db.prepare(LIVE_ADMOB + " AND c.tenant_id = ?").bind(tenantId),
+    // its live AdMob logins' least pending: null none, 1 only waiting ones, 0 a confirmed one (LIVE_ADMOB)
+    db.prepare("SELECT min(c.pending) AS p FROM connections c, json_each(c.products) j WHERE c.disconnected = 0 AND j.value = 'admob' AND c.tenant_id = ?").bind(tenantId),
     db.prepare("SELECT account_id FROM tenant_accounts WHERE tenant_id = ?").bind(tenantId),
   ]);
   const root = url ? await buildAccounts(env, url) : null;
   if (!root) return "unknown";
-  if (!live.results.length) return "connect";
+  const p = live.results.length ? live.results[0].p : null;
+  if (p !== 0) return p === 1 ? "confirm" : "connect";
   if (!acc.results.length) return "account";
   return acc.results.some((x) => root.includes(x.account_id)) ? "root" : null;
 }

@@ -1,0 +1,339 @@
+// D28 (C-U11): a Connect line waits for its "✅ Haan, jodo" — nothing is used from it until then (no AdMob account joins,
+// no app is noted, the partner job neither builds nor re-scans it, its token is never handed out); "✋ Nahi" removes it.
+// Synthetic only: alpha = the root (ACCOUNTS), beta = [pub(3)], zeta / eta = partners with no account yet. node --test
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import vm from "node:vm";
+import { setupRoots, seedTenants, seedUser, seedRow, partnerCookie, mockGoogle, ghKey, ghJwt, connectFlow, fixture, apiOf, appId, pub, ACCOUNTS, OWNER } from "./harness.js";
+import { API } from "../src/connect.js";
+import { sign } from "../src/google.js";
+import { RUNNER } from "../src/runner.js";
+
+const Z = "https://zeta.example.test", ADMIN_Z = "admin-z@example.test";
+const GATE_CONFIRM = "AdMob Connect pakka karna baaki — \"Pakka karein\" ke baad agle run (har ghante :30 IST pe) me pehla data banega.";
+const mine = (t, id) => t.db.q("SELECT account_id FROM tenant_accounts WHERE tenant_id = ? ORDER BY account_id", id).map((r) => r.account_id);
+const audit = (t, action) => t.db.q("SELECT actor, tenant_id, detail FROM audit_log WHERE action = ? ORDER BY id", action).map((a) => [a.actor, a.tenant_id, JSON.parse(a.detail)]);
+const pend = (t, id) => (t.db.q("SELECT pending FROM connections WHERE id = ?", id)[0] || {}).pending;
+const apps = (t, id) => t.db.q("SELECT COUNT(*) AS n FROM tenant_apps WHERE tenant_id = ?", id)[0].n;
+const P = (t) => ({ base: Z, token: null, cookie: t.ck, origin: Z });   // zeta's partner_admin on zeta's host
+const O = (t) => ({ token: t.tokens.owner });                          // the owner on the owner host
+const line = (r, id) => r.json.connections.find((x) => x.id === id);
+const answer = (t, how, id, as) => t.call("POST", "/api/connect/" + how, { ...as, body: { id } });
+const job = async (t, key, name, body) => t.call("POST", "/api/runner/" + name, { token: null, origin: null, headers: { Authorization: "Bearer " + (await ghJwt(key)) }, body });
+const tenantRow = async (t, id) => (await t.call("GET", "/api/admin/tenants", O(t))).json.tenants.find((x) => x.id === id);
+const due = (t, id) => t.db.sqlite.prepare("UPDATE connections SET found_json = json_set(found_json, '$.admob.at', ?) WHERE id = ?")
+  .run(new Date(Date.now() - 25 * 3600000).toISOString(), id);
+
+/** Google answers three AdMob accounts: pub(9) (nobody's), pub(1) (the root build's) and pub(3) (beta's) — as d15.test.js. */
+function threeAccounts() {
+  const fx = { ...fixture({ mark: "Zeta" }) };
+  for (const acct of [pub(1), pub(3)]) {
+    fx[`${API.ADMOB}/accounts/${acct}/apps`] = { apps: [{ appId: appId(1, acct), platform: "ANDROID", linkedAppInfo: { appStoreId: "com.example.x" + acct.slice(-1), displayName: "X" } }] };
+    fx[`${API.ADMOB}/accounts/${acct}/adUnits`] = { adUnits: [] };
+  }
+  fx[`${API.ADMOB}/accounts`] = { account: [pub(9), pub(1), pub(3)].map((a) => ({ name: "accounts/" + a, publisherId: a, currencyCode: "USD" })) };
+  return fx;
+}
+
+/** setupRoots (alpha = root with ACCOUNTS, beta = [pub(3)]) + tenants with no account: zeta (its partner_admin), eta. */
+async function world() {
+  const t = await setupRoots();
+  await seedTenants(t.db, [{ id: "zeta", name: "Zeta Demo", host: "zeta.example.test", accounts: [] },
+    { id: "eta", name: "Eta Demo", host: "eta.example.test", accounts: [] }]);
+  await seedUser(t.db, { email: ADMIN_Z, role: "partner_admin", tenants: ["zeta"] });
+  t.ck = await partnerCookie(t.env, { email: ADMIN_Z, host: "zeta.example.test", tenant: "zeta" });
+  return t;
+}
+
+test("[C-U11] a new Connect line waits for its \"Haan\": back from Google to its own box (?cn=ok&row=<id>); its scans run (the box shows what they found) but nothing joins, no app is noted, the partner job neither builds nor re-scans it; its marks say what Haan does", async (tc) => {
+  const t = await world();
+  const key = await ghKey();
+  const g = mockGoogle(tc, { api: apiOf(threeAccounts()) }, { gh: key });
+  const f = await connectFlow(t, tc, { g, base: Z, cookie: t.ck, products: ["admob", "ga4", "ads"], confirm: false });
+  const [id] = f.ids;
+  assert.equal(f.callback.headers.get("location"), "/?cn=ok&row=" + id);
+  assert.deepEqual(f.scans.map((r) => r.status), [200, 200, 200]);
+  assert.equal(pend(t, id), 1);
+  assert.deepEqual([mine(t, "zeta"), audit(t, "accounts_auto"), apps(t, "zeta")], [[], [], 0], "nothing joined, no app noted");
+  const c = line({ json: f.list }, id);
+  assert.equal(c.pending, true);
+  assert.ok(c.items.every((it) => it.state === "ok" && it.found), "every product read: the box has what it found");
+  // the partner's page: the root build's account is just another company's (the root build is never named there)
+  assert.deepEqual(c.marks, { [pub(9)]: "join", [pub(1)]: "other", [pub(3)]: "other" });
+  // the owner's page of zeta: the same line, the root build's account said as it is
+  assert.deepEqual(line(await t.call("GET", "/api/connect/list?tenant=zeta", O(t)), id).marks, { [pub(9)]: "join", [pub(1)]: "root", [pub(3)]: "other" });
+  // its next step and run line: connected, its "Haan" not given yet
+  assert.deepEqual((await tenantRow(t, "zeta")).run, { lines: [GATE_CONFIRM], k: "confirm" });
+  // the partner job: zeta is not built, and its line is not looked at again once due
+  const l = await job(t, key, "tenants");
+  assert.equal(l.status, 200, l.text);
+  assert.equal(l.json.keys.includes(await sign(t.env, "rk1", "zeta")), false);
+  due(t, id);
+  const r = await job(t, key, "rescan");
+  assert.deepEqual(r.json, { ok: true, due: 0, done: 0, failed: 0, left: 0 }, r.text);
+  assert.deepEqual([mine(t, "zeta"), pend(t, id)], [[], 1]);
+});
+
+test("[C-U11] a company that already holds its account (the owner's list) still waits on its only AdMob line's Haan: not built, no app noted, run line \"pakka karna baaki\"; Haan → built, apps noted", async (tc) => {
+  const t = await world();
+  const key = await ghKey();
+  assert.equal((await t.call("POST", "/api/admin/tenant_accounts", { ...O(t), body: { tenant: "zeta", accounts: [pub(9)] } })).status, 200);
+  const g = mockGoogle(tc, { api: apiOf(threeAccounts()) }, { gh: key });
+  const f = await connectFlow(t, tc, { g, base: Z, cookie: t.ck, products: ["admob"], confirm: false });
+  const [id] = f.ids;
+  assert.deepEqual(line({ json: f.list }, id).marks, { [pub(9)]: "this", [pub(1)]: "other", [pub(3)]: "other" });
+  const k = await sign(t.env, "rk1", "zeta");
+  assert.equal((await job(t, key, "tenants")).json.keys.includes(k), false, "its only AdMob line waits: not built");
+  assert.equal((await job(t, key, "manifest", { key: k })).status, 404);
+  assert.equal(apps(t, "zeta"), 0, "the waiting line's listing notes no app of the account zeta holds");
+  assert.deepEqual((await tenantRow(t, "zeta")).run, { lines: [GATE_CONFIRM], k: "confirm" });
+  assert.equal((await answer(t, "confirm", id, P(t))).status, 200);
+  assert.ok((await job(t, key, "tenants")).json.keys.includes(k), "built from the next run");
+  assert.ok(apps(t, "zeta") > 0, "its apps noted on Haan");
+  assert.equal((await tenantRow(t, "zeta")).run.k, "wait");
+  assert.deepEqual([mine(t, "zeta"), audit(t, "accounts_auto")], [[pub(9)], []], "nothing more joined: pub(9) was its own");
+});
+
+test("[C-U11] \"✅ Haan, jodo\": the line is used from then on — what its marks said \"judega\" joins (D15 rules, audited as who said Haan), its apps are noted, the partner job builds it; a second Haan changes nothing", async (tc) => {
+  const t = await world();
+  const key = await ghKey();
+  const g = mockGoogle(tc, { api: apiOf(threeAccounts()) }, { gh: key });
+  const f = await connectFlow(t, tc, { g, base: Z, cookie: t.ck, products: ["admob"], confirm: false });
+  const [id] = f.ids;
+  const r = await answer(t, "confirm", id, P(t));
+  assert.equal(r.status, 200, r.text);
+  assert.equal(r.json.confirmed, 1);
+  assert.deepEqual(["pending" in line(r, id), "marks" in line(r, id)], [false, false]);
+  assert.deepEqual(r.json.accounts, [pub(9)], "Kya mila knows which accounts are this company's now");
+  assert.equal(pend(t, id), 0);
+  assert.deepEqual([mine(t, "zeta"), mine(t, "beta"), mine(t, "alpha")], [[pub(9)], [pub(3)], [...ACCOUNTS].sort()]);
+  assert.deepEqual(audit(t, "connect_confirm"), [[ADMIN_Z, "zeta", { row: id }]]);
+  assert.deepEqual(audit(t, "accounts_auto"), [[ADMIN_Z, "zeta", { row: id, accounts: [pub(9)] }]]);
+  assert.ok(apps(t, "zeta") > 0, "its apps noted (D17b)");
+  // the partner job builds zeta from this line
+  const k = await sign(t.env, "rk1", "zeta");
+  assert.ok((await job(t, key, "tenants")).json.keys.includes(k));
+  const m = await job(t, key, "manifest", { key: k });
+  assert.equal(m.status, 200, m.text);
+  assert.deepEqual(m.json.admob, [{ account_id: pub(9), refresh_token: id }]);
+  // a second Haan: nothing more
+  const again = await answer(t, "confirm", id, P(t));
+  assert.deepEqual([again.status, again.json.confirmed], [200, 0]);
+  assert.deepEqual([audit(t, "connect_confirm").length, audit(t, "accounts_auto").length], [1, 1]);
+});
+
+test("[C-U11] \"✋ Nahi, galti se hua — hatao\" removes the line as a Disconnect does (its audit row says it never got its Haan) and nothing joins; a box closed unanswered leaves it waiting, on every later page load too", async (tc) => {
+  const t = await world();
+  const g = mockGoogle(tc, { api: apiOf(threeAccounts()) });
+  const f = await connectFlow(t, tc, { g, base: Z, cookie: t.ck, products: ["admob"], confirm: false });
+  const [id] = f.ids;
+  for (let i = 0; i < 2; i++) assert.equal(line(await t.call("GET", "/api/connect/list", P(t)), id).pending, true, "still waiting");
+  assert.deepEqual(mine(t, "zeta"), []);
+  const r = await answer(t, "delete", id, P(t));
+  assert.deepEqual([r.status, r.json.deleted], [200, 1], r.text);
+  assert.deepEqual(t.db.q("SELECT id FROM connections WHERE tenant_id = 'zeta'"), []);
+  assert.deepEqual(audit(t, "disconnect"), [[ADMIN_Z, "zeta", { row: id, pending: 1 }]]);
+  assert.deepEqual([mine(t, "zeta"), audit(t, "accounts_auto"), audit(t, "connect_confirm"), apps(t, "zeta")], [[], [], [], 0]);
+  // a confirmed line's Disconnect: its audit row as before
+  const k = await seedRow(t, { tenant: "zeta", products: ["admob"] });
+  assert.equal((await answer(t, "delete", k, P(t))).status, 200);
+  assert.deepEqual(audit(t, "disconnect")[1], [ADMIN_Z, "zeta", { row: k }]);
+});
+
+test("[C-U11] only who may Disconnect a line answers for it: the owner any line (D27b: its own line of a partner joins as the partner's does); a partner_admin its company's own lines — never the owner's line, never another company's; a viewer none", async (tc) => {
+  const t = await world();
+  const VIEW_Z = "view-z@example.test", ADMIN_B = "admin-b@example.test", B = "https://beta.example.test";
+  await seedUser(t.db, { email: VIEW_Z, role: "partner_viewer", tenants: ["zeta"] });
+  await seedUser(t.db, { email: ADMIN_B, role: "partner_admin", tenants: ["beta"] });
+  const cv = await partnerCookie(t.env, { email: VIEW_Z, host: "zeta.example.test", tenant: "zeta" });
+  const cb = await partnerCookie(t.env, { email: ADMIN_B, host: "beta.example.test", tenant: "beta" });
+  let g = mockGoogle(tc, { api: apiOf(threeAccounts()) });
+  const o = await connectFlow(t, tc, { g, tenant: "zeta", products: ["admob"], confirm: false });   // the owner's line of zeta
+  const [oid] = o.ids;
+  assert.equal(o.callback.headers.get("location"), "/?cn=ok&row=" + oid);
+  tc.mock.restoreAll();
+  g = mockGoogle(tc, { api: apiOf(threeAccounts()) });
+  const p = await connectFlow(t, tc, { g, base: Z, cookie: t.ck, products: ["admob"], confirm: false });   // zeta's own line
+  const [pid] = p.ids;
+  assert.deepEqual([pend(t, oid), pend(t, pid)], [1, 1]);
+  // zeta's partner_admin: the owner's line is not its to answer
+  for (const how of ["confirm", "delete"]) assert.equal((await answer(t, how, oid, P(t))).status, 404, how);
+  // a viewer (no Connect at all) and another company's admin (not its line)
+  for (const [base, cookie] of [[Z, cv], [B, cb]]) {
+    for (const how of ["confirm", "delete"]) {
+      const r = await answer(t, how, pid, { base, token: null, cookie, origin: base });
+      assert.ok([403, 404].includes(r.status), `${base} ${how}: ${r.status}`);
+    }
+  }
+  assert.deepEqual([pend(t, oid), pend(t, pid), mine(t, "zeta"), audit(t, "connect_confirm")], [1, 1, [], []], "nothing changed");
+  // zeta's own line: its partner_admin; the owner's line of zeta: the owner (joins nothing more: pub(9) is zeta's by then)
+  assert.equal((await answer(t, "confirm", pid, P(t))).status, 200);
+  assert.equal((await answer(t, "confirm", oid, O(t))).status, 200);
+  assert.deepEqual([pend(t, oid), pend(t, pid), mine(t, "zeta")], [0, 0, [pub(9)]]);
+  assert.deepEqual(audit(t, "connect_confirm"), [[ADMIN_Z, "zeta", { row: pid }], [OWNER, "zeta", { row: oid }]]);
+  assert.deepEqual(audit(t, "accounts_auto"), [[ADMIN_Z, "zeta", { row: pid, accounts: [pub(9)] }]]);
+
+  // the owner may answer for a partner's own line too (every line): here its Nahi
+  const u = await world();
+  tc.mock.restoreAll();
+  g = mockGoogle(tc, { api: apiOf(threeAccounts()) });
+  const q = await connectFlow(u, tc, { g, base: Z, cookie: u.ck, products: ["admob"], confirm: false });
+  const r = await answer(u, "delete", q.ids[0], O(u));
+  assert.deepEqual([r.status, r.json.deleted], [200, 1]);
+  assert.deepEqual(audit(u, "disconnect"), [[OWNER, "zeta", { row: q.ids[0], pending: 1 }]]);
+});
+
+test("[C-U11] a confirmed line stays confirmed on its Reconnect / Update / Gmail jodo (its box: \"Theek hai\"), a waiting one stays waiting; a line joined into its Gmail's line (e2) brings its own Haan; every line made before D28 is confirmed", async (tc) => {
+  const t = await world();
+  const old = await seedRow(t, { tenant: "zeta", products: ["admob"] });   // made before D28: the migration's DEFAULT 0
+  assert.equal("pending" in line(await t.call("GET", "/api/connect/list", P(t)), old), false);
+  let g = mockGoogle(tc, { api: apiOf(threeAccounts()) });
+  let f = await connectFlow(t, tc, { g, base: Z, cookie: t.ck, row: old, confirm: false });
+  assert.equal(f.callback.headers.get("location"), "/?cn=ok&row=" + old);
+  assert.equal(pend(t, old), 0);
+  const w = await seedRow(t, { tenant: "zeta", products: ["admob"], pending: true });
+  tc.mock.restoreAll();
+  g = mockGoogle(tc, { api: apiOf(threeAccounts()) });
+  f = await connectFlow(t, tc, { g, base: Z, cookie: t.ck, row: w, confirm: false });
+  assert.equal(f.callback.headers.get("location"), "/?cn=ok&row=" + w);
+  assert.equal(pend(t, w), 1);
+
+  // its Gmail's line (S, the oldest) takes the consent: a Reconnect of another line (e2) or a new Connect of the same Gmail
+  const S = { sub: "3000000000000000001", email: "s.one@example.test" };
+  for (const [same, other, expect] of [[1, 0, 0], [1, 1, 1], [0, 1, 0], [1, null, 1], [0, null, 0]]) {
+    const u = await world();
+    const s = await seedRow(u, { tenant: "zeta", products: ["admob"], pending: !!same, created_at: "2026-09-01T00:00:00.000Z" });
+    u.db.sqlite.prepare("UPDATE connections SET google_sub = ?, google_email = ? WHERE id = ?").run(S.sub, S.email, s);
+    const r = other === null ? null : await seedRow(u, { tenant: "zeta", products: ["admob"], pending: !!other });
+    tc.mock.restoreAll();
+    g = mockGoogle(tc, { api: apiOf(threeAccounts()) });
+    g.ident = S;
+    const x = await connectFlow(u, tc, { g, base: Z, cookie: u.ck, ...(r ? { row: r } : { products: ["admob"] }), confirm: false, scan: false });
+    const tag = `same ${same}, other ${other}`;
+    assert.equal(x.callback.headers.get("location"), "/?cn=ok&row=" + s, tag);
+    assert.deepEqual(u.db.q("SELECT id, pending FROM connections WHERE tenant_id = 'zeta'"), [{ id: s, pending: expect }], tag);
+  }
+});
+
+test("[C-U11] a Haan given while the line's AdMob scan runs still joins (the scan claims when it saves: the line is confirmed by then); a Nahi given meanwhile joins nothing", async (tc) => {
+  for (const how of ["confirm", "delete"]) {
+    tc.mock.restoreAll();
+    const t = await world();
+    const base = apiOf(threeAccounts());
+    let id = null, mid = null;
+    const g = mockGoogle(tc, { api: async (u, rec) => {
+      if (id && !mid && String(u).startsWith(`${API.ADMOB}/accounts`)) mid = await answer(t, how, id, P(t));
+      return base(u, rec);
+    } });
+    const f = await connectFlow(t, tc, { g, base: Z, cookie: t.ck, products: ["admob"], scan: false });
+    id = f.ids[0];
+    const s = await t.call("POST", "/api/connect/scan", { ...P(t), body: { id, product: "admob" } });
+    assert.equal(s.status, 200, s.text);
+    assert.equal(mid && mid.status, 200, how);
+    if (how === "confirm") {
+      assert.equal(mid.json.confirmed, 1);
+      assert.deepEqual([mine(t, "zeta"), audit(t, "accounts_auto")], [[pub(9)], [[ADMIN_Z, "zeta", { row: id, accounts: [pub(9)] }]]]);
+      assert.ok(apps(t, "zeta") > 0);
+    } else {
+      assert.deepEqual([mine(t, "zeta"), audit(t, "accounts_auto"), apps(t, "zeta"), t.db.q("SELECT id FROM connections")], [[], [], 0, []]);
+    }
+  }
+});
+
+test("[C-U11] no root list: Haan changes nothing (503, the line still waits, no audit row) and the list carries no marks; the root company's own new line waits too, with no marks, and its Haan joins nothing", async (tc) => {
+  const t = await world();
+  let g = mockGoogle(tc, { api: apiOf(threeAccounts()) });
+  const f = await connectFlow(t, tc, { g, base: Z, cookie: t.ck, products: ["admob"], confirm: false });
+  const [id] = f.ids;
+  delete t.assets.files["/_accounts.json"];
+  t.resetCaches();
+  const r = await answer(t, "confirm", id, P(t));
+  assert.deepEqual([r.status, r.json.error], [503, "root_unavailable"], r.text);
+  assert.deepEqual([pend(t, id), audit(t, "connect_confirm"), mine(t, "zeta")], [1, [], []]);
+  const l = line(await t.call("GET", "/api/connect/list", P(t)), id);
+  assert.deepEqual([l.pending, "marks" in l], [true, false], "fails closed: no mark it could not work out");
+
+  const u = await world();
+  tc.mock.restoreAll();
+  g = mockGoogle(tc, { api: apiOf(threeAccounts()) });
+  const a = await connectFlow(u, tc, { g, tenant: "alpha", products: ["admob"], confirm: false });
+  const [aid] = a.ids;
+  const c = line({ json: a.list }, aid);
+  assert.deepEqual([c.pending, "marks" in c], [true, false], "the root company's line: only what it found");
+  const h = await answer(u, "confirm", aid, O(u));
+  assert.deepEqual([h.status, h.json.confirmed], [200, 1]);
+  assert.deepEqual([mine(u, "alpha"), mine(u, "zeta"), mine(u, "eta"), audit(u, "accounts_auto")], [[...ACCOUNTS].sort(), [], [], []]);
+});
+
+test("[C-U11] the marks say why an account will not join — another company's, the root build's, taken away by the owner (away), the company holding a root-build account (hold) — and Haan joins exactly the \"join\" ones", async (tc) => {
+  // zeta holds pub(1), an account of the root build: nothing joins on its own (D27b)
+  const t = await world();
+  t.db.sqlite.prepare("INSERT INTO tenant_accounts (tenant_id, account_id) VALUES ('zeta', ?)").run(pub(1));
+  t.resetCaches();
+  let g = mockGoogle(tc, { api: apiOf(threeAccounts()) });
+  const f = await connectFlow(t, tc, { g, tenant: "zeta", products: ["admob"], confirm: false });
+  assert.deepEqual(line({ json: f.list }, f.ids[0]).marks, { [pub(9)]: "hold", [pub(1)]: "this", [pub(3)]: "other" });
+  assert.equal((await answer(t, "confirm", f.ids[0], O(t))).status, 200);
+  assert.deepEqual([mine(t, "zeta"), audit(t, "accounts_auto")], [[pub(1)], []]);
+  // eta: the owner's list gave it pub(9), then took it away
+  const u = await world();
+  for (const accounts of [[pub(9)], []]) assert.equal((await u.call("POST", "/api/admin/tenant_accounts", { ...O(u), body: { tenant: "eta", accounts } })).status, 200);
+  tc.mock.restoreAll();
+  g = mockGoogle(tc, { api: apiOf(threeAccounts()) });
+  const e = await connectFlow(u, tc, { g, tenant: "eta", products: ["admob"], confirm: false });
+  assert.deepEqual(line({ json: e.list }, e.ids[0]).marks, { [pub(9)]: "away", [pub(1)]: "root", [pub(3)]: "other" });
+  assert.equal((await answer(u, "confirm", e.ids[0], O(u))).status, 200);
+  assert.deepEqual([mine(u, "eta"), audit(u, "accounts_auto")], [[], []]);
+});
+
+test("[C-U11] a waiting line feeds no build even while its company builds from another line: the manifest takes only confirmed lines (AdMob, GA4, Ads), the token route refuses the waiting one — until its Haan", async (tc) => {
+  const t = await world();
+  const key = await ghKey();
+  let g = mockGoogle(tc, { api: apiOf(threeAccounts()) }, { gh: key });
+  const a = await connectFlow(t, tc, { g, base: Z, cookie: t.ck, products: ["admob"] });   // confirmed (Haan given): pub(9) zeta's
+  const [aid] = a.ids;
+  assert.deepEqual([pend(t, aid), mine(t, "zeta")], [0, [pub(9)]]);
+  tc.mock.restoreAll();
+  g = mockGoogle(tc, { api: apiOf(threeAccounts()) }, { gh: key });
+  const b = await connectFlow(t, tc, { g, base: Z, cookie: t.ck, products: ["admob", "ga4", "ads"], confirm: false });   // another Gmail, waiting
+  const [bid] = b.ids;
+  assert.equal(pend(t, bid), 1);
+  const k = await sign(t.env, "rk1", "zeta");
+  const m = await job(t, key, "manifest", { key: k });
+  assert.equal(m.status, 200, m.text);
+  assert.deepEqual([m.json.admob, m.json.ga4, m.json.ga4_props, m.json.ads, m.json.ads_logins], [[{ account_id: pub(9), refresh_token: aid }], {}, [], null, []]);
+  const token = (row) => t.call("POST", "/api/runner/token", { token: null, origin: null, raw: true, ct: "application/x-www-form-urlencoded",
+    body: new URLSearchParams({ grant_type: "refresh_token", client_id: RUNNER.CLIENT, client_secret: m.json.ticket, refresh_token: row }).toString() });
+  assert.deepEqual([(await token(aid)).status, (await token(bid)).status], [200, 400]);
+  assert.equal((await token(bid)).json.error, "invalid_grant");
+  // its Haan: the same build takes its GA4 / Ads now, and its token
+  assert.equal((await answer(t, "confirm", bid, P(t))).status, 200);
+  const m2 = await job(t, key, "manifest", { key: k });
+  assert.equal(m2.status, 200, m2.text);
+  assert.ok(Object.values(m2.json.ga4).includes(bid) || m2.json.ads_logins.some((x) => x.refresh_token === bid), JSON.stringify(m2.json));
+  assert.equal((await token(bid)).status, 200);
+});
+
+test("[C-U11] the page: a waiting line's AdMob account says what Haan does (judega / nahi judega + why); the root build is named only on the owner's page; a confirmed line keeps its D15 mark; the root company's lines none", () => {
+  const html = readFileSync(new URL("../../frontend/index.html", import.meta.url), "utf8");
+  const src = html.slice(html.indexOf("const cnP="), html.indexOf("function cnBlock("));
+  const ctx = { puE: (v) => String(v), cnN: (n, one, many) => n + " " + (n === 1 ? one : many), cnHas: (o, k) => !!o && Object.prototype.hasOwnProperty.call(o, k),
+    appIconId: () => "<i></i>", appIcon: () => "<i></i>", CNS: { rows: {} }, cnRootId: () => "alpha", ME: { admin_api: true }, puTName: (id) => ({ alpha: "Alpha Demo" })[id] || id };
+  vm.runInNewContext(src + ";this.cnMark=cnMark;", ctx);
+  const marks = { [pub(9)]: "join", [pub(1)]: "root", [pub(3)]: "other", [pub(4)]: "away", [pub(5)]: "hold", [pub(6)]: "this", [pub(7)]: "constructor" };
+  const M = ctx.cnMark({ pending: true, marks }, { accounts: [] }, "zeta");
+  assert.deepEqual([pub(9), pub(1), pub(3), pub(4), pub(5), pub(6), pub(7), pub(8)].map(M), [
+    '<span class="pill p-g">✅ is company me judega</span>',
+    '<span class="pill p-y">Alpha Demo build ka — nahi judega</span>',
+    '<span class="pill p-y">kisi aur company ka — nahi judega</span>',
+    '<span class="pill p-y">nahi judega — owner ne is company se hataya tha</span>',
+    '<span class="pill p-y">nahi judega — is company ka ek account doosri build me bhi hai</span>',
+    '<span class="pill p-g">✅ is company me juda</span>',
+    "", ""]);
+  ctx.ME = { admin_api: false };   // a partner's page never names the owner's company
+  assert.equal(ctx.cnMark({ pending: true, marks }, { accounts: [] }, "zeta")(pub(1)), '<span class="pill p-y">kisi aur company ka — nahi judega</span>');
+  assert.equal(ctx.cnMark({ pending: true }, { accounts: [] }, "zeta"), null, "no marks from the Worker: none guessed");
+  assert.equal(ctx.cnMark({ pending: true, marks }, { accounts: [] }, "alpha"), null, "the root company's line");
+  assert.match(ctx.cnMark({}, { accounts: [pub(9)] }, "zeta")(pub(9)), /✅ is company me juda/);
+});

@@ -469,7 +469,7 @@ test("[C-L1] D1 errors after the schema check → 503, never 500: tenants and ma
       return re.test(sql) ? broke(s) : s;
     };
   };
-  for (const re of [/json_each\(c\.products\)/, /FROM connections WHERE tenant_id = \? AND disconnected = 0 ORDER/, /FROM tenant_accounts WHERE tenant_id != \?/]) {
+  for (const re of [/json_each\(c\.products\)/, /FROM connections WHERE tenant_id = \? AND disconnected = 0 AND pending = 0 ORDER/, /FROM tenant_accounts WHERE tenant_id != \?/]) {
     failing(re);
     const m = await t.manifest(k);
     replies.push(m.text);
@@ -479,7 +479,7 @@ test("[C-L1] D1 errors after the schema check → 503, never 500: tenants and ma
   // the live AdMob rows read empty after the eligibility check (a race with a disconnect) → 404, no ticket
   t.db.prepare = (sql) => {
     const s = prep(sql);
-    if (!/FROM connections WHERE tenant_id = \? AND disconnected = 0 ORDER/.test(sql)) return s;
+    if (!/FROM connections WHERE tenant_id = \? AND disconnected = 0 AND pending = 0 ORDER/.test(sql)) return s;
     const bind = s.bind.bind(s);
     s.bind = (...v) => Object.assign(bind(...v), { all: async () => ({ results: [], success: true, meta: {} }) });
     return s;
@@ -505,7 +505,7 @@ test("[C-L1] D1 errors after the schema check → 503, never 500: tenants and ma
   t.db.batch = batch;
   // the token route's own row read → 503 temporarily_unavailable, Google never asked
   const g0 = t.g.google().length, n0 = LOGS.length;
-  failing(/^SELECT \* FROM connections WHERE id = \? AND tenant_id = \? AND disconnected = 0$/);
+  failing(/^SELECT \* FROM connections WHERE id = \? AND tenant_id = \? AND disconnected = 0 AND pending = 0$/);
   const rr = await t.token(grant(t, ticket, dead));
   replies.push(rr.text);
   assert.deepEqual([rr.status, rr.json, t.g.google().length], [503, { error: "temporarily_unavailable" }, g0], "token row read");
