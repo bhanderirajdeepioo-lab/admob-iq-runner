@@ -210,3 +210,44 @@ test("[C-U10] the partner job's re-scan of the owner's line of a partner joins a
   assert.deepEqual([mine(t, "zeta"), mine(t, "beta"), mine(t, "alpha")], [[pub(9)], [pub(3)], [...ACCOUNTS].sort()]);
   assert.deepEqual(autos(t).map((a) => [a.actor, a.tenant_id, JSON.parse(a.detail)]), [[RESCAN_ACTOR, "zeta", { row: id, accounts: [pub(9)] }]]);
 });
+
+test("[C-U10] a company already holding a root-build account gets no more on its own; an account the owner's own list gave and then took away stays away", async (tc) => {
+  // zeta holds pub(1), an account of the root build (its run gate "root": the owner sorts it out by hand): the owner's Connect on
+  // zeta's line joins nothing more, not even pub(9) that no company holds
+  const t = await world();
+  t.db.sqlite.prepare("INSERT INTO tenant_accounts (tenant_id, account_id) VALUES ('zeta', ?)").run(pub(1));
+  t.resetCaches();
+  let g = mockGoogle(tc, { api: apiOf(threeAccounts()) });
+  const o = await connectFlow(t, tc, { g, tenant: "zeta", products: ["admob"] });
+  assert.deepEqual(o.scans.map((r) => r.status), [200]);
+  assert.deepEqual([mine(t, "zeta"), mine(t, "eta"), autos(t).length], [[pub(1)], [], 0]);
+
+  // eta: the owner's list gave it pub(9), then took it away (two accounts_set rows): the owner's next Connect does not take it back
+  const u = await world();
+  for (const accounts of [[pub(9)], []]) {
+    const r = await u.call("POST", "/api/admin/tenant_accounts", { token: u.tokens.owner, body: { tenant: "eta", accounts } });
+    assert.equal(r.status, 200, r.text);
+  }
+  tc.mock.restoreAll();
+  g = mockGoogle(tc, { api: apiOf(threeAccounts()) });
+  const p = await connectFlow(u, tc, { g, tenant: "eta", products: ["admob"] });
+  assert.deepEqual(p.scans.map((r) => r.status), [200]);
+  assert.deepEqual([mine(u, "eta"), autos(u).length], [[], 0]);
+});
+
+test("[C-U10] Kya mila on the owner's line of a partner marks each AdMob account (this company's ✅ or another's) as on the partner's own line; the root company's lines carry none", () => {
+  const html = readFileSync(new URL("../../frontend/index.html", import.meta.url), "utf8");
+  const src = html.slice(html.indexOf("const CNS="), html.indexOf("function cnCard("));
+  const ctx = { puE: (v) => String(v), ME: { admin_api: true }, appIconId: () => "<i></i>", appIcon: () => "<i></i>", fmtDY: (d) => d,
+    cnRootId: () => "alpha", puApi: () => null };
+  vm.runInNewContext(src + ";this.cnBlock=cnBlock;this.CNS=CNS;", ctx);
+  const acc = (n) => ({ id: pub(n), apps_total: 0, ad_units_total: 0, apps: [] });
+  const line = (owner_made) => ({ id: "r" + Number(owner_made), gmail: "g@example.test", consent_by: OWNER, consent_at: "2026-12-05", owner_made, disconnected: false,
+    items: [{ product: "admob", state: "ok", text: "ok", found: { error: null, truncated: false, accounts: [acc(9), acc(3)] } }] });
+  for (const [tid, owner_made, marked] of [["zeta", true, true], ["zeta", false, true], ["alpha", true, false], ["alpha", false, false]]) {
+    ctx.CNS.by[tid] = { products: [{ id: "admob", label: "AdMob" }], reasons: {}, accounts: [pub(9)], connections: [line(owner_made)] };
+    const out = ctx.cnBlock(tid);
+    assert.equal(out.includes("✅ is company me juda") && out.includes("is company me nahi juda"), marked, `${tid} owner_made=${owner_made}`);
+    if (!marked) assert.doesNotMatch(out, /company me/);
+  }
+});

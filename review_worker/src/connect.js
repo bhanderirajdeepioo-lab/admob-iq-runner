@@ -673,8 +673,10 @@ async function claimAccounts(c, row, entry, at) {
   if (!root) return;
   const mine = (await c.db.prepare("SELECT account_id FROM tenant_accounts WHERE tenant_id = ?").bind(row.tenant_id).all()).results;
   if (baseOf(root, row.tenant_id, new Set(mine.map((x) => x.account_id))) === "") return;   // the root tenant's build is not the partner job's
-  // an account this tenant auto-joined before and no longer holds was taken away by the owner: it stays away
-  const before = new Set((await c.db.prepare("SELECT detail FROM audit_log WHERE action = 'accounts_auto' AND tenant_id = ?").bind(row.tenant_id).all())
+  // D27b: a company already holding a root-build account (its run gate "root": the owner sorts it out by hand) gets nothing more on its own
+  if (mine.some((x) => root.includes(x.account_id))) return;
+  // an account this tenant joined before (auto, or the owner's own list) and no longer holds was taken away by the owner: it stays away
+  const before = new Set((await c.db.prepare("SELECT detail FROM audit_log WHERE action IN ('accounts_auto', 'accounts_set') AND tenant_id = ?").bind(row.tenant_id).all())
     .results.flatMap((r) => list(parse(r.detail, {}).accounts)));
   const ids = list(entry.accounts).filter((a) => a && !a.err && PUB_RE.test(a.id || "")).map((a) => a.id);
   const add = JSON.stringify([...new Set(ids)].filter((a) => !root.includes(a) && !before.has(a)).sort());

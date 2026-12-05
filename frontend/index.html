@@ -25888,7 +25888,9 @@ function cnBlock(tid){ const L=cnAllowed()&&CNS.by[tid]; if(!L||typeof L!=='obje
     // login counts too: the Worker's Match keeps what it found, and one disconnected before its scan is missing data there (rowOut)
     const wh=AP=>items.forEach(it=>{ if(it.state!=='skipped') WH[it.product]=WH[it.product]!==false&&(AP.done[it.product]===true||!!it.found&&it.found.error==='none_found'); });
     if(c.disconnected){ r+='<div class="cn-do">Disconnected → '+a('Reconnect')+'</div>'; const AP={r:[],done:{}}; items.forEach(it=>cnFound(it,R,null,null,nm,AP)); wh(AP); }
-    else{ const M=!c.owner_made&&Array.isArray(L.accounts)?new Set(L.accounts):null, AP={r:[],done:{}};
+    // D27b: the owner's line of a partner joins its AdMob accounts as the partner's own line does: both say which are this
+    // company's; the root company's lines none (its build is not the partner job's)
+    else{ const M=tid!==cnRootId()&&Array.isArray(L.accounts)?new Set(L.accounts):null, AP={r:[],done:{}};
       r+=items.map(it=>'<div class="cn-sec"><div class="cn-sh"><b>'+puE(name(it.product))+'</b>: '+puE(txt(it))+(it.truncated&&!it.found?' +':'')+'</div>'+cnFound(it,R,M,ids,nm,AP)+'</div>').join('')+cnApps(AP,nm,name);
       wh(AP);
       if(up) r+='<div class="cn-do">Naye feature ke liye permission chahiye → '+a('Update')+'</div>'; }
