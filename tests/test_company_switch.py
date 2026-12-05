@@ -21,6 +21,7 @@ data for, are checked on a copy of live data before a push: _work/tools/d23_scan
 Nothing leaves this Mac. Skipped where Chrome is missing."""
 
 import gzip
+import hashlib
 import html
 import http.server
 import json
@@ -101,23 +102,26 @@ def api(method, path, query=None):
     return 404, {"ok": False, "error": "not_found"}
 
 
-def serve(site_a, site_b, log):
+def serve(site_a, site_b, log, dash):
     check_js = open(os.path.join(ROOT, "tests", "company_switch_check.js"), "rb").read()
     dg_js = open(os.path.join(ROOT, "tests", "design_guard.js"), "rb").read()   # the shared design guard (C-U6)
     loads, got, release = {}, threading.Event(), threading.Event()
     case_of = lambda h: (re.search(r"(?:^|;\s*)cu5=([^;]*)", h.headers.get("Cookie") or "") or [None, ""])[1]
 
     class H(http.server.BaseHTTPRequestHandler):
+        protocol_version = "HTTP/1.1"   # as the live site (HTTP/2): Chrome revalidates an HTTP/1.0 answer never, so a 304 could not show
+
         def log_message(self, *a):
             pass
 
-        def send(self, code, body, ctype="application/json; charset=utf-8"):
+        def send(self, code, body, ctype="application/json; charset=utf-8", hdr=None):
             if not isinstance(body, bytes):
                 body = json.dumps(body).encode()
             self.send_response(code)
             self.send_header("Content-Type", ctype)
             self.send_header("Content-Length", str(len(body)))
-            self.send_header("Cache-Control", "no-store")
+            for k, v in (hdr or {"Cache-Control": "no-store"}).items():
+                self.send_header(k, v)
             self.end_headers()
             self.wfile.write(body)
 
@@ -157,7 +161,20 @@ def serve(site_a, site_b, log):
             f = os.path.normpath(os.path.join(site, rel))
             if not f.startswith(site + os.sep) or not os.path.isfile(f):
                 return self.send(404, b"not found", "text/plain")
-            self.send(200, open(f, "rb").read(), TYPES.get(os.path.splitext(f)[1], "application/octet-stream"))
+            data = open(f, "rb").read()
+            if rel == "dashboard.json.gz":   # as the Worker serves it (ASSETS + tenant.js assetHeaders): private, no-cache + ETag, 304 when unchanged
+                tag = '"%s"' % hashlib.md5(data).hexdigest()
+                hdr = {"ETag": tag, "Cache-Control": "private, no-cache"}
+                hit = self.headers.get("If-None-Match") == tag
+                dash.append((case, "b" if site is site_b else "a", 304 if hit else 200, u.query))
+                if hit:
+                    self.send_response(304)
+                    for k, v in hdr.items():
+                        self.send_header(k, v)
+                    self.end_headers()
+                    return
+                return self.send(200, data, TYPES[".gz"], hdr)
+            self.send(200, data, TYPES.get(os.path.splitext(f)[1], "application/octet-stream"))
 
         def do_GET(self):
             self.route("GET")
@@ -188,8 +205,8 @@ def run(tmp_path_factory):
     build_static.build(out_dir=site_a, data_dir=str(tmp / "data"), today=date(2026, 7, 23), mode="mock")
     assert swap_pub(site_a, PUB_A) >= 2   # (D23) a real-format account id: a raw one on any screen fails the guard
     assert make_b(site_a, site_b) >= 2
-    log = []
-    srv = serve(site_a, site_b, log)
+    log, dash = [], []
+    srv = serve(site_a, site_b, log, dash)
     prof = str(tmp / "chrome")
     try:
         out = subprocess.run([CHROME, "--headless=new", "--disable-gpu", "--hide-scrollbars", "--no-first-run", "--no-default-browser-check",
@@ -206,7 +223,7 @@ def run(tmp_path_factory):
     assert rep["errors"] == []
     for k, c in rep["cases"].items():
         assert c["errors"] == [] and c["pageErrors"] == [], (k, c["errors"], c["pageErrors"])
-    return rep["cases"], log
+    return rep["cases"], log, dash
 
 
 def same_page(ref, *states):
@@ -315,7 +332,7 @@ def test_a_picked_company_looks_like_a_fresh_load_and_holds_nothing_of_the_last(
 
 @pytest.mark.check("C-U5")
 def test_the_old_company_load_still_on_its_way_writes_nothing(run):
-    cases, log = run
+    cases, log, _ = run
     c = cases["inflight"]
     assert c["waited"] == {"got": True} and c["drawn"] is True and c["release"] == {"ok": True}
     assert log == ["a_req", "b_req", "release", "a_sent"], "A's data came after B's screen was drawn"
@@ -323,6 +340,20 @@ def test_the_old_company_load_still_on_its_way_writes_nothing(run):
     assert (s["path"], s["app"], s["tab"], s["pick"]) == ("/t/partner-b/", "", "overview", "Partner B")
     assert s["apps"] == NAMES_B and s["names"]["A"] == [] and s["names"]["B"], s["names"]
     assert s["t0"] == c["t0"] and c["loads"] == 1
+
+
+@pytest.mark.check("C-U5")
+def test_a_company_picked_again_does_not_download_its_data_again(run):
+    """(5 Dec 2026: a company switch was slow) Every pick downloaded the company's whole dashboard.json.gz again (a ?t=
+    cache-buster + no-store; a big company's file took seconds a switch). The file is now asked
+    for without a buster and revalidated: the server here answers like the Worker (private, no-cache + ETag, 304 while
+    unchanged), so each company's file comes once and every later pick of it (that company again, All, Back, a refresh) is a
+    304 with nothing downloaded."""
+    d = run[2]
+    assert all(q == "" for _, _, _, q in d), d   # no cache-buster: one address per file, so the browser keeps it
+    for site in ("a", "b"):
+        codes = [code for _, s, code, _ in d if s == site]
+        assert len(codes) >= 3 and codes[0] == 200 and set(codes[1:]) == {304}, (site, d)
 
 
 @pytest.mark.check("C-U5")
@@ -407,7 +438,7 @@ def test_design_guard_on_all_companies(run):
     """D23: the design guard (tests/design_guard.js) over All companies — A and B joined in the page — at 375 and 1470 px: each
     All-apps tab, one app's tabs, each left-nav page (Alerts too), each drill screen a tap opens, every fold open (no row here
     opens a panel)"""
-    cases, _ = run
+    cases, _, _ = run
     for k in ("guard_all", "guard_all_w"):
         c = cases[k]
         assert c["allN"] == 2 and c["apps"] == sorted(NAMES_A + NAMES_B), (k, c["allN"], c["apps"])

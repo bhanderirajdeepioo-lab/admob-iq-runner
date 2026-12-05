@@ -14727,9 +14727,9 @@ function geoDecode(a){ const o={country:a[0],months_n:a[1],rev_total:a[2],rev_in
 // shipped gzipped to stay under Cloudflare's 25MB/file cap WITHOUT trimming any data. If the bytes
 // are still gzip (magic 1f 8b) we inflate in the browser; if the CDN already inflated them (via
 // Content-Encoding) we parse directly — so it's robust either way.
-async function fetchGzJson(url){
+async function fetchGzJson(url,mode){
   if(isAll()&&!/^\//.test(url)) return allGet(url,fetchGzJson);   // All companies: from the file's own company tree, never /t/all/
-  const r=await fetch(url,{cache:'no-store'}); if(!r.ok) throw new Error('http '+r.status);
+  const r=await fetch(url,{cache:mode||'no-store'}); if(!r.ok) throw new Error('http '+r.status);
   return gzJson(new Uint8Array(await r.arrayBuffer()));
 }
 async function gzJson(b){
@@ -14751,7 +14751,10 @@ async function loadDashboardData(){
   if(me&&me.tenant) return loadPartnerData(me);   // a partner's page: the core + its allowed sections only
   if(isAll()) return loadAllData(me);             // the owner's All companies: every company's own dashboard, joined here
   if(onPartner()) throw new Error('me');          // a partner host whose /api/me gave no clear answer: stop, never the owner files
-  try{ return await fetchGzJson("dashboard.json.gz"+bust); }   // owner / legacy host: the one full file, no merge
+  // owner / legacy host: the one full file, no merge. No cache-buster: the browser asks the server every time (no-cache) and the
+  // Worker answers 304 while the file is unchanged (its ETag; assetHeaders: private, no-cache), so picking a company again does not
+  // download the same data again (a big company's file took seconds per switch before, 5 Dec 2026), and a new file still comes at once
+  try{ return await fetchGzJson("dashboard.json.gz",'no-cache'); }
   catch(_){ return await fetchGzJson("dashboard.json"+bust); }
 }
 // /api/me → ME (who is looking, which sections they may see). Anything but a clear answer leaves ME as it was (null on the
@@ -14947,9 +14950,9 @@ const allIst=iso=>{ const t=Date.parse(iso); return isNaN(t)?'?':new Date(t+330*
 // ---- N1: load every company's dashboard ----
 async function loadAllData(me){
   if(!me||!me.admin) throw new Error('me');   // the owner's only (the Worker lists All for nobody else)
-  const bs=(Array.isArray(me.bases)?me.bases:[]).filter(x=>x&&x.id!=='all'), t=Date.now(), co=[];
+  const bs=(Array.isArray(me.bases)?me.bases:[]).filter(x=>x&&x.id!=='all'), co=[];
   ALL_LINES=[];
-  const got=await Promise.all(bs.map(b=>fetch((b.base||'')+'/dashboard.json.gz?t='+t,{cache:'no-store'})   // downloaded side by side …
+  const got=await Promise.all(bs.map(b=>fetch((b.base||'')+'/dashboard.json.gz',{cache:'no-cache'})   // downloaded side by side (revalidated: 304 = the copy already here, as on a company page) …
     .then(r=>r.ok?r.arrayBuffer().then(b=>({b:new Uint8Array(b)}),()=>({st:0})):{st:r.status},()=>({st:0}))));   // (a body cut off mid-way: that company's line, never the whole load)
   for(let i=0;i<bs.length;i++){ const b=bs[i], g=got[i], c={id:b.id,name:String(b.name||b.id),base:b.base||'',D:null,st:'ok',moved:null,drop:null,ren:null};
     let e=g.st; got[i]=null;
