@@ -152,7 +152,7 @@ def test_the_words(rep):
 
 
 def _card(h):
-    m = re.search(r'<div class="card" id="fxm-card".*?</table></div></div>', h, re.S)
+    m = re.search(r'<div class="card" id="fxm-card".*?</table></div><div class="muted".*?</div></div></div>', h, re.S)   # (D24: its own tab — the table, then its footnote)
     return m.group(0) if m else None
 
 
@@ -165,7 +165,7 @@ def test_settings_month_table(rep):
         rows = _rows(c, r"<tr data-fxm[^>]*>(.*?)</tr>")
         assert [r[:3] for r in rows] == want, st
         assert c.count("data-fxm-ed=") == (3 if edit else 0) and ("admin-only" in c) == (not edit), st
-    assert _card(rep["settings"]["dev"]) is None and "💱 $ rate" not in rep["settings"]["dev"]
+    assert _card(rep["settings"]["dev"]) is None and "$ rate" not in rep["settings"]["dev"]   # (no card, so no $ rate tab either)
 
 
 def test_settings_edit_is_in_the_row(rep):

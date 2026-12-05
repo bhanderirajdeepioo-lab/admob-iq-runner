@@ -526,6 +526,7 @@ const ADMIN = {
         return { ...r, off: inRegOrder(off), eff_off: inRegOrder(effectiveOff(off)), accounts, locked, ...(lock.why ? { why: lock.why } : {}), ...(lock.run ? { run: { lines: lock.run } } : {}), access: accessState(env, x.results.find((y) => y.tenant_id === r.id)) };
       })),
       sections: REG.sections.map((s) => ({ id: s.id, label: s.label, needs: s.needs })),
+      zone: zoneOf(env),   // D25: the domain partner addresses are attached in — the Add partner box writes <name>.<zone>
     };
   },
 

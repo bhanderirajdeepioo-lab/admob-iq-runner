@@ -339,7 +339,7 @@ const posts = f => f.calls.filter(c => c.url === '/api/config/save');
 
   // ── Settings screen render (plain object instead of a DOM element) ──
   try {
-    run(`screenDiv = function (id) { return {dataset:{screen:id}, classList:{add(){}, contains(){ return false; }}, innerHTML:''}; };
+    run(`screenDiv = function (id) { return {dataset:{screen:id}, classList:{add(){}, contains(){ return false; }}, innerHTML:'', querySelector(){ return null; }, querySelectorAll(){ return []; }}; };
       ctx_setup(); CURVIEW = 'USD';`);
     const states = { none: 'null', unreachable: '{reach:false}', server_admin: '{reach:true,server_save:true,admin:true}',
                      server_team: '{reach:true,server_save:true,admin:false}', noserver_admin: '{reach:true,server_save:false,admin:true}',

@@ -198,7 +198,8 @@ def api(method, path, query, case, body):
         return 403, {"ok": False, "error": "admin_only"}
     if method == "GET":
         if path == "/api/admin/tenants":
-            return 200, {"tenants": TENANTS, "sections": [{"id": s["id"], "label": s["label"], "needs": s["needs"]} for s in REG["sections"]]}
+            return 200, {"tenants": TENANTS, "sections": [{"id": s["id"], "label": s["label"], "needs": s["needs"]} for s in REG["sections"]],
+                         "zone": "example.test"}   # (D25: the owner host's domain — the Add partner box shows it and adds it)
         if path == "/api/admin/users":
             return 200, {"users": USERS}
         if path == "/api/admin/seats":
@@ -447,7 +448,7 @@ def test_design_guard_accounts_and_apps_with_every_fold_open(run):
     cases, _ = run
     for k in OWNER + PARTNER:
         c = cases[k]
-        assert c["folds"]["open"] == c["folds"]["all"] and c["folds"]["all"] >= (11 if k in OWNER else 6), (k, c["folds"])   # every fold, the inner ones too
+        assert c["folds"]["open"] == c["folds"]["all"] and c["folds"]["all"] >= (10 if k in OWNER else 6), (k, c["folds"])   # every fold, the inner ones too (D24: $ rate is a tab, no fold)
         assert c["design"] == {"ids": [], "dump": [], "noIcon": [], "wide": []}, (k, c["design"])
         assert c["selfId"] == 1, (k, c["selfId"])   # the guard itself: an id split by a <wbr> outside a chip is caught, in a chip not
 
@@ -519,3 +520,82 @@ def test_design_guard_every_screen(run):
         assert sorted(p for p in S if p.endswith(" · panel")) == ["page/review · panel"], (k, sorted(S))
         bad = {p: {r: v for r, v in x.items() if v} for p, x in S.items() if any(x.values())}
         assert bad == {}, (k, bad)
+        # (D24, C-U7) Accounts & Apps tab by tab: "page/settings" is the tab it opened on, every other tab its own entry
+        ids, walked = cases[k]["tabs"]["ids"], [p.split(" · ", 1)[1] for p in S if p.startswith("page/settings · ")]
+        assert len(walked) == len(ids) - 1 and set(walked) < set(ids), (k, walked)
+
+
+# ── D24 (check C-U7): ⚙️ Accounts & Apps in tabs — one part at a time ─────────────────────────────────────────────────────────
+TABS = {"owner": ["partners", "users", "accounts", "fx"], "partner_admin": ["connect", "accounts"]}   # (the partner's mock has no $ rate table)
+NAMES = {True: {"connect": "🔗 Connect", "partners": "🤝 Partners", "users": "👥 Users", "accounts": "🏢 AdMob accounts", "fx": "$ rate"},
+         False: {"connect": "Connect", "partners": "Partners", "users": "Users", "accounts": "Accounts", "fx": "$ rate"}}   # wide · a phone
+
+
+@pytest.mark.check("C-U7")
+def test_tabs_one_part_at_a_time_each_with_its_count(run):
+    cases, _ = run
+    for k in OWNER + PARTNER:
+        t, wide = cases[k]["tabs"], not k.endswith("_375")
+        assert t["ids"] == TABS[k.rsplit("_", 1)[0]], (k, t["ids"])                  # only the parts this page has, in this order
+        assert t["parts"] == {x: [x] for x in t["ids"]}, (k, t["parts"])           # a tab shows its own part, every other one hidden
+        assert t["sel"] == {x: [x] for x in t["ids"]}, (k, t["sel"])               # the tapped tab alone is selected
+        assert all(h == [] for h in t["heads"].values()), (k, t["heads"])         # a part's own title row: hidden (the tab names it)
+        assert t["controls"] == t["ids"] and all(r == "tabpanel" and l == "aa-t-" + p for p, r, l in t["panels"]), (k, t["controls"], t["panels"])
+        assert t["bar"]["sw"] <= t["bar"]["cw"] and min(t["bar"]["btnH"]) >= 32, (k, t["bar"])   # the row fits (no sideways scroll), each tab a real button
+        assert t["bar"]["logout"] == (k in PARTNER), (k, t["bar"])                # a partner's Logout ends the tab row
+        assert {x: (l["wide"], l["name"]) for x, l in t["labels"].items()} == {x: (wide, NAMES[wide][x]) for x in t["ids"]}, (k, t["labels"])
+        # each tab carries its part's count (the count its title row had); a part without one (Connect, $ rate): none
+        assert all(l["n"] == l["part"] for l in t["labels"].values()), (k, t["labels"])
+        assert all(l["nv"] == bool(l["part"]) for l in t["labels"].values()), (k, t["labels"])   # ...on screen, a phone's short name too
+    for k in OWNER:
+        L = cases[k]["tabs"]["labels"]
+        assert (L["partners"]["n"], L["accounts"]["n"]) == (str(len(cases[k]["partners"])), str(len(cases[k]["accounts"]))), (k, L)
+        assert int(L["users"]["n"]) >= len(cases[k]["users"]) and L["fx"]["n"] == "", (k, L)
+
+
+@pytest.mark.check("C-U7")
+def test_every_action_of_the_screen_is_in_one_of_its_tabs(run):
+    cases, _ = run
+    want = {"addPartner": "partners", "otp": "partners", "sections": "partners", "connect": "partners", "addUser": "users", "edit": "users",
+            "del": "users", "appTicks": "accounts", "selectAll": "accounts", "saveNames": "accounts", "saveApps": "accounts", "accName": "accounts",
+            "fxSave": "fx"}
+    for k in OWNER:
+        assert cases[k]["reach"] == {h: [t] for h, t in want.items()}, (k, cases[k]["reach"])
+    for k in PARTNER:                                                       # its Connect card in its own tab, the accounts (read-only) in theirs
+        assert cases[k]["connect"] and cases[k]["opened"]["account"], k
+
+
+@pytest.mark.check("C-U7")
+def test_the_open_tab_is_remembered_and_one_this_page_lacks_falls_back_to_the_first(run):
+    cases, _ = run
+    assert cases["owner_1470"]["tabs"]["start"] == "fx", "this browser picked $ rate last: the page (a reload) opens there"
+    for k in ("owner_375", "owner_1000"):
+        assert cases[k]["tabs"]["start"] == "partners", k                 # nothing remembered: the first tab
+    for k in PARTNER:
+        assert cases[k]["tabs"]["start"] == "connect", k                  # it remembered Users, which a partner's page has not: its first tab
+    for k in OWNER + PARTNER:
+        last = cases[k]["tabs"]["ids"][-1]
+        # built again (rerenderSettings, then rerender — new screen elements): the same tab; remembered
+        assert cases[k]["tabs"]["redraw"] == [last, last, last, last, True], (k, cases[k]["tabs"]["redraw"])
+
+
+@pytest.mark.check("C-U7")
+def test_the_locked_partners_page_has_no_tab_row(run):
+    cases, _ = run
+    for k in ("partner_lock_375", "partner_lock_1470"):                     # the lock card with Connect under it: nothing behind a tab
+        L = cases[k]["lock"]
+        assert not L["tabs"] and not L["aa"] and L["connect"], (k, L)
+
+
+@pytest.mark.check("C-U7")
+def test_a_tapped_tab_stays_put_and_the_blank_held_for_it_goes(run):
+    cases, _ = run
+    for k in OWNER + PARTNER:
+        j = cases[k]["jump"]
+        assert len(j["taps"]) == len(cases[k]["tabs"]["ids"]) and all(sy > 0 for _, _, sy in j["taps"]), (k, j)   # measured scrolled down
+        assert all(abs(dy) <= 1 for _, dy, _ in j["taps"]), (k, j["taps"])         # the tab row never moves under the finger
+        rb = j["rebuild"]                                                         # the screen built again while held: nothing moves
+        assert abs(rb[0]) <= 1 and abs(rb[1]) <= 1 and rb[2], (k, rb)
+        r = j["release"]                                                          # a shorter tab: held, then given back on the way up
+        assert r["held"] and r["y"] == 0 and r["bottom"] <= max(r["vh"], r["end"]) + 1, (k, r)
+

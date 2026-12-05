@@ -17,7 +17,8 @@
   const norm = s => RULES.reduce((t, r) => r(t), s).replace(/\s+/g, ' ').trim();
   const ON = EventTarget.prototype.addEventListener;   // this page's own: the dashboard's shell takes back what its own pages add
   const CASES = [['chain', '/', 1300], ['phone', '/', 375], ['inflight', '/', 1300], ['backsave', '/', 1300], ['gc', '/', 1300], ['ectitle', '/', 1300],
-    ['guard_all', '/t/all/', 375], ['guard_all_w', '/t/all/', 1470]];   // (D23: the design guard over All companies)
+    ['guard_all', '/t/all/', 375], ['guard_all_w', '/t/all/', 1470],   // (D23: the design guard over All companies)
+    ['aatab', '/', 1300]];   // (D24: Accounts & Apps' open tab across a switch)
   const loads = async c => (await (await fetch('/__count?case=' + c)).json()).loads;
 
   function frame(f, R) {   // the helpers for one iframe (its document changes on a refresh; the window handle stays)
@@ -103,6 +104,21 @@
       return;
     }
     if (!await F.ready('/')) throw new Error('A never loaded');
+    if (name === 'aatab') {   // (D24, C-U7) the open tab of Accounts & Apps stays across a company switch, All companies, back and a refresh
+      const tabOf = () => { const s = W.document.querySelector('.screen.on[data-screen=settings]'); if (!s) return null;
+        return { path: W.location.pathname, on: s.dataset.aa || '', sel: [...s.querySelectorAll('.aa-tabs [aria-selected=true]')].map(b => b.id.replace(/^aa-t-/, '')),
+          parts: [...new Set([...s.querySelectorAll('[data-aa-p]')].filter(e => e.checkVisibility()).map(e => e.getAttribute('data-aa-p')))],
+          counts: Object.fromEntries([...s.querySelectorAll('.aa-tabs [role=tab]')].map(b => { const k = b.id.replace(/^aa-t-/, ''), c = b.querySelector('.aa-c'),
+            n = s.querySelector('[data-aa-p="' + k + '"] > .ac-hd > .ac-n'); return [k, [c ? c.textContent : '', n ? n.textContent : '', !!c && c.checkVisibility()]]; })) }; };   // (each tab's count · its part's · on screen)
+      const settings = async () => { if (!tabOf()) ev("hubNavPage('settings')"); await until(() => { const t = tabOf(); return t && t.sel.length; }); await sleep(600); return tabOf(); };
+      R.start = await settings();
+      W.document.querySelector('#aa-t-accounts').click(); await sleep(400); R.tapped = tabOf();   // (this mock has no $ rate table: no $ rate tab)
+      F.pick('/t/partner-b/'); if (!await F.ready('/t/partner-b/')) throw new Error('B never loaded'); R.b = await settings();
+      F.pick('/t/all/'); if (!await F.ready('/t/all/')) throw new Error('All never loaded'); R.all = await settings();
+      F.pick('/'); if (!await F.ready('/')) throw new Error('A never came back'); R.a = await settings();
+      W.location.reload(); await sleep(500); if (!await F.ready('/')) throw new Error('the refresh never loaded'); R.reload = await settings();
+      return;
+    }
     if (name === 'backsave') {   // a Back onto another company: the view being left is saved under its own company, not the arriving one
       R.a = F.state();
       F.pick('/t/partner-b/'); if (!await F.ready('/t/partner-b/')) throw new Error('B never loaded'); await F.settle();

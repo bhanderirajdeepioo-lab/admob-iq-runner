@@ -82,15 +82,21 @@ window.__DG = (W, sleep) => {
       if (b.isConnected && b.getAttribute('aria-expanded') === 'false' && !b.closest('a[href]')) { try { b.click(); } catch (e) {} await sleep(150); } }
     for (const d of root.querySelectorAll('details')) if (!d.open) d.open = true;
     await sleep(300); };
-  // every screen: each All-apps tab, each tab of one app, each left-nav page (Alerts too), each drill screen a tap opens — every fold
-  // of it open, then the guard; then the panel its first row opens (an app's drawer, Review's full card) the same way, as
-  // "<screen> · panel"
+  // every screen: each All-apps tab, each tab of one app, each left-nav page (Alerts too; Accounts & Apps tab by tab), each drill
+  // screen a tap opens — every fold of it open, then the guard; then the panel its first row opens (an app's drawer, Review's full
+  // card) the same way, as "<screen> · panel"
   async function screens() {
     const out = {}, pages = JSON.parse(ev("JSON.stringify(Object.keys(typeof HUB_PAGE==='object'&&HUB_PAGE||{}))")), app = ev("((DATA.apps_catalog||[])[0]||{}).app_name||''");
     const go = async (k, js, want) => { try { ev(js); } catch (e) { out[k] = { error: String(e).slice(0, 120) }; return; }
       await sleep(900); const scr = D.querySelector('.screen.on'); if (!scr) { out[k] = { error: 'no screen' }; return; }
       if (want && scr.dataset.screen !== want) { out[k] = { error: 'not on screen: ' + want }; return; }
       await openAll(scr); const s2 = D.querySelector('.screen.on'); out[k] = s2 ? design(s2, facts()) : { error: 'no screen after the expanders' };
+      // (D24, C-U7) a screen in tabs (Accounts & Apps): each other tab too, a tap on it, every fold of it open — as "<screen> · <tab>"
+      const on0 = s2 ? s2.dataset.aa : '';   // (the tab it opened on: looked at above)
+      for (const b of s2 ? [...s2.querySelectorAll('.aa-tabs [role=tab]')] : []) { if (b.id === 'aa-t-' + on0) continue;
+        b.click(); await sleep(300); const s3 = D.querySelector('.screen.on');
+        if (!s3 || s3.dataset.aa !== b.id.replace(/^aa-t-/, '')) { out[k + ' · ' + b.id] = { error: 'the tab did not open' }; continue; }
+        await openAll(s3); out[k + ' · ' + s3.dataset.aa] = design(s3, facts()); }
       const op = s2 && [...s2.querySelectorAll('[data-go], #rs-root [data-rsgo], #rs-root tbody tr[data-key]')].find(vis);
       if (!op) return;
       try { op.click(); } catch (e) {} await sleep(900);

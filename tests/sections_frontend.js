@@ -411,6 +411,24 @@ const RENDER_STUBS = `['renderOverview','renderPlacements','renderReport','rende
       r.added = { bodies: BODIES.slice(), painted: ELS['pu-root'].innerHTML };
     } finally { ids.forEach(id => { delete ELS[id]; }); }
     return r; });
+  // (D25, check C-U8) ＋ Add partner with the Worker's zone (GET tenants .zone): the box carries ".<zone>" after it; a name alone is
+  // sent as <name>.<zone>, an address typed in full once (any case, a stray end dot); no zone: the old full-address box, sent as typed
+  await step('tadd_zone', async () => {
+    const r = {}, ids = ['pu-tid', 'pu-tname', 'pu-thost'];
+    const add = async host => { const v = { 'pu-tid': 'gamma', 'pu-tname': 'Gamma', 'pu-thost': host };
+      for (const id of ids) { const e = mk('input'); e.setAttribute('id', id); e.value = v[id]; }
+      const btn = { hasAttribute: a => a === 'data-pu-tadd', getAttribute: () => null };
+      BODIES.length = 0; await run('puClick')({ target: { closest: () => btn } }); await settle();
+      return BODIES.filter(b => 'host' in b).map(b => b.host); };
+    try {
+      for (const [k, zone] of [['zone', 'example.test'], ['none', null]]) {
+        if (zone) ADMIN.tenants.zone = zone; else delete ADMIN.tenants.zone;
+        await boot('owner', C.own_due, 'owner'); run('show("settings")'); await settle();
+        r[k] = { html: puHtml, sent: [] };
+        for (const h of ['gamma', ' Gamma. ', 'gamma.example.test', 'x.gamma', 'GAMMA.Example.Test']) r[k].sent.push([h, await add(h)]);
+      }
+    } finally { delete ADMIN.tenants.zone; ids.forEach(id => { delete ELS[id]; }); }
+    return r; });
   await step('cn_open', async () => {      // an opened login / Match stays open across a repaint; closed again, it stays closed
     await boot('partner_admin', C.pr); await run('cnEnsure()');
     const tog = (key, open) => run('cnOpen')({ open, getAttribute: a => (a === 'data-cn-k' ? key : null) });

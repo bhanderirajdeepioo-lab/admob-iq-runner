@@ -98,7 +98,8 @@ def api(method, path, query=None):
         return 200, {"tenants": [{"id": t, "name": n, "host": h, "off": [], "eff_off": eff_off(set()), "accounts": [pub], "locked": False,
                                   "access": {"state": "ok", "at": "2026-12-04T09:00:00Z"}}
                                  for t, n, h, pub in ((A, "Partner A", "a.example.test", PUB_A), (B, "Partner B", "b.example.test", PUB_B))],
-                     "sections": [{"id": s["id"], "label": s["label"], "needs": s["needs"]} for s in REG["sections"]]}
+                     "sections": [{"id": s["id"], "label": s["label"], "needs": s["needs"]} for s in REG["sections"]],
+                     "zone": "example.test"}   # (D25: the owner host's domain — the Add partner box shows it and adds it)
     return 404, {"ok": False, "error": "not_found"}
 
 
@@ -448,3 +449,21 @@ def test_design_guard_on_all_companies(run):
         assert [p for p in S if p.endswith(" · panel")] == [], (k, sorted(S))   # (as the docstring says: no row here opens a panel)
         bad = {p: {r: v for r, v in x.items() if v} for p, x in S.items() if any(x.values())}
         assert bad == {}, (k, bad)
+        # (D24, C-U7) Accounts & Apps tab by tab (this mock has no $ rate table: Partners · Users · AdMob accounts): the tab it opened
+        # on is "page/settings", the other two their own entries
+        walked = [p.split(" · ", 1)[1] for p in S if p.startswith("page/settings · ")]
+        assert len(walked) == 2 and set(walked) < {"partners", "users", "accounts"}, (k, walked)
+
+
+@pytest.mark.check("C-U7")
+def test_the_open_accounts_tab_stays_across_a_switch_all_companies_and_a_refresh(run):
+    """(D24) Accounts & Apps in tabs: the tab the owner opened (AdMob accounts) stays when another company is picked, on All
+    companies, back on the first company and after a refresh — the page script starts again each time, so this browser remembers it."""
+    c = run[0]["aatab"]
+    assert c["start"]["on"] == "partners" and (c["tapped"]["on"], c["tapped"]["sel"], c["tapped"]["parts"]) == ("accounts", ["accounts"], ["accounts"]), c
+    for k, path in (("b", "/t/partner-b/"), ("all", "/t/all/"), ("a", "/"), ("reload", "/")):
+        assert (c[k]["path"], c[k]["on"], c[k]["sel"], c[k]["parts"]) == (path, "accounts", ["accounts"], ["accounts"]), (k, c[k])
+    for k in ("start", "tapped", "b", "all", "a", "reload"):   # each tab's count = its part's, on screen (All companies: its own)
+        assert all(a == n and v == bool(n) for a, n, v in c[k]["counts"].values()), (k, c[k]["counts"])
+    assert any(n for _, n, _ in c["all"]["counts"].values()), c["all"]["counts"]
+

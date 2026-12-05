@@ -12,6 +12,9 @@
     const name = who + '_' + w, R = OUT.cases[name] = { errors: [] };
     document.cookie = 'cu1=' + name + '; path=/';
     try { localStorage.clear(); sessionStorage.clear(); } catch (e) {}   // each case starts clean (the page keeps unsaved ticks there)
+    // (D24, C-U7) the tab this browser picked last: the wide owner page opens on it ($ rate); a partner's admin remembered a tab its
+    // page does not have (Users) → its first tab
+    try { if (name === 'owner_1470') localStorage.setItem('aa_tab', 'fx'); if (who === 'partner_admin') localStorage.setItem('aa_tab', 'users'); } catch (e) {}
     const f = document.createElement('iframe');
     f.style.cssText = 'width:' + w + 'px;height:' + h + 'px;border:0;display:block';
     const loaded = new Promise(r => f.addEventListener('load', r, { once: true }));
@@ -42,6 +45,7 @@
       R.design = design(C, facts());
       R.lock = { card: txt(D.getElementById('lock-run')), pill: txt(C.querySelector('.ac-hd .pill')), connect: vis(C.querySelector('#cn-root form button[type=submit]')),
         logins: C.querySelectorAll('#cn-root details.cn-row').length, logout: vis(D.querySelector('a[href="/cdn-cgi/access/logout"]')),
+        tabs: !!D.querySelector('.aa-tabs'), aa: !!D.querySelector('[data-aa]'),   // (C-U7) no tab row here: nothing hidden behind a tab
         sw: D.documentElement.scrollWidth, cw: D.documentElement.clientWidth };
       return;
     }
@@ -57,50 +61,92 @@
       users: !!q('#pu-root [data-pu-edit]'), cn: !!q('[data-cn-s] .pill'), acc: !!q('details[data-ac-k^="acc:"]'), cnRoot: !!q('#cn-root form') }));
     await sleep(500);
 
+    // (D24, check C-U7) the screen in tabs, one part at a time: each read below is made in the tab that holds what it reads (a tap on
+    // the tab, as a reader does); the screen-wide reads walk every tab
+    const tabIds = () => [...S().querySelectorAll('.aa-tabs [role=tab]')].map(b => b.id.replace(/^aa-t-/, ''));
+    const inTab = async k => { const b = q('#aa-t-' + k); if (b && b.getAttribute('aria-selected') !== 'true') await tap(b, 300); };
+    const T = tabIds(), tabs = T.length ? T : [''];
+    R.tabs = { ids: T, start: S().dataset.aa || '', parts: {}, labels: {}, sel: {}, heads: {} };
+    const bar = q('.aa-tabs');
+    if (bar) R.tabs.bar = { sw: bar.scrollWidth, cw: bar.clientWidth, btnH: [...bar.querySelectorAll('[role=tab]')].map(b => Math.round(b.getBoundingClientRect().height)),
+      logout: !!(bar.parentElement && bar.parentElement.querySelector(':scope > a[href="/cdn-cgi/access/logout"]')) };
+    for (const k of T) {
+      await inTab(k);
+      const b = q('#aa-t-' + k), wd = b.querySelector('.aa-wd');
+      R.tabs.parts[k] = [...new Set([...S().querySelectorAll('[data-aa-p]')].filter(vis).map(p => p.getAttribute('data-aa-p')))];   // the parts on screen
+      R.tabs.labels[k] = { wide: vis(wd), name: vis(wd) ? wd.firstChild.textContent : txt(b.querySelector('.aa-nr')), n: (b.querySelector('.aa-c') || {}).textContent || '', nv: vis(b.querySelector('.aa-c')),
+        part: (q('[data-aa-p="' + k + '"] > .ac-hd > .ac-n') || {}).textContent || '' };   // (the count its part's own hidden title row carries)
+      R.tabs.sel[k] = [...S().querySelectorAll('.aa-tabs [aria-selected=true]')].map(x => x.id.replace(/^aa-t-/, ''));
+      R.tabs.heads[k] = [...S().querySelectorAll('[data-aa-p] > .ac-hd, #cn-root > h3')].filter(vis).map(txt);   // a part's own title row: none (the tab names it)
+    }
+    // a tab panel per part, named by its tab; each tab controls its part
+    R.tabs.panels = [...S().querySelectorAll('[data-aa-p]')].map(p => [p.getAttribute('data-aa-p'), p.getAttribute('role'), p.getAttribute('aria-labelledby')]);
+    R.tabs.controls = [...S().querySelectorAll('.aa-tabs [role=tab]')].map(b => { const p = D.getElementById(b.getAttribute('aria-controls')); return p ? p.getAttribute('data-aa-p') : null; });
+    if (T.length) {   // the screen built again (a tick, a save: rerenderSettings; the 5-minute reload: rerender): the same tab, and this
+      // browser remembers it — a new screen element each time (a real rebuild, not the old one shown again)
+      const k = T[T.length - 1]; await inTab(k);
+      const s0 = S(); ev('rerenderSettings()'); await sleep(400); const s1 = S(), a1 = s1 ? s1.dataset.aa || '' : '';
+      ev('rerender()'); await sleep(800); const s2 = S();
+      R.tabs.redraw = [k, a1, s2 ? s2.dataset.aa || '' : '', W.localStorage.getItem('aa_tab'), !!s1 && s1 !== s0 && !!s2 && s2 !== s1];
+      await inTab(T[0]);
+    }
+
     // one row each; a row's details only after a tap on it
     const rowsOf = sel => [...S().querySelectorAll(sel)].map(d => ({ text: txt(d.querySelector('summary') || d), h: Math.round((d.querySelector('summary') || d).getBoundingClientRect().height) }));
-    R.partners = rowsOf('#pu-root details.ac-row[data-ac-k^="t:"]');
+    await inTab('partners'); R.partners = rowsOf('#pu-root details.ac-row[data-ac-k^="t:"]');
+    await inTab('users');
     R.users = [...S().querySelectorAll('#pu-root .ac-urow')].filter(r => r.querySelector('[data-pu-edit]')).map(r => ({
       text: txt(r), h: Math.round(r.getBoundingClientRect().height), edit: !!r.querySelector('[data-pu-edit]'), del: !!r.querySelector('[data-pu-del]') }));
-    R.accounts = rowsOf('details.ac-row[data-ac-k^="acc:"]');
+    await inTab('accounts'); R.accounts = rowsOf('details.ac-row[data-ac-k^="acc:"]');
     const firstT = q('#pu-root details[data-ac-k^="t:"]'), firstA = q('details[data-ac-k^="acc:"]');
-    R.closed = {
-      partner: !!firstT && !firstT.open && !vis(firstT.querySelector('.ac-grid')) && !vis(firstT.querySelector('[data-pu-acc]')),
-      account: !firstA.open && !vis(firstA.querySelector('.ac-app')),
-    };
+    await inTab('partners');
+    const closedT = !!firstT && !firstT.open && !vis(firstT.querySelector('.ac-grid')) && !vis(firstT.querySelector('[data-pu-acc]'));
     if (firstT) await tap(firstT.querySelector('summary'));
+    const openedT = !!firstT && firstT.open && vis(firstT.querySelector('.ac-grid')) && vis(firstT.querySelector('[data-pu-acc]')) && vis(firstT.querySelector('[data-cn-t] form'));
+    await inTab('accounts');
+    R.closed = { partner: closedT, account: !firstA.open && !vis(firstA.querySelector('.ac-app')) };
     await tap(firstA.querySelector('summary'));
-    R.opened = {
-      partner: !!firstT && firstT.open && vis(firstT.querySelector('.ac-grid')) && vis(firstT.querySelector('[data-pu-acc]')) && vis(firstT.querySelector('[data-cn-t] form')),
-      account: firstA.open && vis(firstA.querySelector('.ac-app')),
-    };
-    // every other fold open — the forms, the second partner, the $ rate table, and (D23) the folds inside them too: each Connect
-    // login, its IDs, the Match (the D20 check opened the rows only, so the raw Kya mila inside never met it) — and a $ rate row in Edit
-    for (const d of S().querySelectorAll('details')) if (!d.open) await tap(d.querySelector('summary'), 150);
+    R.opened = { partner: openedT, account: firstA.open && vis(firstA.querySelector('.ac-app')) };
+    // every other fold open, tab by tab — the forms, the second partner, and (D23) the folds inside them too: each Connect login, its
+    // IDs, the Match (the D20 check opened the rows only, so the raw Kya mila inside never met it) — and a $ rate row in Edit. (A fold
+    // no tab shows stays shut: the count below then fails.)
+    for (const k of tabs) { await inTab(k); for (const d of S().querySelectorAll('details')) if (!d.open && vis(d.querySelector('summary'))) await tap(d.querySelector('summary'), 150); }
+    await inTab('fx');
     const fxEd = q('[data-fxm-ed]');
     R.fxEdit = !!fxEd;
     if (fxEd) await tap(fxEd);
     R.fxInput = vis(q('#fxm-in'));
     await sleep(300);
     R.folds = { all: S().querySelectorAll('details').length, open: S().querySelectorAll('details[open]').length };
-    R.design = design(S(), facts());
     // the guard's own id rule on a known case: an id a <wbr> splits outside a chip is one finding; the same id inside a chip none
     const pr = D.createElement('div'), pid = 'properties/<wbr>' + '7'.repeat(9);
     pr.innerHTML = '<p>' + pid + '</p><p><span class="tid">' + pid + '</span></p>'; S().appendChild(pr);
     R.selfId = design(pr, facts()).ids.length; pr.remove();
-    // (C-U6) Connect: each Google login one row (its name + a pill per product), each app one line with its logo, every id in a chip
-    const cn = [...S().querySelectorAll('[data-cn-t],#cn-root')].find(x => x.querySelector('.cn-row'));
-    R.cn = cn ? {
-      logins: [...cn.querySelectorAll('details.cn-row:not([data-cn-k$="|m"])')].map(d => ({ name: txt(d.querySelector('summary .ac-nm')),
-        pills: [...d.querySelector('summary').querySelectorAll('.pill')].map(txt), h: Math.round(d.querySelector('summary').getBoundingClientRect().height) })),
-      apps: cn.querySelectorAll('.cn-app').length, appsNoLogo: [...cn.querySelectorAll('.cn-app')].filter(a => !a.querySelector(':scope > .aicon')).map(txt),
-      // each login's Apps: one line per app — its name | its package | its pills
-      lines: [...cn.querySelectorAll('details.cn-row:not([data-cn-k$="|m"])')].map(d => [...d.querySelectorAll('.cn-apps .cn-app')].map(a =>
-        [txt(a.querySelector('.cn-nm')), txt(a.querySelector('.cn-pk')), [...a.querySelectorAll('.pill')].map(txt).join(' ')].join(' | '))),
-      chips: cn.querySelectorAll('.tid').length, match: [...cn.querySelectorAll('details[data-cn-k$="|m"] .cn-app')].map(a => txt(a.querySelector('.cn-nm')) + ' | ' + [...a.querySelectorAll('.pill')].map(txt).join(' ')),
-    } : null;
 
-    // (D23 design, C-U6) the designer's layout rules, measured on the real layout (every fold open)
+    // (C-U7) a tap on a tab, scrolled down the longest tab (every fold open) till the tab row sits at the window's top: the row stays
+    // where it is on screen (a shorter tab would otherwise pull the page up under the reader); scrolled back up, the blank held for
+    // it goes (the screen ends at its own end, or at the window's bottom)
+    if (T.length > 1) {
+      const lens = {}; for (const k of T) { await inTab(k); lens[k] = S().getBoundingClientRect().height; }
+      const long = T.reduce((a, k) => (lens[k] > lens[a] ? k : a), T[0]), short = T.reduce((a, k) => (lens[k] < lens[a] ? k : a), T[0]);
+      const barY = () => q('.aa-tabs').getBoundingClientRect().top;
+      const down = async () => { await inTab(long); W.scrollTo(0, 0); S().style.minHeight = ''; await sleep(150); W.scrollTo(0, barY() + W.scrollY - 8); await sleep(250); };
+      R.jump = { long, short, lens: Object.fromEntries(T.map(k => [k, Math.round(lens[k])])), taps: [] };
+      await down();
+      for (const k of T.filter(x => x !== long).concat([long])) {
+        const y0 = barY(), sy = W.scrollY; await tap(q('#aa-t-' + k), 350); R.jump.taps.push([k, Math.round((barY() - y0) * 10) / 10, Math.round(sy)]); }
+      await down(); await tap(q('#aa-t-' + short), 350);
+      // the screen built again while that blank is held (a tick, a save: rerenderSettings; the 5-minute reload: rerender): nothing
+      // under the reader moves, and the blank is still held
+      const y1 = barY(); ev('rerenderSettings()'); await sleep(400); const y2 = barY(); ev('rerender()'); await sleep(800); const y3 = barY();
+      R.jump.rebuild = [Math.round((y2 - y1) * 10) / 10, Math.round((y3 - y1) * 10) / 10, !!S().style.minHeight];
+      // (headless Chrome on its virtual clock sends no scroll event for a scrollTo: the one a browser sends as the reader scrolls up)
+      const held = S().style.minHeight; W.scrollTo(0, 0); W.dispatchEvent(new W.Event('scroll')); await sleep(500);
+      const end = Math.max(...[...S().children].filter(vis).map(c => c.getBoundingClientRect().bottom));
+      R.jump.release = { held: !!held, bottom: Math.round(S().getBoundingClientRect().bottom), end: Math.round(end), vh: W.innerHeight, y: W.scrollY };
+    }
+
+    // the screen-wide reads, in every tab (what more than one tab shows — the tab row — counted once)
     const rect = e => e.getBoundingClientRect(), flow = s => W.getComputedStyle(s).position !== 'absolute';
     const beside = e => { const r = rect(e); return [...e.parentElement.children].filter(s => s !== e && vis(s) && flow(s) && rect(s).width)
       .filter(s => { const q = rect(s); return q.bottom > r.top + 1 && q.top < r.bottom - 1; }); };   // the in-flow siblings on its line
@@ -108,27 +154,63 @@
       const g = D.createRange(); g.selectNodeContents(n); const Q = [...g.getClientRects()].filter(x => x.width); return Q.some(x => x.top >= Q[0].bottom - 1); });
     const ALONE = ['.cn-row>summary .ac-nm', '.cn-row>summary .ac-sub', '.ac-sm:has(>.tid)>.ac-nm', '.ac-sm:has(.pill)>.ac-sub:last-child', '.ac-urow>.ac-nm', '.cn-idn'];
     const yMid = r => (r.top + r.bottom) / 2, line1 = e => { const g = D.createRange(); g.selectNodeContents(e); return [...g.getClientRects()].find(x => x.width) || rect(e); };
+    const de = D.documentElement, cw = de.clientWidth, scrolls = e => { for (let a = e.parentElement; a && a !== D.body; a = a.parentElement) {
+      if (/auto|scroll|hidden|clip/.test(W.getComputedStyle(a).overflowX)) return true; } return false; };
+    const title = txt(D.getElementById('tb-title'));
+    const look = () => {
+      // (C-U6) Connect: each Google login one row (its name + a pill per product), each app one line with its logo, every id in a chip
+      const cn = [...S().querySelectorAll('[data-cn-t],#cn-root')].find(x => x.querySelector('.cn-row') && vis(x));
+      return {
+        design: design(S(), facts()),
+        cn: cn ? {
+          logins: [...cn.querySelectorAll('details.cn-row:not([data-cn-k$="|m"])')].map(d => ({ name: txt(d.querySelector('summary .ac-nm')),
+            pills: [...d.querySelector('summary').querySelectorAll('.pill')].map(txt), h: Math.round(d.querySelector('summary').getBoundingClientRect().height) })),
+          apps: cn.querySelectorAll('.cn-app').length, appsNoLogo: [...cn.querySelectorAll('.cn-app')].filter(a => !a.querySelector(':scope > .aicon')).map(txt),
+          // each login's Apps: one line per app — its name | its package | its pills
+          lines: [...cn.querySelectorAll('details.cn-row:not([data-cn-k$="|m"])')].map(d => [...d.querySelectorAll('.cn-apps .cn-app')].map(a =>
+            [txt(a.querySelector('.cn-nm')), txt(a.querySelector('.cn-pk')), [...a.querySelectorAll('.pill')].map(txt).join(' ')].join(' | '))),
+          chips: cn.querySelectorAll('.tid').length, match: [...cn.querySelectorAll('details[data-cn-k$="|m"] .cn-app')].map(a => txt(a.querySelector('.cn-nm')) + ' | ' + [...a.querySelectorAll('.pill')].map(txt).join(' ')),
+        } : null,
+        // (D23 design, C-U6) the designer's layout rules, measured on the real layout (every fold open)
+        lay: {
+          // a phone: a row's name (its "by" / count line too) alone on its line, whatever the text's length
+          alone: Object.fromEntries(ALONE.map(sel => { const E = [...S().querySelectorAll(sel)].filter(vis);
+            return [sel, [E.length, E.filter(e => beside(e).length).map(e => txt(e).slice(0, 40))]]; })),
+          // an IDs row: [its logo left of the name, its chips' box from the name's left edge (never under the logo), that box's x,
+          // every chip inside that box (a chip that wraps stays in the chips' column), the name on its first chip's line (beside
+          // it: the middles of the first lines of the name and the chip ≤ 4 px apart — not in the middle of 2+ chip lines; on a
+          // phone the name has its own line)]
+          idr: [...S().querySelectorAll('.cn-idr')].filter(vis).map(r => { const ic = r.querySelector(':scope>.cn-ic'), n = r.querySelector(':scope>.cn-idn'), g = r.querySelector(':scope>.cn-idv'), c = [...r.querySelectorAll('.tid')];
+            return [!!ic && rect(ic).right <= rect(n).left + 1, !!g && rect(g).left >= rect(n).left - 1, g ? Math.round(rect(g).left - rect(r).left) : null,
+              !!g && c.length > 0 && c.every(x => rect(x).left >= rect(g).left - 1),
+              !c.length || rect(c[0]).top >= rect(n).bottom - 1 || Math.abs(yMid(line1(n)) - yMid(line1(c[0]))) <= 4]; }),
+          chipSplit: [...S().querySelectorAll('.tid')].filter(vis).filter(split).map(txt),        // an id breaks only at its <wbr>
+          fxMonth: [...S().querySelectorAll('tr[data-fxm]>td.nm')].filter(vis).map(split),        // a $ rate month on one line
+          gh: [...S().querySelectorAll('.cn-gh')].filter(vis).map(e => W.getComputedStyle(e).fontWeight),   // a quiet account line
+        },
+        ctl: [...S().querySelectorAll('input:not([type=hidden]),select,button,textarea')].filter(vis),
+        // nothing sticks out sideways (every fold open)
+        sw: de.scrollWidth,
+        sticks: [...S().querySelectorAll('*')].filter(e => { const r = e.getBoundingClientRect(); return r.width && (r.right > cw + 1 || r.left < -1) && !scrolls(e); })
+          .slice(0, 5).map(e => e.tagName.toLowerCase() + '.' + [...e.classList].join('.') + ' ' + txt(e).slice(0, 40)),
+        // the screen's name once: the top bar, never again on the screen
+        titleN: [...S().querySelectorAll('*')].filter(e => vis(e) && txt(e) === title && ![...e.children].some(c => txt(c) === title)).length,
+        heads: [...S().querySelectorAll('h1,h2')].filter(vis).map(txt),
+      };
+    };
+    const LK = []; for (const k of tabs) { await inTab(k); await sleep(100); LK.push(look()); }
+    const cat = f => [...new Set(LK.flatMap(f))], lays = LK.map(x => x.lay);
+    R.design = { ids: cat(x => x.design.ids).slice(0, 8), dump: cat(x => x.design.dump).slice(0, 8), noIcon: cat(x => x.design.noIcon).slice(0, 8), wide: cat(x => x.design.wide) };
+    R.cn = LK.map(x => x.cn).find(Boolean) || null;
     R.lay = {
-      // a phone: a row's name (its "by" / count line too) alone on its line, whatever the text's length
-      alone: w <= 480 ? Object.fromEntries(ALONE.map(sel => { const E = [...S().querySelectorAll(sel)].filter(vis);
-        return [sel, [E.length, E.filter(e => beside(e).length).map(e => txt(e).slice(0, 40))]]; })) : null,
-      // an IDs row: [its logo left of the name, its chips' box from the name's left edge (never under the logo), that box's x,
-      // every chip inside that box (a chip that wraps stays in the chips' column), the name on its first chip's line (beside
-      // it: the middles of the first lines of the name and the chip ≤ 4 px apart — not in the middle of 2+ chip lines; on a
-      // phone the name has its own line)]
-      idr: [...S().querySelectorAll('.cn-idr')].filter(vis).map(r => { const ic = r.querySelector(':scope>.cn-ic'), n = r.querySelector(':scope>.cn-idn'), g = r.querySelector(':scope>.cn-idv'), c = [...r.querySelectorAll('.tid')];
-        return [!!ic && rect(ic).right <= rect(n).left + 1, !!g && rect(g).left >= rect(n).left - 1, g ? Math.round(rect(g).left - rect(r).left) : null,
-          !!g && c.length > 0 && c.every(x => rect(x).left >= rect(g).left - 1),
-          !c.length || rect(c[0]).top >= rect(n).bottom - 1 || Math.abs(yMid(line1(n)) - yMid(line1(c[0]))) <= 4]; }),
-      chipSplit: [...S().querySelectorAll('.tid')].filter(vis).filter(split).map(txt),        // an id breaks only at its <wbr>
-      fxMonth: [...S().querySelectorAll('tr[data-fxm]>td.nm')].filter(vis).map(split),        // a $ rate month on one line
-      gh: [...new Set([...S().querySelectorAll('.cn-gh')].filter(vis).map(e => W.getComputedStyle(e).fontWeight))],   // a quiet account line
+      alone: w <= 480 ? Object.fromEntries(ALONE.map(sel => [sel, [lays.reduce((a, l) => a + l.alone[sel][0], 0), lays.flatMap(l => l.alone[sel][1])]])) : null,
+      idr: lays.flatMap(l => l.idr), chipSplit: lays.flatMap(l => l.chipSplit), fxMonth: lays.flatMap(l => l.fxMonth), gh: [...new Set(lays.flatMap(l => l.gh))],
     };
 
     // no browser-default control: a light box, black text, an outset / inset border, or a checkbox the browser draws
     const rgb = s => { const m = /rgba?\(([\d.]+),\s*([\d.]+),\s*([\d.]+)(?:,\s*([\d.]+))?\)/.exec(s); return m ? [+m[1], +m[2], +m[3], m[4] == null ? 1 : +m[4]] : null; };
     const lum = c => { const f = v => { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); }; return 0.2126 * f(c[0]) + 0.7152 * f(c[1]) + 0.0722 * f(c[2]); };
-    const ctl = [...S().querySelectorAll('input:not([type=hidden]),select,button,textarea')].filter(vis);
+    const ctl = cat(x => x.ctl);
     R.controls = ctl.length;
     R.kinds = [...new Set(ctl.map(e => e.tagName.toLowerCase() + (e.type && e.tagName === 'INPUT' ? ':' + e.type : '')))].sort();
     R.bad = [];
@@ -146,22 +228,14 @@
       }
       if (why.length) R.bad.push(e.outerHTML.slice(0, 120) + ' — ' + why.join(', '));
     }
-
-    // nothing sticks out sideways (every fold open)
-    const de = D.documentElement, cw = de.clientWidth, scrolls = e => { for (let a = e.parentElement; a && a !== D.body; a = a.parentElement) {
-      if (/auto|scroll|hidden|clip/.test(W.getComputedStyle(a).overflowX)) return true; } return false; };
-    R.width = { sw: de.scrollWidth, cw, inner: W.innerWidth };
-    R.sticksOut = [...S().querySelectorAll('*')].filter(e => { const r = e.getBoundingClientRect(); return r.width && (r.right > cw + 1 || r.left < -1) && !scrolls(e); })
-      .slice(0, 5).map(e => e.tagName.toLowerCase() + '.' + [...e.classList].join('.') + ' ' + txt(e).slice(0, 40));
-
-    // the screen's name once: the top bar, never again on the screen
-    const title = txt(D.getElementById('tb-title'));
+    R.width = { sw: Math.max(...LK.map(x => x.sw)), cw, inner: W.innerWidth };
+    R.sticksOut = cat(x => x.sticks).slice(0, 5);
     R.title = title;
-    R.titleOnScreen = [...S().querySelectorAll('*')].filter(e => vis(e) && txt(e) === title && ![...e.children].some(c => txt(c) === title)).length;
-    R.headings = [...S().querySelectorAll('h1,h2')].filter(vis).map(txt);
+    R.titleOnScreen = Math.max(...LK.map(x => x.titleN));
+    R.headings = cat(x => x.heads);
 
     // D20b: owner wording stays off a partner's $ rate row; the strip keeps no App / Period / month (this page reads none) so the company picker fits
-    R.fxHead = txt(q('#fxm-card summary'));
+    await inTab('fx'); R.fxHead = txt(q('#fxm-card .ac-in > .muted'));
     R.strip = { shown: ['apk', 'rangectl', 'rangecustom', 'rangemon', 'smp-pick'].filter(id => { const e = D.getElementById(id); return e && W.getComputedStyle(e).display !== 'none'; }), screen: D.body.getAttribute('data-screen') };
     const tp = D.getElementById('tpick'); tp.innerHTML = '<option>Partner A</option><option>Partner B</option>'; tp.style.display = '';
     const tbar = D.querySelector('.topbar'), tr = tp.getBoundingClientRect();
@@ -171,9 +245,9 @@
     if (!owner) {
       if (w !== 1000) R.screens = await screens();
       R.logout = vis(D.querySelector('a[href="/cdn-cgi/access/logout"]'));
-      R.connect = vis(q('#cn-root form button[type=submit]'));
+      await inTab('connect'); R.connect = vis(q('#cn-root form button[type=submit]'));
       R.puRoot = !!D.getElementById('pu-root');
-      R.saveVisible = [...S().querySelectorAll('button')].filter(b => vis(b) && /Save/.test(b.textContent)).map(txt);
+      await inTab('accounts'); R.saveVisible = [...S().querySelectorAll('button')].filter(b => vis(b) && /Save/.test(b.textContent)).map(txt);
       return;
     }
 
@@ -188,6 +262,12 @@
       saveNames: has('button[onclick="accNameSave()"]'), saveApps: has('button[onclick="appPickSave()"]'), accName: has('input[id^="accname-"]'),
       fxSave: has('button[onclick^="fxmSave"]'),
     };
+    // (C-U7) each of them on screen in one of the tabs: every action of the old screen in reach
+    const HOOK = { addPartner: '[data-pu-tadd]', addUser: '[data-pu-save]', edit: '[data-pu-edit]', del: '[data-pu-del]', otp: '[data-pu-acc]',
+      sections: 'input[data-pt][data-ps]', connect: '[data-cn-t] form', appTicks: '.ac-app input[type=checkbox]', selectAll: 'button[onclick*="appPickAll"]',
+      saveNames: 'button[onclick="accNameSave()"]', saveApps: 'button[onclick="appPickSave()"]', accName: 'input[id^="accname-"]', fxSave: 'button[onclick^="fxmSave"]' };
+    R.reach = {};
+    for (const k of T) { await inTab(k); for (const [h, sel] of Object.entries(HOOK)) if ([...S().querySelectorAll(sel)].some(vis)) (R.reach[h] = R.reach[h] || []).push(k); }
 
     // a tapped switch / tick stays where it was when the screen is drawn again
     const mid = (e) => { W.scrollTo(0, e.getBoundingClientRect().top + W.scrollY - W.innerHeight * 0.55); };
@@ -203,14 +283,15 @@
     };
     const sw = [...S().querySelectorAll('input[data-pt][data-ps]')].filter(x => !x.disabled), swPick = sw[Math.floor(sw.length / 2)];
     R.stay = {};
-    if (swPick) R.stay.section = await stay('input[data-pt="' + swPick.dataset.pt + '"][data-ps="' + swPick.dataset.ps + '"]');
+    await inTab('partners'); if (swPick) R.stay.section = await stay('input[data-pt="' + swPick.dataset.pt + '"][data-ps="' + swPick.dataset.ps + '"]');
     const ticks = [...S().querySelectorAll('.ac-app input[onchange^="appPickToggle"]')], tk = ticks[Math.floor(ticks.length / 2)];
-    if (tk) R.stay.app = await stay('input[onchange="' + tk.getAttribute('onchange') + '"]', 600);
+    await inTab('accounts'); if (tk) R.stay.app = await stay('input[onchange="' + tk.getAttribute('onchange') + '"]', 600);
 
     // the actions, each through the page's own handlers (the local server records what reaches it)
     W.confirm = () => true;
-    type(q('#pu-tid'), 'partner-c'); type(q('#pu-tname'), 'Partner C'); type(q('#pu-thost'), 'c.example.test');
+    type(q('#pu-tid'), 'partner-c'); type(q('#pu-tname'), 'Partner C'); type(q('#pu-thost'), 'c');   // (D25: the name alone, the domain follows)
     await tap(q('[data-pu-tadd]'), 1200);
+    await inTab('users');   // (the user's form is read where a reader sees it: its tab)
     await tap(q('[data-pu-edit="viewer@example.test"]'), 400);
     R.editForm = { email: q('#pu-email').value, role: q('#pu-role').value, ticked: [...S().querySelectorAll('input[data-put]')].filter(x => x.checked).map(x => x.dataset.put),
       open: q('details[data-ac-k=uform]').open, sum: txt(q('details[data-ac-k=uform] summary')) };
@@ -224,7 +305,7 @@
     if (q('#fxm-in')) { q('#fxm-in').value = '86.40'; await tap(q('button[onclick^="fxmSave"]'), 1200); }
 
     if (w <= 480) {   // the account named above, drawn again: its name alone on line 1, its id chip after it
-      ev("typeof hubNavPage==='function'?hubNavPage('settings'):show('settings')"); await sleep(800);
+      ev("typeof hubNavPage==='function'?hubNavPage('settings'):show('settings')"); await sleep(800); await inTab('accounts');
       const E = [...S().querySelectorAll('.ac-sm:has(>.tid)>.ac-nm')].filter(vis); R.named = [E.length, E.filter(e => beside(e).length).map(txt)]; }
     if (w !== 1000) R.screens = await screens();
     if (w === 1470) {   // the two other left-nav screens that drew their name again under the top bar: no longer

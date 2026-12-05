@@ -112,6 +112,7 @@
     R.html = S().innerHTML;
     R.text = S().innerText.replace(/\s+/g, ' ');
     R.partners = [...S().querySelectorAll('#pu-root details.ac-row[data-ac-k^="t:"]')].map(d => ({ text: txt(d.querySelector('summary')), open: d.open, grid: vis(d.querySelector('.ac-grid')) }));
+    if (q('#aa-t-users')) await tap(q('#aa-t-users'));   // (D24) the users are read in their own tab, as a reader sees them
     R.users = [...S().querySelectorAll('#pu-root .ac-urow')].filter(r => r.querySelector('[data-pu-edit]')).map(r => txt(r));
     R.addPartner = !!q('[data-pu-tadd]') && !!q('#pu-tid');
     R.connectTenants = [...S().querySelectorAll('[data-cn-t] form')].map(x => (x.querySelector('input[name=tenant]') || {}).value);

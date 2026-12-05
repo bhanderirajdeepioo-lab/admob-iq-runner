@@ -680,7 +680,7 @@ def _mrow(m, pkg):
 
 ALLOWED_CN_HANDLERS = {("onclick", "cnClick(event)"), ("onchange", "cnTick(event,&quot;alpha&quot;)"),
                        ("onsubmit", "return !!this.querySelector('input[name=p]:checked')"),
-                       ("ontoggle", "cnOpen(this)")}      # a login / IDs / Match <details>: its open state, kept in the page only
+                       ("ontoggle", "this.isConnected&amp;&amp;cnOpen(this)")}   # a login / IDs / Match <details>: its open state, kept in the page only (not for a replaced copy)
 
 
 @needs_node
@@ -1010,12 +1010,27 @@ def test_owner_connect_block_has_the_partner_cards_connect_heading(report):
 def test_an_opened_kya_mila_or_match_stays_open_across_a_repaint(report):
     r = O(report, "cn_open")
     for k in r["keys"]:
-        assert '<details class="ac-row cn-row" data-cn-k="%s" open ontoggle="cnOpen(this)">' % k in r["opened"], k
-        assert '<details class="ac-row cn-row" data-cn-k="%s" ontoggle="cnOpen(this)">' % k in r["closed"], k
+        assert '<details class="ac-row cn-row" data-cn-k="%s" open ontoggle="this.isConnected&amp;&amp;cnOpen(this)">' % k in r["opened"], k
+        assert '<details class="ac-row cn-row" data-cn-k="%s" ontoggle="this.isConnected&amp;&amp;cnOpen(this)">' % k in r["closed"], k
     assert r["opened"].count(" open ontoggle=") == 2 and " open ontoggle=" not in r["closed"]
 
 
 @needs_node
+@pytest.mark.check("C-U8")
+def test_add_partner_takes_a_name_and_the_workers_domain_follows_it(report):
+    """(D25) ＋ Add partner: the Website address box carries the Worker's domain after it; a name alone becomes <name>.<domain>."""
+    r = O(report, "tadd_zone")
+    z, n = r["zone"], r["none"]
+    assert ('<label class="ac-f">Website address<span class="ac-sfx"><input id="pu-thost" placeholder="partner-a" autocomplete="off" value="">'
+            '<span class="ac-sfx-z">.example.test</span></span></label>') in z["html"]
+    assert '<label class="ac-f">Website address<input id="pu-thost" placeholder="partner.example.com" autocomplete="off" value=""></label>' in n["html"]
+    assert "ac-sfx" not in n["html"]
+    assert z["sent"] == [["gamma", ["gamma.example.test"]], [" Gamma. ", ["gamma.example.test"]], ["gamma.example.test", ["gamma.example.test"]],
+                         ["x.gamma", ["x.gamma.example.test"]], ["GAMMA.Example.Test", ["gamma.example.test"]]], z["sent"]
+    assert n["sent"] == [["gamma", ["gamma"]], [" Gamma. ", ["Gamma."]], ["gamma.example.test", ["gamma.example.test"]],
+                         ["x.gamma", ["x.gamma"]], ["GAMMA.Example.Test", ["GAMMA.Example.Test"]]], n["sent"]   # no zone: as typed
+
+
 def test_a_tenant_id_named_like_an_object_property_still_renders(report):
     r = O(report, "cn_proto_key")       # "constructor" passes TENANT_ID_RE; CNS.off must not read Object.prototype
     assert _checked(_forms(r["before"])[0]) == ["admob", "ga4", "ads"]
@@ -1202,16 +1217,17 @@ def test_d20b_design_fixes_in_the_owner_list_the_settings_texts_and_the_save_bar
     # 6: the sidebar badge hides at 0
     assert r["badge0"] == {"hidden": True, "text": 0} and r["badge3"] == {"hidden": False, "text": 3}
     # 5: an undecided account's "all for now" and the $ rate row's "(finance)" are the owner's wording
-    assert "har mahine ka apna rate (finance)" in r["s_owner_root"] and "har mahine ka apna rate</span>" in r["s_partner"] and "(finance)" not in r["s_partner"].split("💱 $ rate")[1].split("</summary>")[0]
+    fx_line = lambda h: h.split('id="fxm-card"')[1].split("</div>")[0]   # (D24) the $ rate tab's first line
+    assert "har mahine ka apna rate (finance)" in fx_line(r["s_owner_root"]) and fx_line(r["s_partner"]).endswith("₹ per $ · har mahine ka apna rate"), (fx_line(r["s_owner_root"]), fx_line(r["s_partner"]))
     assert "all for now (undecided)" in r["s_owner_root"] and "all for now (undecided)" not in r["s_partner"] and "1/1 visible" in r["s_partner"]
     # 8: the old-flow line is for the root company only (not a partner company; the owner's All page keeps it)
     root_only = "Naya AdMob account add karna hai?"
     assert root_only in r["s_owner_root"] and root_only in r["s_owner_all"]
     assert root_only not in r["s_owner_beta"] and root_only not in r["s_partner"]
-    # 9: the accounts, then the bar that saves them; "Save account names"
+    # 9: the accounts, then the bar that saves them — inside their card (D24: one card, one tab); "Save account names"
     for k in ("s_owner_root", "s_owner_beta", "s_partner"):
         h = r[k]
-        assert h.index("🏢 AdMob accounts") < h.index('ac-card ac-save'), k
+        assert h.index('id="aa-p-accounts"') < h.index("<h3>🏢 AdMob accounts</h3>") < h.index('<div class="ac-save"') < h.index('id="fxm-card"'), k
         assert "💾 Save account names</button>" in h and "💾 Save names</button>" not in h, k
 
 
