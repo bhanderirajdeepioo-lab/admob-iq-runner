@@ -37,6 +37,12 @@ def settings() -> dict:
         "google_ads_refresh_token": _env("GOOGLE_ADS_REFRESH_TOKEN") or None,
         # D16: a partner build's Google Ads logins, JSON from its manifest (google_ads.ads_logins); 2+ = every one asked
         "google_ads_logins": _env("GOOGLE_ADS_LOGINS"),
+        # D26: the owner's Google Ads logins a partner build reads (the manifest's ads_owner, same JSON) + the partner's
+        # Android packages (ads_apps, comma list): only their campaigns are kept (google_ads.Owner)
+        "google_ads_owner_logins": _env("GOOGLE_ADS_OWNER_LOGINS"),
+        "google_ads_owner_apps": _env("GOOGLE_ADS_OWNER_APPS"),
+        "google_ads_owner_left": _env("GOOGLE_ADS_OWNER_LEFT"),     # D26: apps another company's AdMob lists too
+        "google_ads_owner_unread": _env("GOOGLE_ADS_OWNER_UNREAD"), # D26: "1": another company's apps unknown this run
         # Optional: if the Google Ads refresh token was minted with a DIFFERENT OAuth client than
         # AdMob's, set these; otherwise the AdMob GOOGLE_CLIENT_ID/SECRET is used for Google Ads too.
         "google_ads_client_id": _env("GOOGLE_ADS_CLIENT_ID") or None,

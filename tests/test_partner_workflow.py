@@ -10,6 +10,7 @@ import re
 import shutil
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -312,8 +313,10 @@ FORBIDDEN = (r"\btail\b", r"cat /tmp", r"set -x", r"::debug", r"curl -v", r"--ve
 # ── the shell harness (one helper, every shell test) ────────────────────────────────────────────────────────────────
 
 CURL = r'''#!%s
-import json, os, sys
+import json, os, sys, time
 a = sys.argv[1:]
+if os.environ.get("SHIM_SLOW_STEP") and "step=" + os.environ["SHIM_SLOW_STEP"] in a:
+    time.sleep(1.5)                  # a slow Worker: this report lands late
 with open(os.environ["SHIM_LOG"], "a") as f:
     f.write(json.dumps(a) + "\n")
 url = next((x for x in a if x.startswith("https://")), "")
@@ -527,7 +530,7 @@ def test_partner_job_cleans_the_site_before_push():
     p = next(i for i, n in enumerate(names) if n.startswith("Push this partner"))
     assert b < p
     run = steps(wf, "build")[b]["run"]
-    assert re.search(re.escape(BUILD_CMD) + r" && python -m admob_iq\.partner_clean site >> /tmp/build\.log 2>&1",
+    assert re.search(re.escape(BUILD_CMD) + r' && b=1\s+\[ "\$b" = 1 \] && python -m admob_iq\.partner_clean site >> /tmp/build\.log 2>&1',
                      run.replace("\\\n", " "))
     assert "partner_clean" not in REFRESH.read_text(encoding="utf-8")
 
@@ -752,6 +755,12 @@ import os, sys, time
 # open path, replaced atomically) and waits until each one reached the Worker; partner_clean does nothing
 if sys.argv[1:3] == ["-m", "admob_iq.build_static"]:
     f = os.environ["STAGE_NOW_FILE"]
+    crash = os.environ.get("SHIM_CRASH_AT")
+    if crash is not None:            # a build that stops at once: the stage clock kept the stage it stopped at ("-": none)
+        with open(f + ".tmp", "w") as t:
+            t.write("" if crash == "-" else crash)
+        os.replace(f + ".tmp", f)
+        sys.exit(1)
     for path in ("admob_fetch/admob_network", "ga4/ga4_cube/ga4_cube_q"):
         with open(f + ".tmp", "w") as t:
             t.write(path)
@@ -760,7 +769,10 @@ if sys.argv[1:3] == ["-m", "admob_iq.build_static"]:
             if '"step=%s"' % path.split("/")[0] in open(os.environ["SHIM_LOG"]).read():
                 break
             time.sleep(0.01)
+    time.sleep(float(os.environ.get("SHIM_BUILD_TAIL", "0")))
     sys.exit(int(os.environ.get("SHIM_BUILD_RC", "0")))
+if sys.argv[1:3] == ["-m", "admob_iq.partner_clean"]:
+    sys.exit(int(os.environ.get("SHIM_CLEAN_RC", "0")))
 '''
 
 
@@ -816,6 +828,34 @@ def test_partner_job_tells_the_lock_page_where_its_run_is_and_never_logs_or_fail
     r = build_run(SHIM_BUILD_RC="1")
     assert (r.returncode, r.stdout, r.stderr) == (1, "::error::partner build failed (details kept off the public log)\n", "")
     assert "state=built" not in [d for _, d in _posts(sh)] and _posts(sh)
+    # a whole build whose site checks fail (partner_clean, a file over 25 MiB): "Finishing" (step=teardown), once, last —
+    # never the guard's "Final checks" (review 3), never "built"
+    big = sh.cwd / "site" / "big.bin"
+    for env, size in (({"SHIM_CLEAN_RC": "1"}, 0), ({}, 26214401)):
+        if size:
+            big.parent.mkdir(parents=True, exist_ok=True)
+            with open(big, "wb") as f:
+                f.truncate(size)
+        r = build_run(**env)
+        big.unlink(missing_ok=True)
+        assert (r.returncode, r.stdout, r.stderr) == (1, "::error::partner build failed (details kept off the public log)\n", ""), env
+        p = [d for _, d in _posts(sh)]
+        assert p[-1] == "step=teardown" and p.count("step=teardown") == 1 and "state=built" not in p, (env, p)
+    # review 4: a loop report still on its way when the build ends (a slow Worker) lands before that last report, never
+    # after it (the loop's TERM waits for its curl)
+    r = build_run(SHIM_CLEAN_RC="1", SHIM_SLOW_STEP="ga4", SHIM_BUILD_TAIL="0.5")
+    time.sleep(2)                                                           # an orphaned report would have landed
+    p = [d for _, d in _posts(sh)]
+    assert r.returncode == 1 and p.count("step=ga4") >= 2 and p[-1] == "step=teardown", p
+    # D26: a build that stops before the loop's next report (the guard in deploy_guard) → its stage, once, with the
+    # ticket, so the owner's page says "Ruka: Final checks"; none kept → no report; a refused report changes nothing
+    _shim(sh, "sleep", "#!/bin/sh\nexec /bin/sleep 5\n")                    # the loop never reports in time
+    for env, posts in (({"SHIM_CRASH_AT": "deploy_guard/x"}, [(auth, "step=deploy_guard")]),
+                       ({"SHIM_CRASH_AT": "deploy_guard/x", "SHIM_PROGRESS": "fail"}, [(auth, "step=deploy_guard")]),
+                       ({"SHIM_CRASH_AT": "-"}, [])):
+        r = build_run(**env)
+        assert (r.returncode, r.stdout, r.stderr) == (1, "::error::partner build failed (details kept off the public log)\n", ""), env
+        assert _posts(sh) == posts, env
     for name in ("python", "sleep"):
         (sh.tmp / "shim" / name).unlink()
 
@@ -1163,6 +1203,40 @@ def test_partner_ads_logins_export_and_an_older_manifest(monkeypatch):
     assert google_ads.ads_logins(settings()) == [("9876500001", "cn_BBBBBBBBBBBBBBBB"), ("9876500002", "cn_CCCCCCCCCCCCCCCC")]
     apply_env(monkeypatch, dict(partner_build_env(), GOOGLE_ADS_LOGINS=jq({"ads": two[0]})))
     assert google_ads.routes_for(settings()) is None
+
+
+@pytest.mark.check("C-P15")
+def test_partner_owner_ads_lines_export_and_an_older_manifest(monkeypatch):
+    """D26: GOOGLE_ADS_OWNER_LOGINS = the manifest's ads_owner, GOOGLE_ADS_OWNER_APPS = its ads_apps (a comma list),
+    GOOGLE_ADS_OWNER_LEFT = its ads_apps_left (apps another company lists too: the build's line), GOOGLE_ADS_OWNER_UNREAD
+    = its ads_apps_unread (another company's apps unknown: the build's line); a manifest without them (a Worker before
+    D26, no owner line, no app) gives "[]", "", "0" and "0": the build reads no owner line and says nothing."""
+    run = build_step()["run"]
+    flt = {k: re.search(r"export %s=\"\$\(jq (-[cr]) '([^']+)'" % k, run).groups()
+           for k in ("GOOGLE_ADS_OWNER_LOGINS", "GOOGLE_ADS_OWNER_APPS", "GOOGLE_ADS_OWNER_LEFT", "GOOGLE_ADS_OWNER_UNREAD")}
+    jq = lambda k, doc: subprocess.run(["jq", flt[k][0], flt[k][1]], input=json.dumps(doc), capture_output=True, text=True,
+                                       check=True).stdout.rstrip("\n")
+    own = [{"refresh_token": "cn_OW1BBBBBBBBBBBBB", "login_customer_id": "9876500900"},
+           {"refresh_token": "cn_OW2CCCCCCCCCCCCC", "login_customer_id": "9876500800"}]
+    man = {"ads_owner": own, "ads_apps": ["com.synth.beta", "com.synth.beta2"]}
+    assert json.loads(jq("GOOGLE_ADS_OWNER_LOGINS", man)) == own
+    assert jq("GOOGLE_ADS_OWNER_APPS", man) == "com.synth.beta,com.synth.beta2"
+    assert (jq("GOOGLE_ADS_OWNER_LOGINS", {}), jq("GOOGLE_ADS_OWNER_APPS", {})) == ("[]", "")
+    assert (jq("GOOGLE_ADS_OWNER_LEFT", dict(man, ads_apps_left=2)), jq("GOOGLE_ADS_OWNER_LEFT", {})) == ("2", "0")
+    assert (jq("GOOGLE_ADS_OWNER_UNREAD", {"ads_apps_unread": 1}), jq("GOOGLE_ADS_OWNER_UNREAD", {})) == ("1", "0")
+    from admob_iq.config import settings
+    from admob_iq.fetch import google_ads
+    apply_env(monkeypatch, dict(partner_build_env(), GOOGLE_ADS_OWNER_LOGINS=jq("GOOGLE_ADS_OWNER_LOGINS", man),
+                                GOOGLE_ADS_OWNER_APPS=jq("GOOGLE_ADS_OWNER_APPS", man)))
+    assert google_ads.owner_logins(settings()) == [("9876500900", "cn_OW1BBBBBBBBBBBBB"), ("9876500800", "cn_OW2CCCCCCCCCCCCC")]
+    assert google_ads.owner_apps(settings()) == {"com.synth.beta", "com.synth.beta2"}
+    apply_env(monkeypatch, dict(partner_build_env(), GOOGLE_ADS_OWNER_LEFT=jq("GOOGLE_ADS_OWNER_LEFT", dict(man, ads_apps_left=2))))
+    assert settings()["google_ads_owner_left"] == "2"
+    apply_env(monkeypatch, dict(partner_build_env(), GOOGLE_ADS_OWNER_UNREAD=jq("GOOGLE_ADS_OWNER_UNREAD", {"ads_apps_unread": 1})))
+    assert settings()["google_ads_owner_unread"] == "1"
+    apply_env(monkeypatch, dict(partner_build_env(), GOOGLE_ADS_OWNER_LOGINS=jq("GOOGLE_ADS_OWNER_LOGINS", {}),
+                                GOOGLE_ADS_OWNER_APPS=jq("GOOGLE_ADS_OWNER_APPS", {})))
+    assert not google_ads.owner_on(settings())
 
 
 def test_partner_empty_ga4_map_is_off(monkeypatch):

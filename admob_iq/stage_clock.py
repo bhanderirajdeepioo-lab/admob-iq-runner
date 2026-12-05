@@ -297,15 +297,20 @@ def timed(name):
 
 def finish(data_dir, ok=True):
     """End the run: the stage still open ends (ok: false when the build crashed in it), and data_dir/FILE is written
-    with this build + the rolling history (data_dir None: nothing written). → the profile, or None. Never raises."""
+    with this build + the rolling history (data_dir None: nothing written). NOW_ENV's file: "" — after a crash, the
+    stage it stopped at (the partner job reports it: the owner's page says where its run stopped). → the profile, or
+    None. Never raises."""
     global _RUN
     run, _RUN = _RUN, None
     if run is None:
         return None
     try:
+        stop = "" if ok else "/".join(f.key[1] for f in run.stack if f.key[1] in _ALLOWED)
         while run.stack:
             run.close(run.stack[-1], ok)
         run.mark()                                      # (NOW_ENV's file: "", no stage open)
+        if stop and run.now_file and os.getpid() == run.pid:
+            write_now(run.now_file, stop)               # a crash: the stage it stopped at stays
         prof = run.profile(ok)
     except Exception:
         return None

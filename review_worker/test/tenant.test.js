@@ -611,10 +611,12 @@ test("[C-P8] the lock page and a locked partner's /api/me: asked again every min
     set(s, "teardown");
     await both(["Data aa gaya — dashboard publish ho raha hai.", "Aakhri update 15:16 IST"], "done");
   }
-  set("failed", "ga4");
+  set("failed", null);
   await both(["Pichhla run poora nahi hua.", NEXT, "Aakhri update 15:16 IST"], "failed");
+  set("failed", "ga4");   // D26: the stage it stopped at
+  await both(["Pichhla run poora nahi hua.", "Ruka: Reading GA4", NEXT, "Aakhri update 15:16 IST"], "failed");
   tc.mock.timers.tick(15 * 60000);   // 15:37 IST: the next run is the one after
-  await both(["Pichhla run poora nahi hua.", "Agla run: 16:30 IST (har ghante :30 IST pe)", "Aakhri update 15:16 IST"], "failed");
+  await both(["Pichhla run poora nahi hua.", "Ruka: Reading GA4", "Agla run: 16:30 IST (har ghante :30 IST pe)", "Aakhri update 15:16 IST"], "failed");
   // only its own run: beta's never reaches alpha; the owner host and an unlocked partner get none
   t.db.sqlite.exec("UPDATE partner_runs SET tenant_id = 'beta'");
   await both(["Abhi tak koi run nahi chala.", "Agla run: 16:30 IST (har ghante :30 IST pe)"], "wait");

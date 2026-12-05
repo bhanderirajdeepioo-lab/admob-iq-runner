@@ -738,6 +738,21 @@ def test_connect_button_on_owner_and_partner_admin_dashboards(report):
 
 
 @needs_node
+@pytest.mark.check("C-P16")
+def test_the_owner_connects_a_companys_google_ads_on_its_own_line_on_the_owner_host_only(report):
+    """D26: the owner joins the MCC on the root company's line (every company line on the owner host carries its own
+    Connect with Google Ads, posting that company's id — no new button); a partner host shows its own Connect only, never
+    another company's line (the root's included)."""
+    r = O(report, "cn_button")
+    forms = _forms(r["owner"])
+    for tid in ("alpha", "beta"):
+        f = [x for x in forms if '<input type="hidden" name="tenant" value="%s">' % tid in x]
+        assert len(f) == 1 and "ads" in _checked(f[0]) and _get_url(f[0]) == "/api/connect/start?p=admob&p=ga4&p=ads&tenant=" + tid
+    pf = _forms(r["partner"])
+    assert len(pf) == 1 and 'name="tenant"' not in pf[0]
+
+
+@needs_node
 @pytest.mark.check("C-D12")
 def test_connect_status_and_kya_mila_render(report):
     r = O(report, "cn_render")

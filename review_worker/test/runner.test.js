@@ -6,6 +6,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   setup, setupRoots, seedRow, seedUser, partnerCookie, connRows, ghKey, ghJwt, mockGh, fakeToken, appId, pub, ACCOUNTS, HOST, ORIGIN, PARTNER_ENV,
+  rootsSite,
 } from "./harness.js";
 import { makeKey, signHs256, unsignedJwt, b64url } from "./jwt.js";
 import { REG } from "../src/sections.js";
@@ -255,12 +256,16 @@ test("[C-L1][C-L3] manifest(beta) holds no alpha row id, account, property or cu
 });
 
 test("[C-D7] a partner build's Ads login is a customer of its own partner-made rows; an owner-made Ads entry or another tenant's customer never appears; the broker makes no googleads call", async (tc) => {
-  const t = await broker(tc);
-  await t.seed({ tenant: "alpha", products: ["admob", "ads"], found: { ads: adsFound([cust("9876500077", "com.example.beta")]) } });   // another tenant's
+  const t = await broker(tc, { files: { ...rootsSite(), "/_apps.json": '["com.example.alpha"]' } });   // D26: the root build's apps list (none of beta's)
+  // the owner's Ads line on the root company (alpha, owner-made): D26 gives its login as an owner line (ads_owner), never as the
+  // partner's ads / ads_logins
+  const root = await t.seed({ tenant: "alpha", products: ["admob", "ads"], owner_made: true, found: { ads: adsFound([cust("9876500077", "com.example.beta")]) } });
   await t.seed({ tenant: "beta", products: ["admob", "ads"], owner_made: true, found: { admob: admobFound([[pub(3), ["com.example.beta"]]]),
     ads: adsFound([cust("9876500009", "com.example.beta")]) } });
   const k = await t.keyOf("beta");
-  assert.equal((await t.manifest(k)).json.ads, null, "an owner-made Ads entry alone gives no login");
+  const m0 = (await t.manifest(k)).json;
+  assert.equal(m0.ads, null, "an owner-made Ads entry alone gives no login");
+  assert.deepEqual([m0.ads_logins, m0.ads_owner], [[], [{ refresh_token: root, login_customer_id: "9876500077" }]]);
   // a manager whose child holds the app; a customer with err, a bad id, an Android app of another store are skipped
   const pm = await t.seed({ tenant: "beta", products: ["ads"], found: { ads: adsFound([
     cust("9876500003", "com.example.beta", { err: "no_access" }), cust("x9876", "com.example.beta"),
@@ -566,12 +571,13 @@ test("[C-P10] the manifest call starts the partner's run (D1); /api/runner/progr
     tc.mock.timers.tick(60000);
     assert.equal((await post(m2.ticket, body)).status, status, body);
   }
-  assert.deepEqual(run(), [{ tenant_id: "beta", state: "pushed", step: "ga4", started_at: s2, updated_at: new Date(Date.now() - 2 * 60000).toISOString() }], "the pushed report (2 refused after it)");
+  assert.deepEqual(run(), [{ tenant_id: "beta", state: "pushed", step: null, started_at: s2, updated_at: new Date(Date.now() - 2 * 60000).toISOString() }], "the pushed report (2 refused after it); built cleared the stage");
   // a run that fails while it builds
   const m3 = (await t.manifest(k)).json;
+  assert.equal((await post(m3.ticket, "step=ga4")).status, 200);
   assert.equal((await post(m3.ticket, "state=failed")).status, 200);
   assert.equal((await post(m3.ticket, "state=built")).status, 409);
-  assert.equal(run()[0].state, "failed");
+  assert.deepEqual([run()[0].state, run()[0].step], ["failed", "ga4"], "a failure keeps the stage it stopped at");
   // the start write fails: the manifest still answers (the build is what matters), one fixed log line
   const prep = t.db.prepare.bind(t.db);
   t.db.prepare = (sql) => { if (/INSERT INTO partner_runs/.test(sql)) throw new Error("D1_ERROR: MK_RUN"); return prep(sql); };

@@ -91,9 +91,15 @@ def swap_pub(site, pub):
 
 TENANTS = [
     {"id": "partner-a", "name": "Partner A", "host": "a.example.test", "off": [], "eff_off": [], "accounts": [PUB_A],
-     "locked": False, "access": {"state": "ok", "at": "2026-07-22T09:00:00Z"}},
+     "locked": False, "access": {"state": "ok", "at": "2026-07-22T09:00:00Z"},
+     # D26: an open partner whose last run failed (the Worker's lines: the stage it stopped at)
+     "run": {"lines": ["Pichhla run poora nahi hua.", "Ruka: Final checks", "Agla run: 15:30 IST (har ghante :30 IST pe)",
+                       "Aakhri update 15:16 IST"]}},
     {"id": "partner-b", "name": "Partner B", "host": "b.example.test", "off": ["roas"], "eff_off": eff_off({"roas"}), "accounts": [],
      "locked": True, "why": "other_accounts", "access": {"state": "none"}},
+    # D26: an open partner whose runs are fine (Partner A's last one failed)
+    {"id": "partner-c", "name": "Partner C", "host": "c.example.test", "off": [], "eff_off": [], "accounts": [PUB_B],
+     "locked": False, "access": {"state": "ok", "at": "2026-07-22T09:00:00Z"}},
     # (D27, C-U6) a new partner before its first data, its row with the longest pills one carries: its OTP list not updated, its
     # user's login pending, not connected — and the Worker's own words for its run line and the OTP error (made-up names)
     {"id": "partner-d", "name": "Partner D", "host": "d.example.test", "off": [], "eff_off": [], "accounts": [], "locked": True, "why": "no_build",
@@ -354,14 +360,24 @@ def test_one_row_per_partner_user_and_account_details_on_a_tap(run):
     cases, _ = run
     for k in OWNER:
         c = cases[k]
-        assert [r["text"].split(" ")[0:2] for r in c["partners"]] == [["Partner", "A"], ["Partner", "B"], ["Partner", "D"]], k
-        a, b, d = (r["text"] for r in c["partners"])
-        for want in ("a.example.test", "🔐 OTP on", "✅ Open", "🔗 2 connected", "1 account ·", "16/16 sections on"):   # (D23: 3 logins, 1 disconnected)
+        assert [r["text"].split(" ")[0:2] for r in c["partners"]] == [["Partner", "A"], ["Partner", "B"], ["Partner", "C"], ["Partner", "D"]], k
+        a, b, cc, d = (r["text"] for r in c["partners"])
+        for want in ("a.example.test", "🔐 OTP on", "⚠️ Update failed", "🔗 2 connected", "1 account ·", "16/16 sections on"):   # (D23: 3 logins, 1 disconnected; D26: its last run failed)
             assert want in a, (k, want, a)
+        for want in ("c.example.test", "🔐 OTP on", "✅ Open", "🔗 Not connected", "1 account ·", "16/16 sections on"):
+            assert want in cc, (k, want, cc)
         for want in ("b.example.test", "🔐 OTP off", "🔒 Locked", "🔗 Not connected", "0 accounts ·"):
             assert want in b, (k, want, b)
         for want in ("d.example.test", "🔐 OTP not updated", "⏳ User ka login baaki", "🔗 Not connected", "0 accounts · 16/16 sections on"):   # (D27)
             assert want in d, (k, want, d)
+        # D26: an open partner's failed run — its row's one status pill says so (not ✅ Open), its details say open + the
+        # run's lines (the stage it stopped at); an open partner whose runs are fine, a locked one and a new one: none of it
+        la, lb, lc, ld = (r["line"] for r in c["partners"])
+        assert "✅ Open" not in a and "Update failed" not in b + cc + d, (k, a, b, cc, d)
+        for want in ("✅ Open", "Pichhla run poora nahi hua.", "Ruka: Final checks", "Aakhri update 15:16 IST",
+                     "Website pe pichhla sahi data dikh raha hai"):
+            assert want in la, (k, want, la)
+        assert "✅ Open" in lc and not any(x in lb + lc + ld for x in ("Ruka", "Pichhla run", "pichhla sahi data")), (k, lb, lc, ld)
         # (D27) each partner's users inside its row: email · role · its last login on that partner (IST); a staff of both in both
         assert [(u["text"].split(" ")[0], u["edit"], u["del"], u["t"]) for u in c["users"]] == [
             ("viewer@example.test", True, True, "partner-a"), ("staff@example.test", True, True, "partner-a"), ("staff@example.test", True, True, "partner-b"),
@@ -387,9 +403,9 @@ def test_every_action_still_there_and_wired(run):
         h = cases[k]["hooks"]
         assert "46 / 50" in h["seatLine"], k
         assert h["addPartner"] and h["addUser"] and h["edit"] and h["del"] and h["accName"] and h["selectAll"], k
-        assert h["userForms"] == ["uf:partner-a|partner-a", "uf:partner-b|partner-b", "uf:partner-d|partner-d"], k     # (D27) each partner its own "＋ Add user"
-        assert h["otp"] == 2 and h["sections"] == 3 * len(IDS) and h["appTicks"] == 26, k   # (D27) 🔄 OTP only on trouble: off (B), list not updated (D)
-        assert h["connect"] == ["/api/connect/start|get|partner-a", "/api/connect/start|get|partner-b", "/api/connect/start|get|partner-d"], k
+        assert h["userForms"] == ["uf:" + t["id"] + "|" + t["id"] for t in TENANTS], k     # (D27) each partner its own "＋ Add user"
+        assert h["otp"] == 2 and h["sections"] == len(TENANTS) * len(IDS) and h["appTicks"] == 26, k   # (D27) 🔄 OTP only on trouble: off (B), list not updated (D)
+        assert h["connect"] == ["/api/connect/start|get|" + t["id"] for t in TENANTS], k
         assert h["saveNames"] and h["saveApps"] and h["fxSave"], k
         assert cases[k]["fxEdit"] and cases[k]["fxInput"], k
         assert cases[k]["editForm"] == {"email": False, "role": "partner_viewer", "open": True, "sum": "✏️ Edit user viewer@example.test ›"}, k

@@ -92,7 +92,8 @@
     }
 
     // one row each; a row's details only after a tap on it
-    const rowsOf = sel => [...S().querySelectorAll(sel)].map(d => ({ text: txt(d.querySelector('summary') || d), h: Math.round((d.querySelector('summary') || d).getBoundingClientRect().height) }));
+    const rowsOf = sel => [...S().querySelectorAll(sel)].map(d => ({ text: txt(d.querySelector('summary') || d), h: Math.round((d.querySelector('summary') || d).getBoundingClientRect().height),
+      line: [...d.querySelectorAll('.ac-line')].map(x => x.textContent).join(' | ') }));   // D26: a partner's lines (its failed run's too)
     await inTab('partners'); R.partners = rowsOf('#pu-root details.ac-row[data-ac-k^="t:"]');
     await inTab('accounts'); R.accounts = rowsOf('details.ac-row[data-ac-k^="acc:"]');
     const firstT = q('#pu-root details[data-ac-k^="t:"]'), firstA = q('details[data-ac-k^="acc:"]');

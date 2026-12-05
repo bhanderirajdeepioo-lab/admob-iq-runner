@@ -259,22 +259,37 @@ jobs:
           export GOOGLE_ADS_REFRESH_TOKEN="$(jq -r '.ads.refresh_token // ""' "$M" 2>/dev/null)"           # [ADS]
           export GOOGLE_ADS_LOGIN_CUSTOMER_ID="$(jq -r '.ads.login_customer_id // ""' "$M" 2>/dev/null)"   # [ADS]
           export GOOGLE_ADS_LOGINS="$(jq -c '.ads_logins // []' "$M" 2>/dev/null)"   # [ADS] D16: every matching login (2+ = all asked)
+          export GOOGLE_ADS_OWNER_LOGINS="$(jq -c '.ads_owner // []' "$M" 2>/dev/null)"   # [ADS] D26: the owner's lines (read only)
+          export GOOGLE_ADS_OWNER_APPS="$(jq -r '.ads_apps // [] | join(",")' "$M" 2>/dev/null)"   # [ADS] D26: only these apps kept
+          export GOOGLE_ADS_OWNER_LEFT="$(jq -r '.ads_apps_left // 0' "$M" 2>/dev/null)"   # [ADS] D26: apps left out (shared): a line
+          export GOOGLE_ADS_OWNER_UNREAD="$(jq -r '.ads_apps_unread // 0' "$M" 2>/dev/null)"   # [ADS] D26: another company's apps unknown: a line
           export PARTNER_NEW_APPS="$(jq -c '.new_apps // []' "$M" 2>/dev/null)"   # D17b: the 🆕 apps: off every view, listed unticked
           rm -f "$M"
           # D17 (C-P10): the open build stage (admob_iq/stage_clock.py) goes to the Worker every ~60 s with this run's ticket,
-          # for the partner's lock page; nothing of it in this log, and it can never fail the build (a failed run: last step)
+          # for the partner's lock page; nothing of it in this log, and it can never fail the build (a failed run: last step).
+          # Its TERM waits for a report on its way (bash runs the trap once that curl ends): none lands after the last one
           export STAGE_NOW_FILE="$RUNNER_TEMP/stage_now"
-          { while sleep 60; do s=$(cut -d/ -f1 "$STAGE_NOW_FILE" 2>/dev/null) || s=""
+          { z=; trap 'kill "$z" 2> /dev/null; exit 0' TERM
+            while :; do sleep 60 & z=$!; wait "$z"; s=$(cut -d/ -f1 "$STAGE_NOW_FILE" 2>/dev/null) || s=""
               [ -z "$s" ] || curl -fsS --max-time 10 -X POST -H "Authorization: Bearer $GOOGLE_CLIENT_SECRET" --data-urlencode "step=$s" \
                 "https://$host/api/runner/progress" > /dev/null 2>&1 || true; done; } > /dev/null 2>&1 &
           pl=$!
           # partner_clean: the partner's own names reach the owner's origin; no byte of them may form markup (§8a).
           # No file over Cloudflare's 25 MiB: one would make the shared deploy fail for every tenant, the root tenant too (§14.20).
-          if python -m admob_iq.build_static > /tmp/build.log 2>&1 && python -m admob_iq.partner_clean site >> /tmp/build.log 2>&1 \
-             && [ -z "$(find site -type f -size +26214400c 2>/dev/null)" ]
-          then ok=1; else ok=0; fi
+          b=0; ok=0
+          python -m admob_iq.build_static > /tmp/build.log 2>&1 && b=1
+          [ "$b" = 1 ] && python -m admob_iq.partner_clean site >> /tmp/build.log 2>&1 \
+            && [ -z "$(find site -type f -size +26214400c 2>/dev/null)" ] && ok=1
           kill "$pl" > /dev/null 2>&1 || true; wait "$pl" > /dev/null 2>&1 || true   # wait: bash's "Terminated" line stays off the log
-          [ "$ok" = 1 ] || { echo "::error::partner build failed (details kept off the public log)"; exit 1; }
+          if [ "$ok" != 1 ]; then
+            # the stage the build stopped at (stage_clock keeps it after a crash), once: the owner's page says "Ruka: <stage>";
+            # a whole build whose site checks failed (partner_clean, a file over 25 MiB): "Finishing", never the guard's "Final checks"
+            s=$(cut -d/ -f1 "$STAGE_NOW_FILE" 2>/dev/null) || s=""
+            [ "$b" != 1 ] || s=teardown
+            [ -z "$s" ] || curl -fsS --max-time 10 -X POST -H "Authorization: Bearer $GOOGLE_CLIENT_SECRET" --data-urlencode "step=$s" \
+              "https://$host/api/runner/progress" > /dev/null 2>&1 || true
+            echo "::error::partner build failed (details kept off the public log)"; exit 1
+          fi
           echo "partner build complete"
           curl -fsS --max-time 10 -X POST -H "Authorization: Bearer $GOOGLE_CLIENT_SECRET" --data "state=built" \
             "https://$host/api/runner/progress" > /dev/null 2>&1 || true

@@ -5,6 +5,7 @@
  ["/sec/_core.json.gz", "shared"],
  ["/sec/_zzz.json.gz", null],
  ["/_accounts.json", "owner"],
+ ["/_apps.json", "owner"],
  ["/dashboard.json", null],
  ["/sec/value.json.gz", "value"],
  ["/sec/zzz.json.gz", null],

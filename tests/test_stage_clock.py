@@ -339,6 +339,52 @@ def test_the_open_stage_path_is_kept_in_stage_now_file(tmp_path, monkeypatch):
         assert all(n in sc.STAGES and sc.NAME_RE.match(n) for n in p.split("/")), p
 
 
+def test_a_crash_keeps_the_stage_it_stopped_at_in_stage_now_file(tmp_path, monkeypatch):
+    """D26: after a crash the file keeps the open stage's path (allow-listed names only) — the partner job posts its
+    top-level name once, so the owner's page says where the run stopped ("Ruka: Final checks"); a good end, or a crash
+    before any stage: ""."""
+    now = tmp_path / "stage_now"
+    monkeypatch.setenv(sc.NOW_ENV, str(now))
+    monkeypatch.chdir(tmp_path)
+
+    def boom(data_dir="data", **_k):
+        sc.step("setup")
+        sc.step("deploy_guard")
+        with sc.stage("not_a_listed_name"):              # closed as the crash passes out of it: its step stays
+            raise RuntimeError("synthetic")
+
+    monkeypatch.setattr(build_static, "build", boom)
+    with pytest.raises(RuntimeError):
+        build_static.main()
+    assert _now(now) == "deploy_guard" and not sc.active()
+    c = Clock()
+    sc.begin(clock=c)
+    sc.step("ga4")
+    with sc.stage("roi_apps"):
+        pass
+    with pytest.raises(ValueError):
+        with sc.stage("roi_country"):
+            raise ValueError("synthetic")                # an exception the build catches: not a crash
+    sc.finish(None, ok=False)
+    assert _now(now) == "ga4"
+    sc.begin(clock=c)
+    sc.finish(None, ok=False)                            # no stage open: ""
+    assert _now(now) == ""
+    sc.begin(clock=c)
+    sc.step("ga4")
+    with sc.stage("not_a_listed_name"):
+        sc.finish(None, ok=False)                        # a stage still open: only its listed names are written
+    assert _now(now) == "ga4"
+    sc.begin(clock=c)
+    sc.step("not_a_listed_name")
+    sc.finish(None, ok=False)                            # an unlisted step: "" (never a name off the list)
+    assert _now(now) == ""
+    sc.begin(clock=c)
+    sc.step("tabs")
+    sc.finish(None)
+    assert _now(now) == ""
+
+
 def test_stage_now_file_changes_nothing_else_and_unset_writes_nothing(tmp_path, monkeypatch):
     """The profile (so build_profile.json.gz) is the same with the file on, off, or failing to be written (no folder,
     a folder in its place): never an exception, no tmp file left. Unset: nothing written anywhere."""

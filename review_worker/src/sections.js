@@ -73,7 +73,8 @@ export const REG = {
   ],
   "files": [
    "dashboard.json.gz",
-   "_accounts.json"
+   "_accounts.json",
+   "_apps.json"
   ]
  },
  "sections": [

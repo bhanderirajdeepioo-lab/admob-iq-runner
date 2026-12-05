@@ -121,15 +121,20 @@ def ads_logins(s):
     """GOOGLE_ADS_LOGINS (the partner manifest: [{"login_customer_id", "refresh_token"}]) → [(login id, refresh
     token)]: the well-formed ones, each login id once, in order. A malformed list or entry is left out with a health
     line — the build then keeps its one login (GOOGLE_ADS_LOGIN_CUSTOMER_ID). Never prints a value."""
+    return _logins_json(s.get("google_ads_logins") or "", "google ads logins")
+
+
+def _logins_json(raw, what):
+    """A manifest's login list (JSON [{"login_customer_id", "refresh_token"}]) → [(login id, refresh token)], as
+    ads_logins says; `what` names its health line. Never prints a value."""
     import json
     import re
-    raw = s.get("google_ads_logins") or ""
     try:
         got = json.loads(raw) if raw else []
         if not isinstance(got, list):
             raise ValueError("not a list")
     except ValueError as e:
-        print("google ads logins skipped: %s" % type(e).__name__, file=sys.stderr)
+        print("%s skipped: %s" % (what, type(e).__name__), file=sys.stderr)
         return []
     out, bad = [], 0
     for x in got:
@@ -140,8 +145,330 @@ def ads_logins(s):
         elif all(login != o for o, _ in out):
             out.append((login, rt))
     if bad:
-        print("google ads logins skipped: ValueError", file=sys.stderr)
+        print("%s skipped: ValueError" % what, file=sys.stderr)
     return out
+
+
+# ── D26: the owner's Google Ads (MCC) in a partner build ──────────────────────────────────────────────────────────
+
+OWNER_SEEN = set()   # this process: each owner login + each account its rosters listed, not a partner's own (site guard)
+OWN_SEEN = set()     # this process: each account a partner's own login listed (never the site guard's)
+_OWNER_CAMPS = {}    # (owner login, account, apps) → the account's campaign ids of those apps (asked once a process)
+Q_OWNER_CAMPS = ("SELECT campaign.id, campaign.app_campaign_setting.app_id FROM campaign "
+                 "WHERE campaign.app_campaign_setting.app_id != ''")
+
+
+def owner_apps(s):
+    """GOOGLE_ADS_OWNER_APPS (the manifest's ads_apps: the partner's Android packages) → frozenset."""
+    return frozenset(p.strip() for p in str(s.get("google_ads_owner_apps") or "").split(",") if p.strip())
+
+
+def owner_logins(s, own=None):
+    """D26: GOOGLE_ADS_OWNER_LOGINS (the manifest's ads_owner: the owner's Google Ads lines, read only) → [(login id,
+    refresh token)] in a partner build with apps; a login the partner's own lines give stays theirs (left out here).
+    Every other build: []."""
+    if not (s.get("partner_build") and owner_apps(s)):
+        return []
+    mine = {login for login, _ in (ads_logins(s) if own is None else own)}
+    mine.add(str(s.get("google_ads_login_customer_id") or ""))
+    return [x for x in _logins_json(s.get("google_ads_owner_logins") or "", "google ads owner logins")
+            if x[0] not in mine]
+
+
+def owner_on(s):
+    """D26: this partner build reads the owner's Google Ads (its gates pass without a login of its own)."""
+    return bool(owner_logins(s))
+
+
+def owner_health(s):
+    """D26: a partner build's lines about the owner's Google Ads (once, before the spend step): apps another company's
+    AdMob lists too (the Worker left them out: whose campaigns they are can't be told), and no owner line this run
+    because another company's apps could not be read (fail closed: the Worker cannot tell which are shared). Every
+    other build: no line. (An owner account the spend cache read and this run did not: owner_hold's line.)"""
+    if not s.get("partner_build"):
+        return
+    try:
+        left = int(s.get("google_ads_owner_left") or 0)
+    except ValueError:
+        left = 0
+    if left > 0:                       # the count in the line's name: the page's banner shows names only (health.py)
+        print("google ads owner %d shared apps skipped: SharedApp" % left, file=sys.stderr)
+    if str(s.get("google_ads_owner_unread") or "") == "1":
+        print("google ads owner apps skipped: OtherAppsUnread", file=sys.stderr)
+
+
+OWNER_HOLD_DAYS = 14   # D26: the most days a partner build holds the stores of an owner account it reads no more
+ASKED = set()          # this process: every account the latest spend read asked (fetch_app_spend; owner_hold)
+
+
+def owner_hold(s, cached, fresh, today, ok_till):
+    """D26: the accounts the partner's spend cache read through the owner's Google Ads that this spend read did not ask
+    (ASKED) — their owner line gone (disconnected, a dead token, no owner line this run), their login failing, the
+    account out of the owner's MCC → (cached, fresh) for merge_spend. The cache's "owner_road" (merge_spend keeps it)
+    holds each such account's first day not read ("gone") and, per store, the last day of an account let go ("kept").
+    Held for OWNER_HOLD_DAYS from that first day, with the line "google ads owner mcc skipped: OwnerRoadHeld": they
+    count as a login left out (D16 "seen") — merge_spend keeps their stores' days and campaigns (held_till: later days
+    "not in yet") and their D0 waits, never a day fixed or a window cut without them (its number never drops to this
+    read's part: only goes up, as below). Nothing read at all (no Google Ads
+    of its own): an error, so merge_spend keeps the cache and no day counts as read; their stores' held_till goes into
+    it (as merge_spend's own), so the read once the road is open again reaches back to it (refetch_from).
+    Then the road counts as closed (plan: owner line gone → nothing): their campaigns leave the cache and the read goes
+    in, but a let-go store's days up to its "kept" day only go up, in this read and every later one (merge_spend's
+    keep_before rule, its D0 too; a read comes in the cache's own currency: spend_base): its history keeps the part
+    the owner's account had in it. shortcut: a part billed in another currency comes converted at each read's rate,
+    so on those days (and a held store's D0) a higher number from an FX move up stays for good (as keep_before's).
+    Its later days and waiting D0 take what the read has and are fixed as any store's (a store both roads ran: the
+    partner's own part; one only the owner ran: 0.0 where a cost day has no D0). An owner-only partner: no Google Ads
+    (the setup hint); its cache file stays as the hold left it, so its road back reads from held_till and fixes the D0
+    waiting there.
+    The record keeps each account let go ("let"); one asked again whose campaigns come (its login works again, it is
+    back in the MCC, or the partner's own login now reaches it) leaves it, and its stores' D0 is fixed once more (N2:
+    the cache's d1_refix) — with its part again, never lower, no false drift (a login taken out comes back new to the
+    cache: a read from the start + N2).
+    shortcut: an account let go comes back over the usual window: its stores' days before it keep the numbers they
+    had while it was let go (both without its part), so their D0 ROAS stays as it was; a read from the start if a
+    partner ever needs those days.
+    Every account the cache read through the owner joins OWNER_SEEN (the site guard), read this run or not.
+    Every other build, a cache without such campaigns or record, a failed read: (cached, fresh) as they are."""
+    if not s.get("partner_build") or not isinstance(cached, dict):
+        return cached, fresh
+    camps = cached.get("campaigns") if isinstance(cached.get("campaigns"), dict) else {}
+    road = {}                                            # an account read through the owner → its stores
+    for sid, cc in camps.items():
+        for c in _d0_list(cc):
+            if isinstance(c, dict) and c.get("via") and c.get("account"):
+                road.setdefault(str(c["account"]), set()).add(sid)
+    OWNER_SEEN.update(road)                              # the site guard looks for them too (a partner's own aside)
+    if (fresh or {}).get("error"):
+        return cached, fresh
+    rec = cached.get("owner_road") if isinstance(cached.get("owner_road"), dict) else {}
+    was, kept, let = ({k: v for k, v in rec[x].items() if _d0_date(v)} if isinstance(rec.get(x), dict) else {}
+                      for x in ("gone", "kept", "let"))
+    from datetime import timedelta
+    cut = (today - timedelta(days=OWNER_HOLD_DAYS)).isoformat()
+    gone = {a: was.get(a) or today.isoformat() for a in set(road) - ASKED}   # its first day not read
+    shut = {a for a, d in gone.items() if d < cut}
+    for a in shut:
+        for sid in road[a]:
+            kept[sid] = max(kept.get(sid, ""), gone[a])
+    held = set(gone) - shut
+    fc = fresh.get("campaigns") if isinstance(fresh, dict) and isinstance(fresh.get("campaigns"), dict) else {}
+    bad = {str(a) for a in _d0_list((fresh or {}).get("failed"))}             # asked, but its campaigns did not come
+    back = {a for a in let if a in ASKED and a not in bad}                   # a let-go account read again
+    let = {**{a: d for a, d in let.items() if a not in back}, **{a: gone[a] for a in shut}}
+    now = {k: v for k, v in (("gone", {a: gone[a] for a in sorted(held)}), ("kept", kept), ("let", let)) if v}
+    if now != rec:
+        cached = dict(cached, owner_road=now) if now else {k: v for k, v in cached.items() if k != "owner_road"}
+    redo = {sid for sid, cc in fc.items() for c in _d0_list(cc)    # through any login (the partner's own too)
+            if isinstance(c, dict) and str(c.get("account")) in back}
+    if redo:                                            # N2 (_d0_refix takes the cache's d1_refix): its part again
+        cached = dict(cached, d1_refix=sorted({x for x in _d0_list(cached.get("d1_refix")) if isinstance(x, str)} | redo))
+    if shut:
+        print("roas: the owner road closed for %d accounts (no read for over %d days): their campaigns leave the cache"
+              % (len(shut), OWNER_HOLD_DAYS), file=sys.stderr)
+
+        def open_only(cc):
+            return [c for c in cc if not (isinstance(c, dict) and c.get("via") and str(c.get("account")) in shut)] \
+                if isinstance(cc, list) else cc
+        cached = dict(cached, campaigns={sid: v for sid, v in ((sid, open_only(cc)) for sid, cc in camps.items())
+                                         if v != []})
+    ccy = cached.get("currency_src") or "USD"
+    wait = {sid: today.isoformat() for a in held for sid in road[a]}   # a held store's D0 waits at its higher number
+    if (kept or wait) and isinstance(fresh, dict) and (fresh.get("currency_src") or ccy) == ccy:
+        fresh = dict(fresh, **{k: _kept_up(cached.get(k), fresh[k], {**kept, **wait} if k == "convval_day1" else kept)
+                               for k in ("daily", "installs", "convval", "convval_day1") if k in fresh})
+    if not held:
+        return cached, fresh
+    print("google ads owner mcc skipped: OwnerRoadHeld", file=sys.stderr)
+    if fresh is None:
+        ht = cached.get("held_till") if isinstance(cached.get("held_till"), dict) else {}
+        daily = cached.get("daily") if isinstance(cached.get("daily"), dict) else {}
+        last = _d0_date(ok_till) or max((d for dd in daily.values() if isinstance(dd, dict) for d in dd if _d0_date(d)),
+                                        default=today.isoformat())   # no record of a read (lost): the cache's last day
+        return dict(cached, held_till={**ht, **{sid: ht.get(sid) or last for a in held for sid in road[a]}}), \
+            {"error": "owner road closed this run"}
+    if fresh.get("seen") is not None:                    # a login left out (D16): the accounts this read asked, as is
+        return cached, fresh
+    return cached, dict(fresh, seen=sorted(set().union(*_d0_owners(cached["campaigns"]).values()) - held))
+
+
+def _kept_up(cd, fd, kept):
+    """owner_hold: this read's {store: {date: value}} without each day up to its store's "kept" day that the cache holds
+    higher (it only goes up: merge_spend's keep_before rule)."""
+    if not isinstance(cd, dict) or not isinstance(fd, dict):
+        return fd
+    return {sid: {d: v for d, v in dd.items()
+                  if not (isinstance(d, str) and d <= kept[sid] and isinstance(cd.get(sid), dict) and d in cd[sid]
+                          and _lower(v, cd[sid][d]))} if sid in kept and isinstance(dd, dict) else dd
+            for sid, dd in fd.items()}
+
+
+def _owner_cache_path():
+    return os.getenv("GADS_OWNER_CACHE") or os.path.join("data", "gads_owner.json")
+
+
+def _owner_known(apps, day):
+    """The partner's private cache (data/gads_owner.json: the data repo, never the site): which owner accounts ran the
+    partner's apps when asked on `day`. Another day, other apps, none yet or unreadable → {} (every account is asked)."""
+    import json
+    try:
+        with open(_owner_cache_path(), encoding="utf-8") as f:
+            c = json.load(f)
+        if c.get("day") == day and c.get("apps") == sorted(apps) and isinstance(c.get("has"), dict):
+            return {str(k): bool(v) for k, v in c["has"].items()}
+    except Exception:
+        pass
+    return {}
+
+
+def _owner_keep(apps, day, known):
+    import json
+    p = _owner_cache_path()
+    try:
+        if os.path.dirname(p):
+            os.makedirs(os.path.dirname(p), exist_ok=True)
+        with open(p + ".tmp", "w", encoding="utf-8") as f:
+            json.dump({"day": day, "apps": sorted(apps), "has": dict(sorted(known.items()))}, f)
+        os.replace(p + ".tmp", p)
+    except Exception as e:     # every build then asks every account again: the daily limit's line
+        print("google ads owner cache skipped: %s" % type(e).__name__, file=sys.stderr)
+
+
+def _is_manager(it):
+    return bool(it.get("manager") or (it.get("customerClient") or {}).get("manager"))
+
+
+def _blank(it):
+    """A roster item without its account name (a partner never sees the name of an owner account)."""
+    if "customerClient" in it:
+        return dict(it, customerClient={k: v for k, v in (it["customerClient"] or {}).items() if k != "descriptiveName"})
+    return dict(it, name="") if "name" in it else it
+
+
+def _keep(d, keys):
+    return {k: d[k] for k in keys if k in d}
+
+
+class Owner:
+    """D26: the owner's logins of a partner build (Routes asks them after the partner's own). Their rosters keep only the
+    accounts with a campaign of the partner's apps (names left out); every row an owner login's query returns passes
+    rows() — the partner's campaigns only, fail closed. A campaign's apps come from its account's own answer
+    (Q_OWNER_CAMPS, once a process). Holds no token."""
+
+    def __init__(self, apps, ids, day=None):
+        from datetime import datetime, timedelta, timezone
+        self.apps, self.ids = apps, ids     # the partner's packages; the owner login ids
+        # the partner builds' Google Ads calls share one daily limit (Explorer: 2,880 a day): which owner accounts run
+        # the partner's apps is asked once a day (an account new to a roster at once), kept in the partner's cache. The
+        # day is the website's (IST): the first run after IST midnight asks again, before an IST account's D0 of the
+        # day before is fixed (its end + D0_LAG_HOURS), so a campaign started that day still counts in it
+        self.day = day or (datetime.now(timezone.utc) + timedelta(hours=5, minutes=30)).date().isoformat()
+        self.known = _owner_known(apps, self.day)      # "login/account" → it ran the partner's apps when asked today
+
+    def camps_of(self, login, tok, cust, search):
+        """The account's campaign ids of the partner's apps. A cancelled account (CUSTOMER_NOT_ENABLED) has none; any
+        other error raises (the login is left out, as a failed one: its accounts are not taken for empty)."""
+        k = (login, str(cust), self.apps)
+        if k not in _OWNER_CAMPS:
+            try:
+                rows = search(str(cust), login, None, tok, Q_OWNER_CAMPS)
+            except Exception as e:
+                if not _not_enabled(e):
+                    raise
+                rows = []
+            _OWNER_CAMPS[k] = frozenset(_campaign_id(c) for c in ((r.get("campaign") or {}) for r in rows or [])
+                                        if _norm_store((c.get("appCampaignSetting") or {}).get("appId")) in self.apps)
+        return _OWNER_CAMPS[k]
+
+    def roster(self, login, tok, items, key, seen, search):
+        """An owner login's roster → its managers (a login another lists is not read again) + the accounts not `seen`
+        (a partner's own login lists it: theirs) with a campaign of the partner's apps, names left out; order kept. An
+        account is asked once a day (the partner's cache: self.known); the answers so far are kept even when one fails."""
+        OWNER_SEEN.add(login)
+        ask = []
+        for it in items:
+            cid = str(key(it) or "")
+            if cid and cid not in seen:
+                OWNER_SEEN.add(cid)
+                if not _is_manager(it) and login + "/" + cid not in self.known:
+                    ask.append(cid)
+        try:
+            for cid, camps, e in _per_account(ask, lambda c: self.camps_of(login, tok, c, search), _spend_workers()):
+                if e is not None:
+                    raise e
+                self.known[login + "/" + cid] = bool(camps)
+        finally:
+            if ask:
+                _owner_keep(self.apps, self.day, self.known)
+        return [it if _is_manager(it) else _blank(it) for it in items
+                if _is_manager(it) or self.known.get(login + "/" + str(key(it) or ""))]   # one `seen` lists: Routes skips it
+
+    def rows(self, login, tok, cust, rows, search):
+        """Rows an owner login's query returned for `cust` → this partner's only: a campaign row by its app (else its
+        campaign id), a change event by its campaign; roster rows without names; geo constants; the account's currency
+        / time zone / status; conversion actions without names or apps. Anything else is left out."""
+        out = []
+        for row in rows or []:
+            if "campaign" in row:
+                c = row.get("campaign") or {}
+                app = _norm_store((c.get("appCampaignSetting") or {}).get("appId"))
+                if (app in self.apps) if app else (_campaign_id(c) in self.camps_of(login, tok, cust, search)):
+                    out.append({k: v for k, v in row.items() if k != "customer"})
+            elif "changeEvent" in row:
+                camp = str((row.get("changeEvent") or {}).get("campaign") or "")
+                if camp and camp.rsplit("/", 1)[-1] in self.camps_of(login, tok, cust, search):
+                    out.append(row)
+            elif "customerClient" in row:
+                out.append(_blank(row))
+            elif set(row) == {"geoTargetConstant"}:
+                out.append(row)
+            elif set(row) == {"customer"}:
+                out.append({"customer": _keep(row["customer"] or {}, ("resourceName", "id", "currencyCode", "timeZone",
+                                                                      "status"))})
+            elif set(row) == {"conversionAction"}:
+                out.append({"conversionAction": _keep(row["conversionAction"] or {}, ("resourceName", "id", "type",
+                                                                                      "status", "category"))})
+        return out
+
+
+def owner_leaks(out_dir, roas):
+    """D26 site guard → the site files (plain or .gz, read in pieces) that hold an id of the owner's this process saw
+    (OWNER_SEEN: a login, an account its roster listed): any 10-digit run that is the id, or dashed. A partner's own
+    account (its own login listed it, or a campaign it read carries it) is no leak. Names are not looked for: Google
+    gives an account's name only in a row with its id, every owner row loses it (Owner.rows, roster), and a name may
+    rightly be on the site as the partner's own (an AdMob account or campaign named alike: a guard on names would fail
+    every build). [] when none, or no owner login ran."""
+    import gzip
+    import re
+    roas = roas or {}
+    entries = list((roas.get("by_app") or {}).values()) + list(roas.get("unmatched_apps") or [])
+    own = {str(c.get("account")) for e in entries for c in (e.get("campaigns") or []) if not c.get("via")}
+    ids = {i.encode() for i in OWNER_SEEN - OWN_SEEN - own if re.fullmatch(r"[0-9]{10}", i)}   # a Google Ads id: 10 digits
+    if not ids:
+        return []
+    # shortcut: one regex pass over every byte (measured 5 Dec: 1.6 s for a 4 MiB partner site, 509 s for a 0.7 GiB
+    # root-size one), so a partner site past ~100 MiB adds minutes to its build; then look for the ids' bytes directly
+    rx = re.compile(rb"(?<![0-9])(?:[0-9]{10}|[0-9]{3}-[0-9]{3}-[0-9]{4})(?![0-9])")
+    bad = []
+    for root, _dirs, files in os.walk(out_dir):
+        for name in sorted(files):
+            p = os.path.join(root, name)
+            for op in ((gzip.open, open) if name.endswith(".gz") else (open,)):
+                try:
+                    with op(p, "rb") as f:
+                        tail, hit = b"", False
+                        while not hit:
+                            b = f.read(1 << 22)
+                            if not b:
+                                break
+                            hit = any(m.group(0).replace(b"-", b"") in ids for m in rx.finditer(tail + b))
+                            tail = b[-16:]     # a match across two pieces is still seen
+                    break
+                except (OSError, EOFError):
+                    hit = op is open       # an unreadable file counts as a leak: never deployed unread
+            if hit:
+                bad.append(os.path.relpath(p, out_dir))
+    return bad
 
 
 class Routes:
@@ -151,11 +478,17 @@ class Routes:
     or roster fails is left out with a health line ("google ads login skipped"); the others go on. Holds access
     tokens: nothing here prints one or puts one in a returned value."""
 
-    def __init__(self, logins, token_fn):
+    def __init__(self, logins, token_fn, owner=None):
         self.logins, self.token_fn = logins, token_fn   # [(login id, refresh token)]; refresh token → access token
         self.by = {}            # customer id → (login id, access token)
         self.first = None       # (login id, access token) of the first login that answered
         self.skips = []         # (login id, "token" | "roster", error) per login left out
+        self.owner = owner      # D26: Owner (the owner's logins, last in `logins`), else None
+        self.raw = None         # the search wrap() was given (an owner roster asks its accounts through it)
+
+    def is_owner(self, customer_id):
+        """D26: the customer is asked through an owner login (its rows are the partner's only; the page never shows it)."""
+        return self.owner is not None and self.by.get(str(customer_id), (None,))[0] in self.owner.ids
 
     def roster(self, ask, key, fatal=lambda e: False):
         """ask(login id, access token) → that login's roster items; key(item) → the item's customer id. → every
@@ -172,6 +505,8 @@ class Routes:
                     tok = self.token_fn(rt)
                     stage = "roster"
                     items = ask(login, tok) or []
+                    if self.owner is not None and login in self.owner.ids:   # D26: the partner's accounts only
+                        items = self.owner.roster(login, tok, items, key, self.by, self.raw or _search)
                 except Exception as e:
                     if fatal(e):
                         raise
@@ -184,6 +519,8 @@ class Routes:
                     if cid and cid not in self.by:
                         self.by[cid] = (login, tok)
                         out.append(it)
+                        if self.owner is None or login not in self.owner.ids:
+                            OWN_SEEN.add(cid)
                 self.by.setdefault(login, (login, tok))     # the login itself (an MCC is no roster account)
         finally:
             self.skips = [x for x in self.skips if x[0] not in self.by]
@@ -194,22 +531,33 @@ class Routes:
         return out
 
     def wrap(self, search):
-        """search(customer id, login id, dev token, access token, query, …) asked through the customer's own login."""
+        """search(customer id, login id, dev token, access token, query, …) asked through the customer's own login; an
+        owner login's rows are the partner's only (D26: Owner.rows)."""
+        self.raw = search
+
         def routed(customer_id, login_customer_id, dev_token, access_token, *rest, **kw):
             login_customer_id, access_token = self.by.get(str(customer_id), (login_customer_id, access_token))
-            return search(customer_id, login_customer_id, dev_token, access_token, *rest, **kw)
+            rows = search(customer_id, login_customer_id, dev_token, access_token, *rest, **kw)
+            if self.owner is not None and login_customer_id in self.owner.ids:
+                rows = self.owner.rows(login_customer_id, access_token, str(customer_id), rows, search)
+            return rows
         return routed
 
 
 def routes_for(s):
-    """Routes over the partner manifest's Google Ads logins when it named 2+; None for every other build (the root
-    tenant, or a partner with one login), whose calls stay exactly as before. Tokens: the build's Ads client."""
+    """Routes over the partner manifest's Google Ads logins when it named 2+, or (D26) the owner's logins came with the
+    partner's apps — its own first (an account they list stays theirs, counted once), then the owner's; None for every
+    other build (the root tenant, or a partner with one login), whose calls stay exactly as before. Tokens: the build's
+    Ads client (an owner login's: the Worker mints it for this run only)."""
     logins = ads_logins(s)
-    if len(logins) < 2:
+    owner = owner_logins(s, logins)
+    if len(logins) < 2 and not owner:
         return None
     cid = s.get("google_ads_client_id") or s.get("google_client_id")
     csec = s.get("google_ads_client_secret") or s.get("google_client_secret")
-    return Routes(logins, lambda rt: _access_token(cid, csec, rt))
+    OWNER_SEEN.update(login for login, _ in owner)   # the site guard looks for every owner login, its roster read or not
+    return Routes(logins + owner, lambda rt: _access_token(cid, csec, rt),
+                  owner=Owner(owner_apps(s), {login for login, _ in owner}) if owner else None)
 
 
 def logins_new(s, cached):
@@ -220,8 +568,9 @@ def logins_new(s, cached):
     shortcut: while such a login (or one of its accounts, or an account a store it shares waits for: d1_refix) keeps
     failing, every build reads from the start again (the same calls, bigger answers; its red line shows) — add a
     once-a-day gate if that ever weighs on the run time."""
-    got = [login for login, _ in ads_logins(s)]
-    return len(got) >= 2 and not set(got) <= _cache_logins(cached)
+    own = ads_logins(s)
+    got = [login for login, _ in own + owner_logins(s, own)]        # D26: the owner's too (read through Routes)
+    return (len(own) >= 2 or len(got) > len(own)) and not set(got) <= _cache_logins(cached)
 
 
 def _cache_logins(cached):
@@ -518,15 +867,16 @@ def _pick_base(rows, amount_key):
     return max(tot, key=tot.get) if tot else "USD"
 
 
-def _aggregate(rows, fx_fn=_fx_to_usd):
+def _aggregate(rows, fx_fn=_fx_to_usd, *, base=None):
     """Aggregate spend by store_id → {daily, campaigns} in the SOURCE currency as RAW micros — NO FX
     baked in. Accounts under one MCC normally bill in a single currency; a minority billed in another
-    is converted into the majority ('base') currency here so the stored series is single-currency. The
+    is converted into the majority ('base') currency here so the stored series is single-currency (`base`:
+    the spend cache's own currency when it holds any — spend_base — so a read never relabels its days). The
     hop to USD (AdMob's base) and to the display currency then happens ONCE, at build time, against a
     single rate — so stored spend can't drift when the FX endpoint is briefly down (that drift was
     inflating INR spend ~13% whenever a fetch fell back to a stale rate while display used the live one)."""
     from collections import defaultdict
-    base = _pick_base(rows, "cost_micros")
+    base = base or _pick_base(rows, "cost_micros")
     fx = {}
 
     def to_base(micros, ccy):
@@ -548,11 +898,14 @@ def _aggregate(rows, fx_fn=_fx_to_usd):
         c["name"] = r.get("name") or c["name"]; c["status"] = r.get("status") or c["status"]
         c["acct"] = r.get("account") or c["acct"]; c["acct_name"] = r.get("account_name") or c["acct_name"]
         c["cost"] += v
+        if r.get("via"):
+            c["via"] = r["via"]                                   # D26: read through the owner's Google Ads
     return {
         "v": SPEND_CACHE_V,
         "daily": {sid: dict(dd) for sid, dd in daily.items()},
-        "campaigns": {sid: [{"id": cid, "name": c["name"], "status": c["status"],
-                             "cost_micros": c["cost"], "account": c["acct"], "account_name": c["acct_name"]}
+        "campaigns": {sid: [dict({"id": cid, "name": c["name"], "status": c["status"],
+                                  "cost_micros": c["cost"], "account": c["acct"], "account_name": c["acct_name"]},
+                                 **({"via": c["via"]} if c.get("via") else {}))
                             for cid, c in cc.items()]
                       for sid, cc in camps.items()},
         "currency_src": base, "fx": fx,
@@ -602,9 +955,9 @@ def fetch_campaign_accounts(s, *, mode="live"):
     rt = s.get("google_ads_refresh_token")
     cid = s.get("google_ads_client_id") or s.get("google_client_id")
     csec = s.get("google_ads_client_secret") or s.get("google_client_secret")
-    if not ((dev or s.get("partner_build")) and mcc and rt and cid and csec):
+    if not ((dev or s.get("partner_build")) and ((mcc and rt) or owner_on(s)) and cid and csec):
         return {}
-    routes = routes_for(s)   # D16: a partner's 2+ Ads logins, else None (as before)
+    routes = routes_for(s)   # D16: a partner's 2+ Ads logins (D26: or the owner's), else None (as before)
     try:
         if routes is None:
             token = _access_token(cid, csec, rt)
@@ -625,6 +978,8 @@ def fetch_campaign_accounts(s, *, mode="live"):
                 cid_ = str(((row.get("campaign") or {}).get("id")) or "")
                 if cid_:
                     cmap[cid_] = {"account": a["id"], "account_name": a.get("name") or ""}
+                    if routes is not None and routes.is_owner(a["id"]):
+                        cmap[cid_]["via"] = "owner"            # D26: the page shows the Owner MCC (roas)
         except Exception as e:
             import sys; print(f"campaign roster skipped for {a.get('id')}: {str(e)[:160]}", file=sys.stderr)
     return cmap
@@ -649,6 +1004,8 @@ def apply_campaign_accounts(spend, cmap):
                 if m:
                     c["account"] = m["account"]
                     c["account_name"] = c.get("account_name") or m["account_name"]
+                    if m.get("via"):
+                        c["via"] = m["via"]
     return spend
 
 
@@ -906,9 +1263,11 @@ def _oauth_error(e):
     return {"error": "OAuth fail — refresh token / client-id-secret check karo: %s%s" % (msg, extra)}
 
 
-def fetch_app_spend(s, start, end, *, mode="live", now=None):
+def fetch_app_spend(s, start, end, *, mode="live", now=None, base=None):
     """Return {daily:{store_id:{date:usd_micros}}, campaigns:{store_id:[...]}, currency_src, fx} or
-    None when Google Ads isn't configured / a call fails. `s` is config.settings().
+    None when Google Ads isn't configured / a call fails. `s` is config.settings(). `base`: the spend cache's
+    currency (spend_base) — this read's money comes in it (rows billed in another currency converted, as a minority
+    one's), and a read with no row says it too: merge_spend never puts a cache's days under another currency's label.
     Also the D0 finality of this read (d0_final over the accounts asked for the day-1 query, at `now` — tz-aware,
     default the clock read before the day-1 queries): d1_final_till, d1_next_fix_utc, d1_lag_h, d1_zones, d1_ended
     (when any); d1_ok = every asked account answered the day-1 query, an account with no click in the window (no cost
@@ -919,9 +1278,11 @@ def fetch_app_spend(s, start, end, *, mode="live", now=None):
     and "stores": {store: d0_day over the accounts that clicked it on its date (_d0_day_stores): date, at, next,
     ok}. A partner build with 2+ Ads logins (D16) adds "logins": {"all": the manifest's logins, "ok": the ones whose
     accounts all answered this read} (merge_spend keeps the cache's own + "ok": _logins_kept) and, when a login was
-    left out, "seen" (the accounts it asked)."""
+    left out, "seen" (the accounts it asked). ASKED: the accounts this read asked (D26 owner_hold; none when it
+    returns before asking)."""
     global _TAKEN
     _TAKEN = {}
+    ASKED.clear()
     if mode == "mock":
         return _mock_spend(start, end)
     dev = s.get("google_ads_dev_token"); mcc = s.get("google_ads_login_customer_id")
@@ -930,9 +1291,9 @@ def fetch_app_spend(s, start, end, *, mode="live", now=None):
     # Google-Ads-specific client if given, else fall back to the AdMob client (GOOGLE_CLIENT_ID/SECRET).
     cid = s.get("google_ads_client_id") or s.get("google_client_id")
     csec = s.get("google_ads_client_secret") or s.get("google_client_secret")
-    if not ((dev or s.get("partner_build")) and mcc and rt and cid and csec):
+    if not ((dev or s.get("partner_build")) and ((mcc and rt) or owner_on(s)) and cid and csec):
         return None                                              # not configured → UI shows setup hint
-    routes = routes_for(s)   # D16: a partner's 2+ Ads logins, else None (as before)
+    routes = routes_for(s)   # D16: a partner's 2+ Ads logins (D26: or the owner's), else None (as before)
     try:
         token = _access_token(cid, csec, rt) if routes is None else None   # D16: each login's own, in routes.roster
     except Exception as e:
@@ -944,10 +1305,14 @@ def fetch_app_spend(s, start, end, *, mode="live", now=None):
             accounts = [a for a in routes.roster(lambda login, tok: _child_accounts(login, dev, tok, managers=True),
                                                  lambda a: a["id"]) if not a.get("manager")]
             mcc, token = routes.first
+            if not accounts and routes.is_owner(mcc):   # D26: none of this partner's apps in the owner's Google Ads
+                if not routes.skips:
+                    return None                         # and no login of its own: as with no Google Ads
+                raise routes.skips[0][2]                # its own login failed: that login's answer, as before
         accounts = accounts or [{"id": mcc, "currency": "USD", "name": ""}]
     except Exception as e:
         if routes is not None and all(stage == "token" for _, stage, _ in routes.skips):
-            return _oauth_error(e)               # every login's token failed: the one login's answer
+            return _hide(s, _oauth_error(e))     # every login's token failed: the one login's answer
         print("google ads spend skipped: %s" % type(e).__name__, file=sys.stderr)
         em = str(e)[:450]
         low = em.lower()
@@ -960,7 +1325,8 @@ def fetch_app_spend(s, start, end, *, mode="live", now=None):
             hint = " — developer token ka level/approval issue (Google Ads → API Center)."
         else:
             hint = ""
-        return {"error": "MCC accounts nahi mile (dev token approval / MCC id / access): %s%s" % (em, hint)}
+        return _hide(s, {"error": "MCC accounts nahi mile (dev token approval / MCC id / access): %s%s" % (em, hint)})
+    ASKED.update(str(a["id"]) for a in accounts)
     # Each of the three queries goes to the accounts side by side (_per_account); the answers are taken in account
     # order, so every row, error and log line is in the same order as when asked one account after another.
     workers = _spend_workers()
@@ -1006,18 +1372,21 @@ def fetch_app_spend(s, start, end, *, mode="live", now=None):
             idle.add(a["id"])                # no app-campaign cost in the window = no click, so no D0 to miss either
         else:
             last[a["id"]] = max(str(r.get("date") or "") for r in got)   # its last day with a click (d0_final)
+        via = routes is not None and routes.is_owner(a["id"])   # D26: read through the owner's Google Ads
         for r in got:
             r["currency"] = a["currency"]; r["account"] = a["id"]; r["account_name"] = a.get("name") or ""
+            if via:
+                r["via"] = "owner"
             rows.append(r)
     if not rows and errs:
-        return {"error": "Spend query fail (%d/%d accounts): %s" % (len(errs), len(accounts), errs[0])}
+        return _hide(s, {"error": "Spend query fail (%d/%d accounts): %s" % (len(errs), len(accounts), errs[0])})
     if not rows:
         if routes is not None:
             extra["logins"] = logins_done(set())     # every asked account answered (no row: no cost to miss)
         return dict({"v": SPEND_CACHE_V, "daily": {}, "campaigns": {}, "installs": {}, "convval": {},
-                     "convval_day1": {}, "currency_src": "USD", "fx": {},
+                     "convval_day1": {}, "currency_src": base or "USD", "fx": {},
                      "note": "connected — is window me koi app-campaign spend nahi mila"}, **extra)
-    agg = _aggregate(rows)
+    agg = _aggregate(rows, base=base)
     agg.update(extra)
     # Installs + conversion value: best-effort + SEPARATE from spend, so a problem here can never
     # break the spend/ROAS numbers above.
@@ -1090,6 +1459,14 @@ def fetch_app_spend(s, start, end, *, mode="live", now=None):
     return agg
 
 
+def _hide(s, out):
+    """D26: an error a partner page shows, with no 10-digit id in it when the build read the owner's Google Ads."""
+    if owner_on(s) and out.get("error"):
+        import re
+        out["error"] = re.sub(r"(?<![0-9])[0-9]{3}-?[0-9]{3}-?[0-9]{4}(?![0-9])", "…", out["error"])
+    return out
+
+
 def refetch_from(cached, start):
     """The re-read's first day: `start`, or a held store's own last whole day when that is older (merge_spend
     held_till) — so once the store's accounts answer again the read covers every day the hold left partial."""
@@ -1116,7 +1493,8 @@ def merge_spend(cached, fresh, refetch_start, ok_till=None, keep_before=None):
                            logins whose history it holds (_logins_kept), for build_static (logins_new). N2: a store
                            whose D0 was fixed without a new login's account (_d0_refix) has it fixed once more by this
                            read when it can fix the store (the read from the start); else it waits in d1_refix and no
-                           new login counts yet, so the next build reads from the start again.
+                           new login counts yet, so the next build reads from the start again. With no new login (D26:
+                           an owner account back after its let-go, owner_hold) it waits for the next usual-window read.
     - keep_before        → (D16) the read from the start for a new login (build_static logins_new) — a day before it
                            (the usual window's start) only goes up in daily / installs / convval: an account that no
                            longer answers (cancelled, unlinked, a login taken out) keeps its part of the older days.
@@ -1215,8 +1593,8 @@ def merge_spend(cached, fresh, refetch_start, ok_till=None, keep_before=None):
     fin = _d0_date(fresh.get("d1_final_till")) if fresh.get("d1_ok") else None    # what this read can fix
     fixed = max((x for x in (old, fin) if x), default=None)
     cv1 = cached.get("convval_day1") if isinstance(cached.get("convval_day1"), dict) else {}
-    again = {sid for sid in (_d0_refix(cached, fresh, cc, fc) if "logins" in fresh else ())   # N2: a new login's
-             if old and any(d <= old for d in _d0_vals(cv1.get(sid)))}                          # shared stores' D0
+    again = {sid for sid in _d0_refix(cached, fresh, cc, fc)     # N2: a new login's shared stores' D0 (D26: an owner
+             if old and any(d <= old for d in _d0_vals(cv1.get(sid)))}   # account read again, with or without "logins")
     out["convval_day1"], still, n_fixed, drift = _merge_d0(
         cached.get("convval_day1") or {}, fresh.get("convval_day1") or {}, old, fixed, fin, spend=out["daily"],
         lo=refetch_start, opened=cached.get("d1_open"), unread=unread, owners=_d0_owners(cc, fc), again=again - held,
@@ -1224,7 +1602,7 @@ def merge_spend(cached, fresh, refetch_start, ok_till=None, keep_before=None):
     # not this read: a held store (an account's cost / installs did not come) or one it cannot fix
     left = sorted(sid for sid in again if sid in held or not fin or (still.get(sid) or {}).get("wait"))
     if again:
-        print("roas: D0 fixed once more for %d stores (a new Google Ads login's accounts)%s"
+        print("roas: D0 fixed once more for %d stores (a new Google Ads login's accounts, or an owner account back)%s"
               % (len(again) - len(left), " · %d wait" % len(left) if left else ""), file=sys.stderr)
     out["d1_fixed_till"] = fixed
     for k, v in (("d1_open", still or None), ("d1_next_fix_utc", _d0_next_fix(cached, fresh, fixed)),
@@ -1239,11 +1617,22 @@ def merge_spend(cached, fresh, refetch_start, ok_till=None, keep_before=None):
     _d0_log(fresh, fixed, n_fixed, still, took)
     out["campaigns"] = {sid: ((cc.get(sid) if sid in held else None) or fc.get(sid) or cc.get(sid) or [])
                         for sid in set(cc) | set(fc)}   # a held store keeps the failed account's campaigns: it stays held
+    if isinstance(cached.get("owner_road"), dict) and cached["owner_road"]:   # D26: owner_hold's record (a partner's)
+        out["owner_road"] = cached["owner_road"]
     if "logins" in fresh:                               # D16: the logins whose history the cache holds
         out["logins"] = _logins_kept(cached, fresh, left)
-        if left:
-            out["d1_refix"] = left                      # N2: the next read from the start that can fixes them
+    if left:
+        out["d1_refix"] = left                          # N2: the next read that can fixes them
     return out
+
+
+def spend_base(cached):
+    """The currency a spend cache's numbers are in (its currency_src) when it holds any day, else None (a read then
+    takes its own majority one): fetch_app_spend's `base`."""
+    daily = cached.get("daily") if isinstance(cached, dict) else None
+    if isinstance(daily, dict) and any(isinstance(dd, dict) and dd for dd in daily.values()):
+        return cached.get("currency_src") or None
+    return None
 
 
 def _lower(v, was):
@@ -1268,19 +1657,23 @@ def _d0_refix(cached, fresh, cc, fc):
     """N2 (D16, the owner's yes of 4 Dec): the stores whose fixed D0 this read fixes once more, with every
     account's part — the cache's d1_refix (not done yet) + each store of this read's campaigns (fc) that an account
     owns which came with a Google Ads login new to the cache (fresh "logins": "all" minus the cache's; "by": each
-    login's accounts) and which no cached campaign (cc) names: its D0 was fixed without that account. None while no
-    login is new (one taken out of the manifest before: its stores keep their D0, as before D16).
+    login's accounts) and which no cached campaign (cc) names: its D0 was fixed without that account. While no login
+    is new: the cache's d1_refix only (D26: owner_hold puts there the stores of an owner account read again after its
+    let-go); a login taken out of the manifest: its stores keep their D0, as before D16.
+    shortcut: a store still in d1_refix when its new login is taken out is fixed once more by the next read that can
+    too (never lower: its late events go in once; before D26 it was dropped) — keep why each store is there if that
+    ever matters.
     shortcut: an account the cache once had, whose campaigns there all gave way to another account's (merge_spend
     keeps a store's latest campaigns), counts as new too when a new login brings it: its stores' D0 is fixed once more
     at Google's number now when higher (their late events) — keep every account the cache has seen if that ever
     matters. Dates the read from the start does not reach (no revenue start: ROAS_BACKFILL_DAYS) keep their number."""
     got = fresh.get("logins") if isinstance(fresh.get("logins"), dict) else {}
     new = set(got.get("all") or ()) - _cache_logins(cached)
+    was = {sid for sid in _d0_list(cached.get("d1_refix")) if isinstance(sid, str)}
     if not new:
-        return set()
+        return was
     by = got.get("by") if isinstance(got.get("by"), dict) else {}
     acc = {str(a) for login in new for a in _d0_list(by.get(login))} - set().union(*_d0_owners(cc).values())
-    was = {sid for sid in _d0_list(cached.get("d1_refix")) if isinstance(sid, str)}
     return was | {sid for sid, own in _d0_owners(fc).items() if own & acc}
 
 

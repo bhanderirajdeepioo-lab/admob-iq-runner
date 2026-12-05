@@ -192,6 +192,41 @@ def accounts(dashboard):
     return sorted(i for i in ids if isinstance(i, str) and i)
 
 
+ALIASES = os.path.join("config", "roas_app_aliases.json")   # the build's ROAS aliases (build_static reads the same file)
+
+
+def android_apps(dashboard, aliases=ALIASES, required=False):
+    """D26: the root build's Android packages — app_store_ids (an all-digit id is an App Store one) + the Google Ads
+    store ids its alias file joins to its apps (apps with no linked store listing, whose campaigns its ROAS counts) —
+    the apps the owner's Google Ads road never gives a partner (the Worker reads _apps.json). An alias file that cannot
+    be read raises (write_apps: no list, fail closed); so does a missing one when `required` (the live root build: its
+    config copy may not have come)."""
+    ids = set((dashboard.get("app_store_ids") or {}).values())
+    if required or os.path.exists(aliases):
+        with open(aliases, encoding="utf-8") as f:
+            al = json.load(f)
+        if not isinstance(al, dict):
+            raise ValueError("aliases: not an object")
+        ids |= {str(k).strip() for k in al}
+    return sorted(p for p in ids if isinstance(p, str) and p and not p.isdigit())
+
+
+def write_apps(out_dir, dashboard, required=False):
+    """D26, the root build only: _apps.json (owner-only). No list (the alias file unreadable, or missing when `required`)
+    → no file + a health line: the Worker then gives no partner the owner's road (fail closed), never an app that may
+    be the root's."""
+    path = os.path.join(out_dir, "_apps.json")
+    try:
+        apps = android_apps(dashboard, required=required)
+    except Exception as e:
+        print("owner apps list skipped: %s" % type(e).__name__, file=sys.stderr)
+        if os.path.exists(path):
+            os.remove(path)
+        return
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(apps, f)
+
+
 def write(out_dir, dashboard, shipgz, reg=None):
     reg = reg or load()
     core, parts = split(dashboard, reg)

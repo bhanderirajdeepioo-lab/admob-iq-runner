@@ -2,14 +2,15 @@
 // tenants + manifest + rescan (D17): proven by the job's GitHub OIDC token (repo id, workflow file, branch pinned; no stored secret).
 // token: google-auth's token_uri; the proof is the manifest's ticket (google-auth cannot send OIDC). progress (D17): the
 // build step's stage clock and the run's end, for the partner's lock page; the same ticket (that step has no OIDC). Refresh tokens
-// never leave the vault: the job gets 1-hour access tokens for its own tenant's live rows only. FAILS CLOSED.
+// never leave the vault: the job gets 1-hour access tokens for its own tenant's live rows only — and (D26) for the owner's
+// Google Ads lines (the root company's) its run's manifest gave, Google Ads scope only. FAILS CLOSED.
 // Nothing here logs a token, ticket, row id, claim, email or a Google body (error type only).
 //
 // index.js and this file import each other: json / readCapped are only used at call time.
 
 import { ApiError, b64urlBytes, b64urlJson, jwkMap, importJwk } from "./auth.js";
 import { b64url, keyOk, sign, openSigned } from "./google.js";
-import { dbReady, TENANT_ID_RE, buildAccounts, tenantRows, RUN_STEPS, RUN_ENDS, LIVE_ADMOB } from "./tenant.js";
+import { dbReady, TENANT_ID_RE, buildAccounts, tenantRows, isLocked, RUN_STEPS, RUN_ENDS, LIVE_ADMOB } from "./tenant.js";
 import { openToken, refresh, refreshScopes, configOk, rescanDue } from "./connect.js";
 
 import { json, readCapped } from "./index.js";
@@ -120,18 +121,18 @@ async function verifyOidc(request, env) {
 
 const keyOf = (env, t) => sign(env, "rk1", t);   // 43 chars, no tenant id inside
 
-async function ticketOf(env, t, x) {
-  const q = b64url(JSON.stringify({ v: 1, t, x }));
+async function ticketOf(env, t, x, o = []) {
+  // o (D26): the owner's Google Ads lines this run reads — only then in the ticket (a ticket without them is as before)
+  const q = b64url(JSON.stringify(o.length ? { v: 1, t, x, o } : { v: 1, t, x }));
   return q + "." + (await sign(env, "rt1", q));
 }
 
-/** The ticket's {t, x} (tenant id, expiry: also its run's mark), or null (bad signature, shape or expired). */
+/** The ticket's {t, x[, o]} (tenant id, expiry: also its run's mark; the owner lines it may mint, D26), or null (bad signature, shape or expired). */
 async function ticketOpen(env, ticket) {
   if (!keyOk(env)) return null;
   const p = await openSigned(env, "rt1", ticket);
   return p && typeof p.t === "string" && TENANT_ID_RE.test(p.t) && typeof p.x === "number" && p.x > nowS() ? p : null;
 }
-const ticketTenant = async (env, ticket) => ((await ticketOpen(env, ticket)) || {}).t || null;
 
 // ── tenants, manifest ──────────────────────────────────────────────────────────────────────────
 
@@ -157,6 +158,48 @@ async function eligible(env, url) {
   const db = await dbReady(env);
   const live = new Set((await d1(() => db.prepare(LIVE_ADMOB).all())).results.map((r) => r.tenant_id));
   return rows.filter((t) => t.accounts.size > 0 && !root.some((a) => t.accounts.has(a)) && live.has(t.id));
+}
+
+/** D26: the packages of ?2 (a JSON list) another company's AdMob lists too — its own accounts' apps, as its lines' scans
+ * read them (a disconnected line's last one too: they stay its apps). A row whose scan is not JSON reads as none. */
+const TAKEN = "SELECT DISTINCT json_extract(app.value, '$.store_id') AS s FROM (SELECT tenant_id, CASE WHEN json_valid(found_json) "
+  + "THEN found_json ELSE '{}' END AS f FROM connections WHERE tenant_id != ?) c "
+  + "JOIN tenant_accounts ta ON ta.tenant_id = c.tenant_id JOIN json_each(c.f, '$.admob.accounts') acc "
+  + "ON acc.type = 'object' AND json_extract(acc.value, '$.id') = ta.account_id JOIN json_each(acc.value, '$.apps') app "
+  + "WHERE json_extract(c.f, '$.admob.error') IS NULL AND json_extract(acc.value, '$.err') IS NULL AND app.type = 'object' "
+  + "AND json_extract(app.value, '$.platform') = 'ANDROID' AND json_extract(app.value, '$.store_id') IN (SELECT value FROM json_each(?))";
+
+/** D26: how many AdMob accounts of the other companies (not ?1, the one asking; of ?2, the root, only the ones its build
+ * does not read: ?3, its /_accounts.json — the others' apps are its build's list) no line of theirs holds a whole scan of —
+ * its scan failed, was stopped or never ran, the account was not read (an error, or the scan's budget ran out: an entry with
+ * no apps list) or its apps list was cut: that company's apps are not known (then TAKEN cannot say which apps are shared). */
+const GAP = "SELECT COUNT(*) AS n FROM tenant_accounts ta WHERE ta.tenant_id != ? AND (ta.tenant_id != ? OR ta.account_id NOT IN "
+  + "(SELECT value FROM json_each(?))) AND NOT EXISTS (SELECT 1 FROM connections c "
+  + "JOIN json_each(CASE WHEN json_valid(c.found_json) THEN c.found_json ELSE '{}' END, '$.admob.accounts') acc "
+  + "WHERE c.tenant_id = ta.tenant_id AND acc.type = 'object' AND json_extract(acc.value, '$.id') = ta.account_id "
+  + "AND json_extract(acc.value, '$.err') IS NULL AND COALESCE(json_extract(acc.value, '$.cut'), 0) = 0 AND json_type(acc.value, '$.apps') = 'array' "
+  + "AND json_extract(CASE WHEN json_valid(c.found_json) THEN c.found_json ELSE '{}' END, '$.admob.error') IS NULL)";
+
+/** D26: the root build's Android packages (/_apps.json, owner-only: the apps its own AdMob read lists + its ROAS aliases),
+ * or null (none yet, unreadable, empty: the root company always has apps — an empty list is a broken read, never "none").
+ * The apps of the accounts the root build reads never come from a line's scan (its line may hold none, or not every
+ * account); an account of the root company's that its build does not read is known only from a whole scan (GAP). */
+async function rootApps(env, url) {
+  try {
+    const res = await env.ASSETS.fetch(new Request(new URL("/_apps.json", url)));
+    const j = res.status === 200 ? await res.json() : null;
+    return Array.isArray(j) && j.length && j.every((a) => typeof a === "string") ? j : null;
+  } catch (e) {
+    console.error("runner: apps", errType(e));
+    return null;
+  }
+}
+
+/** D26: the root company — the one tenant whose accounts cover the root build (the owner's side) — else null. */
+async function rootTenant(env, url) {
+  const root = await buildAccounts(env, url);
+  const ids = root ? (await tenantRows(env)).filter((t) => !isLocked(root, t.accounts)).map((t) => t.id) : [];
+  return ids.length === 1 ? ids[0] : null;
 }
 
 async function hTenants(c) {
@@ -202,7 +245,7 @@ async function hManifest(c) {
   const used = [...tenant.accounts].sort().map((acc) => ({ acc, row: admobRows.find((r) => accEntry(r, acc)) || admobRows[0] }));
   if (await d1(() => db.prepare("SELECT 1 AS x FROM tenant_accounts WHERE tenant_id != ? AND account_id IN (SELECT value FROM json_each(?))")
     .bind(tenant.id, JSON.stringify(used.map((u) => u.acc))).first())) throw new ApiError(409, "account_taken");
-  // P: the Android packages of the assigned accounts' apps (never shown, stored or sent)
+  // P: the Android packages of the assigned accounts' apps (never shown or stored; sent only with an owner line, D26: its filter)
   const P = new Set(used.flatMap(({ acc, row }) => list((accEntry(row, acc) || {}).apps))
     .filter((a) => a && a.platform === "ANDROID" && typeof a.store_id === "string" && a.store_id).map((a) => a.store_id));
   const own = rows.filter((r) => !r.owner_made);
@@ -229,6 +272,44 @@ async function hManifest(c) {
       }
     }
   }
+  // D26: the owner's Google Ads lines — the owner's Connect on the root company's line (the owner host: owner-made; a line
+  // the root company's own admin connects on its partner host is its own, never an owner line): every login of theirs goes to
+  // every partner with apps; the build reads its accounts that run these apps (asked once a day: the owner's MCCs grow)
+  // and keeps only these apps' rows, with no account name or id (ads_apps = its filter). A login one of the partner's own
+  // lines gives stays theirs (read once, through it, as before). An app another company's AdMob lists too (the root's
+  // build, another partner's scans) is nobody's on this road (whose campaigns they are can't be told): left out, its count
+  // in ads_apps_left (the build's line). Another company's apps not known this run: no owner line (ads_apps_unread).
+  const rootId = P.size ? await d1(() => rootTenant(env, c.url)) : null;
+  const adsOwner = [];
+  let ownerApps = [], left = 0, unread = false;
+  if (rootId && rootId !== tenant.id) {
+    const mine = (await d1(() => db.prepare("SELECT id, products, found_json FROM connections WHERE tenant_id = ? AND owner_made = 1 "
+      + "AND disconnected = 0 ORDER BY created_at, id").bind(rootId).all())).results;
+    for (const r of mine) {
+      const e = products(r).includes("ads") && okEntry(r, "ads");
+      for (const cu of e ? list(e.customers) : []) {
+        if (cu && !cu.err && ADS_ID_RE.test(cu.id || "") && ![...adsLogins, ...adsOwner].some((x) => x.login_customer_id === cu.id)) {
+          adsOwner.push({ refresh_token: r.id, login_customer_id: cu.id });
+        }
+      }
+    }
+    if (adsOwner.length) {
+      let taken = null;     // not known (or a failed read): no owner line this run (never an app that may be another's)
+      try {
+        const root = await rootApps(env, c.url);
+        const built = await buildAccounts(env, c.url);     // the accounts the root build reads (null: unknown → no owner line)
+        if (root && built && !(await db.prepare(GAP).bind(tenant.id, rootId, JSON.stringify(built)).first()).n) {
+          taken = new Set([...root, ...(await db.prepare(TAKEN).bind(tenant.id, JSON.stringify([...P])).all()).results.map((r) => r.s)]);
+        }
+      } catch (e) {
+        console.error("runner: taken", errType(e));
+      }
+      unread = !taken;
+      ownerApps = taken ? [...P].filter((p) => !taken.has(p)).sort() : [];
+      left = taken ? P.size - ownerApps.length : 0;
+      if (!ownerApps.length) adsOwner.length = 0;
+    }
+  }
   // D17b: the 🆕 apps of these accounts (not ticked yet): the build keeps them off every view and lists them unticked
   const newApps = (await d1(() => db.prepare("SELECT app_id, account_id, name FROM tenant_apps WHERE tenant_id = ? AND state = 'new' "
     + "AND account_id IN (SELECT value FROM json_each(?)) ORDER BY account_id, app_id").bind(tenant.id, JSON.stringify(used.map((u) => u.acc))).all())).results;
@@ -242,10 +323,13 @@ async function hManifest(c) {
     console.error("runner: run", errType(e));
   }
   return json(200, {
-    ok: true, tenant: tenant.id, ticket: await ticketOf(env, tenant.id, x),
+    ok: true, tenant: tenant.id, ticket: await ticketOf(env, tenant.id, x, [...new Set(adsOwner.map((o) => o.refresh_token))]),
     admob: used.map(({ acc, row }) => ({ account_id: acc, refresh_token: row.id })),
     ga4, ga4_props: [...props].sort((x, y) => x.length - y.length || (x < y ? -1 : x > y ? 1 : 0)),
     ads: adsLogins[0] || null, ads_logins: adsLogins, new_apps: newApps,
+    ...(adsOwner.length ? { ads_owner: adsOwner, ads_apps: ownerApps } : {}),   // D26 (none: the manifest as before)
+    ...(left ? { ads_apps_left: left } : {}),
+    ...(unread ? { ads_apps_unread: 1 } : {}),
   });
 }
 
@@ -259,27 +343,35 @@ async function hToken(c) {
   if (buf === null) return fail(413, "payload_too_large");
   const f = new URLSearchParams(new TextDecoder().decode(buf));
   if (f.get("grant_type") !== "refresh_token") return fail(400, "unsupported_grant_type");
-  const tenant = f.get("client_id") === RUNNER.CLIENT ? await ticketTenant(env, f.get("client_secret")) : null;
+  const tk = f.get("client_id") === RUNNER.CLIENT ? await ticketOpen(env, f.get("client_secret")) : null;
+  const tenant = tk ? tk.t : null;
   if (!tenant) return fail(401, "invalid_client");
   const id = f.get("refresh_token");
   if (!ROW_RE.test(id || "")) return fail(400, "invalid_grant");
-  let db, row;
+  let db, row, owner = false;
   try {
     db = await dbReady(env);
     row = await db.prepare("SELECT * FROM connections WHERE id = ? AND tenant_id = ? AND disconnected = 0").bind(id, tenant).first();
+    if (!row && Array.isArray(tk.o) && tk.o.includes(id)) {   // D26: an owner line (the owner's, on the root company) this run's manifest gave
+      const root = await rootTenant(env, c.url);
+      row = root && root !== tenant
+        ? await db.prepare("SELECT * FROM connections WHERE id = ? AND tenant_id = ? AND owner_made = 1 AND disconnected = 0").bind(id, root).first() : null;
+      owner = !!row;
+    }
   } catch (e) {
     console.error("runner: token", errType(e));
     return fail(503, "temporarily_unavailable");
   }
   if (!row) return fail(400, "invalid_grant");
-  // an owner-made row feeds AdMob only (LP5); a refresh asks only for granted ∩ registry scopes
-  const feeds = row.owner_made ? ["admob"] : FEEDS;
+  // an owner-made row feeds AdMob only (LP5), an owner line a partner reads (D26) Google Ads only; a refresh asks only for
+  // granted ∩ registry scopes
+  const feeds = owner ? ["ads"] : row.owner_made ? ["admob"] : FEEDS;
   const scopes = [...new Set(products(row).filter((p) => feeds.includes(p)).flatMap((p) => refreshScopes(row, p)))];
   if (!scopes.length) return fail(400, "invalid_scope");
   if (!configOk(env)) return fail(503, "temporarily_unavailable");
   let r;
   try {
-    r = await refresh(env, await openToken(env, "cn1|" + tenant + "|" + row.id, row.enc_token, row.iv), scopes);
+    r = await refresh(env, await openToken(env, "cn1|" + row.tenant_id + "|" + row.id, row.enc_token, row.iv), scopes);
   } catch {
     r = { dead: true };   // key changed, row damaged or copied: Reconnect
   }
@@ -315,7 +407,9 @@ async function hProgress(c) {
   const kind = [...f.keys()].length !== 1 ? null : RUN_STEPS.some((x) => x[0] === step) ? "step" : RUN_ENDS.includes(state) ? state : null;
   if (!kind) throw new ApiError(400, "bad_request");
   const db = await dbReady(env);
-  const r = await d1(() => db.prepare(`UPDATE partner_runs SET ${kind === "step" ? "step" : "state"} = ?, updated_at = ? WHERE tenant_id = ? AND run = ? `
+  // built clears the stage: a failure after it (the push) is not the build's last stage
+  const set = kind === "step" ? "step = ?" : kind === "built" ? "state = ?, step = NULL" : "state = ?";
+  const r = await d1(() => db.prepare(`UPDATE partner_runs SET ${set}, updated_at = ? WHERE tenant_id = ? AND run = ? `
     + `AND state IN (${AFTER[kind]})`).bind(kind === "step" ? step : state, new Date().toISOString(), tk.t, tk.x).run());
   if (!r.meta.changes) throw new ApiError(409, "not_this_run");   // an older run's ticket, or after its end: nothing saved
   return json(200, { ok: true });

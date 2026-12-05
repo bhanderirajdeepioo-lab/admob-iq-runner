@@ -56,9 +56,9 @@ test("[C-U9] a locked partner's next step is the hourly job's own rule: no live 
   holds(t, pub(4));
   run(t, "failed", "ga4");
   const f2 = (await gamma(t)).run;
-  assert.deepEqual([f2.k, f2.lines.length, f2.lines[0]], ["failed", 3, "Pichhla run poora nahi hua."]);
-  assert.match(f2.lines[1], NEXT);
-  assert.match(f2.lines[2], LAST);
+  assert.deepEqual([f2.k, f2.lines.length, f2.lines[0], f2.lines[1]], ["failed", 4, "Pichhla run poora nahi hua.", "Ruka: Reading GA4"]);   // (D26: the stage it stopped at)
+  assert.match(f2.lines[2], NEXT);
+  assert.match(f2.lines[3], LAST);
   for (const s of ["built", "pushed"]) {
     run(t, s, "teardown");
     const d = (await gamma(t)).run;

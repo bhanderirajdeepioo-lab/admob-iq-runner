@@ -86,7 +86,7 @@ def cov_of(state):
 def usable(s):
     """The Google Ads secrets are all there (the same test as the spend fetch)."""
     need = ("google_ads_login_customer_id", "google_ads_refresh_token") + (() if s.get("partner_build") else ("google_ads_dev_token",))
-    if not all(s.get(k) for k in need):
+    if not all(s.get(k) for k in need) and not gads.owner_on(s):      # D26: the owner's Google Ads is enough
         return False
     return bool((s.get("google_ads_client_id") or s.get("google_client_id"))
                 and (s.get("google_ads_client_secret") or s.get("google_client_secret")))

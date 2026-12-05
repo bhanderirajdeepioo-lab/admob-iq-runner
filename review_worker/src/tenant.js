@@ -289,15 +289,17 @@ const GATE = {
   root: "Is company ka AdMob account doosri build me bhi hai — owner se baat karo.",
 };
 /** A partner's last run row (null: none yet) → its status lines at `now`; `gate` (runGate): why no run will build it. Fixed words,
- * times and labels only (no escaping needed). */
-export function runLines(r, now, gate = null) {
+ * times and labels only (no escaping needed). `open` (D26): an open partner's failed run — its own lines, and no next run while
+ * any gate (unknown too) says the job skips it. */
+export function runLines(r, now, gate = null, open = false) {
   const last = r ? "Aakhri update " + hm(Date.parse(r.updated_at)) : null;
-  if (GATE[gate] && !(r && r.state === "running")) return [GATE[gate], ...(last ? [last] : [])];
+  if (!open && GATE[gate] && !(r && r.state === "running")) return [GATE[gate], ...(last ? [last] : [])];
   const next = "Agla run: " + hm(nextRunAt(now)) + " (har ghante :30 IST pe)";
   if (!r) return ["Abhi tak koi run nahi chala.", next];
-  if (r.state === "failed") return ["Pichhla run poora nahi hua.", next, last];
+  const i = RUN_STEPS.findIndex((s) => s[0] === r.step);   // the stage it is on (a failed build: the one it stopped at)
+  if (r.state === "failed") return ["Pichhla run poora nahi hua.", ...(i < 0 ? [] : ["Ruka: " + RUN_STEPS[i][1]]), ...(gate ? [] : [next]), last];
   if (r.state !== "running") return ["Data aa gaya — dashboard publish ho raha hai.", last];   // built / pushed
-  const start = Date.parse(r.started_at), i = RUN_STEPS.findIndex((s) => s[0] === r.step);
+  const start = Date.parse(r.started_at);
   return ["Run chal raha hai — " + hm(start) + " se (" + Math.max(0, Math.floor((now - start) / 60000)) + " min)",
     ...(i < 0 ? [] : [`Step ${i + 1}/${RUN_STEPS.length}: ${RUN_STEPS[i][1]}`]), last];
 }
@@ -542,11 +544,12 @@ function accessState(env, r) {
 
 const ADMIN = {
   async "GET tenants"({ db, env, url }) {
-    const [t, o, a, x] = await db.batch([
+    const [t, o, a, x, pr] = await db.batch([
       db.prepare("SELECT id, name, host, created_at FROM tenants ORDER BY id"),
       db.prepare("SELECT tenant_id, section FROM section_off"),
       db.prepare("SELECT tenant_id, account_id FROM tenant_accounts ORDER BY account_id"),
       db.prepare("SELECT tenant_id, app_id, synced_at, sync_error FROM tenant_access"),
+      db.prepare("SELECT tenant_id, state, step, started_at, updated_at FROM partner_runs"),
     ]);
     return {
       tenants: await Promise.all(t.results.map(async (r) => {
@@ -554,8 +557,11 @@ const ADMIN = {
         const accounts = a.results.filter((x) => x.tenant_id === r.id).map((x) => x.account_id);
         const { base, locked } = await lockedOf(env, url, r.id, new Set(accounts));
         // D20b (C-U3): why it is locked — no list in its tree yet (its first build has not run) or a tree that holds other accounts — and
-        // its run status lines (lockLines, as the partner's own page shows them); both owner-only, nothing when the tree is open
-        const lock = locked ? { why: (await buildAccounts(env, url, base)) ? "other_accounts" : "no_build", run: await lockLines(env, r.id, url) } : {};
+        // its run status lines (lockLines, as the partner's own page shows them); both owner-only. An open one: its run lines only when
+        // its last run failed (its website keeps the last good data; D26: a build that stopped is never silent)
+        const pf = pr.results.find((y) => y.tenant_id === r.id && y.state === "failed");
+        const lock = locked ? { why: (await buildAccounts(env, url, base)) ? "other_accounts" : "no_build", run: await lockLines(env, r.id, url) }
+          : pf ? { run: { lines: runLines(pf, Date.now(), await runGate(env, db, r.id, url).catch(() => "unknown"), true), k: "failed" } } : {};
         return { ...r, off: inRegOrder(off), eff_off: inRegOrder(effectiveOff(off)), accounts, locked, ...(lock.why ? { why: lock.why } : {}), ...(lock.run ? { run: lock.run } : {}), access: accessState(env, x.results.find((y) => y.tenant_id === r.id)) };
       })),
       sections: REG.sections.map((s) => ({ id: s.id, label: s.label, needs: s.needs })),

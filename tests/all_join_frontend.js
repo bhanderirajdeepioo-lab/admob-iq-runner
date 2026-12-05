@@ -515,6 +515,22 @@ const tAll = () => FETCHED.filter(u => / \/t\/all\//.test(u));
     return r;
   });
 
+  // ── C-A20 + D26: a partner's campaign read through the owner's Google Ads (account "owner-mcc", via) that the root's
+  //    unmatched app spends on — the same campaign id: not counted twice; the alias alone never matches ──────────────────────
+  await step('ca20c', async () => {
+    const r = {};
+    const u = (sid, camps, v) => ({ store_id: sid, spend_usd_micros: 3 * v, n_campaigns: camps.length, sample: ['x'], campaigns: camps,
+      daily: { '2026-11-01': v, '2026-11-02': 2 * v }, daily_dated: { '2026-11-01': v - 1, '2026-11-02': 2 * v - 1 } });
+    const a = dash([A1, A2]); a.roas = Object.assign(ADS([A1, A2]), { unmatched_spend_usd: 1000, unmatched_spend_dated: 900,
+      unmatched_apps: [u('com.201', [{ id: 'c0', account: 'ads-7' }], 100), u('com.203', [{ id: 'z9', account: 'owner-mcc', via: 'owner' }], 50)] });
+    const b = dash([B1, B3]); b.roas = ADS([B1, B3], { acct: 'owner-mcc' });
+    Object.values(b.roas.by_app).forEach(e => e.campaigns.forEach(c => { c.via = 'owner'; }));
+    world({ a, b }); const D = await open('/t/all/');
+    r.kept = D.roas.unmatched_apps.map(x => x.store_id); r.usd = D.roas.unmatched_spend_usd; r.dated = D.roas.unmatched_spend_dated;
+    r.lines = lines().map(l => l.t);
+    return r;
+  });
+
   // ── N20: the Studio files on one span (a partner a day behind) and the older-days file; the series code round trip ─────
   await step('studio', async () => {
     const r = {};

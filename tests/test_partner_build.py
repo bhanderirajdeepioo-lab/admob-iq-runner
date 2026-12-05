@@ -90,6 +90,7 @@ def test_partner_build_outputs_hold_no_other_tenant_bytes(tmp_path, monkeypatch)
     build_static.send_alerts(dash, s)
     partner_clean.clean_site("site")
     assert "MK_BETA_NAME" in (sh.cwd / "site" / "account_names.json").read_text(encoding="utf-8")   # positive control
+    assert not (sh.cwd / "site" / "_apps.json").exists(), "D26: the root build's apps list only"
     assert rec and any("MK_BETA_ALERT" in t for t, _ in rec)
     assert _scan(sh, rec) == []
     assert all(d is True for _, d in rec)
@@ -230,7 +231,7 @@ def _live_offline(monkeypatch):
         raise OSError("network is off in this test")
     monkeypatch.setattr(socket.socket, "connect", no_net)
     monkeypatch.setattr(fetcher, "make_client", lambda a, mode="mock", *x, **k: admob_client.MockAdMobClient(a["account_id"]))
-    monkeypatch.setattr(google_ads, "fetch_app_spend", lambda s, a, b, mode="live", now=None: google_ads._mock_spend(a, b))
+    monkeypatch.setattr(google_ads, "fetch_app_spend", lambda s, a, b, **k: google_ads._mock_spend(a, b))   # any keyword (D26: base)
     monkeypatch.setattr(google_ads, "fetch_campaign_accounts", lambda s, mode="live": {})
     monkeypatch.setattr(google_ads, "resolve_store_ids", lambda *a, **k: {})
     monkeypatch.setattr(google_ads, "_fx_to_usd", lambda c: 1.0 if c == "USD" else 0.012)
@@ -258,6 +259,7 @@ def test_fx_finance_fetch_only_without_partner_build(tmp_path, monkeypatch, capf
         capfd.readouterr()
         assert build_static.build(out_dir="site", data_dir="data", today=TODAY)["mode"] == "live"
         err = capfd.readouterr().err
+        assert "roas build skipped" not in err, (flag, err[-2000:])     # the stubs above still fit the build's calls
         assert len(calls) == want, (flag, err[-2000:])
         assert ("fx finance skipped" in err) == bool(want), flag
 
@@ -281,6 +283,7 @@ def test_partner_build_reads_its_own_time_zone_and_a_failed_read_is_its_health_l
     capfd.readouterr()
     assert build_static.build(out_dir="site", data_dir="data", today=TODAY)["mode"] == "live"
     err = capfd.readouterr().err
+    assert "roas build skipped" not in err, err[-2000:]
     line = next(ln for ln in err.splitlines() if "account timezone skipped" in ln)
     assert set(asked) == {pub(5)} and line == "account timezone skipped: RuntimeError" and pub(5) not in line   # its own account only
     assert health.SKIP.search(line).groups() == ("account timezone", "RuntimeError")

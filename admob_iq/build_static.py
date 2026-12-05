@@ -1719,6 +1719,20 @@ def _guard_snapshot(out_dir):
         return None
 
 
+def _owner_guard_step(out_dir, roas):
+    """D26 (C-P15): a partner build that read the owner's Google Ads holds no id of the owner's in any site file (a
+    login, an account its roster listed — a partner's own account aside) — else the build fails, so the partner's site
+    stays the last good one. Both lines go to the build's private log (partner.yml keeps it off the public one); the
+    owner's page shows "⚠️ Update failed" on the partner's row and where it stopped ("Ruka: Final checks": stage_clock
+    keeps the stage of a crash, partner.yml reports it)."""
+    from .fetch.google_ads import owner_leaks
+    bad = owner_leaks(out_dir, roas)
+    if bad:
+        print("owner mcc guard skipped: LeakFound", file=sys.stderr)
+        print("owner mcc guard: an owner id in " + ", ".join(bad[:10]), file=sys.stderr)
+        raise RuntimeError("owner mcc guard: an owner id on the site")
+
+
 def _deploy_guard_step(out_dir, prev_dir):
     """Cloudflare deploy guard (admob_iq/deploy_guard.py) on the FINISHED site: _headers over 100 rules rewritten into the
     fewest splat rules, an oversize file back to its previous copy (or left out, never trimmed), file count / names /
@@ -2075,7 +2089,8 @@ def build(out_dir="site", data_dir="data", today=None, mode=None):
         try:
             from .fetch.google_ads import (fetch_app_spend, resolve_store_ids, merge_spend, refetch_from,
                                            fetch_campaign_accounts, apply_campaign_accounts,
-                                           needs_campaign_accounts, _fx_to_usd, SPEND_CACHE_V, logins_new)
+                                           needs_campaign_accounts, _fx_to_usd, SPEND_CACHE_V, logins_new,
+                                           owner_health, owner_hold, spend_base)
             from .fetch.fetcher import make_client
             from .engine.roas import build_roas
             # Incremental spend cache: Google Ads restates spend for ~60 days, so re-pull only a recent
@@ -2135,14 +2150,19 @@ def build(out_dir="site", data_dir="data", today=None, mode=None):
             # back to a held store's last whole day. shortcut: an account that never answers again makes every read a
             # day longer each day; cap it at ROAS_BACKFILL_DAYS if a hold ever lasts months (the banner shows it)
             refetch_start = refetch_from(cached_spend, refetch_start)
+            owner_health(s)                   # D26: a partner's lines on the owner's Google Ads (every other build: none)
             with _sc.stage("gads_spend"):
-                fresh_spend = fetch_app_spend(s, refetch_start, today.isoformat(), mode="live")
+                fresh_spend = fetch_app_spend(s, refetch_start, today.isoformat(), mode="live",
+                                              base=spend_base(cached_spend))   # in the cache's own currency
             try:                                                # the last day a read went through, as recorded
                 from .cpi_build import spend_ok_till
                 prev_ok = spend_ok_till(data_dir, {})
             except Exception as _oe:                            # (its own try: never the whole Google Ads step)
                 prev_ok = None
                 print(f"spend ok_till skipped: {type(_oe).__name__}", file=sys.stderr)
+            # D26: an owner account the cache read and this read did not ask: its stores held, or let go after
+            # OWNER_HOLD_DAYS (every other build: both as they are)
+            cached_spend, fresh_spend = owner_hold(s, cached_spend, fresh_spend, today, prev_ok)
             spend = merge_spend(cached_spend, fresh_spend, refetch_start, ok_till=prev_ok, keep_before=_keep_before)
             # Backfill the adwords account onto OLD/paused campaigns the windowed spend fetch didn't
             # re-tag (they showed a '?' account). A cheap roster query maps campaign→account for all —
@@ -2368,6 +2388,8 @@ def build(out_dir="site", data_dir="data", today=None, mode=None):
     # core + one part per section in sec/, and the AdMob account list the Worker's data lock reads
     from . import sections
     sections.write(out_dir, dashboard, _shipgz)
+    if not s["partner_build"]:              # D26: the root build's apps list (owner-only; the Worker's shared-app check)
+        sections.write_apps(out_dir, dashboard, required=mode == "live")
     # Separate, lazy-loaded baseline payload (kept OUT of dashboard.json to keep first load light).
     # Two tiers: baseline.json (summaries + app-level country view) loads when the tab opens;
     # baseline_geo.json (per-ad-unit ALL countries) loads only on the first ad-unit drill.
@@ -2547,6 +2569,7 @@ def build(out_dir="site", data_dir="data", today=None, mode=None):
     # the site is final: Cloudflare must never be able to reject it (limits checked, _headers / oversize files fixed)
     _sc.step("deploy_guard")
     _deploy_guard_step(out_dir, guard_prev)
+    _owner_guard_step(out_dir, dashboard.get("roas"))
     _sc.step("teardown")  # the build's own objects are freed as it returns
     return {"mode": mode, "fetch": totals, "alerts_sent": len(alerts),
             "out": out_dir, "revenue": dashboard["kpis"]["revenue"]}

@@ -261,6 +261,15 @@ def test_unmatched_spend_another_company_spends_on_is_not_counted_twice(rep):
     assert r["a_same"], "CO[i] untouched"
 
 
+@pytest.mark.check("C-A20", "C-P15")
+def test_an_owner_mcc_campaign_is_matched_by_its_campaign_id_not_counted_twice(rep):
+    """D26: the partner's copy shows account "owner-mcc" (via): the root's unmatched app with the same campaign id is the
+    same spend (dropped); a different campaign stays, even when both carry the Owner MCC alias."""
+    r = rep["ca20c"]
+    assert r["kept"] == ["com.203"] and (r["usd"], r["dated"]) == (700, 602)
+    assert "Alpha Demo: 1 Google Ads app ka spend doosri company me usi app pe juda hai — \"match nahi\" spend me do baar nahi gina" in r["lines"]
+
+
 @pytest.mark.check("C-A2")
 def test_studio_files_on_one_span_and_the_older_days_file(rep):
     r = rep["studio"]

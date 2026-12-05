@@ -3,6 +3,7 @@ Synthetic data only; the real-site variants run only when QA_SITE points at a bu
 
 import copy
 import gzip
+import inspect
 import json
 import os
 import shutil
@@ -12,7 +13,7 @@ from pathlib import Path
 
 import pytest
 
-from admob_iq import build_static, sections
+from admob_iq import build_static, health, sections
 
 ROOT = Path(__file__).resolve().parents[1]
 CASES = ROOT / "review_worker" / "test" / "sections_cases.json"
@@ -170,6 +171,44 @@ def test_the_account_list_holds_every_account_in_the_dashboard(tmp_path, built):
     sections.write(str(tmp_path), d, build_static._shipgz)
     assert json.loads(Path(tmp_path, "_accounts.json").read_text()) == sections.accounts(d)
     assert json.loads(Path(built, "_accounts.json").read_text()) == sections.accounts(_owner(built)) != []
+
+
+def test_the_apps_list_holds_the_android_packages_and_is_owner_only(tmp_path, built, monkeypatch, capsys):
+    """D26: _apps.json (the root build only) = its Android packages (app_store_ids values; an all-digit id is an App
+    Store one, an empty or odd value none) + the Google Ads store ids its ROAS alias file joins to its apps (no linked
+    store listing) — the Worker reads it to keep the root's apps off the owner's Google Ads road; owner-only (a partner
+    host never gets it). An alias file that cannot be read: no file + a health line (the Worker: unknown, fail closed)."""
+    d = {"app_store_ids": {"a1": "com.example.b", "a2": "1234567890", "a3": "com.example.a", "a4": "", "a5": None,
+                           "a6": "com.example.a", "a7": 7}}
+    assert sections.android_apps(d) == ["com.example.a", "com.example.b"]
+    assert sections.android_apps({}) == [] == sections.android_apps({"app_store_ids": None})
+    sections.write(str(tmp_path), d, build_static._shipgz)
+    assert not Path(tmp_path, "_apps.json").exists(), "the partner copy writes no apps list"
+    sections.write_apps(str(tmp_path), d)
+    assert json.loads(Path(tmp_path, "_apps.json").read_text()) == ["com.example.a", "com.example.b"]
+    assert json.loads(Path(built, "_apps.json").read_text()) == sections.android_apps(_owner(built))
+    assert sections.classify("_apps.json") == "owner"
+    # the alias file, read from the build's folder (as build_static reads it for the ROAS join)
+    monkeypatch.chdir(tmp_path)
+    Path("config").mkdir()
+    al = Path(sections.ALIASES)
+    al.write_text(json.dumps({" com.example.c ": "App C", "1234567891": "App D", "com.example.a": ["App A", "App A2"]}))
+    sections.write_apps(".", d)
+    assert json.loads(Path("_apps.json").read_text()) == ["com.example.a", "com.example.b", "com.example.c"]
+    for bad, err in (("{not json", "JSONDecodeError"), ("[]", "ValueError"), ('"x"', "ValueError")):
+        al.write_text(bad)
+        sections.write_apps(".", d)
+        assert not Path("_apps.json").exists(), bad
+        assert health.SKIP.search(capsys.readouterr().err).groups() == ("owner apps list", err), bad
+    # no alias file: the live root build (required: its config copy may not have come) writes no list + its line; any
+    # other build lists without it
+    al.unlink()
+    sections.write_apps(".", d)
+    assert json.loads(Path("_apps.json").read_text()) == ["com.example.a", "com.example.b"] and capsys.readouterr().err == ""
+    sections.write_apps(".", d, required=True)
+    assert not Path("_apps.json").exists()
+    assert health.SKIP.search(capsys.readouterr().err).groups() == ("owner apps list", "FileNotFoundError")
+    assert 'sections.write_apps(out_dir, dashboard, required=mode == "live")' in inspect.getsource(build_static.build)
 
 
 def test_cases_classify_like_the_worker():

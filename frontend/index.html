@@ -15120,11 +15120,12 @@ function fxOps(i){ if(!isAll()||ALLN<2) return FXOPS; if(i==null){ i=allCoI(); i
 function allFxDiff(L,V){ const F0=V[L[0]].fx_month||{}, r0=F0.r||{};
   L.slice(1).forEach(i=>{ const F=V[i].fx_month||{}, r=F.r||{}, ms=Object.keys(r).filter(m=>m!==F0.prov&&m!==F.prov&&(!allOwn(r0,m)||!(Math.abs(r0[m]-r[m])<0.01-1e-9))).sort();   // D21: only its own months; under ₹0.01 = the same rate
     if(ms.length) allLine(0,CO[i].name+': '+ms.slice(0,4).map(fmtMon).join(', ')+(ms.length>4?' +'+(ms.length-4):'')+' ka ₹ rate alag — All apps ke ₹ total me '+CO[L[0]].name+' ka rate, app kholne pe uska apna'); }); }
-// N8: a Google Ads app another company's by_app has (same store id, a campaign of the same Ads account) is not "unmatched" here
+// N8: a Google Ads app another company's by_app has (same store id, a campaign of the same Ads account) is not "unmatched" here.
+// D26: a campaign a partner read through the owner's Google Ads shows the Owner MCC as its account (via) — matched by its campaign id
 function allUnm(L,V){ const acc=L.map(i=>{ const m=new Map(); Object.values(((V[i].roas||{}).by_app)||{}).forEach(e=>{ if(!e||!e.store_id) return;
-    const s=m.get(e.store_id)||new Set(); (e.campaigns||[]).forEach(c=>{ if(c&&c.account) s.add(c.account); }); m.set(e.store_id,s); }); return m; });
+    const s=m.get(e.store_id)||new Set(); (e.campaigns||[]).forEach(c=>{ if(c&&c.account) s.add(c.account); if(c&&c.id!=null) s.add('#'+c.id); }); m.set(e.store_id,s); }); return m; });
   L.forEach((i,n)=>{ const R=V[i].roas; if(!R||!Array.isArray(R.unmatched_apps)) return;
-    const gone=R.unmatched_apps.filter(u=>u&&acc.some((m,k)=>k!==n&&m.has(u.store_id)&&(u.campaigns||[]).some(c=>c&&m.get(u.store_id).has(c.account))));
+    const gone=R.unmatched_apps.filter(u=>u&&acc.some((m,k)=>k!==n&&m.has(u.store_id)&&(u.campaigns||[]).some(c=>c&&((c.account&&!c.via&&m.get(u.store_id).has(c.account))||(c.id!=null&&m.get(u.store_id).has('#'+c.id))))));
     if(!gone.length) return; const sum=f=>gone.reduce((t,u)=>t+Object.values(u[f]||{}).reduce((a,b)=>a+(+b||0),0),0), x={unmatched_apps:R.unmatched_apps.filter(u=>!gone.includes(u))};
     if(typeof R.unmatched_spend_usd==='number') x.unmatched_spend_usd=R.unmatched_spend_usd-sum('daily');
     if(typeof R.unmatched_spend_dated==='number') x.unmatched_spend_dated=R.unmatched_spend_dated-sum('daily_dated');
@@ -25675,11 +25676,12 @@ function puInner(){ const card=(h,n,body,p)=>'<div class="ac-card" id="aa-p-'+p+
   if(cur&&!cnHas(PU.seen,cur)&&T.length){ PU.seen[cur]=1; ACO.add('t:'+cur); }   // the company's own row starts open
   // the row's OTP pill: green on · amber made, its list not updated · red off = the address closed (its line, inside, only then)
   const otp=a=>a.state==='ok'?'<span class="pill p-g">🔐 OTP on</span>':a.made&&(a.state==='error'||a.state==='manual')?'<span class="pill p-y">🔐 OTP not updated</span>':'<span class="pill p-r">🔐 OTP off</span>';
-  const tn=T.map(t=>{ const off=new Set(t.off||[]), eff=new Set(t.eff_off||[]), A=t.accounts||[], on=secs.filter(s=>!eff.has(s.id)).length, us=puUsersOf(t.id), st=puStep(t,us);
+  const tn=T.map(t=>{ const off=new Set(t.off||[]), eff=new Set(t.eff_off||[]), A=t.accounts||[], on=secs.filter(s=>!eff.has(s.id)).length, us=puUsersOf(t.id), st=!t.locked&&t.run?['y','⚠️','Update failed']:puStep(t,us);   // D26: an open partner's last run failed (its website keeps the last good data)
     const boxes=secs.map(s=>{ const byNeed=eff.has(s.id)&&!off.has(s.id), why=byNeed?'Needs '+(s.needs||[]).filter(n=>eff.has(n)).map(n=>lab[n]||n).join(', '):'';
       return '<label class="ac-tg'+(/\S{13,}/.test(s.label)?' ac-tg-w':'')+'"'+(why?' title="'+puE(why)+'"':'')+'><input type="checkbox" class="ac-sw" data-pt="'+puE(t.id)+'" data-ps="'+puE(s.id)+'"'+(eff.has(s.id)?'':' checked')+(byNeed?' disabled':'')+'><span>'+puE(s.label)+(why?'<small>'+puE(why)+'</small>':'')+'</span></label>'; }).join('');
     // D20b (c): a company whose first build has not run is not "other accounts": its reason + the run's real lines (the Worker's)
-    const lock=t.locked?(t.why==='no_build'?'⏳ Pehla data abhi nahi bana'+(t.run&&Array.isArray(t.run.lines)?'<br>'+t.run.lines.map(puE).join('<br>'):''):'🔒 Locked — build me is partner ke alawa accounts hain (ya list nahi mili), data band hai'):'✅ Open — build ke saare accounts is partner ke hain';
+    const lock=t.locked?(t.why==='no_build'?'⏳ Pehla data abhi nahi bana'+(t.run&&Array.isArray(t.run.lines)?'<br>'+t.run.lines.map(puE).join('<br>'):''):'🔒 Locked — build me is partner ke alawa accounts hain (ya list nahi mili), data band hai'):'✅ Open — build ke saare accounts is partner ke hain'
+      +(t.run&&Array.isArray(t.run.lines)?'<br>⚠️ '+t.run.lines.map(puE).join('<br>')+'<br>Website pe pichhla sahi data dikh raha hai':'');   // D26: an open partner's last run failed
     return acDet('t:'+t.id,'ac-row','<span class="ac-nm">'+puE(t.name)+'</span><span class="ac-sub">'+puE(t.host)+'</span>'+otp(t.access||{})
         +'<span class="pill p-'+st[0]+'">'+st[1]+' '+puE(st[2])+'</span><span data-cn-s="'+puE(t.id)+'">'+cnSum(t.id)+'</span>'
         +'<span class="ac-sub">'+A.length+' account'+(A.length===1?'':'s')+' · '+on+'/'+secs.length+' sections on</span>')   // (D27: the users' count is inside, "Users · N" — no new count on the line)
