@@ -25978,7 +25978,7 @@ function cnSum(tid){ if(tid===cnRootId()) return ''; const L=cnHas(CNS.by,tid)?C
   const n=C.filter(c=>!c.disconnected&&!c.pending).length, w=C.some(c=>c.pending&&!c.disconnected), t=puT(tid), s=t&&PU.u?puStep(t,puUsersOf(tid)):null;
   // D28: a line waiting for its "Haan" is not connected yet: its own pill, unless the row's step pill says it already
   return (n?'<span class="pill p-b">🔗 '+n+' connected</span>':w||s&&s[1]==='🔗'?'':'<span class="pill p-y">🔗 Not connected</span>')   // D27: not while the row's pill says the Connect step (🔗)
-    +(w&&!(s&&s[2]===CN_CF)?'<span class="pill p-y">⏳ Pakka karna baaki</span>':''); }
+    +(w&&!(s&&s[2]===CN_CF)?' <span class="pill p-y">⏳ Pakka karna baaki</span>':''); }   // (a space: the two pills never touch)
 // owner host: only the connect blocks (and each row's Connect status), so the panel's inputs keep what is typed, the focus and the caret
 function cnPaint(){ if(!cnAllowed()) return;
   if(ME.admin_api){ document.querySelectorAll('#pu-root [data-cn-t]').forEach(w=>{ w.innerHTML=cnBlock(w.getAttribute('data-cn-t')); });
