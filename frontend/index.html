@@ -25769,9 +25769,10 @@ async function puClick(ev){ const t=ev.target&&ev.target.closest?ev.target.close
       ex=((PU.u&&PU.u.users)||[]).find(x=>x.email===em), tenants=ex?Array.from(new Set((ex.tenants||[]).concat([k]))):[k];
     // a partner role has one company (POST users refuses more): say so, naming the user's other companies, instead of the request's 400
     if(F.role!=='staff'&&tenants.length>1){ bToast('⚠️ '+em+' pehle se '+tenants.filter(x=>x!==k).map(puTName).join(', ')+' me hai — partner role ka user ek hi company me rehta hai. Pehle wahan se Delete karein.'); return; }
-    // D28: a new user of this company, or its role changed — asked first (no email: straight on, the server says what is missing)
+    // D28: a new user of this company, or its role changed — asked first (no email: straight on, the server says what is missing;
+    // a Save that changes nothing: straight on too)
     const was=ex&&(ex.tenants||[]).includes(k)?ex.role:null, rl=x=>PU_RL[x]||x;
-    if(em&&await pkAsk({title:was?'Role badlein?':'User jodein?',body:pkWho(em,puTName(k),(was&&was!==F.role?rl(was)+' → ':'')+rl(F.role))
+    if(em&&was!==F.role&&await pkAsk({title:was?'Role badlein?':'User jodein?',body:pkWho(em,puTName(k),(was?rl(was)+' → ':'')+rl(F.role))
         +'<div class="pk-note">Wo OTP se login karke is company ka data dekh payega.</div>',yes:was?'Haan, badlo':'✅ Haan, jodo'})!=='1') return;
     const r=await puApi('POST','users',{email:em,role:F.role,tenants});
     if(puOk(r)){ bToast('✅ Saved'+puAccTxt(r.data.access)); delete PU.uf[k]; delete PU.ed[k]; ACO.delete('uf:'+k); } else puFail(r); puEnsure(); } }
@@ -25898,14 +25899,16 @@ function cnFound(it,R,M,ids,nm,AP,km){ const f=it.found;   // M: an AdMob accoun
 // D28: an AdMob account's mark on a Connect line. A line waiting for its "Haan": what Haan does, from the Worker (c.marks: this ·
 // join · other · root · away · hold); a confirmed line, the partner's or the owner's for it (D15/D27b): whether the account is this company's;
 // none on the root company's own lines
-const CN_CF='Connect pakka karna baaki', CN_MK={this:['p-g','✅ is company me juda'],join:['p-g','✅ is company me judega'],other:['p-y','kisi aur company ka — nahi judega'],
-  away:['p-y','nahi judega — owner ne is company se hataya tha'],hold:['p-y','nahi judega — is company ka ek account doosri build me bhi hai']};
+const CN_CF='Connect pakka karna baaki', CN_MK={this:['p-g','✅ is company me juda'],join:['p-g','✅ is company me judega'],other:['p-y','nahi judega','kisi aur company ka account'],
+  away:['p-y','nahi judega','owner ne is company se hataya tha'],hold:['p-y','nahi judega','is company ka ek account doosri build me bhi hai']};
+// a mark: its pill, and a "nahi" its why as quiet text beside it (it wraps on a phone; a long pill would stick out of the box)
+const cnMk=(c,t,why)=>cnP(c,t)+(why?'<span class="cn-why">'+puE(why)+'</span>':'');
 function cnMark(c,L,tid){ if(tid===cnRootId()) return null;
   if(c.pending){ const m=c.marks&&typeof c.marks==='object'?c.marks:null; if(!m) return null;
-    return id=>{ let k=cnHas(m,id)?m[id]:''; if(k==='root'&&!ME.admin_api) k='other';   // a partner's page never names the owner's own company
-      return k==='root'?cnP('p-y',puTName(cnRootId())+' build ka — nahi judega'):cnHas(CN_MK,k)?cnP(CN_MK[k][0],CN_MK[k][1]):''; }; }
+    return id=>{ let k=cnHas(m,id)?m[id]:''; if(k==='root'&&!(ME.admin_api&&cnRootId())) k='other';   // a partner's page never names the owner's own company (nor a page that has no name for it)
+      return k==='root'?cnMk('p-y','nahi judega',puTName(cnRootId())+' build ka account'):cnHas(CN_MK,k)?cnMk(...CN_MK[k]):''; }; }
   if(!Array.isArray(L.accounts)) return null;
-  const S=new Set(L.accounts); return id=>S.has(id)?cnP('p-g','✅ is company me juda'):cnP('p-y','is company me nahi juda')+'<span class="cn-why">kisi aur company ka account</span>'; }
+  const S=new Set(L.accounts); return id=>S.has(id)?cnP('p-g','✅ is company me juda'):cnMk('p-y','is company me nahi juda','kisi aur company ka account'); }
 // the login's apps, ONE line each across its products: an AdMob app is a line (twins in two accounts stay two lines), a GA4
 // stream / Ads app joins every line of its package or starts its own. A pill per product: ✓ found it, grey ✗ only on an Android
 // line with its package when that product read all it found, none when it says nothing (a cut or failed read, a product not

@@ -241,6 +241,36 @@ test("[C-U11] a Haan given while the line's AdMob scan runs still joins (the sca
   }
 });
 
+test("[C-U11] races at Haan's write: a scan that saved just before it is claimed by the Haan (it reads the line after its own write); a line that became the owner's meanwhile is not the partner's to confirm", async (tc) => {
+  const t = await world();
+  let g = mockGoogle(tc, { api: apiOf(threeAccounts()) });
+  const f = await connectFlow(t, tc, { g, base: Z, cookie: t.ck, products: ["admob"], confirm: false });
+  const [id] = f.ids;
+  const saved = t.db.q("SELECT found_json FROM connections WHERE id = ?", id)[0].found_json;   // what its scan saved
+  // as Haan reads the line, its scan still runs (the claim marker); the scan saves just before Haan's write (its own claim: blocked, still waiting)
+  t.db.sqlite.prepare("UPDATE connections SET found_json = json_set(found_json, '$.admob', json(?)) WHERE id = ?")
+    .run(JSON.stringify({ at: new Date().toISOString(), error: "stopped" }), id);
+  const batch = t.db.batch.bind(t.db), before = (fn) => { t.db.batch = async (stmts) => {
+    if (stmts.some((x) => /^UPDATE connections SET pending = 0/.test(x._sql || ""))) fn();
+    return batch(stmts);
+  }; };
+  before(() => t.db.sqlite.prepare("UPDATE connections SET found_json = ? WHERE id = ?").run(saved, id));
+  const r = await answer(t, "confirm", id, P(t));
+  t.db.batch = batch;
+  assert.equal(r.json.confirmed, 1, r.text);
+  assert.deepEqual([mine(t, "zeta"), audit(t, "accounts_auto")], [[pub(9)], [[ADMIN_Z, "zeta", { row: id, accounts: [pub(9)] }]]], "claimed from the scan as saved");
+
+  tc.mock.restoreAll();
+  g = mockGoogle(tc, { api: apiOf(threeAccounts()) });
+  const p = await connectFlow(t, tc, { g, base: Z, cookie: t.ck, products: ["admob"], confirm: false });
+  const [pid] = p.ids;
+  before(() => t.db.sqlite.prepare("UPDATE connections SET owner_made = 1 WHERE id = ?").run(pid));   // the owner's Reconnect took it meanwhile
+  const q = await answer(t, "confirm", pid, P(t));
+  t.db.batch = batch;
+  assert.deepEqual([q.status, q.json.confirmed, pend(t, pid)], [200, 0, 1], q.text);
+  assert.deepEqual(audit(t, "connect_confirm").map((a) => a[2].row), [id], "no audit row for a Haan that changed nothing");
+});
+
 test("[C-U11] no root list: Haan changes nothing (503, the line still waits, no audit row) and the list carries no marks; the root company's own new line waits too, with no marks, and its Haan joins nothing", async (tc) => {
   const t = await world();
   let g = mockGoogle(tc, { api: apiOf(threeAccounts()) });
@@ -325,14 +355,17 @@ test("[C-U11] the page: a waiting line's AdMob account says what Haan does (jude
   const M = ctx.cnMark({ pending: true, marks }, { accounts: [] }, "zeta");
   assert.deepEqual([pub(9), pub(1), pub(3), pub(4), pub(5), pub(6), pub(7), pub(8)].map(M), [
     '<span class="pill p-g">✅ is company me judega</span>',
-    '<span class="pill p-y">Alpha Demo build ka — nahi judega</span>',
-    '<span class="pill p-y">kisi aur company ka — nahi judega</span>',
-    '<span class="pill p-y">nahi judega — owner ne is company se hataya tha</span>',
-    '<span class="pill p-y">nahi judega — is company ka ek account doosri build me bhi hai</span>',
+    '<span class="pill p-y">nahi judega</span><span class="cn-why">Alpha Demo build ka account</span>',
+    '<span class="pill p-y">nahi judega</span><span class="cn-why">kisi aur company ka account</span>',
+    '<span class="pill p-y">nahi judega</span><span class="cn-why">owner ne is company se hataya tha</span>',
+    '<span class="pill p-y">nahi judega</span><span class="cn-why">is company ka ek account doosri build me bhi hai</span>',
     '<span class="pill p-g">✅ is company me juda</span>',
     "", ""]);
   ctx.ME = { admin_api: false };   // a partner's page never names the owner's company
-  assert.equal(ctx.cnMark({ pending: true, marks }, { accounts: [] }, "zeta")(pub(1)), '<span class="pill p-y">kisi aur company ka — nahi judega</span>');
+  assert.equal(ctx.cnMark({ pending: true, marks }, { accounts: [] }, "zeta")(pub(1)), '<span class="pill p-y">nahi judega</span><span class="cn-why">kisi aur company ka account</span>');
+  ctx.ME = { admin_api: true }; ctx.cnRootId = () => null;   // no name for the root company: never "null build ka"
+  assert.equal(ctx.cnMark({ pending: true, marks }, { accounts: [] }, "zeta")(pub(1)), '<span class="pill p-y">nahi judega</span><span class="cn-why">kisi aur company ka account</span>');
+  ctx.cnRootId = () => "alpha";
   assert.equal(ctx.cnMark({ pending: true }, { accounts: [] }, "zeta"), null, "no marks from the Worker: none guessed");
   assert.equal(ctx.cnMark({ pending: true, marks }, { accounts: [] }, "alpha"), null, "the root company's line");
   assert.match(ctx.cnMark({}, { accounts: [pub(9)] }, "zeta")(pub(9)), /✅ is company me juda/);

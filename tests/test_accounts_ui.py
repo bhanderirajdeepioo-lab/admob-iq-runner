@@ -31,6 +31,16 @@ same-origin iframe per case (the owner at 375 / 1000 / 1470 px, a partner admin 
     not real-format), and what the mock build has no data for (Audience, First open, Screens, CPI vs eCPM, Bid requests' table —
     no mediation_daily.json: its empty state only — and an app's drawer): before a push the same rule file runs on a copy of
     live data — _work/tools/d23_scan.
+  * (D28, check C-U11) the in-page "Pakka?" box before each action that changes a company — Add partner, a user added, its role
+    changed, taken off one company, deleted, a section switched, a Connect line disconnected (the owner; a partner's admin its own
+    line): what it says, the design guard on it at 375 / 1000 / 1470, it fits the window and holds the focus, the page under it
+    does not move; "Ruko" / Esc sends nothing (a switch goes back, the focus back on the tapped control), "Haan" sends it; the
+    browser's own confirm() is never used; Connect, 🔄 OTP and the Save buttons go straight on (no box). Back from Google
+    (?cn=ok&row=<id>): a new Gmail's line waits for its "Haan" — its box (the Gmail, the company, per AdMob account what Haan does
+    and why not, GA4 / Ads found); ✕ → the line and its partner's row say it waits ("Pakka karein" on the line, the next-step pill,
+    the run line); Haan → POST confirm, the line joins; Nahi (its partner's admin) → the line goes; the owner's waiting line on the
+    partner's page has no Pakka karein / Disconnect; a line already confirmed: "Theek hai" only, nothing sent. Not covered: the
+    redirect to the clicked partner's own page (no bases in this mock), the wheel / swipe hold under the box.
 Nothing leaves this Mac: Chrome resolves 127.0.0.1 only and runs on a throw-away profile. Skipped where Chrome is missing."""
 
 import gzip
@@ -180,9 +190,69 @@ CN_MATCH = {"apps": [{"package": LONG[0][1], "admob": [_app16(1, 1)], "ga4": ["p
 CN_REASONS = {"no_access": "is Google account ko access nahi mila", "google": "Google se jawab nahi mila — thodi der baad dobara try karo"}
 
 
-def cn_rows(owner):
-    """Partner A's logins as the Worker sends them: the owner's host adds who tapped Connect and when."""
-    return [dict(r, consent_by="admin@example.test", consent_at=AT) if owner else r for r in CN_ROWS]
+PEND = "cn_rowp0123456789ab"
+# (D28, C-U11) GATE.confirm in tenant.js: a company's run line while its Gmail waits for its "Haan"
+CONFIRM_LINE = "AdMob Connect pakka karna baaki — \"Pakka karein\" ke baad agle run (har ghante :30 IST pe) me pehla data banega."
+
+
+def cn_pend(owner_made, marks):
+    """(D28) A new Gmail's Connect line back from Google, waiting for its "Haan": per AdMob account the Worker's mark (what Haan does)."""
+    return {"id": PEND, "owner_made": owner_made, "disconnected": False, "needs_update": [], "pending": True,
+            "gmail": "new.login.connected.by.mistake@example.test", "marks": marks,
+            "items": [_it("admob", "ok", "Jud gaya ✅", {"accounts": [{"id": a, "apps_total": 0, "ad_units_total": 0, "apps": []} for a in marks]}),
+                      _it("ga4", "ok", "Jud gaya ✅", {"accounts": [{"id": "accounts/31000009", "name": "Example GA Account", "properties": [
+                          _prop(6, "example-pending---studio", "com.example.pending.app")]}]}),
+                      _it("ads", "skipped", "Nahi juda (Google pe Allow nahi hua)")]}
+
+
+# owner_ret: the owner's own Connect for Partner D (a new partner); partner_ret: Partner A's admin's, and the owner's line for
+# Partner A waiting too (a partner host gets an owner-made line as status only: no Gmail, no found, no marks)
+PEND_D = cn_pend(True, {_pub16(5): "join", _pub16(6): "other", _pub16(7): "root", _pub16(8): "away"})
+PEND_A = cn_pend(False, {PUB_A: "this", _pub16(6): "other", _pub16(7): "root", _pub16(9): "hold"})
+PEND_A_OWNER = {"id": "cn_rowq0123456789ab", "owner_made": True, "disconnected": False, "needs_update": [], "pending": True,
+                "items": [{"product": "admob", "state": "ok", "error": None, "text": "Jud gaya ✅"}]}
+STATE = {}   # (D28) per case: the lines confirmed / deleted in this run
+
+
+def cn_rows(tid, case):
+    """A company's Connect lines as the Worker sends them: the owner's host adds who tapped Connect and when; (D28) a line
+    confirmed in this run is used (no pending, no marks), a deleted one is gone."""
+    owner = case.startswith("owner")
+    rows = list(CN_ROWS) if tid == "partner-a" else []
+    if case.startswith("owner_ret") and tid == "partner-d":
+        rows.append(PEND_D)
+    if case.startswith("partner_ret") and tid == "partner-a":
+        rows += [PEND_A, PEND_A_OWNER]
+    st = STATE.get(case, {})
+    rows = [{k: v for k, v in r.items() if k not in ("pending", "marks")} if r["id"] in st.get("confirm", ()) else r
+            for r in rows if r["id"] not in st.get("delete", ())]
+    return [dict(r, consent_by="admin@example.test", consent_at=AT) if owner and "gmail" in r else r for r in rows]
+
+
+def tenants(case):
+    """(D28) owner_ret: Partner D's run line waits for the Haan; once it is given the account it marked "join" is Partner D's."""
+    if not case.startswith("owner_ret"):
+        return TENANTS
+    done = PEND in STATE.get(case, {}).get("confirm", ())
+    run = {"k": "wait", "lines": ["Agla run: 19:30 IST (har ghante :30 IST pe)"]} if done else {"k": "confirm", "lines": [CONFIRM_LINE]}
+    return [dict(t, run=run, accounts=[_pub16(5)] if done else []) if t["id"] == "partner-d" else t for t in TENANTS]
+
+
+def cn_list(tid, case):
+    a = tid == "partner-a"
+    return {"ok": True, "tenant": tid, "accounts": next((t["accounts"] for t in tenants(case) if t["id"] == tid), []),
+            "products": [{"id": k, "label": v["label"]} for k, v in REG["connect"].items()], "connections": cn_rows(tid, case),
+            "match": CN_MATCH if a else {"apps": [], "hints": [], "partial": False}, "reasons": CN_REASONS}
+
+
+def cn_answer(case, body, what):
+    """(D28) POST /api/connect/confirm | delete {id}: kept for the rest of the run; the answer is the line's company list."""
+    owner = case.startswith("owner")
+    tid = next((t["id"] for t in TENANTS if (owner or t["id"] == "partner-a") and any(r["id"] == body.get("id") for r in cn_rows(t["id"], case))), None)
+    if tid is None:
+        return 404, {"ok": False, "error": "not_found"}
+    STATE.setdefault(case, {}).setdefault(what, set()).add(body["id"])
+    return 200, {"ok": True, ("confirmed" if what == "confirm" else "deleted"): 1, **cn_list(tid, case)}
 
 
 # (D27) each user's last OTP login per company (GET users "logins"); the staff of both partners is drawn in both rows
@@ -212,19 +282,17 @@ def api(method, path, query, case, body):
         return 403, {"ok": False, "error": "admin_only"}
     if method == "GET":
         if path == "/api/admin/tenants":
-            return 200, {"tenants": TENANTS, "sections": [{"id": s["id"], "label": s["label"], "needs": s["needs"]} for s in REG["sections"]],
+            return 200, {"tenants": tenants(case), "sections": [{"id": s["id"], "label": s["label"], "needs": s["needs"]} for s in REG["sections"]],
                          "zone": "example.test"}   # (D25: the owner host's domain — the Add partner box shows it and adds it)
         if path == "/api/admin/users":
             return 200, {"users": USERS}
         if path == "/api/admin/seats":
             return 200, {"used": 46, "limit": 50, "warn": True}
         if path == "/api/connect/list":
-            tid = (query.get("tenant") or ["partner-a"])[0]
-            a = tid == "partner-a"
-            return 200, {"ok": True, "tenant": tid, "accounts": next((t["accounts"] for t in TENANTS if t["id"] == tid), []),
-                         "products": [{"id": k, "label": v["label"]} for k, v in REG["connect"].items()], "connections": cn_rows(owner) if a else [],
-                         "match": CN_MATCH if a else {"apps": [], "hints": [], "partial": False}, "reasons": CN_REASONS}
+            return 200, cn_list((query.get("tenant") or ["partner-a"])[0], case)
         return 404, {"ok": False, "error": "not_found"}
+    if path in ("/api/connect/confirm", "/api/connect/delete"):
+        return cn_answer(case, body, path.rsplit("/", 1)[1])
     answers = {
         "/api/admin/sections": lambda: {"ok": True, "tenant": {"id": body.get("tenant"), "off": [], "eff_off": []}},
         "/api/admin/tenants": lambda: {"ok": True, "tenant": {"id": body.get("id")}, "domain": "attached", "access": "ok"},
@@ -320,6 +388,7 @@ def run(tmp_path_factory):
         assert build_static._review_step(d, str(tmp / "data"), site, now=now) == ["/review/*"]
         assert build_static._review_studio_step(d, str(tmp / "data"), site, build_static.settings(), ran=True, now=now) == ["/review/*"]
     posts = []
+    STATE.clear()
     srv = serve(site, posts)
     prof = str(tmp / "chrome")
     try:
@@ -413,20 +482,22 @@ def test_every_action_still_there_and_wired(run):
         sec = [b for p, b in got if p == "/api/admin/sections"]
         assert len(sec) == 1 and set(sec[0]) == {"tenant", "section", "on"} and sec[0]["on"] is False, (k, sec)
         rest = [(p, b) for p, b in got if p != "/api/admin/sections"]
-        assert [p for p, _ in rest] == ["/api/admin/tenants", "/api/admin/users", "/api/admin/users", "/api/admin/users/delete", "/api/admin/access",
-                                        "/api/config/save", "/api/config/save", "/api/config/save"], (k, rest)
+        assert [p for p, _ in rest] == ["/api/admin/tenants", "/api/admin/users", "/api/admin/users", "/api/admin/users", "/api/admin/users/delete",
+                                        "/api/admin/access", "/api/config/save", "/api/config/save", "/api/config/save", "/api/connect/delete"], (k, rest)
         assert rest[0][1] == {"id": "partner-c", "name": "Partner C", "host": "c.example.test"}
-        assert rest[1][1] == {"email": "viewer@example.test", "role": "partner_viewer", "tenants": ["partner-a"]}
-        assert rest[2][1] == {"email": "staff@example.test", "role": "staff", "tenants": ["partner-a"]}   # (D27) Delete in B: off B, A kept
-        assert rest[3][1] == {"email": "viewer@example.test"} and rest[4][1] == {"tenant": "partner-b"}    # its only company: deleted
-        assert [b["file"] for _, b in rest[5:]] == ["account_names", "selected_apps", "fx_month"], k
-        assert rest[5][1]["content"]["ops"] == [{"path": [PUB_A], "value": "Main Demo"}]
-        assert rest[7][1]["content"]["op"] == {"m": "2026-07", "rate": 86.4}
+        assert rest[1][1] == {"email": "viewer@example.test", "role": "partner_admin", "tenants": ["partner-a"]}       # (D28) its role changed
+        assert rest[2][1] == {"email": "new.user@example.test", "role": "partner_viewer", "tenants": ["partner-b"]}    # (D28) a new user of B
+        assert rest[3][1] == {"email": "staff@example.test", "role": "staff", "tenants": ["partner-a"]}   # (D27) Delete in B: off B, A kept
+        assert rest[4][1] == {"email": "viewer@example.test"} and rest[5][1] == {"tenant": "partner-b"}    # its only company: deleted
+        assert [b["file"] for _, b in rest[6:9]] == ["account_names", "selected_apps", "fx_month"], k
+        assert rest[6][1]["content"]["ops"] == [{"path": [PUB_A], "value": "Main Demo"}]
+        assert rest[8][1]["content"]["op"] == {"m": "2026-07", "rate": 86.4}
+        assert rest[9][1] == {"id": "cn_rowb0123456789ab"}                                                  # (D28) a line disconnected
     for k in PARTNER:                                                       # a partner's address: Logout + its Connect card, read-only apps
         c = cases[k]
         assert c["logout"] and c["connect"] and not c["puRoot"] and c["saveVisible"] == [], k
         assert c["opened"]["account"] and c["closed"]["account"], k
-    assert not [p for p in posts if not p["case"].startswith("owner")], "a partner page posts nothing here"
+    assert not [p for p in posts if p["case"] in PARTNER], "a partner page posts nothing here (its Disconnect: Esc)"
 
 
 @pytest.mark.check("C-U1")
@@ -634,3 +705,121 @@ def test_a_tapped_tab_stays_put_and_the_blank_held_for_it_goes(run):
         r = j["release"]                                                          # a shorter tab: held, then given back on the way up
         assert r["held"] and r["y"] == 0 and r["bottom"] <= max(r["vh"], r["end"]) + 1, (k, r)
 
+
+
+# ── D28 (check C-U11): the in-page "Pakka?" box; a new Gmail's Connect line waits for its "Haan" ───────────────────────────────
+CLEAN = {"ids": [], "dump": [], "noIcon": [], "wide": []}
+BOX = {   # the owner's actions that change a company: the box's title, who / what, buttons; what "Haan" sends
+    "tadd": ("Naya partner jodein?", "Partner C · c.example.test", ["Ruko", "✅ Haan, jodo"], "/api/admin/tenants"),
+    "role": ("Role badlein?", "viewer@example.test · Partner A · Partner viewer → Partner admin", ["Ruko", "Haan, badlo"], "/api/admin/users"),
+    "uadd": ("User jodein?", "new.user@example.test · Partner B · Partner viewer", ["Ruko", "✅ Haan, jodo"], "/api/admin/users"),
+    "remove": ("Company se hatayein?", "staff@example.test · Partner B", ["Ruko", "Haan, hatao"], "/api/admin/users"),
+    "delete": ("User delete karein?", "viewer@example.test · Partner A", ["Ruko", "Haan, delete karo"], "/api/admin/users/delete"),
+    "disc": ("Disconnect karein?", "second.login.with.a.long.address@example.test · Partner A", ["Ruko", "Haan, Disconnect"], "/api/connect/delete"),
+}
+
+
+def _still(m):   # the page under the box: the tapped control's place on screen and the scroll, unmoved
+    return abs(m[0]) <= 1 and m[1] == 0
+
+
+@pytest.mark.check("C-U11")
+def test_pakka_box_before_each_action_that_changes_a_company(run):
+    cases, _ = run
+    for k in OWNER:
+        P = cases[k]["pk"]
+        assert set(P) == set(BOX) | {"section"}, (k, P)
+        sec = P["section"]
+        assert sec["title"] == "Section band karein?" and re.fullmatch(r".+ · Partner [ABD]", sec["who"]) and sec["btns"] == ["Ruko", "Haan, band karo"], (k, sec)
+        assert sec["notes"] == [sec["who"].rsplit(" · ", 1)[1] + " ke page pe turant band ho jayega."], (k, sec["notes"])
+        assert sec["ruko"]["back"] is True, (k, sec["ruko"])                                     # "Ruko": the switch goes back on
+        for a, b in P.items():
+            assert isinstance(b, dict), (k, a, b)
+            if a in BOX:
+                assert (b["title"], b["who"], b["btns"]) == BOX[a][:3], (k, a, b)
+            assert b["focus"] and b["fits"] and b["design"] == CLEAN, (k, a, b)                  # the box holds the focus, fits, the guard on it
+            assert _still(b["moved"]) and _still(b["ruko"]["moved"]), (k, a, b["moved"], b["ruko"]["moved"])   # the page never moves
+            assert b["ruko"]["gone"] and b["ruko"]["sent"] == [] and b["ruko"]["focus"], (k, a, b["ruko"])   # Ruko: nothing sent, focus back
+            assert b["haan"] == [BOX[a][3] if a in BOX else "/api/admin/sections"], (k, a, b["haan"])   # Haan: sent
+        assert cases[k]["browserConfirm"] == 0, k                                                # never the browser's own confirm()
+    for k in PARTNER:                                                    # its own Gmail's line: the same box (no company name: its own page)
+        b = cases[k]["pk"]["disc"]
+        assert (b["title"], b["who"], b["btns"]) == ("Disconnect karein?", "second.login.with.a.long.address@example.test", ["Ruko", "Haan, Disconnect"]), (k, b)
+        assert b["focus"] and b["fits"] and b["design"] == CLEAN and _still(b["moved"]), (k, b)
+        assert b["ruko"]["gone"] and b["ruko"]["sent"] == [] and b["ruko"]["focus"] and _still(b["ruko"]["moved"]), (k, b["ruko"])   # Esc: nothing sent
+        assert cases[k]["browserConfirm"] == 0, k
+
+
+@pytest.mark.check("C-U11")
+def test_no_box_on_connect_otp_and_the_save_buttons(run):
+    cases, _ = run
+    for k in OWNER:
+        assert cases[k]["nobox"] == {"otp": {"box": False, "sent": ["/api/admin/access"]}, "connect": {"box": False, "went": True},
+                                     "names": {"box": False, "sent": ["/api/config/save"]}, "apps": {"box": False, "sent": ["/api/config/save"]},
+                                     "fx": {"box": False, "sent": ["/api/config/save"]}}, (k, cases[k]["nobox"])
+
+
+def _box_says(b, who, accts):
+    """The Connect box of a line waiting for its Haan: the Gmail (+ its company on the owner's page), each AdMob account with what
+    Haan does (and why not), GA4 / Ads as found, the note that nothing is used before Haan, Nahi / Haan."""
+    assert b["title"] == "🔗 Connect ka nateeja" and b["who"] == who, b
+    assert b["btns"] == ["✋ Nahi, galti se hua — hatao", "✅ Haan, jodo"], b["btns"]
+    assert len(b["accts"]) == len(accts) and all(a.startswith("🏢 ") and a.endswith(m) for a, m in zip(b["accts"], accts)), b["accts"]
+    assert b["secs"] == ["AdMob | Kya mila: 4 accounts · 0 apps · 0 ad units",
+                         "Firebase + GA4 | Kya mila: 1 GA4 property · 1 app stream · 1 Firebase project",
+                         "Google Ads: Nahi juda (Google pe Allow nahi hua)"], b["secs"]
+    assert b["notes"] == ['Jab tak "Haan" nahi dabate, is Gmail se kuchh use nahi hoga — koi account nahi judega, iska data nahi banega.'], b["notes"]
+    assert b["focus"] and b["fits"] and b["design"] == CLEAN, b
+
+
+OTHER, NO = "nahi judega kisi aur company ka account", "nahi judega "
+
+
+@pytest.mark.check("C-U11")
+def test_back_from_google_the_owners_new_line_waits_then_haan(run):
+    cases, posts = run
+    r = cases["owner_ret_1470"]["ret"]
+    # per account: join · another company's · the owner's own build (this page has no name for it: "another company") · taken away before
+    _box_says(r["first"], "new.login.connected.by.mistake@example.test · Partner D",
+              ["✅ is company me judega", OTHER, OTHER, NO + "owner ne is company se hataya tha"])
+    assert r["closed"] == {"gone": True, "sent": []}, r["closed"]                                  # ✕: nothing sent ...
+    w = r["wait"]                                                                                # ... the line waits, and says so
+    assert w["pills"][0] == "⏳ Pakka karna baaki" and "AdMob ✓" in w["pills"], w["pills"]
+    assert w["ok"] and w["note"].startswith("⏳ Pakka karna baaki — tab tak is Gmail se kuchh use nahi hota") and w["note"].endswith("Pakka karein"), w
+    # its partner's row: the next step and the run line say it (never "Not connected", the line's own pill not twice)
+    assert "⏳ Connect pakka karna baaki" in w["row"] and "Not connected" not in w["row"] and "⏳ Pakka karna baaki" not in w["row"], w["row"]
+    assert w["data"] == "⏳ Pehla data abhi nahi bana " + CONFIRM_LINE and w["design"] == CLEAN, w
+    assert r["again"] == {"title": "🔗 Connect ka nateeja", "btns": ["✋ Nahi, galti se hua — hatao", "✅ Haan, jodo"]}, r["again"]   # "Pakka karein": the box again
+    a = r["after"]                                                                               # Haan: sent; the line joins, the row moves on
+    assert a["gone"] and a["sent"] == ["/api/connect/confirm"] and a["toast"] == "✅ Pakka ho gaya", a
+    assert "⏳ Pakka karna baaki" not in a["pills"] and "AdMob ✓" in a["pills"], a["pills"]
+    assert "🔗 1 connected" in a["row"] and "pakka karna baaki" not in a["row"].lower(), a["row"]
+    assert [(p["path"], p["body"]) for p in posts if p["case"] == "owner_ret_1470"] == [("/api/connect/confirm", {"id": PEND})]
+
+
+@pytest.mark.check("C-U11")
+def test_back_from_google_the_partners_new_line_nahi_removes_it(run):
+    cases, posts = run
+    r = cases["partner_ret_375"]["ret"]
+    # a partner's page never names the owner's own build: an account of it is "another company's"
+    _box_says(r["first"], "new.login.connected.by.mistake@example.test",
+              ["✅ is company me juda", OTHER, OTHER, NO + "is company ka ek account doosri build me bhi hai"])
+    assert r["after"] == {"gone": True, "sent": ["/api/connect/delete"], "toast": "✋ Hata diya — is Gmail se kuchh nahi juda", "line": False}, r["after"]
+    assert [(p["path"], p["body"]) for p in posts if p["case"] == "partner_ret_375"] == [("/api/connect/delete", {"id": PEND})]
+    o = r["ownerLine"]                                   # the owner's line for this company, waiting: said, but only the owner answers it
+    assert o["pills"][0] == "⏳ Pakka karna baaki" and o["note"] == "⏳ Pakka karna baaki — tab tak is Gmail se kuchh use nahi hota", o
+    assert not o["ok"] and not o["del"], o
+
+
+@pytest.mark.check("C-U11")
+def test_back_from_a_reconnect_of_a_confirmed_line_only_theek_hai(run):
+    cases, posts = run
+    r = cases["owner_ok_1000"]["ret"]
+    b = r["first"]
+    assert b["title"] == "🔗 Connect ka nateeja" and b["who"] == "partner.admin.with.a.long.address@example.test · Partner A", b
+    assert b["btns"] == ["✅ Theek hai"] and b["notes"] == [] and b["focus"] and b["fits"] and b["design"] == CLEAN, b
+    assert b["secs"][0].startswith("AdMob: Jud gaya ✅ | Kya mila: 2 accounts"), b["secs"]
+    assert r["after"] == {"gone": True, "sent": []}, r["after"]
+    assert cases["owner_ok_1000"]["nobox"] == {"same": {"box": False, "sent": ["/api/admin/users"]}}   # a user's Save that changes nothing: no box
+    assert [(p["path"], p["body"]) for p in posts if p["case"] == "owner_ok_1000"] == [
+        ("/api/admin/users", {"email": "viewer@example.test", "role": "partner_viewer", "tenants": ["partner-a"]})]

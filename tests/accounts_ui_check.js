@@ -7,7 +7,10 @@
   const sleep = ms => new Promise(r => setTimeout(r, ms));
   const until = async (f, n = 150) => { for (let i = 0; i < n; i++) { try { const v = f(); if (v) return v; } catch (e) {} await sleep(100); } return null; };
   const CASES = [['owner', 375, 812], ['owner', 1000, 900], ['owner', 1470, 900], ['partner_admin', 375, 812], ['partner_admin', 1470, 900],
-    ['partner_lock', 375, 812], ['partner_lock', 1470, 900]];   // (D23) a locked partner admin: its "Data not ready" page
+    ['partner_lock', 375, 812], ['partner_lock', 1470, 900],   // (D23) a locked partner admin: its "Data not ready" page
+    // (D28, C-U11) back from Google (?cn=ok&row=<its line>): the owner with a new Gmail's line for Partner D, Partner A's admin with
+    // its own; the owner back from a Reconnect of a line already confirmed
+    ['owner_ret', 1470, 900], ['partner_ret', 375, 812], ['owner_ok', 1000, 900]];
   for (const [who, w, h] of CASES) {
     const name = who + '_' + w, R = OUT.cases[name] = { errors: [] };
     document.cookie = 'cu1=' + name + '; path=/';
@@ -18,7 +21,7 @@
     const f = document.createElement('iframe');
     f.style.cssText = 'width:' + w + 'px;height:' + h + 'px;border:0;display:block';
     const loaded = new Promise(r => f.addEventListener('load', r, { once: true }));
-    f.src = '/';
+    f.src = who === 'owner_ok' ? '/?cn=ok&row=cn_rowa0123456789ab' : /_ret$/.test(who) ? '/?cn=ok&row=cn_rowp0123456789ab' : '/';
     document.body.appendChild(f);
     await Promise.race([loaded, sleep(30000)]);
     try { await run(f, who, w, R); } catch (e) { R.errors.push(String((e && e.stack) || e)); }
@@ -52,8 +55,12 @@
     const q = s => S() && S().querySelector(s);
     const tap = async (e, ms = 400) => { e.click(); await sleep(ms); };
     const type = (e, v) => { e.value = v; e.dispatchEvent(new W.Event('input', { bubbles: true })); };
+    // (D28, C-U11) what the page sends (its own fetch), and the browser's own confirm() never used: counted, answered "no"
+    const sent = [], f0 = W.fetch;
+    W.fetch = function (u, o) { if (o && /^post$/i.test(o.method || '')) sent.push(new W.URL(String(u), W.location.href).pathname); return f0.apply(this, arguments); };
+    let nConfirm = 0; W.confirm = () => { nConfirm++; return false; };
     ev("typeof hubNavPage==='function'?hubNavPage('settings'):show('settings')");
-    const owner = who === 'owner';
+    const owner = who.startsWith('owner');
     R.ready = !!await until(() => owner
       ? q('#pu-root details[data-ac-k^="t:"]') && q('#pu-root [data-pu-edit]') && q('[data-cn-s] .pill') && q('details[data-ac-k^="acc:"]')
       : q('#cn-root form') && q('details[data-ac-k^="acc:"]'));
@@ -66,7 +73,70 @@
     const tabIds = () => [...S().querySelectorAll('.aa-tabs [role=tab]')].map(b => b.id.replace(/^aa-t-/, ''));
     const inTab = async k => { const b = q('#aa-t-' + k); if (b && b.getAttribute('aria-selected') !== 'true') await tap(b, 300); };
     const T = tabIds(), tabs = T.length ? T : [''];
-    R.tabs = { ids: T, start: S().dataset.aa || '', parts: {}, labels: {}, sel: {}, heads: {} };
+
+    // (D28, C-U11) the page's own "Pakka?" box: what it says, its look (the design guard on it), that it fits the window and holds
+    // the focus; ask(): a tap → the box, the page under it unmoved → "Ruko" (or Esc) sends nothing (a switch goes back), the focus
+    // back on the tapped control → a tap again → "Haan" sends it; plain(): a tap that goes straight on (no box)
+    const box = () => D.getElementById('pk-layer'), mv = (e, y0, s0) => [Math.round((e.getBoundingClientRect().top - y0) * 10) / 10, Math.round(W.scrollY - s0)];
+    const read = b => { const P = b.querySelector('.pk-box'), r = P.getBoundingClientRect();
+      return { title: txt(b.querySelector('#pk-h')), who: txt(b.querySelector('.pk-who')), notes: [...b.querySelectorAll('.pk-note')].map(txt),
+        btns: [...b.querySelectorAll('.pk-act button')].map(txt), focus: P.contains(D.activeElement),
+        fits: r.top >= -1 && r.left >= -1 && r.bottom <= W.innerHeight + 1 && r.right <= W.innerWidth + 1, design: design(P, facts()) }; };
+    R.pk = {}; R.nobox = {};
+    const ask = async (k, e, haan = true, esc = false) => {
+      if (!e) { R.pk[k] = 'missing'; return; }
+      for (let d = e.closest('details'); d; d = d.parentElement.closest('details')) if (!d.open) d.open = true;
+      W.scrollTo(0, e.getBoundingClientRect().top + W.scrollY - W.innerHeight * 0.55); await sleep(200);   // mid-page
+      const y0 = e.getBoundingClientRect().top, s0 = W.scrollY, n0 = sent.length, was = e.checked;
+      e.focus({ preventScroll: true }); e.click();
+      const b = await until(box, 30); if (!b) { R.pk[k] = 'no box'; return; }
+      const a = R.pk[k] = read(b); a.moved = mv(e, y0, s0);
+      if (esc) D.dispatchEvent(new W.KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); else b.querySelector('[data-pk="0"]').click();
+      await sleep(400);
+      a.ruko = { gone: !box(), sent: sent.slice(n0), back: e.type === 'checkbox' ? e.checked === was : null, focus: D.activeElement === e, moved: mv(e, y0, s0) };
+      if (!haan) return;
+      e.click(); const b2 = await until(box, 30); if (!b2) { a.haan = 'no box'; return; }
+      b2.querySelector('[data-pk="1"]').click();
+      a.haan = (await until(() => sent.length > n0 && sent.slice(n0), 30)) || [];
+    };
+    const plain = async (k, e, ms = 1200) => { const n0 = sent.length; e.click(); await sleep(200); const b = !!box(); await sleep(ms); R.nobox[k] = { box: b, sent: sent.slice(n0) }; };
+    if (who !== 'owner' && who !== 'partner_admin') return back();
+
+    // back from Google (?cn=ok&row=<id>): the line's box, once the lists are read. A new Gmail's line waits for its "Haan" — the owner
+    // closes the box (✕: nothing sent, the line says it waits, its partner's row too), taps the line's "Pakka karein" and says Haan;
+    // the partner's admin says Nahi (the line goes). A line already confirmed (owner_ok): "Theek hai" only, nothing sent.
+    async function back() {
+      const P0 = 'cn_rowp0123456789ab', lq = id => '[data-cn-k="' + id + '"]';
+      const b = await until(box, 150); if (!b) throw new Error('no Connect box');
+      R.ret = { first: Object.assign(read(b), { secs: [...b.querySelectorAll('.cn-sec')].map(s => [txt(s.querySelector('.cn-sh')), txt(s.querySelector('.cn-km'))].filter(Boolean).join(' | ')),
+        accts: [...b.querySelectorAll('.cn-gh')].map(txt) }) };
+      const n0 = sent.length;
+      if (who === 'owner_ok') { b.querySelector('[data-pk="1"]').click(); await sleep(800); R.ret.after = { gone: !box(), sent: sent.slice(n0) };
+        // a user's Save that changes nothing (its Edit, the role as it was): straight on, no box
+        await inTab('partners'); await tap(q('[data-pu-edit="viewer@example.test"][data-t="partner-a"]'), 400); await plain('same', q('[data-pu-save="partner-a"]')); return; }
+      if (who === 'partner_ret') {
+        b.querySelector('[data-pk="0"]').click(); await until(() => sent.length > n0, 30); await sleep(1000);
+        R.ret.after = { gone: !box(), sent: sent.slice(n0), toast: txt(D.getElementById('btoast')), line: !!q(lq(P0)) };
+        const o = q(lq('cn_rowq0123456789ab'));   // the owner's line for this company, waiting: it says so; only the owner answers it
+        R.ret.ownerLine = o && { pills: [...o.querySelector('summary').querySelectorAll('.pill')].map(txt), note: txt(o.querySelector('.cn-do')),
+          ok: !!o.querySelector('[data-cn-ok]'), del: !!o.querySelector('[data-cn-del]') };
+        return; }
+      b.querySelector('.pk-x').click(); await sleep(400);
+      R.ret.closed = { gone: !box(), sent: sent.slice(n0) };
+      await inTab('partners');
+      const row = () => q('details[data-ac-k="t:partner-d"]'), ln = () => q(lq(P0));
+      if (!row().open) await tap(row().querySelector('summary'), 300);
+      if (!ln().open) await tap(ln().querySelector('summary'), 300);
+      const pills = () => [...ln().querySelector('summary').querySelectorAll('.pill')].map(txt);
+      R.ret.wait = { row: txt(row().querySelector('summary')), pills: pills(), note: txt(ln().querySelector('.cn-do')), ok: vis(ln().querySelector('[data-cn-ok="' + P0 + '"]')),
+        data: [...row().querySelectorAll('.ac-line')].map(txt).find(t => t.startsWith('⏳ Pehla data')) || '', design: design(row(), facts()) };
+      ln().querySelector('[data-cn-ok]').click(); const b2 = await until(box, 30);
+      R.ret.again = b2 && { title: txt(b2.querySelector('#pk-h')), btns: [...b2.querySelectorAll('.pk-act button')].map(txt) };
+      if (!b2) return;
+      b2.querySelector('[data-pk="1"]').click(); await until(() => sent.length > n0, 30); await sleep(1500);
+      R.ret.after = { gone: !box(), sent: sent.slice(n0), toast: txt(D.getElementById('btoast')), pills: ln() ? pills() : null, row: txt(row().querySelector('summary')) };
+    }
+    R.tabs ={ ids: T, start: S().dataset.aa || '', parts: {}, labels: {}, sel: {}, heads: {} };
     const bar = q('.aa-tabs');
     if (bar) R.tabs.bar = { sw: bar.scrollWidth, cw: bar.clientWidth, btnH: [...bar.querySelectorAll('[role=tab]')].map(b => Math.round(b.getBoundingClientRect().height)),
       logout: !!(bar.parentElement && bar.parentElement.querySelector(':scope > a[href="/cdn-cgi/access/logout"]')) };
@@ -250,6 +320,8 @@
       if (w !== 1000) R.screens = await screens();
       R.logout = vis(D.querySelector('a[href="/cdn-cgi/access/logout"]'));
       await inTab('connect'); R.connect = vis(q('#cn-root form button[type=submit]'));
+      // (D28) its own Gmail's line: Disconnect asks first in the page's box — Esc: nothing sent
+      await ask('disc', q('#cn-root [data-cn-del="cn_rowb0123456789ab"]'), false, true); R.browserConfirm = nConfirm;
       R.puRoot = !!D.getElementById('pu-root');
       await inTab('accounts'); R.saveVisible = [...S().querySelectorAll('button')].filter(b => vis(b) && /Save/.test(b.textContent)).map(txt);
       return;
@@ -276,11 +348,11 @@
 
     // a tapped switch / tick stays where it was when the screen is drawn again
     const mid = (e) => { W.scrollTo(0, e.getBoundingClientRect().top + W.scrollY - W.innerHeight * 0.55); };
-    const stay = async (sel, ms = 1200) => {
+    const stay = async (sel, ms = 1200, k) => {
       const e = q(sel); if (!e) return 'missing ' + sel;
       mid(e); await sleep(200);
       const y0 = e.getBoundingClientRect().top, sy0 = W.scrollY;
-      e.click();
+      if (k) await ask(k, e); else e.click();   // (D28) a section switch asks first: Ruko, then Haan
       await until(() => !e.isConnected, 40);
       await sleep(ms);
       const n = q(sel); if (!n) return 'gone ' + sel;
@@ -288,28 +360,41 @@
     };
     const sw = [...S().querySelectorAll('input[data-pt][data-ps]')].filter(x => !x.disabled), swPick = sw[Math.floor(sw.length / 2)];
     R.stay = {};
-    await inTab('partners'); if (swPick) R.stay.section = await stay('input[data-pt="' + swPick.dataset.pt + '"][data-ps="' + swPick.dataset.ps + '"]');
+    await inTab('partners'); if (swPick) R.stay.section = await stay('input[data-pt="' + swPick.dataset.pt + '"][data-ps="' + swPick.dataset.ps + '"]', 1200, 'section');
     const ticks = [...S().querySelectorAll('.ac-app input[onchange^="appPickToggle"]')], tk = ticks[Math.floor(ticks.length / 2)];
     await inTab('accounts'); if (tk) R.stay.app = await stay('input[onchange="' + tk.getAttribute('onchange') + '"]', 600);
 
-    // the actions, each through the page's own handlers (the local server records what reaches it)
-    W.confirm = () => true;
-    type(q('#pu-tid'), 'partner-c'); type(q('#pu-tname'), 'Partner C'); type(q('#pu-thost'), 'c');   // (D25: the name alone, the domain follows)
-    await tap(q('[data-pu-tadd]'), 1200);
-    // (D27) a user's Edit / Save / Delete in the row of the partner it is drawn in (read where a reader sees it: the Partners tab)
+    // the actions, each through the page's own handlers (the local server records what reaches it); (D28, C-U11) one that changes a
+    // company asks first in the page's own box (ask: Ruko sends nothing, Haan sends it); Connect, 🔄 OTP and the Save buttons go
+    // straight on (plain)
     await inTab('partners');
+    type(q('#pu-tid'), 'partner-c'); type(q('#pu-tname'), 'Partner C'); type(q('#pu-thost'), 'c');   // (D25: the name alone, the domain follows)
+    await ask('tadd', q('[data-pu-tadd]')); await sleep(1200);
+    // (D27) a user's Edit / Save / Delete in the row of the partner it is drawn in (read where a reader sees it: the Partners tab)
     await tap(q('[data-pu-edit="viewer@example.test"][data-t="partner-a"]'), 400);
     const uf = q('details[data-ac-k="uf:partner-a"]');
     R.editForm = { email: !!q('[data-pu-uf="email"][data-t="partner-a"]'), role: q('[data-pu-uf="role"][data-t="partner-a"]').value, open: uf.open, sum: txt(uf.querySelector('summary')) };
-    await tap(q('[data-pu-save="partner-a"]'), 1200);
-    await tap(q('[data-pu-del="staff@example.test"][data-t="partner-b"]'), 1200);   // a staff of A and B: off B only
-    await tap(q('[data-pu-del="viewer@example.test"][data-t="partner-a"]'), 1200);   // its only company: deleted
-    await tap(q('[data-pu-acc="partner-b"]'), 1200);
+    q('[data-pu-uf="role"][data-t="partner-a"]').value = 'partner_admin';    // (D28) its role changed: asked first
+    await ask('role', q('[data-pu-save="partner-a"]')); await sleep(1200);
+    type(q('[data-pu-uf="email"][data-t="partner-b"]'), 'new.user@example.test');   // (D28) a new user of Partner B: asked first
+    await ask('uadd', q('[data-pu-save="partner-b"]')); await sleep(1200);
+    await ask('remove', q('[data-pu-del="staff@example.test"][data-t="partner-b"]')); await sleep(1200);   // a staff of A and B: off B only
+    await ask('delete', q('[data-pu-del="viewer@example.test"][data-t="partner-a"]')); await sleep(1200);   // its only company: deleted
+    await plain('otp', q('[data-pu-acc="partner-b"]'));
+    // Connect leaves for Google at once: its form's own submit (caught here before the frame leaves) — no box
+    let went = null; const stop = e => { went = !e.defaultPrevented; e.preventDefault(); };
+    D.addEventListener('submit', stop); q('[data-cn-t="partner-a"] form').requestSubmit(); await sleep(300); D.removeEventListener('submit', stop);
+    R.nobox.connect = { box: !!box(), went };
+    await inTab('accounts');
     const nm = q('input[id^="accname-"]'); type(nm, 'Main Demo');
-    await tap(q('button[onclick="accNameSave()"]'), 1200);
-    await tap(q('button[onclick="appPickSave()"]'), 1200);
+    await plain('names', q('button[onclick="accNameSave()"]'));
+    await plain('apps', q('button[onclick="appPickSave()"]'));
+    await inTab('fx');
     if (!q('#fxm-in') && q('[data-fxm-ed]')) await tap(q('[data-fxm-ed]'));
-    if (q('#fxm-in')) { q('#fxm-in').value = '86.40'; await tap(q('button[onclick^="fxmSave"]'), 1200); }
+    if (q('#fxm-in')) { q('#fxm-in').value = '86.40'; await plain('fx', q('button[onclick^="fxmSave"]')); }
+    await inTab('partners');
+    await ask('disc', q('[data-cn-del="cn_rowb0123456789ab"]')); await sleep(1200);   // a Gmail's Connect line: Disconnect
+    R.browserConfirm = nConfirm;
 
     if (w <= 480) {   // the account named above, drawn again: its name alone on line 1, its id chip after it
       ev("typeof hubNavPage==='function'?hubNavPage('settings'):show('settings')"); await sleep(800); await inTab('accounts');
