@@ -763,7 +763,7 @@ const RENDER_STUBS = `['renderOverview','renderPlacements','renderReport','rende
       const inp = (f, v) => ({ value: v, getAttribute: a => (a === 'data-t' ? 'constructor' : a === 'data-pu-uf' ? f : null) });
       QSA['#pu-root [data-pu-uf]'] = [inp('email', 'typed@example.test'), inp('role', 'partner_admin')];
       BODIES.length = 0; await run('puClick')(btn({ 'data-pu-save': 'constructor' })); await settle(); delete QSA['#pu-root [data-pu-uf]'];
-      r.typedC = { bodies: BODIES.slice(), leak: run('["email","role"].filter(k=>Object.prototype.hasOwnProperty.call(Object,k))') };
+      r.typedC = { bodies: BODIES.slice(), leak: run('["email","role"].filter(k=>Object.prototype.hasOwnProperty.call(({}).constructor,k))') };   // the page's own Object (its literals'), not a global passed in
       // Add: a new email → this partner; an email that exists (typed in any case) → this partner added to its others
       run("PU.uf.nu={email:'new@example.test',role:'partner_viewer'}"); BODIES.length = 0; await run('puClick')(btn({ 'data-pu-save': 'nu' })); await settle(); r.addNew = BODIES.slice();
       run("PU.uf.nw={email:' Two@Example.TEST ',role:'staff'}"); BODIES.length = 0; await run('puClick')(btn({ 'data-pu-save': 'nw' })); await settle(); r.addOld = BODIES.slice();
