@@ -101,7 +101,8 @@ async function fetchStub(url, opt) {
   if (p.startsWith('/api/connect/')) {     // the Connect stubs: a list per tenant (no tenant = the partner's own) or per row; scan / delete answer the scenario's payload
     const q = new URLSearchParams(url.split('?')[1] || ''), cn = SC.cn || {}, n = p.slice('/api/connect/'.length);
     if (n === 'list' && q.get('row')) return (cn.rows || {})[q.get('row')] ? resp(200, cn.rows[q.get('row')]) : resp(404, { ok: false, error: 'not_found' });
-    if (n === 'list') { const t = q.get('tenant') || 'alpha'; return resp(200, (((SC.scanned && cn.after) || cn.lists) || {})[t] || W.cn.empty(t)); }
+    if (n === 'list') { const t = q.get('tenant') || 'alpha', L = ((SC.scanned && cn.after) || cn.lists) || {};   // (own keys: a tenant may be "constructor")
+      return resp(200, Object.prototype.hasOwnProperty.call(L, t) ? L[t] : W.cn.empty(t)); }
     if (n === 'scan' && cn.scan && SC.slow) {   // slow: a scan takes a few ticks; flying / maxFlying count the scans in flight at once
       SC.flying = (SC.flying || 0) + 1; SC.maxFlying = Math.max(SC.maxFlying || 0, SC.flying);
       for (let i = 0; i < 5; i++) await new Promise(r => setImmediate(r));
@@ -709,14 +710,16 @@ const RENDER_STUBS = `['renderOverview','renderPlacements','renderReport','rende
       access: { state: 'ok', at: AT } }, o);
     const G = (k, l) => ({ run: { lines: l || ['x'], k } });
     const open = { locked: false, why: undefined };
-    ADMIN.tenants.tenants = [P('op', open), P('lk', { why: 'other_accounts' }), P('nu', G('connect', [GC])), P('nl', G('connect', [GC])), P('nc', G('connect', [GC])),
+    ADMIN.tenants.tenants = [P('op', open), P('lk', { why: 'other_accounts', ...G('connect', [GC]) }), P('nu', G('connect', [GC])), P('nl', G('connect', [GC])), P('nc', G('connect', [GC])),
       P('na', G('account')), P('nr', G('root')), P('nw', G('wait')), P('ng', G('running')), P('nd', G('done')), P('nf', G('failed')),
-      P('ox', { ...open, access: { state: 'error', made: true, msg: 'x' } }), P('oy', { ...open, access: { state: 'none' } })];
+      P('ox', { ...open, access: { state: 'error', made: true, msg: 'x' } }), P('oy', { ...open, access: { state: 'none' } }),
+      P('constructor', G('connect', [GC]))];   // (a valid partner id that is also an Object.prototype key)
     ADMIN.users.users = [
       { email: 'two@example.test', role: 'staff', disabled: false, tenants: ['op', 'nc'], logins: { nc: AT } },   // a staff of two companies: in both rows
       { email: 'v-nl@example.test', role: 'partner_viewer', disabled: false, tenants: ['nl'], logins: {} },
       { email: 's-nl@example.test', role: 'staff', disabled: false, tenants: ['nl', 'op'], logins: { op: AT } },   // its login on another company: not nl's
-      { email: 'lone@example.test', role: 'staff', disabled: false, tenants: [], logins: {} }];
+      { email: 'lone@example.test', role: 'staff', disabled: false, tenants: [], logins: {} },
+      { email: 'c@example.test', role: 'partner_viewer', disabled: false, tenants: ['constructor'], logins: {} }];
     const CL = (t, cs) => ({ ok: true, tenant: t, products: C.products, connections: cs, match: { apps: [], hints: [], partial: false }, reasons: C.reasons });
     const ln = { id: 'cn_p1', owner_made: false, disconnected: false, needs_update: [], gmail: 'gmail.1@example.test', items: [{ product: 'admob', state: 'ok', error: null, text: 'Jud gaya ✅', due: false }] };
     const lists = {}; for (const t of ['op', 'ox', 'oy', 'na', 'nr', 'nw', 'ng', 'nd', 'nf']) lists[t] = CL(t, [ln]);
@@ -729,13 +732,15 @@ const RENDER_STUBS = `['renderOverview','renderPlacements','renderReport','rende
         users: [...inner.matchAll(/<div class="ac-urow"><span class="ac-nm">([^<]*)<\/span><span class="ac-sub">([^<]*)<\/span>/g)].map(m => [m[1], m[2]]),
         btns: [...inner.matchAll(/data-pu-(edit|del)="([^"]*)" data-t="([^"]*)"/g)].map(m => m[1] + ':' + m[2] + '@' + m[3]),
         empty: inner.includes('<div class="ac-urow faint">No users yet</div>'), form: inner.includes('data-ac-k="uf:' + id + '"') && inner.includes('data-pu-save="' + id + '"'),
+        data: (inner.match(/class="ac-lbl">Data<\/div><div class="ac-line">(.*?)<\/div>/) || [])[1] || null,
+        emailId: (inner.match(/<input type="email" id="([^"]*)" data-pu-uf="email" data-t="([^"]*)"/) || []).slice(1).join('|') || null,
         order: [at('class="ac-lbl">Users · '), at('<div data-cn-t="' + id + '"'), at('class="ac-lbl">Data</div>'), at('class="ac-lbl">AdMob accounts · '), at('class="ac-lbl">Sections · ')],
         otpLine: at('data-pu-acc="' + id + '"') >= 0 ? inner.slice(inner.lastIndexOf('<div class="ac-line', at('data-pu-acc="' + id + '"')), inner.indexOf('</div>', at('data-pu-acc="' + id + '"'))) : null,
         otpAfter: at('data-pu-acc=') < 0 || at('data-pu-acc=') > at('class="ac-lbl">Sections · ') }; };
     try {
-      await boot('owner', { lists }, 'owner'); run('show("settings")'); for (let i = 0; i < 6; i++) await settle();   // (13 Connect lists, one after another)
-      const n = new Date(); n.setUTCMinutes(0, 0, 0); n.setUTCHours(n.getUTCHours() + 1);   // the job's next run: every :30 IST = :00 UTC
-      r.nextIst = String((n.getUTCHours() + 5) % 24).padStart(2, '0') + ':30 IST';
+      await boot('owner', { lists }, 'owner'); run('show("settings")'); for (let i = 0; i < 6; i++) await settle();   // (14 Connect lists, one after another)
+      // the partner list came at 16:40 IST: its "wait" is the job's next run after that (17:30 IST), whatever the clock says now
+      run('PU.at=' + Date.parse('2026-12-05T11:10:00.000Z')); r.nextIst = '17:30 IST';
       const h = run('puInner()'); r.rows = {}; for (const t of ADMIN.tenants.tenants) r.rows[t.id] = rowOf(h, t.id);
       r.loginTxt = run('smpIst(' + JSON.stringify(AT) + ')');
       r.lone = h.includes('lone@example.test');
@@ -748,9 +753,17 @@ const RENDER_STUBS = `['renderOverview','renderPlacements','renderReport','rende
       await run('puClick')(btn({ 'data-pu-cancel': 'op' })); r.cancelled = /data-ac-k="uf:op"[^>]*><summary><span class="ac-sm"><span class="ac-nm">＋ Add user<\/span>/.test(block(puHtml, 'op'));
       await run('puClick')(btn({ 'data-pu-edit': 'two@example.test', 'data-t': 'op' }));
       BODIES.length = 0; await run('puClick')(btn({ 'data-pu-save': 'op' })); await settle(); r.editSave = BODIES.slice();
+      // the same in a partner whose id is an Object.prototype key
+      await run('puClick')(btn({ 'data-pu-edit': 'c@example.test', 'data-t': 'constructor' }));
+      r.editC = (block(puHtml, 'constructor').match(/data-ac-k="uf:constructor" open[^>]*><summary><span class="ac-sm">(.*?)<\/span><span class="ac-chev"/) || [])[1] || null;
+      BODIES.length = 0; await run('puClick')(btn({ 'data-pu-save': 'constructor' })); await settle(); r.saveC = BODIES.slice();
       // Add: a new email → this partner; an email that exists (typed in any case) → this partner added to its others
       run("PU.uf.nu={email:'new@example.test',role:'partner_viewer'}"); BODIES.length = 0; await run('puClick')(btn({ 'data-pu-save': 'nu' })); await settle(); r.addNew = BODIES.slice();
       run("PU.uf.nw={email:' Two@Example.TEST ',role:'staff'}"); BODIES.length = 0; await run('puClick')(btn({ 'data-pu-save': 'nw' })); await settle(); r.addOld = BODIES.slice();
+      // a partner-role user of another company: the page says why (its companies named) and sends nothing (the Worker would 400)
+      run("PU.uf.nu={email:'v-nl@example.test',role:'partner_viewer'}"); if (ELS.btoast) ELS.btoast.textContent = ''; BODIES.length = 0; FETCHED.length = 0;
+      await run('puClick')(btn({ 'data-pu-save': 'nu' })); await settle();
+      r.addPartnerRole = { posts: FETCHED.filter(u => u.startsWith('POST')), toast: ELS.btoast ? ELS.btoast.textContent : '' };
       // Delete in one partner: a user with other companies loses only this one; a user of this one company is deleted
       const del = async (em, t) => { FETCHED.length = 0; BODIES.length = 0; await run('puClick')(btn({ 'data-pu-del': em, 'data-t': t })); await settle();
         return { posts: FETCHED.filter(u => u.startsWith('POST')), bodies: BODIES.slice() }; };

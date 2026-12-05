@@ -1251,27 +1251,36 @@ def test_partners_flow_users_inside_each_partner_its_next_step_and_per_partner_a
     r = O(report, "pu_flow")
     rows, at = r["rows"], r["loginTxt"]
     on, cn1 = ["g", "🔐 OTP on"], ["b", "🔗 1 connected"]
-    # the next-step pill in every state (users? a login? the Worker's run gate run.k), never "Not connected" on the Connect step
+    # the next-step pill in every state (users? a login? the Worker's run gate run.k); "Not connected" is left out only while the
+    # pill says the Connect step (plan: the same thing twice), never on another step or a real 🔒 Locked
     assert {k: v["pills"] for k, v in rows.items()} == {
         "op": [on, ["g", "✅ Open"], cn1],
-        "lk": [on, ["r", "🔒 Locked"], ["y", "🔗 Not connected"]],          # other accounts in its build
-        "nu": [on, ["y", "👤 User add karein"]],
-        "nl": [on, ["y", "⏳ User ka login baaki"]],                         # a login on another company is not this one's
+        "lk": [on, ["r", "🔒 Locked"], ["y", "🔗 Not connected"]],          # other accounts in its build (its gate: connect)
+        "nu": [on, ["y", "👤 User add karein"], ["y", "🔗 Not connected"]],
+        "nl": [on, ["y", "⏳ User ka login baaki"], ["y", "🔗 Not connected"]],   # a login on another company is not this one's
         "nc": [on, ["y", "🔗 AdMob Connect baaki"]],
         "na": [on, ["r", "⚠️ AdMob account nahi juda"], cn1],
         "nr": [on, ["r", "⚠️ AdMob account nahi juda"], cn1],              # an account the root build holds too
-        "nw": [on, ["y", "⏳ Pehla run " + r["nextIst"]], cn1],
+        "nw": [on, ["y", "⏳ Pehla run 17:30 IST"], cn1],                   # the list came 16:40 IST: the next :30 after that
         "ng": [on, ["y", "⏳ Run chal raha hai"], cn1],
         "nd": [on, ["y", "⏳ Publish ho raha hai"], cn1],
         "nf": [on, ["r", "⚠️ Pichhla run fail"], cn1],
         "ox": [["y", "🔐 OTP not updated"], ["g", "✅ Open"], cn1],
         "oy": [["r", "🔐 OTP off"], ["g", "✅ Open"], cn1],
+        "constructor": [on, ["y", "⏳ User ka login baaki"], ["y", "🔗 Not connected"]],   # an id that is an Object.prototype key
     }, {k: v["pills"] for k, v in rows.items()}
+    assert r["nextIst"] == "17:30 IST"
+    # the Data line: no data yet (its own words + the Worker's lines) vs a real lock vs open
+    assert rows["nw"]["data"] == "⏳ Pehla data abhi nahi bana<br>x" and rows["lk"]["data"].startswith("🔒 Locked — build me is partner ke alawa accounts hain")
+    assert rows["op"]["data"] == "✅ Open — build ke saare accounts is partner ke hain"
+    # each Add user email box has an id (a repaint keeps its focus and caret: uiSaveFocus)
+    assert {k: v["emailId"] for k, v in rows.items()} == {k: "pu-uf-email-%s|%s" % (k, k) for k in rows}
     # each partner's users inside its row: email · role · its last login on THIS partner; a staff of two companies in both
     assert rows["op"]["users"] == [["two@example.test", "Staff · login abhi nahi"], ["s-nl@example.test", "Staff · login " + at]]
     assert rows["nc"]["users"] == [["two@example.test", "Staff · login " + at]]
     assert rows["nl"]["users"] == [["v-nl@example.test", "Partner viewer · login abhi nahi"], ["s-nl@example.test", "Staff · login abhi nahi"]]
     assert rows["nu"]["users"] == [] and rows["nu"]["empty"] and not rows["op"]["empty"]
+    assert rows["constructor"]["users"] == [["c@example.test", "Partner viewer · login abhi nahi"]]
     assert rows["op"]["btns"] == ["edit:two@example.test@op", "del:two@example.test@op", "edit:s-nl@example.test@op", "del:s-nl@example.test@op"]
     assert r["lone"] is False                                                # (a staff with no company: API only, drawn nowhere)
     for k, v in rows.items():
@@ -1288,9 +1297,14 @@ def test_partners_flow_users_inside_each_partner_its_next_step_and_per_partner_a
     assert r["edit"] == {"sum": '<span class="ac-nm">✏️ Edit user</span><span class="ac-sub">two@example.test</span>', "emailInput": False, "role": "staff", "cancel": True}
     assert r["cancelled"] is True
     assert r["editSave"] == [{"email": "two@example.test", "role": "staff", "tenants": ["op", "nc"]}]
+    assert r["editC"] == '<span class="ac-nm">✏️ Edit user</span><span class="ac-sub">c@example.test</span>'
+    assert r["saveC"] == [{"email": "c@example.test", "role": "partner_viewer", "tenants": ["constructor"]}]
     # Add: a new email → this partner only; one that exists (any case, spaces) → this partner added to its others
     assert r["addNew"] == [{"email": "new@example.test", "role": "partner_viewer", "tenants": ["nu"]}]
     assert r["addOld"] == [{"email": "two@example.test", "role": "staff", "tenants": ["op", "nc", "nw"]}]
+    # a partner-role user of another company: the page says why, naming it, and sends nothing (partner role = one company)
+    assert r["addPartnerRole"] == {"posts": [], "toast": "⚠️ v-nl@example.test pehle se P nl me hai — partner role ka user ek hi company me rehta hai. "
+                                                         "Staff role chunein, ya pehle wahan se Delete karein."}, r["addPartnerRole"]
     # Delete in one partner: with other companies → only off this one (POST users); its only company → deleted; No → nothing
     assert r["delRest"] == {"posts": ["POST /api/admin/users"], "bodies": [{"email": "two@example.test", "role": "staff", "tenants": ["op"]}]}
     assert r["delOnly"] == {"posts": ["POST /api/admin/users/delete"], "bodies": [{"email": "v-nl@example.test"}]}

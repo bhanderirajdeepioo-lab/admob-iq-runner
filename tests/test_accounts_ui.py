@@ -94,6 +94,12 @@ TENANTS = [
      "locked": False, "access": {"state": "ok", "at": "2026-07-22T09:00:00Z"}},
     {"id": "partner-b", "name": "Partner B", "host": "b.example.test", "off": ["roas"], "eff_off": eff_off({"roas"}), "accounts": [],
      "locked": True, "why": "other_accounts", "access": {"state": "none"}},
+    # (D27, C-U6) a new partner before its first data, its row with the longest pills one carries: its OTP list not updated, its
+    # user's login pending, not connected — and the Worker's own words for its run line and the OTP error (made-up names)
+    {"id": "partner-d", "name": "Partner D", "host": "d.example.test", "off": [], "eff_off": [], "accounts": [], "locked": True, "why": "no_build",
+     "run": {"k": "connect", "lines": ["AdMob abhi Connect nahi hua — Connect ke baad agle run (har ghante :30 IST pe) me pehla data banega."]},
+     "access": {"state": "error", "made": True, "why": "http_502",
+                "msg": "Cloudflare Access me OTP login set/update nahi hua (http_502) — 🔄 dobara dabao"}},
 ]
 # D23 (check C-U6): Partner A's Connect list as long as a real one — three Google logins in every state a row can be in, long
 # names and packages, a Match with hints — so the design guard meets what a reader meets. Made-up values; ids built at run time.
@@ -175,7 +181,8 @@ def cn_rows(owner):
 
 # (D27) each user's last OTP login per company (GET users "logins"); the staff of both partners is drawn in both rows
 USERS = [{"email": "viewer@example.test", "role": "partner_viewer", "disabled": False, "tenants": ["partner-a"], "logins": {"partner-a": "2026-07-22T09:00:00.000Z"}},
-         {"email": "staff@example.test", "role": "staff", "disabled": False, "tenants": ["partner-a", "partner-b"], "logins": {}}]
+         {"email": "staff@example.test", "role": "staff", "disabled": False, "tenants": ["partner-a", "partner-b"], "logins": {}},
+         {"email": "pending.admin@example.test", "role": "partner_admin", "disabled": False, "tenants": ["partner-d"], "logins": {}}]
 
 
 def me(case):
@@ -347,23 +354,30 @@ def test_one_row_per_partner_user_and_account_details_on_a_tap(run):
     cases, _ = run
     for k in OWNER:
         c = cases[k]
-        assert [r["text"].split(" ")[0:2] for r in c["partners"]] == [["Partner", "A"], ["Partner", "B"]], k
-        a, b = (r["text"] for r in c["partners"])
+        assert [r["text"].split(" ")[0:2] for r in c["partners"]] == [["Partner", "A"], ["Partner", "B"], ["Partner", "D"]], k
+        a, b, d = (r["text"] for r in c["partners"])
         for want in ("a.example.test", "🔐 OTP on", "✅ Open", "🔗 2 connected", "1 account ·", "16/16 sections on"):   # (D23: 3 logins, 1 disconnected)
             assert want in a, (k, want, a)
         for want in ("b.example.test", "🔐 OTP off", "🔒 Locked", "🔗 Not connected", "0 accounts ·"):
             assert want in b, (k, want, b)
+        for want in ("d.example.test", "🔐 OTP not updated", "⏳ User ka login baaki", "🔗 Not connected", "0 accounts · 16/16 sections on"):   # (D27)
+            assert want in d, (k, want, d)
         # (D27) each partner's users inside its row: email · role · its last login on that partner (IST); a staff of both in both
         assert [(u["text"].split(" ")[0], u["edit"], u["del"], u["t"]) for u in c["users"]] == [
-            ("viewer@example.test", True, True, "partner-a"), ("staff@example.test", True, True, "partner-a"), ("staff@example.test", True, True, "partner-b")], k
+            ("viewer@example.test", True, True, "partner-a"), ("staff@example.test", True, True, "partner-a"), ("staff@example.test", True, True, "partner-b"),
+            ("pending.admin@example.test", True, True, "partner-d")], k
         assert re.search(r"Partner viewer · login .*14:30 IST", c["users"][0]["text"]), c["users"]
         assert "Staff · login abhi nahi" in c["users"][1]["text"] and "Staff · login abhi nahi" in c["users"][2]["text"], c["users"]
+        assert "Partner admin · login abhi nahi" in c["users"][3]["text"], c["users"]
         assert len(c["accounts"]) == 1 and PUB_A in c["accounts"][0]["text"] and "26/26 visible" in c["accounts"][0]["text"], k
         assert c["closed"] == {"partner": True, "account": True}, k        # nothing of a row's details before its tap ...
         assert c["opened"] == {"partner": True, "account": True}, k        # ... all of it after
-    for k in ("owner_1000", "owner_1470"):                                 # a wide screen: each row one line (a 2nd line ≥ 70 px)
+    for k in ("owner_1000", "owner_1470"):                                 # a wide screen: each row one line (a 2nd line ≥ 61 px) ...
         rows = cases[k]["partners"] + cases[k]["accounts"] + cases[k]["users"]
-        assert all(r["h"] <= 56 for r in rows), (k, [(r["text"][:40], r["h"]) for r in rows])
+        # ... but at 1000 px the row with the most pills (D: OTP not updated + login baaki + Not connected): its count line goes under
+        two = [r for r in rows if k == "owner_1000" and r["text"].startswith("Partner D ")]
+        assert len(two) == (k == "owner_1000") and all(r["h"] <= 70 for r in two), (k, [(r["text"][:40], r["h"]) for r in two])   # two lines at most
+        assert all(r["h"] <= 56 for r in rows if r not in two), (k, [(r["text"][:40], r["h"]) for r in rows])
 
 
 @pytest.mark.check("C-U1")
@@ -373,9 +387,9 @@ def test_every_action_still_there_and_wired(run):
         h = cases[k]["hooks"]
         assert "46 / 50" in h["seatLine"], k
         assert h["addPartner"] and h["addUser"] and h["edit"] and h["del"] and h["accName"] and h["selectAll"], k
-        assert h["userForms"] == ["uf:partner-a|partner-a", "uf:partner-b|partner-b"], k     # (D27) each partner its own "＋ Add user"
-        assert h["otp"] == 1 and h["sections"] == 2 * len(IDS) and h["appTicks"] == 26, k   # (D27) 🔄 OTP only where it is off (B)
-        assert h["connect"] == ["/api/connect/start|get|partner-a", "/api/connect/start|get|partner-b"], k
+        assert h["userForms"] == ["uf:partner-a|partner-a", "uf:partner-b|partner-b", "uf:partner-d|partner-d"], k     # (D27) each partner its own "＋ Add user"
+        assert h["otp"] == 2 and h["sections"] == 3 * len(IDS) and h["appTicks"] == 26, k   # (D27) 🔄 OTP only on trouble: off (B), list not updated (D)
+        assert h["connect"] == ["/api/connect/start|get|partner-a", "/api/connect/start|get|partner-b", "/api/connect/start|get|partner-d"], k
         assert h["saveNames"] and h["saveApps"] and h["fxSave"], k
         assert cases[k]["fxEdit"] and cases[k]["fxInput"], k
         assert cases[k]["editForm"] == {"email": False, "role": "partner_viewer", "open": True, "sum": "✏️ Edit user viewer@example.test ›"}, k

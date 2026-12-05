@@ -302,21 +302,23 @@ export function runLines(r, now, gate = null) {
     ...(i < 0 ? [] : [`Step ${i + 1}/${RUN_STEPS.length}: ${RUN_STEPS[i][1]}`]), last];
 }
 
-/** D27: runner.js eligible for one partner — "connect" (no live AdMob login), "account" (no AdMob account of its own), "root" (an
- * account the root build holds) or null: the next run builds it (also when the root list cannot be read: that run fails closed). */
+/** D27: runner.js eligible for one partner — "unknown" (the root list cannot be read: eligible fails closed, the job builds no partner),
+ * "connect" (no live AdMob login), "account" (no AdMob account of its own), "root" (an account the root build holds) or null: the
+ * next run builds it. */
 async function runGate(env, db, tenantId, url) {
   const [live, acc] = await db.batch([
     db.prepare(LIVE_ADMOB + " AND c.tenant_id = ?").bind(tenantId),
     db.prepare("SELECT account_id FROM tenant_accounts WHERE tenant_id = ?").bind(tenantId),
   ]);
+  const root = url ? await buildAccounts(env, url) : null;
+  if (!root) return "unknown";
   if (!live.results.length) return "connect";
   if (!acc.results.length) return "account";
-  const root = url ? await buildAccounts(env, url) : null;
-  return root && acc.results.some((x) => root.includes(x.account_id)) ? "root" : null;
+  return acc.results.some((x) => root.includes(x.account_id)) ? "root" : null;
 }
 
 /** D17 (C-P8): a locked partner's own run status {lines (runLines), k: the gate (D27) · wait · running · failed · done}, or null when D1
- * cannot say (then none, never an error). */
+ * or the root list cannot say (then none, never an error or a guessed step; a run in progress still shows). */
 export async function lockLines(env, tenantId, url) {
   try {
     const db = await dbReady(env);
@@ -324,6 +326,7 @@ export async function lockLines(env, tenantId, url) {
       db.prepare("SELECT state, step, started_at, updated_at FROM partner_runs WHERE tenant_id = ?").bind(tenantId).first(),
       runGate(env, db, tenantId, url),
     ]);
+    if (gate === "unknown" && !(r && r.state === "running")) return null;
     const k = GATE[gate] && !(r && r.state === "running") ? gate : !r ? "wait" : r.state === "failed" ? "failed" : r.state === "running" ? "running" : "done";
     return { lines: runLines(r, Date.now(), gate), k };
   } catch (e) {

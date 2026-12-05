@@ -101,3 +101,17 @@ test("[C-U9] GET /api/admin/users: each user's last OTP login per company (the l
   assert.deepEqual(u[STAFF], { alpha: "2026-11-02T10:00:00.000Z", beta: "2026-11-03T10:00:00.000Z" });
   assert.deepEqual([u[ADMIN_B], u[NEW]], [{ beta: a1[0].at }, {}]);
 });
+
+test("[C-U9] the root list unreadable (the job then builds no partner): no step and no \"Agla run\" for anyone — the root company too — while a run in progress still shows", async () => {
+  const t = await setupRoots();
+  await seedTenants(t.db, [{ id: "gamma", name: "Gamma Demo", host: "gamma.example.test", accounts: [pub(4)] }]);
+  await seedRow(t, { tenant: "gamma", products: ["admob"] });
+  assert.equal((await gamma(t)).run.k, "wait", "readable: the next run builds it");
+  delete t.assets.files["/_accounts.json"];
+  t.resetCaches();
+  const all = (await t.call("GET", "/api/admin/tenants", { token: t.tokens.owner })).json.tenants;
+  for (const x of all.filter((y) => y.locked)) assert.equal("run" in x, false, x.id);
+  assert.ok(all.some((y) => y.id === "gamma" && y.locked) && all.some((y) => y.id === "alpha" && y.locked), "both locked (no list)");
+  run(t, "running", "ga4");
+  assert.equal((await gamma(t)).run.k, "running");
+});

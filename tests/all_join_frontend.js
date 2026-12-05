@@ -291,6 +291,13 @@ const tAll = () => FETCHED.filter(u => / \/t\/all\//.test(u));
     API['/api/admin/users'] = [200, { users: [] }];
     run('PU.t=null; PU.u=null;'); D = await open('/t/all/'); await settle();
     r.s404step = { lines: lines(), html: run('allLinesHtml()'), asked: FETCHED.filter(u => /\/api\/admin\//.test(u)) };
+    // the 5-minute refresh of the same page (PU kept): both lists are asked again, so the line follows the partner's set-up (here: a login)
+    world(); STATUS['/t/beta/dashboard.json.gz'] = 404; FETCHED.length = 0;
+    API['/api/admin/tenants'] = [200, { tenants: [{ id: 'alpha', name: 'Alpha Demo', accounts: [PA], locked: false },
+      { id: 'beta', name: 'Beta Demo', accounts: [PB], locked: true, why: 'no_build', run: { lines: ['x'], k: 'connect' } }], sections: [] }];
+    API['/api/admin/users'] = [200, { users: [{ email: 'b@example.test', role: 'partner_admin', disabled: false, tenants: ['beta'], logins: { beta: '2026-12-05T10:00:00.000Z' } }] }];
+    D = await open('/t/all/'); await settle();
+    r.s404again = { html: run('allLinesHtml()'), asked: FETCHED.filter(u => /\/api\/admin\//.test(u)) };
     run('PU.t=null; PU.u=null;');
     world(); STATUS['/t/beta/dashboard.json.gz'] = 500; D = await open('/t/all/');
     r.s500 = { apps: D.apps.map(a => a.name), lines: lines() };

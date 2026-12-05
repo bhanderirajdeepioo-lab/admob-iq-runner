@@ -357,7 +357,7 @@ html.lockmode .topbar>div:first-of-type{flex:none}html.lockmode .tb-ctl{flex:1 1
 /* ⚙️ Accounts & Apps in tabs (option B, 5 Dec 2026 — the owner: "bahot lamba lamba scroll ho raha"): the screen's data-aa = the open
    tab, each part names its tab in data-aa-p and every other part is hidden (a part's own repaint keeps this, no JS per part) */
 .screen[data-aa="connect"] [data-aa-p]:not([data-aa-p="connect"]),.screen[data-aa="partners"] [data-aa-p]:not([data-aa-p="partners"]),
-.screen[data-aa="users"] [data-aa-p]:not([data-aa-p="users"]),.screen[data-aa="accounts"] [data-aa-p]:not([data-aa-p="accounts"]),
+.screen[data-aa="accounts"] [data-aa-p]:not([data-aa-p="accounts"]),
 .screen[data-aa="fx"] [data-aa-p]:not([data-aa-p="fx"]){display:none}
 .aa-tabs{margin:0 0 14px}.aa-tabs .aa-nr{display:none}.aa-c{margin-left:6px;font-size:12px;font-weight:650;color:var(--faint)}.aa-c:empty{display:none}
 /* the open tab is the heading: a part's own title row goes (its count sits in the tab); a partner's Logout ends the tab row */
@@ -14967,9 +14967,10 @@ function allLinesHtml(){ if(!isAll()) return ''; const L=ALL_LINES.slice(), now=
   Object.keys(ALL_LAZY).forEach(k=>L.push(ALL_LAZY[k]));
   return L.map(x=>'<div class="banner '+(x.red?'fault':'dcheck')+'">⚠️ '+esc(x.t+(x.id?puStepLine(x.id):''))+'</div>').join(''); }
 function allPaint(){ const e=document.getElementById('allbn'); if(e) e.innerHTML=allLinesHtml(); }
-// D27: the owner's partner and user lists, asked once and quietly (a failure leaves the line as it was) for a company with no data yet
-function allNoneStep(me){ if(!(me&&me.admin_api)||(PU.t&&PU.u)) return;
-  Promise.all([puApi('GET','tenants'),puApi('GET','users')]).then(([t,u])=>{ if(!PU.t&&puOk(t)) PU.t=t.data; if(!PU.u&&puOk(u)) PU.u=u.data; allPaint(); }); }
+// D27: the owner's partner and user lists for a company with no data yet — asked on every load of All companies (its 5-minute
+// refresh too: the next step moves on while a partner sets up), quietly (a failure keeps the lists already here)
+function allNoneStep(me){ if(!(me&&me.admin_api)) return;
+  Promise.all([puApi('GET','tenants'),puApi('GET','users')]).then(([t,u])=>{ if(puOk(t)){ PU.t=t.data; PU.at=Date.now(); } if(puOk(u)) PU.u=u.data; allPaint(); }); }
 const allIst=iso=>{ const t=Date.parse(iso); return isNaN(t)?'?':new Date(t+330*6e4).toISOString().slice(11,16)+' IST'; };
 // ---- N1: load every company's dashboard ----
 async function loadAllData(me){
@@ -25556,8 +25557,9 @@ async function fxmSave(m,reset){ const co=isAll()?(ALLN>1?FXCO:allL()[0]):null, 
 // login, the Connect, the first run) · counts; on a tap, in the order a partner is set up: its users (each with its last login, Edit /
 // Delete, "＋ Add user" for this partner), Connect, its data (the lock line, AdMob accounts), its sections — and the OTP login line
 // only when something is wrong with it. "＋ Add partner" is the card's last row. One set of delegated listeners on #pu-root.
-// PU.uf[id]: what is typed in a partner's user form; PU.ed[id]: the user its Edit put there (none = a new user)
-const PU={t:null,u:null,busy:false,seen:{},vis:null,lock:false,uf:{},tf:{},ed:{}}, PU_ROLES=['staff','partner_admin','partner_viewer'];
+// PU.uf[id]: what is typed in a partner's user form; PU.ed[id]: the user its Edit put there (none = a new user) — read with cnHas (a
+// partner id may be "constructor"); PU.at: when the partner list (its run states) came
+const PU={t:null,u:null,at:0,busy:false,seen:{},lock:false,uf:{},tf:{},ed:{}}, PU_ROLES=['staff','partner_admin','partner_viewer'];
 const PU_RL={staff:'Staff',partner_admin:'Partner admin',partner_viewer:'Partner viewer'};
 const puE=v=>String(v==null?'':v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 // D20: a fold of the Accounts & Apps screen (a partner, an account, a form, the $ rate table) keeps its open state across the
@@ -25570,7 +25572,7 @@ let AATAB=null, AAUNW=false, AAHELD='';   // AAHELD: the blank a tab tap holds �
 const AA_P=k=>'data-aa-p="'+k+'"';   // (tab panel roles: aaCounts, only while the screen has tabs)
 function aaTabNow(have){ let k=AATAB; if(!have.includes(k)){ try{ k=localStorage.getItem('aa_tab'); }catch(e){ k=null; } } return have.includes(k)?k:have[0]; }
 function aaBar(have,on,end){ if(have.length<2) return '';
-  const L={connect:[CN_T,'Connect'],partners:['🤝 Partners','Partners'],users:['👥 Users','Users'],accounts:['🏢 AdMob accounts','Accounts'],fx:['$ rate','$ rate']};
+  const L={connect:[CN_T,'Connect'],partners:['🤝 Partners','Partners'],accounts:['🏢 AdMob accounts','Accounts'],fx:['$ rate','$ rate']};
   const t='<div class="any-tabs aa-tabs" role="tablist" aria-label="Accounts &amp; Apps">'+have.map(k=>'<button type="button" role="tab" id="aa-t-'+k+'" aria-controls="'
     +({connect:'cn-root',fx:'fxm-card'}[k]||'aa-p-'+k)+'" aria-selected="'+(k===on)+'"'+(k===on?' class="on"':'')+' onclick="aaTab(\''+k+'\',this)"><span class="aa-wd">'+L[k][0]+'</span><span class="aa-nr">'+L[k][1]+'</span><span class="aa-c"></span></button>').join('')+'</div>';
   return end?'<div class="aa-bar">'+t+end+'</div>':t; }
@@ -25626,7 +25628,7 @@ function puAccess(t){ const a=t.access||{}, b='<button type="button" data-pu-acc
 const puAccTxt=a=>!a?'':a.manual?' — ⚠️ OTP login list update nahi hui: Worker me Cloudflare Access ka token nahi':a.failed&&a.failed.length?' — ⚠️ OTP login list update nahi hui: '+a.failed.join(', ')+' (Partners me 🔄 dabao)':'';
 async function puEnsure(){ if(!(ME&&ME.admin_api)||PU.busy) return; PU.busy=true;
   try{ const [t,u]=await Promise.all([puApi('GET','tenants'),PU.lock?{status:200,data:{users:[]}}:puApi('GET','users')]);   // the lock card needs no users list
-    if(puOk(t)) PU.t=t.data; else puFail(t);
+    if(puOk(t)){ PU.t=t.data; PU.at=Date.now(); } else puFail(t);
     if(puOk(u)) PU.u=u.data; else puFail(u);
     puPaint(); allPaint(); }   // (D27: All companies' "abhi data nahi bana" line names the next step from these lists)
   finally{ PU.busy=false; }
@@ -25643,23 +25645,24 @@ const puT=id=>((PU.t&&PU.t.tenants)||[]).find(x=>x.id===id), puTName=id=>{ const
 function puStep(t,us){ if(!t.locked) return ['g','✅','Open'];
   if(t.why==='other_accounts') return ['r','🔒','Locked'];
   const k=t.run&&t.run.k;
-  if(k==='connect') return !us.length?['y','👤','User add karein']:!us.some(u=>u.logins&&u.logins[t.id])?['y','⏳','User ka login baaki']:['y','🔗','AdMob Connect baaki'];
+  if(k==='connect') return !us.length?['y','👤','User add karein']:!us.some(u=>puLogin(u,t.id))?['y','⏳','User ka login baaki']:['y','🔗','AdMob Connect baaki'];
   if(k==='account'||k==='root') return ['r','⚠️','AdMob account nahi juda'];
   if(k==='running') return ['y','⏳','Run chal raha hai'];
   if(k==='failed') return ['r','⚠️','Pichhla run fail'];
   if(k==='done') return ['y','⏳','Publish ho raha hai'];
-  if(k==='wait') return ['y','⏳','Pehla run '+new Date((Math.floor(Date.now()/36e5)+1)*36e5+198e5).toISOString().slice(11,16)+' IST'];   // the job's next run (:30 IST)
+  if(k==='wait') return ['y','⏳','Pehla run '+new Date((Math.floor((PU.at||Date.now())/36e5)+1)*36e5+198e5).toISOString().slice(11,16)+' IST'];   // the job's next run (:30 IST) after the list came: its state is from then
   return ['y','⏳','Data abhi nahi']; }
 // D27: All companies' line of a company with no data yet: its next step, once the partner and user lists are here
 const puStepLine=id=>{ const t=PU.u&&puT(id); if(!t) return ''; const p=puStep(t,puUsersOf(id)); return p[0]==='g'?'':' — '+p[2]; };
-const puLoginTxt=(u,id)=>{ const a=u.logins&&u.logins[id]; return a?'login '+smpIst(a):'login abhi nahi'; };   // its last OTP login on this partner's address
+const puLogin=(u,id)=>cnHas(u.logins,id)?u.logins[id]:null;
+const puLoginTxt=(u,id)=>{ const a=puLogin(u,id); return a?'login '+smpIst(a):'login abhi nahi'; };   // its last OTP login on this partner's address
 function puUserRows(t,us){ return us.map(u=>'<div class="ac-urow"><span class="ac-nm">'+puE(u.email)+'</span><span class="ac-sub">'+puE((PU_RL[u.role]||u.role)+' · '+puLoginTxt(u,t.id))+'</span>'
     +'<span class="ac-act"><button type="button" data-pu-edit="'+puE(u.email)+'" data-t="'+puE(t.id)+'">Edit</button><button type="button" class="ac-bad" data-pu-del="'+puE(u.email)+'" data-t="'+puE(t.id)+'">Delete</button></span></div>').join('')
   ||'<div class="ac-urow faint">No users yet</div>'; }
-function puUserForm(t){ const k=t.id, ed=PU.ed[k]||'', F=PU.uf[k]||{email:'',role:'partner_viewer'}, a=' data-t="'+puE(k)+'"';
+function puUserForm(t){ const k=t.id, ed=cnHas(PU.ed,k)?PU.ed[k]:'', F=cnHas(PU.uf,k)?PU.uf[k]:{email:'',role:'partner_viewer'}, a=' data-t="'+puE(k)+'"';
   return acDet('uf:'+k,'ac-row ac-add','<span class="ac-nm">'+(ed?'✏️ Edit user':'＋ Add user')+'</span>'+(ed?'<span class="ac-sub">'+puE(ed)+'</span>':''))
     +'<div class="ac-in"><div class="ac-form">'
-    +(ed?'':'<label class="ac-f">Email<input type="email" data-pu-uf="email"'+a+' placeholder="name@example.com" autocomplete="off" value="'+puE(F.email)+'"></label>')   // an Edit changes the role (the email is the user)
+    +(ed?'':'<label class="ac-f">Email<input type="email" id="pu-uf-email-'+puE(k)+'" data-pu-uf="email"'+a+' placeholder="name@example.com" autocomplete="off" value="'+puE(F.email)+'"></label>')   // an Edit changes the role (the email is the user)
     +'<label class="ac-f">Role<select data-pu-uf="role"'+a+'>'+PU_ROLES.map(x=>'<option value="'+x+'"'+(x===F.role?' selected':'')+'>'+PU_RL[x]+'</option>').join('')+'</select></label>'
     +'<span class="ac-act"><button type="button" class="ac-pri" data-pu-save="'+puE(k)+'">Save user</button>'+(ed?'<button type="button" data-pu-cancel="'+puE(k)+'">Cancel</button>':'')+'</span></div></div></details>'; }
 function puInner(){ const card=(h,n,body,p)=>'<div class="ac-card" id="aa-p-'+p+'" '+AA_P(p)+'><div class="ac-hd"><h3>'+h+'</h3>'+(n==null?'':'<span class="ac-n">'+n+'</span>')+'</div>'+body+'</div>';
@@ -25668,9 +25671,9 @@ function puInner(){ const card=(h,n,body,p)=>'<div class="ac-card" id="aa-p-'+p+
   if(!PU.t||!PU.u) return card('🤝 Partners',null,'<div class="ac-in faint">Loading…</div>','partners');
   // D20b (C-U2): the company the top picker shows (the root company, or /t/<id>/): only its row (its users and Connect inside) is
   // drawn; "All companies" (acCur() null) draws the whole list. A user's other companies stay as they are on a Save
-  const cur=acCur(), secs=PU.t.sections||[], T=(PU.t.tenants||[]).filter(t=>!cur||t.id===cur), vis=T.map(t=>t.id), tv=k=>' value="'+puE(PU.tf[k]||'')+'"', lab={};
-  secs.forEach(s=>{ lab[s.id]=s.label; }); PU.vis=vis;
-  if(cur&&!PU.seen[cur]&&T.length){ PU.seen[cur]=1; ACO.add('t:'+cur); }   // the company's own row starts open
+  const cur=acCur(), secs=PU.t.sections||[], T=(PU.t.tenants||[]).filter(t=>!cur||t.id===cur), tv=k=>' value="'+puE(PU.tf[k]||'')+'"', lab={};
+  secs.forEach(s=>{ lab[s.id]=s.label; });
+  if(cur&&!cnHas(PU.seen,cur)&&T.length){ PU.seen[cur]=1; ACO.add('t:'+cur); }   // the company's own row starts open
   // the row's OTP pill: green on · amber made, its list not updated · red off = the address closed (its line, inside, only then)
   const otp=a=>a.state==='ok'?'<span class="pill p-g">🔐 OTP on</span>':a.made&&(a.state==='error'||a.state==='manual')?'<span class="pill p-y">🔐 OTP not updated</span>':'<span class="pill p-r">🔐 OTP off</span>';
   const tn=T.map(t=>{ const off=new Set(t.off||[]), eff=new Set(t.eff_off||[]), A=t.accounts||[], on=secs.filter(s=>!eff.has(s.id)).length, us=puUsersOf(t.id), st=puStep(t,us);
@@ -25698,7 +25701,7 @@ function puInner(){ const card=(h,n,body,p)=>'<div class="ac-card" id="aa-p-'+p+
 function puRead(){ const v=id=>{ const x=document.getElementById(id); return x?x.value:''; };
   // what is typed in each partner's user form and in "Add partner": a full repaint (puEnsure after a section toggle / user save,
   // Settings opened again) keeps it
-  document.querySelectorAll('#pu-root [data-pu-uf]').forEach(x=>{ const k=x.getAttribute('data-t'); (PU.uf[k]=PU.uf[k]||{email:'',role:'partner_viewer'})[x.getAttribute('data-pu-uf')]=x.value; });
+  document.querySelectorAll('#pu-root [data-pu-uf]').forEach(x=>{ const k=x.getAttribute('data-t'); (PU.uf[k]=cnHas(PU.uf,k)?PU.uf[k]:{email:'',role:'partner_viewer'})[x.getAttribute('data-pu-uf')]=x.value; });
   if(document.getElementById('pu-tid')) PU.tf={id:v('pu-tid'),name:v('pu-tname'),host:v('pu-thost')}; }   // (one company's page has no Add partner form)
 async function puChange(ev){ const t=ev.target, tid=t&&t.getAttribute&&t.getAttribute('data-pt'); if(!tid) return;
   const r=await puApi('POST','sections',{tenant:tid,section:t.getAttribute('data-ps'),on:!!t.checked});
@@ -25720,8 +25723,10 @@ async function puClick(ev){ const t=ev.target&&ev.target.closest?ev.target.close
     const r=await puApi('POST','tenants',{id:v('pu-tid'),name:v('pu-tname'),host:puHost(v('pu-thost'))});
     if(puOk(r)){ bToast((r.data.domain==='attached'?'✅ Partner added — address juda (DNS/SSL me kuch minute)':'✅ Partner added — address abhi Cloudflare me haath se jodna hai')
       +(r.data.access==='ok'?' · 🔐 OTP login on':' · ⚠️ OTP login set nahi hua — Partners me dekho')); PU.tf={}; ACO.delete('tadd'); } else puFail(r); puEnsure(); return; }
-  if(t.hasAttribute('data-pu-save')){ puRead(); const k=t.getAttribute('data-pu-save'), F=PU.uf[k]||{email:'',role:'partner_viewer'}, em=String(PU.ed[k]||F.email||'').trim().toLowerCase(),
+  if(t.hasAttribute('data-pu-save')){ puRead(); const k=t.getAttribute('data-pu-save'), F=cnHas(PU.uf,k)?PU.uf[k]:{email:'',role:'partner_viewer'}, em=String((cnHas(PU.ed,k)&&PU.ed[k])||F.email||'').trim().toLowerCase(),
       ex=((PU.u&&PU.u.users)||[]).find(x=>x.email===em), tenants=ex?Array.from(new Set((ex.tenants||[]).concat([k]))):[k];
+    // a partner role has one company (POST users refuses more): say so, naming the user's other companies, instead of the request's 400
+    if(F.role!=='staff'&&tenants.length>1){ bToast('⚠️ '+em+' pehle se '+tenants.filter(x=>x!==k).map(puTName).join(', ')+' me hai — partner role ka user ek hi company me rehta hai. Staff role chunein, ya pehle wahan se Delete karein.'); return; }
     const r=await puApi('POST','users',{email:em,role:F.role,tenants});
     if(puOk(r)){ bToast('✅ Saved'+puAccTxt(r.data.access)); delete PU.uf[k]; delete PU.ed[k]; ACO.delete('uf:'+k); } else puFail(r); puEnsure(); } }
 
@@ -25906,8 +25911,8 @@ function cnCard(){ return cnAllowed()&&!ME.admin_api?'<div class="card" id="cn-r
 // D20: the Connect status in a partner's row (owner host): its joined Google lines, or "Not connected" ('' until its list is in)
 const cnRootId=()=>{ const r=((ME&&ME.bases)||[]).find(x=>x.base===''); return r?r.id:null; };   // the root company: its lines are not Connect lines
 function cnSum(tid){ if(tid===cnRootId()) return ''; const L=cnHas(CNS.by,tid)?CNS.by[tid]:null, C=L&&Array.isArray(L.connections)?L.connections:null; if(!C) return '';
-  const n=C.filter(c=>!c.disconnected).length, t=puT(tid);
-  return n?'<span class="pill p-b">🔗 '+n+' connected</span>':t&&t.locked&&t.run&&t.run.k==='connect'?'':'<span class="pill p-y">🔗 Not connected</span>'; }   // D27: the row's next-step pill says it then
+  const n=C.filter(c=>!c.disconnected).length, t=puT(tid), s=t&&PU.u?puStep(t,puUsersOf(tid)):null;
+  return n?'<span class="pill p-b">🔗 '+n+' connected</span>':s&&s[1]==='🔗'?'':'<span class="pill p-y">🔗 Not connected</span>'; }   // D27: not while the row's pill says the Connect step (🔗)
 // owner host: only the connect blocks (and each row's Connect status), so the panel's inputs keep what is typed, the focus and the caret
 function cnPaint(){ if(!cnAllowed()) return;
   if(ME.admin_api){ document.querySelectorAll('#pu-root [data-cn-t]').forEach(w=>{ w.innerHTML=cnBlock(w.getAttribute('data-cn-t')); });
@@ -25979,7 +25984,7 @@ function renderSettings(){
   const save=`<div class="ac-save" data-rw><div class="ac-sp"><span data-cfg="server-note">${cfgNote()}</span>${PH?'':'<br><span class="faint">✏️ Account naam: Robot agle run me apply karega — phir alerts/tables me <b>pub-…</b> ki jagah aapka naam dikhega.</span>'}</div>
       ${cfgLock?`${cfgLockNote}<button disabled aria-disabled="true" title="${CFG_TXT.admin_only}">💾 Save account names</button><button disabled aria-disabled="true" title="${CFG_TXT.admin_only}">💾 Save app selection</button>`
         :`<button data-rw onclick="accNameSave()">💾 Save account names</button><button class="ac-ok" data-rw onclick="appPickSave()">💾 Save app selection</button>`}</div>`;
-  // ⚙️ in tabs (option B): one part at a time — Connect (a partner's admin) · Partners · Users (the owner) · AdMob accounts · $ rate
+  // ⚙️ in tabs (option B): one part at a time — Connect (a partner's admin) · Partners (the owner; each partner's users inside) · AdMob accounts · $ rate
   const pu=puCard(), cn=cnCard(), fx=fxmCard(cfgLock);
   const have=[cn&&'connect',pu&&'partners','accounts',fx&&'fx'].filter(Boolean), on=aaTabNow(have);
   if(have.length>1){ s.dataset.aa=on; if(AAHELD) s.style.minHeight=AAHELD; }   // (a blank a tab tap holds stays across this rebuild)

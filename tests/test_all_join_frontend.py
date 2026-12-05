@@ -129,15 +129,19 @@ def test_router_files_from_their_own_company_units_in_their_own_cache_never_t_al
     assert r["t_all"] == []
 
 
-@pytest.mark.check("C-A19")
+@pytest.mark.check("C-A19", "C-U9")
 def test_a_failing_or_old_company_is_a_line_and_the_rest_still_shows(rep):
     r = rep["failures"]
     assert r["s404"] == {"apps": ["Calc", "Bob's Notes"], "lines": [{"red": False, "t": "Beta Demo: abhi data nahi bana", "id": "beta"}]}
-    # D27 (C-U9): with the partner + user lists in (asked once, quietly), the line names beta's next step
+    # D27 (C-U9): with the partner + user lists in (asked on every load, quietly), the line names beta's next step
     s = r["s404step"]
     assert s["lines"] == [{"red": False, "t": "Beta Demo: abhi data nahi bana", "id": "beta"}]
     assert sorted(x.split(" ", 1)[1].split("?")[0] for x in s["asked"]) == ["/api/admin/tenants", "/api/admin/users"], s["asked"]
     assert '<div class="banner dcheck">⚠️ Beta Demo: abhi data nahi bana — User add karein</div>' in s["html"], s["html"]
+    # the 5-minute refresh (same page): the lists are asked again and the line moves on (a user logged in → the Connect step)
+    a = r["s404again"]
+    assert sorted(x.split(" ", 1)[1].split("?")[0] for x in a["asked"]) == ["/api/admin/tenants", "/api/admin/users"], a["asked"]
+    assert '<div class="banner dcheck">⚠️ Beta Demo: abhi data nahi bana — AdMob Connect baaki</div>' in a["html"], a["html"]
     assert r["s500"] == {"apps": ["Calc", "Bob's Notes"], "lines": [{"red": True, "t": "Beta Demo: data load nahi hua (500) — All ke total Beta Demo ke bina hain"}]}
     assert texts(r["net"]["lines"]) == ["Beta Demo: data load nahi hua (network) — All ke total Beta Demo ke bina hain"]
     assert texts(r["bad"]["lines"]) == ["Beta Demo: data load nahi hua (format) — All ke total Beta Demo ke bina hain"]
