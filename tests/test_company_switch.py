@@ -449,10 +449,10 @@ def test_design_guard_on_all_companies(run):
         assert [p for p in S if p.endswith(" · panel")] == [], (k, sorted(S))   # (as the docstring says: no row here opens a panel)
         bad = {p: {r: v for r, v in x.items() if v} for p, x in S.items() if any(x.values())}
         assert bad == {}, (k, bad)
-        # (D24, C-U7) Accounts & Apps tab by tab (this mock has no $ rate table: Partners · Users · AdMob accounts): the tab it opened
-        # on is "page/settings", the other two their own entries
+        # (D24, C-U7) Accounts & Apps tab by tab (this mock has no $ rate table: Partners · AdMob accounts — D27: no 👥 Users tab, a
+        # partner's users are inside its row): the tab it opened on is "page/settings", the other one its own entry
         walked = [p.split(" · ", 1)[1] for p in S if p.startswith("page/settings · ")]
-        assert len(walked) == 2 and set(walked) < {"partners", "users", "accounts"}, (k, walked)
+        assert len(walked) == 1 and set(walked) < {"partners", "accounts"}, (k, walked)
 
 
 @pytest.mark.check("C-U7")

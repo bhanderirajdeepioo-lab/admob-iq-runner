@@ -1306,6 +1306,7 @@ def test_partners_flow_users_inside_each_partner_its_next_step_and_per_partner_a
     assert r["editSave"] == [{"email": "two@example.test", "role": "staff", "tenants": ["op", "nc"]}]
     assert r["editC"] == '<span class="ac-nm">✏️ Edit user</span><span class="ac-sub">c@example.test</span>'
     assert r["saveC"] == [{"email": "c@example.test", "role": "partner_viewer", "tenants": ["constructor"]}]
+    assert r["typedC"] == {"bodies": [{"email": "typed@example.test", "role": "partner_admin", "tenants": ["constructor"]}], "leak": []}, r["typedC"]
     # Add: a new email → this partner only; one that exists (any case, spaces) → this partner added to its others
     assert r["addNew"] == [{"email": "new@example.test", "role": "partner_viewer", "tenants": ["nu"]}]
     assert r["addOld"] == [{"email": "two@example.test", "role": "staff", "tenants": ["op", "nc", "nw"]}]
