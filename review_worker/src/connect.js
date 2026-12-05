@@ -662,10 +662,11 @@ async function hList(c) {
 }
 
 /**
- * D15: the AdMob accounts a partner's OWN Connect read become that partner's (no owner step). Never one that another
- * company already has, nor one in the root build, nor one the owner took away; first come keeps it. The root tenant gets
- * none. Owner-made rows assign nothing (the owner's Gmail sees every company's accounts). No root list = nothing this
- * time (fails closed; the next due scan tries again).
+ * D15: the AdMob accounts a partner's Connect read become that partner's (no owner step) — its own line and (D27b) the
+ * owner's line of that partner alike, so every account the Gmail sees that no company holds joins it. Never one that
+ * another company already has, nor one in the root build, nor one the owner took away; first come keeps it. The root
+ * tenant gets none (the owner's line of the root adds nothing). No root list = nothing this time (fails closed; the next
+ * due scan tries again).
  */
 async function claimAccounts(c, row, entry, at) {
   const root = await buildAccounts(c.env, c.url);
@@ -828,7 +829,7 @@ async function scanItem(cx, row, p, actor) {
     const w = await db.prepare(SET_ENTRY + "NULL WHERE id = ? AND enc_token = ? AND scan_at = ?")
       .bind(p, JSON.stringify(entry), row.id, row.enc_token, nowMs).run();
     // the scan is saved either way; a failed claim is logged and the next due scan tries again
-    if (p === "admob" && !row.owner_made && !entry.error && w.meta.changes) {
+    if (p === "admob" && !entry.error && w.meta.changes) {
       await claimAccounts({ ...cx, who: { email: actor } }, row, entry, at).catch((e) => console.error("connect: claim", errType(e)));
     }
     // D17b: after the claim (an account it just took is the company's now); the owner's line lists the company's apps too

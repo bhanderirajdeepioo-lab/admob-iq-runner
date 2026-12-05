@@ -1,13 +1,15 @@
 // D15 (plan §3, 3 Dec): one tap Connect = data. A partner's OWN Connect makes the AdMob accounts it read that partner's,
-// never another company's or the root build's; the owner's Connect assigns nothing. Synthetic only. node --test
+// never another company's or the root build's; (D27b, 5 Dec) the owner's Connect on a partner's line does the same, on the
+// root's line nothing. Synthetic only. node --test
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import vm from "node:vm";
 import {
-  setupRoots, seedTenants, seedUser, partnerCookie, mockGoogle, mockGh, ghKey, ghJwt, connectFlow, fixture, apiOf, appId, pub, ACCOUNTS,
+  setupRoots, seedTenants, seedUser, seedRow, partnerCookie, mockGoogle, mockGh, ghKey, ghJwt, connectFlow, fixture, apiOf, appId, fakeToken, pub,
+  ACCOUNTS, OWNER,
 } from "./harness.js";
-import { API } from "../src/connect.js";
+import { API, RESCAN_ACTOR } from "../src/connect.js";
 import { sign } from "../src/google.js";
 
 const Z = "https://zeta.example.test", ADMIN_Z = "admin-z@example.test";
@@ -58,13 +60,13 @@ test("[C-P4] a partner's own Connect makes the AdMob accounts it read that partn
   assert.ok(r.json.keys.includes(await sign(t.env, "rk1", "zeta")), "zeta is built");
 });
 
-test("[C-P4] the owner's Connect for a partner assigns nothing; a re-scan never takes another company's account; no root list = nothing", async (tc) => {
+test("[C-P4][C-U10] the owner's Connect on the root's line assigns nothing; a re-scan never takes another company's account; no root list = nothing", async (tc) => {
   const t = await world();
-  // owner-made Connect for eta: the owner's Gmail sees every company's accounts, so nothing is assigned
+  // the owner's line of the root company (alpha): its build is not the partner job's, so nothing joins anywhere
   let g = mockGoogle(tc, { api: apiOf(threeAccounts()) });
-  const o = await connectFlow(t, tc, { g, tenant: "eta", products: ["admob"] });
+  const o = await connectFlow(t, tc, { g, tenant: "alpha", products: ["admob"] });
   assert.deepEqual(o.scans.map((r) => r.status), [200]);
-  assert.deepEqual(mine(t, "eta"), []);
+  assert.deepEqual([mine(t, "alpha"), mine(t, "eta"), mine(t, "zeta")], [[...ACCOUNTS].sort(), [], []]);
   assert.equal(autos(t).length, 0);
 
   // pub(9) already eta's (as if set by the owner): zeta's Connect does not take it, and gets nothing else
@@ -150,4 +152,61 @@ test("[C-P4] an account the owner took away is never auto-joined again; a re-sca
   const f = await connectFlow(u, tc, { g, base: A, cookie: ca, products: ["admob"] });
   assert.deepEqual(f.scans.map((r) => r.status), [200]);
   assert.deepEqual([mine(u, "alpha"), mine(u, "zeta"), autos(u).length], [[...ACCOUNTS].sort(), [], 0]);
+});
+
+test("[C-U10] the owner's Connect on a partner's line joins the AdMob accounts no company holds, as the partner's own Connect does; never another company's or the root build's; the partner job then builds it from that line, AdMob only", async (tc) => {
+  const t = await world();
+  const g = mockGoogle(tc, { api: apiOf(threeAccounts()) });
+  const o = await connectFlow(t, tc, { g, tenant: "eta", products: ["admob", "ga4", "ads"] });
+  assert.deepEqual(o.scans.map((r) => r.status), [200, 200, 200]);
+  assert.deepEqual([mine(t, "eta"), mine(t, "beta"), mine(t, "alpha")], [[pub(9)], [pub(3)], [...ACCOUNTS].sort()], "only the account no company has");
+  const [row] = o.ids;
+  assert.equal(t.db.q("SELECT owner_made FROM connections WHERE id = ?", row)[0].owner_made, 1);
+  assert.deepEqual(autos(t).map((a) => [a.actor, a.tenant_id, JSON.parse(a.detail)]), [[OWNER, "eta", { row, accounts: [pub(9)] }]]);
+
+  // the partner job picks eta with no other step and builds it from the owner's line: its AdMob only, never its GA4 / Ads
+  tc.mock.restoreAll();
+  const key = await ghKey();
+  mockGh(tc, key);
+  const post = async (name, body) => t.call("POST", "/api/runner/" + name, { token: null, origin: null, headers: { Authorization: "Bearer " + (await ghJwt(key)) }, body });
+  const k = await sign(t.env, "rk1", "eta");
+  const l = await post("tenants");
+  assert.equal(l.status, 200);
+  assert.ok(l.json.keys.includes(k), "eta is built");
+  const m = await post("manifest", { key: k });
+  assert.equal(m.status, 200, m.text);
+  assert.deepEqual([m.json.admob, m.json.ga4, m.json.ga4_props, m.json.ads, m.json.ads_logins], [[{ account_id: pub(9), refresh_token: row }], {}, [], null, []]);
+});
+
+test("[C-U10] the owner's line of a partner: an account the owner took away stays away — on the owner's next Connect and on the partner job's re-scan", async (tc) => {
+  const t = await world();
+  const key = await ghKey();
+  let g = mockGoogle(tc, { api: apiOf(threeAccounts()) }, { gh: key });
+  await connectFlow(t, tc, { g, tenant: "eta", products: ["admob"] });
+  assert.deepEqual([mine(t, "eta"), autos(t).length], [[pub(9)], 1]);
+  // the owner takes it away: the owner's next Connect (another Gmail that sees it too) does not take it back
+  t.db.sqlite.prepare("DELETE FROM tenant_accounts WHERE tenant_id = 'eta'").run();
+  t.resetCaches();
+  tc.mock.restoreAll();
+  g = mockGoogle(tc, { api: apiOf(threeAccounts()) }, { gh: key });
+  const o = await connectFlow(t, tc, { g, tenant: "eta", products: ["admob"] });
+  assert.deepEqual(o.scans.map((r) => r.status), [200]);
+  assert.deepEqual([mine(t, "eta"), autos(t).length], [[], 1]);
+  // nor the partner job's hourly re-scan of both owner's lines once they are due again
+  t.db.sqlite.prepare("UPDATE connections SET found_json = json_set(found_json, '$.admob.at', ?) WHERE tenant_id = 'eta'")
+    .run(new Date(Date.now() - 25 * 3600000).toISOString());
+  const r = await t.call("POST", "/api/runner/rescan", { token: null, origin: null, headers: { Authorization: "Bearer " + (await ghJwt(key)) } });
+  assert.deepEqual(r.json, { ok: true, due: 2, done: 2, failed: 0, left: 0 }, r.text);
+  assert.deepEqual([mine(t, "eta"), autos(t).length], [[], 1]);
+});
+
+test("[C-U10] the partner job's re-scan of the owner's line of a partner joins as a partner's own line does (actor partner-job)", async (tc) => {
+  const t = await world();
+  const key = await ghKey();
+  mockGoogle(tc, { api: apiOf(threeAccounts()) }, { gh: key });
+  const id = await seedRow(t, { tenant: "zeta", products: ["admob"], owner_made: true, token: fakeToken("rt") });
+  const r = await t.call("POST", "/api/runner/rescan", { token: null, origin: null, headers: { Authorization: "Bearer " + (await ghJwt(key)) } });
+  assert.deepEqual(r.json, { ok: true, due: 1, done: 1, failed: 0, left: 0 }, r.text);
+  assert.deepEqual([mine(t, "zeta"), mine(t, "beta"), mine(t, "alpha")], [[pub(9)], [pub(3)], [...ACCOUNTS].sort()]);
+  assert.deepEqual(autos(t).map((a) => [a.actor, a.tenant_id, JSON.parse(a.detail)]), [[RESCAN_ACTOR, "zeta", { row: id, accounts: [pub(9)] }]]);
 });
