@@ -460,6 +460,19 @@ html.lockmode .topbar>div:first-of-type{flex:none}html.lockmode .tb-ctl{flex:1 1
   .ac-pri,:where([data-cn-t],#cn-root) button[type=submit]{background:linear-gradient(90deg,var(--blue2),var(--cyan2));border-color:transparent;color:#fff}
   .ac-ok{border-color:#4ade80;background:rgba(74,222,128,.14);color:#fff}
   .ac-bad,:where([data-cn-t],#cn-root) button[data-cn-del]{color:var(--bad)}
+  /* D28: the one "pakka?" box (pkAsk) — in the page, over it (the page under it never moves); a bottom sheet on a phone */
+  #pk-layer{position:fixed;inset:0;z-index:1200;display:flex;align-items:center;justify-content:center;padding:16px}
+  .pk-scrim{position:absolute;inset:0;background:rgba(3,8,18,.62)}
+  .pk-box{position:relative;width:min(480px,100%);max-height:calc(100vh - 32px);max-height:calc(100dvh - 32px);overflow:auto;overscroll-behavior:contain;background:var(--panel);border:1px solid var(--line2);border-radius:14px;padding:16px 16px 14px;box-shadow:0 18px 50px rgba(0,0,0,.55);color:var(--ink);font-size:13px}
+  .pk-box:focus{outline:none}
+  .pk-box h3{margin:0 40px 10px 0;font-size:15.5px;font-weight:750;color:#fff;line-height:1.35}
+  .pk-box .pk-x{position:absolute;top:10px;right:10px;width:34px;padding:0}
+  .pk-who{font-size:13.5px;color:var(--ink2);overflow-wrap:anywhere}.pk-who b{color:#fff;font-weight:700}
+  .pk-note{font-size:12.5px;color:var(--muted);margin:12px 0 0;overflow-wrap:anywhere}
+  .pk-act{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px;margin:16px 0 0}
+  @media(max-width:600px){#pk-layer{align-items:flex-end;padding:0}
+    .pk-box{width:100%;max-height:85vh;max-height:85dvh;border-radius:16px 16px 0 0;border-bottom:0;padding:16px 16px calc(14px + env(safe-area-inset-bottom))}
+    .pk-act{flex-direction:column-reverse}.pk-act .ac-btn{width:100%;min-height:42px}}
   :where(.screen[data-screen=settings],#cn-root,html.lockmode #content) :is(input[type=text],input[type=email],input:not([type]),select){width:100%;min-width:0;min-height:38px;background:var(--panel2);border:1px solid var(--line2);border-radius:9px;padding:7px 11px;color:var(--ink);font:inherit;font-size:13px;font-weight:500;color-scheme:dark}
   :where(.screen[data-screen=settings],#cn-root,html.lockmode #content) :is(input,select):focus{outline:none;border-color:var(--cyan);box-shadow:0 0 0 2px rgba(34,211,238,.2)}
   :where(.screen[data-screen=settings],#cn-root,html.lockmode #content) input::placeholder{color:var(--faint)}
@@ -25646,6 +25659,7 @@ function puStep(t,us){ if(!t.locked) return ['g','✅','Open'];
   if(t.why==='other_accounts') return ['r','🔒','Locked'];
   const k=t.run&&t.run.k;
   if(k==='connect') return !us.length?['y','👤','User add karein']:!us.some(u=>puLogin(u,t.id))?['y','⏳','User ka login baaki']:['y','🔗','AdMob Connect baaki'];
+  if(k==='confirm') return ['y','⏳',CN_CF];   // D28: a Gmail is connected, its "Haan, jodo" not given yet
   if(k==='account'||k==='root') return ['r','⚠️','AdMob account nahi juda'];
   if(k==='running') return ['y','⏳','Run chal raha hai'];
   if(k==='failed') return ['r','⚠️','Pichhla run fail'];
@@ -25704,8 +25718,32 @@ function puRead(){ const v=id=>{ const x=document.getElementById(id); return x?x
   // Settings opened again) keeps it
   document.querySelectorAll('#pu-root [data-pu-uf]').forEach(x=>{ const k=x.getAttribute('data-t'); (PU.uf[k]=cnHas(PU.uf,k)?PU.uf[k]:{email:'',role:'partner_viewer'})[x.getAttribute('data-pu-uf')]=x.value; });
   if(document.getElementById('pu-tid')) PU.tf={id:v('pu-tid'),name:v('pu-tname'),host:v('pu-thost')}; }   // (one company's page has no Add partner form)
+// D28 (2): the one "pakka?" box (in the page, never the browser's pop-up): resolves '1' on its yes button, '0' on its no button,
+// null when closed without an answer (✕, Esc, a tap outside). The page under it never moves; the focus goes back where it was
+let pkOpen=null;   // the open box's close (a second box closes the first, unanswered)
+function pkAsk(o){ if(pkOpen) pkOpen(null); return new Promise(res=>{ const back=document.activeElement, L=document.createElement('div');
+  const btn=(v,c,t)=>'<button type="button" class="ac-btn'+(c?' '+c:'')+'" data-pk="'+v+'">'+puE(t)+'</button>';
+  L.id='pk-layer';
+  L.innerHTML='<div class="pk-scrim" data-pk=""></div><div class="pk-box" role="dialog" aria-modal="true" aria-labelledby="pk-h" tabindex="-1">'
+    +'<h3 id="pk-h">'+puE(o.title)+'</h3><button type="button" class="ac-btn pk-x" data-pk="" aria-label="Band karein">✕</button>'+(o.body||'')
+    +'<div class="pk-act">'+(o.no===null?'':btn('0','',o.no||'Ruko'))+btn('1',o.bad?'ac-bad':'ac-pri',o.yes)+'</div></div>';
+  const box=L.querySelector('.pk-box');
+  const done=v=>{ pkOpen=null; L.remove(); document.removeEventListener('keydown',key,true); if(back&&back.isConnected&&back.focus) back.focus({preventScroll:true}); res(v); };
+  const key=e=>{ if(e.key==='Escape'){ e.preventDefault(); e.stopPropagation(); done(null); }
+    else if(e.key==='Tab'){ const B=[...box.querySelectorAll('button')], i=B.indexOf(document.activeElement);   // the focus stays in the box
+      if(e.shiftKey?i<=0:i===B.length-1){ e.preventDefault(); B[e.shiftKey?B.length-1:0].focus({preventScroll:true}); } } };
+  // a wheel / swipe outside the box, or on a box with nothing to scroll, never scrolls the page under it
+  const hold=e=>{ const b=e.target.closest&&e.target.closest('.pk-box'); if(!b||b.scrollHeight<=b.clientHeight) e.preventDefault(); };
+  L.addEventListener('wheel',hold,{passive:false}); L.addEventListener('touchmove',hold,{passive:false});
+  L.addEventListener('click',e=>{ const b=e.target.closest('[data-pk]'); if(b) done(b.getAttribute('data-pk')||null); });
+  pkOpen=done; document.addEventListener('keydown',key,true); document.body.appendChild(L); box.focus({preventScroll:true}); }); }
+const pkWho=(...a)=>'<div class="pk-who">'+a.filter(Boolean).map((x,i)=>i?puE(x):'<b>'+puE(x)+'</b>').join(' · ')+'</div>';   // the first part bold
 async function puChange(ev){ const t=ev.target, tid=t&&t.getAttribute&&t.getAttribute('data-pt'); if(!tid) return;
-  const r=await puApi('POST','sections',{tenant:tid,section:t.getAttribute('data-ps'),on:!!t.checked});
+  const on=!!t.checked, sid=t.getAttribute('data-ps'), s=((PU.t&&PU.t.sections)||[]).find(x=>x.id===sid), nm=puTName(tid);
+  // D28: a section on / off reaches the company's page at once — asked first; anything but yes puts the switch back
+  if(await pkAsk({title:on?'Section chalu karein?':'Section band karein?',body:pkWho(s?s.label:sid,nm)+'<div class="pk-note">'+puE(nm)+' ke page pe turant '+(on?'dikhega':'band ho jayega')+'.</div>',
+    yes:on?'Haan, chalu karo':'Haan, band karo'})!=='1'){ t.checked=!on; return; }
+  const r=await puApi('POST','sections',{tenant:tid,section:sid,on});
   if(!puOk(r)) puFail(r); puEnsure(); }
 async function puClick(ev){ const t=ev.target&&ev.target.closest?ev.target.closest('button'):null; if(!t) return;
   // D27: a user's buttons and form belong to the partner row they sit in (data-t): Delete takes the user off that partner only while it
@@ -25714,20 +25752,27 @@ async function puClick(ev){ const t=ev.target&&ev.target.closest?ev.target.close
     if(u&&k){ PU.uf[k]={email:u.email,role:u.role}; PU.ed[k]=u.email; ACO.add('uf:'+k); puPaint(); } return; }
   if(t.hasAttribute('data-pu-cancel')){ const k=t.getAttribute('data-pu-cancel'); delete PU.uf[k]; delete PU.ed[k]; ACO.delete('uf:'+k); puPaint(); return; }
   if(t.hasAttribute('data-pu-del')){ const em=t.getAttribute('data-pu-del'), k=t.getAttribute('data-t'), u=((PU.u&&PU.u.users)||[]).find(x=>x.email===em), rest=u?(u.tenants||[]).filter(x=>x!==k):[];
-    if(u&&rest.length){ const nm=puTName(k); if(!confirm('Remove '+em+' from '+nm+'?')) return;
+    if(u&&rest.length){ const nm=puTName(k);
+      if(await pkAsk({title:'Company se hatayein?',body:pkWho(em,nm)+'<div class="pk-note">'+puE(nm)+' ke address pe iska login band ho jayega; baaki companies me rahega.</div>',yes:'Haan, hatao',bad:true})!=='1') return;
       const r=await puApi('POST','users',{email:em,role:u.role,tenants:rest}); if(!puOk(r)) puFail(r); else bToast('✅ Removed from '+nm+puAccTxt(r.data.access)); puEnsure(); return; }
-    if(!confirm('Delete '+em+'?')) return;
+    if(await pkAsk({title:'User delete karein?',body:pkWho(em,puTName(k))+'<div class="pk-note">Iska login band ho jayega.</div>',yes:'Haan, delete karo',bad:true})!=='1') return;
     const r=await puApi('POST','users/delete',{email:em}); if(!puOk(r)) puFail(r); else if(puAccTxt(r.data.access)) bToast('✅ Deleted'+puAccTxt(r.data.access)); puEnsure(); return; }
   if(t.hasAttribute('data-pu-acc')){ t.disabled=true; const r=await puApi('POST','access',{tenant:t.getAttribute('data-pu-acc')});
     if(puOk(r)) bToast(r.data.access==='manual'?'Cloudflare Access ka token nahi hai — OTP login set nahi ho sakta':'✅ OTP login set / update ho gaya'); else puFail(r); puEnsure(); return; }
-  if(t.hasAttribute('data-pu-tadd')){ const v=id=>document.getElementById(id).value.trim();
-    const r=await puApi('POST','tenants',{id:v('pu-tid'),name:v('pu-tname'),host:puHost(v('pu-thost'))});
+  if(t.hasAttribute('data-pu-tadd')){ const v=id=>document.getElementById(id).value.trim(), B={id:v('pu-tid'),name:v('pu-tname'),host:puHost(v('pu-thost'))};
+    // D28: asked first (a box left empty goes straight on: the server's own message says what is missing)
+    if(B.id&&B.name&&B.host&&await pkAsk({title:'Naya partner jodein?',body:pkWho(B.name,B.host),yes:'✅ Haan, jodo'})!=='1') return;
+    const r=await puApi('POST','tenants',B);
     if(puOk(r)){ bToast((r.data.domain==='attached'?'✅ Partner added — address juda (DNS/SSL me kuch minute)':'✅ Partner added — address abhi Cloudflare me haath se jodna hai')
       +(r.data.access==='ok'?' · 🔐 OTP login on':' · ⚠️ OTP login set nahi hua — Partners me dekho')); PU.tf={}; ACO.delete('tadd'); } else puFail(r); puEnsure(); return; }
   if(t.hasAttribute('data-pu-save')){ puRead(); const k=t.getAttribute('data-pu-save'), F=cnHas(PU.uf,k)?PU.uf[k]:{email:'',role:'partner_viewer'}, em=String((cnHas(PU.ed,k)&&PU.ed[k])||F.email||'').trim().toLowerCase(),
       ex=((PU.u&&PU.u.users)||[]).find(x=>x.email===em), tenants=ex?Array.from(new Set((ex.tenants||[]).concat([k]))):[k];
     // a partner role has one company (POST users refuses more): say so, naming the user's other companies, instead of the request's 400
     if(F.role!=='staff'&&tenants.length>1){ bToast('⚠️ '+em+' pehle se '+tenants.filter(x=>x!==k).map(puTName).join(', ')+' me hai — partner role ka user ek hi company me rehta hai. Pehle wahan se Delete karein.'); return; }
+    // D28: a new user of this company, or its role changed — asked first (no email: straight on, the server says what is missing)
+    const was=ex&&(ex.tenants||[]).includes(k)?ex.role:null, rl=x=>PU_RL[x]||x;
+    if(em&&await pkAsk({title:was?'Role badlein?':'User jodein?',body:pkWho(em,puTName(k),(was&&was!==F.role?rl(was)+' → ':'')+rl(F.role))
+        +'<div class="pk-note">Wo OTP se login karke is company ka data dekh payega.</div>',yes:was?'Haan, badlo':'✅ Haan, jodo'})!=='1') return;
     const r=await puApi('POST','users',{email:em,role:F.role,tenants});
     if(puOk(r)){ bToast('✅ Saved'+puAccTxt(r.data.access)); delete PU.uf[k]; delete PU.ed[k]; ACO.delete('uf:'+k); } else puFail(r); puEnsure(); } }
 
@@ -25768,7 +25813,9 @@ async function cnEnsure0(){ if(!cnAllowed()) return;
   for(const tid of ids) for(const c of conns(tid).slice()){
     if(CNS.rows[c.id]||!(c.items||[]).some(it=>it.truncated&&!it.found)) continue;
     const r=await cnApi('GET','list?row='+encodeURIComponent(c.id)), one=puOk(r)&&Array.isArray(r.data.connections)&&r.data.connections[0];
-    if(one){ CNS.rows[c.id]=one; cnPaint(); } else puFail(r); } }
+    if(one){ CNS.rows[c.id]=one; cnPaint(); } else puFail(r); }
+  // D28: back from Google: the line's box, once its found items are read (not awaited: the queue never waits on an answer)
+  if(CNS.ask&&cnLine(CNS.ask)){ const id=CNS.ask; CNS.ask=null; cnAsk(id); } }
 async function cnScan(id,product,tid){ const k=id+'|'+product; CNS.busy[k]=1; cnPaint();
   const r=await cnApi('POST','scan',{id,product});
   if(puOk(r)){ CNS.by[tid]=r.data; const c=(r.data.connections||[]).find(x=>x.id===id); if(c) CNS.rows[id]=c; }
@@ -25806,7 +25853,7 @@ function cnNames(L){ const m=new Map(), best=new Map(), D=(typeof DATA!=='undefi
   return p=>m.get(p)||{id:null,name:String(p||'')}; }
 // an AdMob account's name as the dashboard has it (Accounts & Apps' own name, else its label); '' when it has none
 const cnAcc=id=>{ const n=(typeof ACCNAMES!=='undefined'&&cnHas(ACCNAMES,id)&&ACCNAMES[id])||((((typeof DATA!=='undefined'&&DATA&&DATA.accounts)||[]).find(x=>x.account_id===id)||{}).label)||''; return n===id?'':n; };
-function cnFound(it,R,M,ids,nm,AP){ const f=it.found;   // M: this company's AdMob accounts (D15), only for a partner-made row; ids: the login's IDs fold; AP: the login's apps (cnApps)
+function cnFound(it,R,M,ids,nm,AP,km){ const f=it.found;   // M: an AdMob account's mark (cnMark) or null; ids: the login's IDs fold; AP: the login's apps (cnApps); km: the Kya mila line only
   if(!f||typeof f!=='object'||f.error) return '';
   nm=nm||(p=>({id:null,name:String(p||'')})); const id=(n,v,ic)=>{ if(ids) ids.push([n,v.filter(Boolean),ic]); };   // ic: the row's logo / mark
   const ap=o=>{ if(AP) AP.r.push(Object.assign({p:it.product},o)); };   // an app this product found → its line in cnApps
@@ -25820,7 +25867,7 @@ function cnFound(it,R,M,ids,nm,AP){ const f=it.found;   // M: this company's AdM
     const un=A.filter(a=>!cnAcc(a.id)).length; let k=0;
     body=A.map(a=>{ const an=cnAcc(a.id)||'AdMob account'+(un>1?' '+(++k):''); id(an,[a.id],'🏢');
       (a.apps||[]).forEach(x=>{ const xn=x.name||x.store_id||'AdMob app'; id(xn,[x.id],appIconId(x.id,xn,16)); ap({app:{id:x.id,name:xn},pk:x.store_id||'',pl:x.platform,t:an}); });
-      return gh('🏢',puE(an),why(a)+(M&&!a.err?(M.has(a.id)?cnP('p-g','✅ is company me juda'):cnP('p-y','is company me nahi juda')+'<span class="cn-why">kisi aur company ka account</span>'):'')); }).join(''); }
+      return gh('🏢',puE(an),why(a)+(M&&!a.err?M(a.id):'')); }).join(''); }
   else if(it.product==='ga4'){ const Pr=A.flatMap(a=>a.properties||[]);
     s=cnN(Pr.length,'GA4 property','GA4 properties',t)+' · '+cnN(Pr.flatMap(p=>p.streams||[]).length,'app stream','app streams')+' · '+cnN(new Set(Pr.map(p=>p.firebase_project).filter(Boolean)).size,'Firebase project','Firebase projects');
     const rd=Pr.filter(p=>Array.isArray(p.streams)&&!p.err).length;   // never a silent cut: a property past the scan budget or failed is not "read"
@@ -25847,7 +25894,17 @@ function cnFound(it,R,M,ids,nm,AP){ const f=it.found;   // M: this company's AdM
     body=C.map(c=>one(c)+kids(c).map(k=>one(k,1)).join('')).join(''); }
   else return '';
   if(AP) AP.done[it.product]=whole;
-  return '<div class="cn-km">Kya mila: '+puE(s)+'</div>'+(body?'<div class="cn-list">'+body+'</div>':'')+foot; }
+  return '<div class="cn-km">Kya mila: '+puE(s)+'</div>'+(km?'':(body?'<div class="cn-list">'+body+'</div>':'')+foot); }
+// D28: an AdMob account's mark on a Connect line. A line waiting for its "Haan": what Haan does, from the Worker (c.marks: this ·
+// join · other · root); a confirmed line, the partner's or the owner's for it (D15/D27b): whether the account is this company's;
+// none on the root company's own lines
+const CN_CF='Connect pakka karna baaki', CN_MK={this:['p-g','✅ is company me juda'],join:['p-g','✅ is company me judega'],other:['p-y','kisi aur company ka — nahi judega']};
+function cnMark(c,L,tid){ if(tid===cnRootId()) return null;
+  if(c.pending){ const m=c.marks&&typeof c.marks==='object'?c.marks:null; if(!m) return null;
+    return id=>{ let k=cnHas(m,id)?m[id]:''; if(k==='root'&&!ME.admin_api) k='other';   // a partner's page never names the owner's own company
+      return k==='root'?cnP('p-y',puTName(cnRootId())+' build ka — nahi judega'):cnHas(CN_MK,k)?cnP(CN_MK[k][0],CN_MK[k][1]):''; }; }
+  if(!Array.isArray(L.accounts)) return null;
+  const S=new Set(L.accounts); return id=>S.has(id)?cnP('p-g','✅ is company me juda'):cnP('p-y','is company me nahi juda')+'<span class="cn-why">kisi aur company ka account</span>'; }
 // the login's apps, ONE line each across its products: an AdMob app is a line (twins in two accounts stay two lines), a GA4
 // stream / Ads app joins every line of its package or starts its own. A pill per product: ✓ found it, grey ✗ only on an Android
 // line with its package when that product read all it found, none when it says nothing (a cut or failed read, a product not
@@ -25881,17 +25938,21 @@ function cnBlock(tid){ const L=cnAllowed()&&CNS.by[tid]; if(!L||typeof L!=='obje
     let r=cnDet(c.id,'ac-row cn-row','<span class="ac-nm">'+puE(c.gmail||items.map(it=>name(it.product)).join(' + '))+'</span>'
         +(own?'<span class="ac-sub">by '+puE(c.consent_by)+' · '+puE(fmtDY(String(c.consent_at||'').slice(0,10)))+'</span>':'')
         // a disconnected line with a Gmail still says which products it had (grey); without one its products are its name
+        +(c.pending&&!c.disconnected?cnP('p-y','⏳ Pakka karna baaki'):'')
         +(c.disconnected?cnP('p-r','Disconnected')+(c.gmail?items.map(it=>cnP('cn-no',name(it.product))).join(''):''):items.map(it=>{ const [k,m]=st(it); return cnP(k,name(it.product)+' '+m,name(it.product)+': '+txt(it)); }).join('')+(up?cnP('p-y','Update'):''))
         +(c.gmail===null?cnP('p-y','🔄 Gmail jodo'):''))+'<div class="ac-in">';
+    // D28: a line waiting for its "Haan": nothing from it is used yet; who may Disconnect it answers (the same box as on the way back from Google)
+    if(c.pending&&!c.disconnected) r+='<div class="cn-do">⏳ Pakka karna baaki — tab tak is Gmail se kuchh use nahi hota'+(own||!c.owner_made?'<button type="button" class="ac-pri" data-cn-ok="'+puE(c.id)+'">Pakka karein</button>':'')+'</div>';
     if(c.gmail===null) r+='<div class="cn-do">Gmail pata nahi → '+a('🔄 Gmail jodo')+'</div>';   // D17 e2: a line from before D17 (a working one too)
     // WH: a product this login did not tick (skipped) has nothing to read; none_found = read whole, nothing there. A disconnected
     // login counts too: the Worker's Match keeps what it found, and one disconnected before its scan is missing data there (rowOut)
     const wh=AP=>items.forEach(it=>{ if(it.state!=='skipped') WH[it.product]=WH[it.product]!==false&&(AP.done[it.product]===true||!!it.found&&it.found.error==='none_found'); });
     if(c.disconnected){ r+='<div class="cn-do">Disconnected → '+a('Reconnect')+'</div>'; const AP={r:[],done:{}}; items.forEach(it=>cnFound(it,R,null,null,nm,AP)); wh(AP); }
     // D27b: the owner's line of a partner joins its AdMob accounts as the partner's own line does: both say which are this
-    // company's; the root company's lines none (its build is not the partner job's)
-    else{ const M=tid!==cnRootId()&&Array.isArray(L.accounts)?new Set(L.accounts):null, AP={r:[],done:{}};
-      r+=items.map(it=>'<div class="cn-sec"><div class="cn-sh"><b>'+puE(name(it.product))+'</b>: '+puE(txt(it))+(it.truncated&&!it.found?' +':'')+'</div>'+cnFound(it,R,M,ids,nm,AP)+'</div>').join('')+cnApps(AP,nm,name);
+    // company's; the root company's lines none (its build is not the partner job's) — cnMark
+    else{ const M=cnMark(c,L,tid), AP={r:[],done:{}};
+      // (D28: a line waiting for its "Haan" never says "Jud gaya" — only what it found)
+      r+=items.map(it=>'<div class="cn-sec"><div class="cn-sh"><b>'+puE(name(it.product))+'</b>'+(c.pending&&!busy(it)&&it.state==='ok'?'':': '+puE(txt(it)))+(it.truncated&&!it.found?' +':'')+'</div>'+cnFound(it,R,M,ids,nm,AP)+'</div>').join('')+cnApps(AP,nm,name);
       wh(AP);
       if(up) r+='<div class="cn-do">Naye feature ke liye permission chahiye → '+a('Update')+'</div>'; }
     if(ids.length) r+=cnDet(c.id+'|ids','cn-ids','IDs')+ids.map(([n,v,ic])=>'<div class="cn-idr">'+(ic?'<span class="cn-ic">'+ic+'</span>':'')+'<span class="cn-idn">'+cnWb(n)+'</span><span class="cn-idv">'+v.map(x=>'<span class="tid">'+cnWbId(x)+'</span>').join('')+'</span></div>').join('')+'</details>';
@@ -25914,8 +25975,10 @@ function cnCard(){ return cnAllowed()&&!ME.admin_api?'<div class="card" id="cn-r
 // D20: the Connect status in a partner's row (owner host): its joined Google lines, or "Not connected" ('' until its list is in)
 const cnRootId=()=>{ const r=((ME&&ME.bases)||[]).find(x=>x.base===''); return r?r.id:null; };   // the root company: its lines are not Connect lines
 function cnSum(tid){ if(tid===cnRootId()) return ''; const L=cnHas(CNS.by,tid)?CNS.by[tid]:null, C=L&&Array.isArray(L.connections)?L.connections:null; if(!C) return '';
-  const n=C.filter(c=>!c.disconnected).length, t=puT(tid), s=t&&PU.u?puStep(t,puUsersOf(tid)):null;
-  return n?'<span class="pill p-b">🔗 '+n+' connected</span>':s&&s[1]==='🔗'?'':'<span class="pill p-y">🔗 Not connected</span>'; }   // D27: not while the row's pill says the Connect step (🔗)
+  const n=C.filter(c=>!c.disconnected&&!c.pending).length, w=C.some(c=>c.pending&&!c.disconnected), t=puT(tid), s=t&&PU.u?puStep(t,puUsersOf(tid)):null;
+  // D28: a line waiting for its "Haan" is not connected yet: its own pill, unless the row's step pill says it already
+  return (n?'<span class="pill p-b">🔗 '+n+' connected</span>':w||s&&s[1]==='🔗'?'':'<span class="pill p-y">🔗 Not connected</span>')   // D27: not while the row's pill says the Connect step (🔗)
+    +(w&&!(s&&s[2]===CN_CF)?'<span class="pill p-y">⏳ Pakka karna baaki</span>':''); }
 // owner host: only the connect blocks (and each row's Connect status), so the panel's inputs keep what is typed, the focus and the caret
 function cnPaint(){ if(!cnAllowed()) return;
   if(ME.admin_api){ document.querySelectorAll('#pu-root [data-cn-t]').forEach(w=>{ w.innerHTML=cnBlock(w.getAttribute('data-cn-t')); });
@@ -25924,9 +25987,30 @@ function cnPaint(){ if(!cnAllowed()) return;
 async function cnClick(ev){ const w=ev.target&&ev.target.closest?ev.target.closest('[data-cn-t]'):null;
   // owner host: the partner block of the last click (Connect / Reconnect / Update leave the page right after it) gets a cn_err flash
   if(w) try{ sessionStorage.setItem('cn_t',w.getAttribute('data-cn-t')); }catch(x){}
-  const t=ev.target&&ev.target.closest?ev.target.closest('button[data-cn-del]'):null; if(!t||!confirm('Disconnect?')) return;
-  const r=await cnApi('POST','delete',{id:t.getAttribute('data-cn-del')});
+  const ok=ev.target&&ev.target.closest?ev.target.closest('button[data-cn-ok]'):null; if(ok){ cnAsk(ok.getAttribute('data-cn-ok')); return; }
+  const t=ev.target&&ev.target.closest?ev.target.closest('button[data-cn-del]'):null; if(!t) return;
+  const id=t.getAttribute('data-cn-del'), f=cnLine(id);   // D28: the in-page box, with the line's Gmail (not the browser's "Disconnect?")
+  if(await pkAsk({title:'Disconnect karein?',body:pkWho(f&&f[1].gmail||'Ye Connect line',ME.admin_api&&f?puTName(f[2]):''),yes:'Haan, Disconnect',bad:true})!=='1') return;
+  const r=await cnApi('POST','delete',{id});
   if(puOk(r)&&r.data.tenant) CNS.by[r.data.tenant]=r.data; else puFail(r); cnPaint(); }
+// D28: a Connect line by its id, in whichever company's list holds it → [list, the line (its own Kya mila when the list cut it), company id]
+const cnLine=id=>{ for(const k of Object.keys(CNS.by)){ const L=CNS.by[k], c=L&&Array.isArray(L.connections)?L.connections.find(x=>x&&x.id===id):null; if(c) return [L,cnRowOf(c),k]; } return null; };
+// D28 (1): what a Gmail's Connect found — asked on the way back from Google (?cn=ok&row=<id>) and from a waiting line's "Pakka
+// karein": per product its Kya mila, per AdMob account what "Haan" does. A waiting line: Haan (the Worker starts using it) / Nahi (the
+// line is removed, as a Disconnect); a line already confirmed (its Reconnect / Update / Gmail jodo): only "Theek hai"
+async function cnAsk(id){ const f=cnLine(id); if(!f) return; const [L,c,tid]=f, own=!!ME.admin_api;
+  if(c.disconnected||!(own||!c.owner_made)) return;   // only who may Disconnect the line answers for it
+  const lab={}; (Array.isArray(L.products)?L.products:[]).forEach(p=>{ lab[p.id]=p.label; });
+  const mk=cnMark(c,L,tid), nm=cnNames(L), R=L.reasons||{};
+  const body=pkWho(c.gmail||'Gmail pata nahi',own?puTName(tid):'')
+    +(c.items||[]).map(it=>'<div class="cn-sec"><div class="cn-sh"><b>'+puE(cnHas(lab,it.product)?lab[it.product]:it.product)+'</b>'+(c.pending&&it.state==='ok'?'':': '+puE(it.text))+'</div>'
+      +cnFound(it,R,it.product==='admob'?mk:null,null,nm,null,it.product!=='admob')+'</div>').join('')
+    +(c.pending?'<div class="pk-note">Jab tak "Haan" nahi dabate, is Gmail se kuchh use nahi hoga — koi account nahi judega, iska data nahi banega.</div>':'');
+  const v=await pkAsk({title:'🔗 Connect ka nateeja',body,yes:c.pending?'✅ Haan, jodo':'✅ Theek hai',no:c.pending?'✋ Nahi, galti se hua — hatao':null});
+  if(!c.pending||!v) return;
+  const r=await cnApi('POST',v==='1'?'confirm':'delete',{id});
+  if(puOk(r)&&r.data.tenant){ CNS.by[r.data.tenant]=r.data; bToast(v==='1'?'✅ Pakka ho gaya':'✋ Hata diya — is Gmail se kuchh nahi juda'); } else puFail(r);
+  cnPaint(); if(own) puEnsure(); }
 // back from Google: /?cn=ok or /?cn_err=<code> → the flash, the query dropped, Settings (its due items get looked at there)
 function cnBoot(stay){ let q; try{ q=new URLSearchParams(location.search||''); }catch(e){ return; }
   const e=q.get('cn_err'), err=e&&/^[a-z_]{1,24}$/.test(e)?e:null; if(q.get('cn')!=='ok'&&!err) return;
@@ -25936,6 +26020,7 @@ function cnBoot(stay){ let q; try{ q=new URLSearchParams(location.search||''); }
   if(to){ location.replace(to.base+'/'+location.search+(location.hash||'')); return; }
   try{ sessionStorage.removeItem('cn_t'); }catch(x){}
   CNS.flash=err?{err,t}:null;   // t unknown (no stored click): every partner block, as there is no telling which
+  const rw=q.get('row'); CNS.ask=!err&&rw&&/^[\w-]{1,64}$/.test(rw)?rw:null;   // D28: the line Google came back for → its box (cnEnsure0)
   try{ history.replaceState(history.state,'',location.pathname+(location.hash||'')); }catch(x){}
   AATAB=ME&&ME.admin_api?'partners':'connect';   // the tab that holds Connect (its flash)
   if(!stay) show('settings'); }
