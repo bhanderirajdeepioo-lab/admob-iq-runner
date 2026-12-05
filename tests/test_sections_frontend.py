@@ -28,6 +28,7 @@ import os
 import re
 import shutil
 import subprocess
+import time
 import urllib.parse
 from html import unescape
 
@@ -39,6 +40,11 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 NODE = shutil.which("node")
 needs_node = pytest.mark.skipif(NODE is None, reason="node is not installed")
 PAGE = os.path.join(ROOT, "frontend", "index.html")
+
+
+def _ist_next(t):
+    """The partner job's next run after epoch second t: the next :30 IST (:00 UTC), as "HH:MM IST"."""
+    return time.strftime("%H:%M", time.gmtime((int(t // 3600) + 1) * 3600 + 19800)) + " IST"
 
 
 def _page():
@@ -1253,6 +1259,7 @@ def test_partners_flow_users_inside_each_partner_its_next_step_and_per_partner_a
     on, cn1 = ["g", "🔐 OTP on"], ["b", "🔗 1 connected"]
     # the next-step pill in every state (users? a login? the Worker's run gate run.k); "Not connected" is left out only while the
     # pill says the Connect step (plan: the same thing twice), never on another step or a real 🔒 Locked
+    nxt = _ist_next(r["at"] / 1000)
     assert {k: v["pills"] for k, v in rows.items()} == {
         "op": [on, ["g", "✅ Open"], cn1],
         "lk": [on, ["r", "🔒 Locked"], ["y", "🔗 Not connected"]],          # other accounts in its build (its gate: connect)
@@ -1261,7 +1268,7 @@ def test_partners_flow_users_inside_each_partner_its_next_step_and_per_partner_a
         "nc": [on, ["y", "🔗 AdMob Connect baaki"]],
         "na": [on, ["r", "⚠️ AdMob account nahi juda"], cn1],
         "nr": [on, ["r", "⚠️ AdMob account nahi juda"], cn1],              # an account the root build holds too
-        "nw": [on, ["y", "⏳ Pehla run 17:30 IST"], cn1],                   # the list came 16:40 IST: the next :30 after that
+        "nw": [on, ["y", "⏳ Pehla run " + nxt], cn1],                      # the list came 3 h ago (:10): the next :30 IST after that
         "ng": [on, ["y", "⏳ Run chal raha hai"], cn1],
         "nd": [on, ["y", "⏳ Publish ho raha hai"], cn1],
         "nf": [on, ["r", "⚠️ Pichhla run fail"], cn1],
@@ -1269,7 +1276,7 @@ def test_partners_flow_users_inside_each_partner_its_next_step_and_per_partner_a
         "oy": [["r", "🔐 OTP off"], ["g", "✅ Open"], cn1],
         "constructor": [on, ["y", "⏳ User ka login baaki"], ["y", "🔗 Not connected"]],   # an id that is an Object.prototype key
     }, {k: v["pills"] for k, v in rows.items()}
-    assert r["nextIst"] == "17:30 IST"
+    assert (r["at"] // 1000) % 3600 == 600 and nxt != _ist_next(time.time()) and len(nxt) == 9, (r["at"], nxt)   # the clock's next run is another
     # the Data line: no data yet (its own words + the Worker's lines) vs a real lock vs open
     assert rows["nw"]["data"] == "⏳ Pehla data abhi nahi bana<br>x" and rows["lk"]["data"].startswith("🔒 Locked — build me is partner ke alawa accounts hain")
     assert rows["op"]["data"] == "✅ Open — build ke saare accounts is partner ke hain"

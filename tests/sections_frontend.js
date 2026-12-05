@@ -739,8 +739,8 @@ const RENDER_STUBS = `['renderOverview','renderPlacements','renderReport','rende
         otpAfter: at('data-pu-acc=') < 0 || at('data-pu-acc=') > at('class="ac-lbl">Sections · ') }; };
     try {
       await boot('owner', { lists }, 'owner'); run('show("settings")'); for (let i = 0; i < 6; i++) await settle();   // (14 Connect lists, one after another)
-      // the partner list came at 16:40 IST: its "wait" is the job's next run after that (17:30 IST), whatever the clock says now
-      run('PU.at=' + Date.parse('2026-12-05T11:10:00.000Z')); r.nextIst = '17:30 IST';
+      // the partner list came three hours ago (:10 past): its "wait" is the job's next run after that, not after the clock's now
+      r.at = (Math.floor(Date.now() / 36e5) - 3) * 36e5 + 6e5; run('PU.at=' + r.at);
       const h = run('puInner()'); r.rows = {}; for (const t of ADMIN.tenants.tenants) r.rows[t.id] = rowOf(h, t.id);
       r.loginTxt = run('smpIst(' + JSON.stringify(AT) + ')');
       r.lone = h.includes('lone@example.test');
