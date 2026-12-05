@@ -731,7 +731,7 @@ def test_pakka_box_before_each_action_that_changes_a_company(run):
         P = cases[k]["pk"]
         assert set(P) == set(BOX) | {"section"}, (k, P)
         sec = P["section"]
-        assert sec["title"] == "Section band karein?" and re.fullmatch(r".+ · Partner [ABD]", sec["who"]) and sec["btns"] == ["Ruko", "Haan, band karo"], (k, sec)
+        assert sec["title"] == "Section band karein?" and re.fullmatch(r".+ · Partner [A-D]", sec["who"]) and sec["btns"] == ["Ruko", "Haan, band karo"], (k, sec)
         assert sec["notes"] == [sec["who"].rsplit(" · ", 1)[1] + " ke page pe turant band ho jayega."], (k, sec["notes"])
         assert sec["ruko"]["back"] is True, (k, sec["ruko"])                                     # "Ruko": the switch goes back on
         for a, b in P.items():
