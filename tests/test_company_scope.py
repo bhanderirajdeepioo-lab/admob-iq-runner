@@ -248,7 +248,9 @@ def test_add_user_starts_on_the_open_company_and_a_save_keeps_the_others(run):
     assert cases["owner_root"]["editForm"] == "✏️ Edit user both@example.test ›", "the open company's form edits it ..."
     saved = [p["body"] for p in posts if p["case"] == "owner_root" and p["path"] == "/api/admin/users"]
     assert [(x["email"], sorted(x["tenants"])) for x in saved] == [("both@example.test", [A, B])] * 2 + [("both@example.test", [B])], saved
-    # ... its save keeps the other; "+ Add user" with that email keeps it too; Delete removes only the open company (no delete call)
+    # ... its save keeps the other; "+ Add user" with that email keeps it too; Delete removes only the open company (no delete call),
+    # after the page's own "Pakka?" box (D28)
+    assert cases["owner_root"]["delBox"] == ["Company se hatayein?", "both@example.test · " + CO[A][0]], cases["owner_root"]["delBox"]
     assert not [p for p in posts if p["case"] == "owner_root" and p["path"] == "/api/admin/users/delete"]
     for case, me in (("owner_root", A), ("owner_partner_b", B)):   # Connect is asked for the open company only
         assert {re.sub(r"^tenant=", "", g["query"]) for g in gets if g["case"] == case} == {me}, case

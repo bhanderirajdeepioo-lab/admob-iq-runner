@@ -92,7 +92,7 @@ def api(method, path, query=None):
         tid = ((query or {}).get("tenant") or [A])[0]
         a = tid == A
         return 200, {"ok": True, "tenant": tid, "accounts": [PUB_A if a else PUB_B],
-                     "products": [{"id": k, "label": v["label"]} for k, v in REG["connect"].items()], "connections": cn_rows(True) if a else [],
+                     "products": [{"id": k, "label": v["label"]} for k, v in REG["connect"].items()], "connections": cn_rows(A, "owner") if a else [],
                      "match": CN_MATCH if a else {"apps": [], "hints": [], "partial": False}, "reasons": CN_REASONS}
     if method == "GET" and path == "/api/admin/tenants":
         return 200, {"tenants": [{"id": t, "name": n, "host": h, "off": [], "eff_off": eff_off(set()), "accounts": [pub], "locked": False,

@@ -129,7 +129,11 @@
       const em = q('[data-pu-uf="email"][data-t="partner-a"]'), rl = q('[data-pu-uf="role"][data-t="partner-a"]');
       em.value = 'both@example.test'; rl.value = 'staff'; em.dispatchEvent(new W.Event('input', { bubbles: true }));
       await tap(q('[data-pu-save="partner-a"]'), 1200);
-      await tap(q('[data-pu-del="both@example.test"][data-t="partner-a"]'), 1200);
+      await tap(q('[data-pu-del="both@example.test"][data-t="partner-a"]'), 400);
+      // (D28) the page's own "Pakka?" box (it replaced the browser's confirm): what it asks, then "Haan"
+      const pk = await until(() => D.querySelector('#pk-layer [data-pk="1"]'), 30);
+      R.delBox = pk ? [txt(D.querySelector('#pk-h')), txt(D.querySelector('#pk-layer .pk-who'))] : null;
+      if (pk) { pk.click(); await sleep(1200); }
     }
   }
 })().catch(e => { const pre = document.createElement('pre'); pre.id = 'cu2'; pre.textContent = JSON.stringify({ errors: [String(e)] }); document.body.appendChild(pre); });

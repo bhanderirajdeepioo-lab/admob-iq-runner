@@ -486,7 +486,7 @@ async function markPending(c, tenant, conns) {
   const wait = conns.filter((x) => x.pending && ids(x).length);
   if (!wait.length) return;
   // a read that fails leaves the marks out (as no root list does): never a 500 on an action that already happened
-  const plan = await claimPlan(c, tenant, [...new Set(wait.flatMap(ids))]).catch((x) => { console.error("connect: marks", errType(x)); return null; });
+  const plan = await claimPlan(c, tenant, [...new Set(wait.flatMap(ids))]).catch((e) => { console.error("connect: marks", errType(e)); return null; });
   if (!plan) return;
   for (const x of wait) x.marks = Object.fromEntries(ids(x).map((a) => [a, c.partner && plan[a] === "root" ? "other" : plan[a]]));
 }
@@ -928,12 +928,12 @@ async function hConfirm(c) {
     // the Haan is written: a failed read or claim after it never makes it look failed (the line's next due scan claims)
     if (done) await (async () => {
       const cur = await db.prepare("SELECT * FROM connections WHERE id = ?").bind(row.id).first();
-      const e = cur && parse(cur.products, []).includes("admob") ? entryOf(parse(cur.found_json, {}), "admob") : null;
-      if (e && !e.error) {
-        await claimAccounts(c, cur, e, at).catch((x) => console.error("connect: claim", errType(x)));
-        await noteApps(c, cur, e, at).catch((x) => console.error("connect: apps", errType(x)));
+      const en = cur && parse(cur.products, []).includes("admob") ? entryOf(parse(cur.found_json, {}), "admob") : null;
+      if (en && !en.error) {
+        await claimAccounts(c, cur, en, at).catch((e) => console.error("connect: claim", errType(e)));
+        await noteApps(c, cur, en, at).catch((e) => console.error("connect: apps", errType(e)));
       }
-    })().catch((x) => console.error("connect: confirm", errType(x)));
+    })().catch((e) => console.error("connect: confirm", errType(e)));
   }
   return json(200, { ok: true, confirmed: done, ...(await listOut(c, row.tenant_id)) });
 }
