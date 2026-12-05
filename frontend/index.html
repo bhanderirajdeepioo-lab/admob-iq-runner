@@ -26014,12 +26014,14 @@ async function cnAsk(id){ const f=cnLine(id); if(!f) return; const [L,c,tid]=f, 
     +(c.items||[]).map(it=>'<div class="cn-sec"><div class="cn-sh"><b>'+puE(cnHas(lab,it.product)?lab[it.product]:it.product)+'</b>'+(c.pending&&it.state==='ok'?'':': '+puE(it.text))+'</div>'
       +cnFound(it,R,it.product==='admob'?mk:null,null,nm,null,it.product!=='admob')+'</div>').join('')
     +(c.pending?'<div class="pk-note">Jab tak "Haan" nahi dabate, is Gmail se kuchh use nahi hoga — koi account nahi judega, iska data nahi banega.</div>':'');
-  const v=await pkAsk({title:'🔗 Connect ka nateeja',body,yes:c.pending?'✅ Haan, jodo':'✅ Theek hai',no:c.pending?'✋ Nahi, galti se hua — hatao':null});
+  const v=await pkAsk({title:CN_T+' ka nateeja',body,yes:c.pending?'✅ Haan, jodo':'✅ Theek hai',no:c.pending?'✋ Nahi, galti se hua — hatao':null});
   if(!c.pending||!v) return;
-  const r=await cnApi('POST',v==='1'?'confirm':'delete',{id});
+  // the answer holds for the line as shown (still waiting, the same Gmail): a line changed meanwhile is left as it is now
+  const y=v==='1', r=await cnApi('POST',y?'confirm':'delete',y?{id,gmail:c.gmail}:{id,gmail:c.gmail,pending:true});
   // the line's own copy from before the answer (a line cut for size: list?row=) goes: the re-read loads its new one
-  if(puOk(r)&&r.data.tenant){ CNS.by[r.data.tenant]=r.data; delete CNS.rows[id]; bToast(v==='1'?'✅ Pakka ho gaya':'✋ Hata diya — is Gmail se kuchh nahi juda'); } else puFail(r);
-  cnPaint(); if(own) puEnsure(); else cnEnsure(); }
+  if(puOk(r)&&r.data.tenant){ CNS.by[r.data.tenant]=r.data; delete CNS.rows[id];
+    bToast(y?(r.data.confirmed?'✅ Pakka ho gaya':'Ye line badal chuki hai — dobara dekhein'):r.data.deleted?'✋ Hata diya — is Gmail se kuchh nahi juda':'Ye line badal chuki hai — kuchh nahi hataya'); } else puFail(r);
+  cnPaint(); if(own) puEnsure(); else { cnEnsure(); if(document.getElementById('lock-note')) lockTick(); } }
 // back from Google: /?cn=ok or /?cn_err=<code> → the flash, the query dropped, Settings (its due items get looked at there)
 function cnBoot(stay){ let q; try{ q=new URLSearchParams(location.search||''); }catch(e){ return; }
   const e=q.get('cn_err'), err=e&&/^[a-z_]{1,24}$/.test(e)?e:null; if(q.get('cn')!=='ok'&&!err) return;
@@ -28133,8 +28135,11 @@ function lockNoteTxt(){ if(!ME||!ME.tenant) return '';
   const k=ME.run&&ME.run.k;
   if(cnAllowed()&&!ME.admin_api){ const L=cnHas(CNS.by,ME.tenant.id)?CNS.by[ME.tenant.id]:null, C=L&&Array.isArray(L.connections)?L.connections:null;
     if(C&&!C.length) return 'Neeche '+CN_T+' se apna Google account jodo. ';
-    // D28: the run waits for a "Haan" only the owner can give (no waiting line of this company's own: its "Pakka karein" is not here)
-    return C&&k==='confirm'&&!C.some(c=>c.pending&&!c.owner_made&&!c.disconnected)?'Owner se baat karo. ':''; }
+    // D28: the run waits for a "Haan" only the owner can give — every live AdMob line (a skipped AdMob is none, as in the Worker's
+    // run gate) is the owner's, waiting: this company's own waiting one has its "Pakka karein" here, and a confirmed one means the
+    // run waits no more (the list is newer than ME.run right after an answer)
+    const ad=c=>!c.disconnected&&(c.items||[]).some(it=>it.product==='admob'&&it.state!=='skipped'), A=C?C.filter(ad):[];
+    return k==='confirm'&&A.length&&A.every(c=>c.pending&&c.owner_made)?'Owner se baat karo. ':''; }
   const l=ME.run&&Array.isArray(ME.run.lines)?ME.run.lines:null; return l&&(LOCK_IDLE.includes(l[0])||k==='connect'||k==='confirm')?'Owner se baat karo. ':''; }
 function lockNote(){ const el=document.getElementById('lock-note'); if(el) el.textContent=lockNoteTxt(); }
 const LOGOUT_A='<a class="ac-btn" href="/cdn-cgi/access/logout">Logout</a>', LOGOUT_H='<div class="ac-top">'+LOGOUT_A+'</div>';
@@ -28146,8 +28151,10 @@ function lockMode(){ document.documentElement.classList.add('lockmode');
 function lockCard(name,lines,note){ return '<div class="ac-card"><div class="ac-hd"><h3>🔒 '+puE(name)+'</h3><span class="pill p-y">Data not ready</span></div><div class="ac-in">'
   +'<div class="ac-line" id="lock-run">'+(lines||[]).map(puE).join('<br>')+'</div><div class="ac-line faint"><span id="lock-note">'+(note||'')+'</span>'+LOCK_TXT+'</div></div></div>'; }
 const puLockCard=(t,cur)=>lockCard((t&&t.name)||cur,t&&t.run&&Array.isArray(t.run.lines)?t.run.lines:[]);
-function lockWait(){ setInterval(async()=>{ if(Object.keys(CNS.busy).length) return; const m=await loadMe(); if(m&&m.locked===false){ location.reload(); return; }
-  const el=document.getElementById('lock-run'); if(el) el.innerHTML=lockRun(); lockNote(); },60000); }
+// the lock card read again: its run lines and note (each minute, and at once after a partner's answer on a Connect line)
+async function lockTick(){ const m=await loadMe(); if(m&&m.locked===false){ location.reload(); return; }
+  const el=document.getElementById('lock-run'); if(el) el.innerHTML=lockRun(); lockNote(); }
+function lockWait(){ setInterval(async()=>{ if(!Object.keys(CNS.busy).length) await lockTick(); },60000); }
 // the owner's side: the company's own lines come from the admin tenants list; the dashboard file being there opens it
 // the owner's lock card shows only when the company's data file is missing (404) or the admin list says its first build has not run
 async function ownerNoData(){ PU.h404=false;

@@ -93,7 +93,8 @@ let userCache = new Map();   // email → {at, u: {role, disabled, tenants}}   (
 let tenantRowsCache = null;  // {at, rows}
 let accountsCache = new Map();   // base ("" = the root) → {at, list}   (60 s)
 
-function clearCaches() {
+/** Every cache of this isolate dropped: after an admin write, and (D27b) after a Connect claim took accounts. */
+export function clearCaches() {
   hostCache = new Map();
   userCache = new Map();
   tenantRowsCache = null;

@@ -191,6 +191,7 @@ CN_REASONS = {"no_access": "is Google account ko access nahi mila", "google": "G
 
 
 PEND = "cn_rowp0123456789ab"
+PEND_GMAIL = "new.login.connected.by.mistake@example.test"
 # (D28, C-U11) GATE.confirm in tenant.js: a company's run line while its Gmail waits for its "Haan"
 CONFIRM_LINE = "AdMob Connect pakka karna baaki — \"Pakka karein\" ke baad agle run (har ghante :30 IST pe) me pehla data banega."
 
@@ -198,7 +199,7 @@ CONFIRM_LINE = "AdMob Connect pakka karna baaki — \"Pakka karein\" ke baad agl
 def cn_pend(owner_made, marks):
     """(D28) A new Gmail's Connect line back from Google, waiting for its "Haan": per AdMob account the Worker's mark (what Haan does)."""
     return {"id": PEND, "owner_made": owner_made, "disconnected": False, "needs_update": [], "pending": True,
-            "gmail": "new.login.connected.by.mistake@example.test", "marks": marks,
+            "gmail": PEND_GMAIL, "marks": marks,
             "items": [_it("admob", "ok", "Jud gaya ✅", {"accounts": [{"id": a, "apps_total": 0, "ad_units_total": 0, "apps": []} for a in marks]}),
                       _it("ga4", "ok", "Jud gaya ✅", {"accounts": [{"id": "accounts/31000009", "name": "Example GA Account", "properties": [
                           _prop(6, "example-pending---studio", "com.example.pending.app")]}]}),
@@ -808,7 +809,7 @@ def test_back_from_google_the_owners_new_line_waits_then_haan(run):
     assert a["gone"] and a["sent"] == ["/api/connect/confirm"] and a["toast"] == "✅ Pakka ho gaya", a
     assert "⏳ Pakka karna baaki" not in a["pills"] and "AdMob ✓" in a["pills"] and "AdMob: Jud gaya ✅" in a["tips"], (a["pills"], a["tips"])
     assert "🔗 1 connected" in a["row"] and "pakka karna baaki" not in a["row"].lower(), a["row"]
-    assert [(p["path"], p["body"]) for p in posts if p["case"] == "owner_ret_1470"] == [("/api/connect/confirm", {"id": PEND})]
+    assert [(p["path"], p["body"]) for p in posts if p["case"] == "owner_ret_1470"] == [("/api/connect/confirm", {"id": PEND, "gmail": PEND_GMAIL})]
 
 
 @pytest.mark.check("C-U11")
@@ -820,7 +821,7 @@ def test_back_from_google_the_partners_new_line_nahi_removes_it(run):
     _box_says(r["first"], "new.login.connected.by.mistake@example.test",
               ["✅ is company me juda", OTHER, OTHER, NO + "is company ka ek account doosri build me bhi hai"])
     assert r["after"] == {"gone": True, "sent": ["/api/connect/delete"], "toast": "✋ Hata diya — is Gmail se kuchh nahi juda", "line": False}, r["after"]
-    assert [(p["path"], p["body"]) for p in posts if p["case"] == "partner_ret_375"] == [("/api/connect/delete", {"id": PEND})]
+    assert [(p["path"], p["body"]) for p in posts if p["case"] == "partner_ret_375"] == [("/api/connect/delete", {"id": PEND, "gmail": PEND_GMAIL, "pending": True})]
     o = r["ownerLine"]                                   # the owner's line for this company, waiting: said, but only the owner answers it
     assert o["pills"][0] == "⏳ Pakka karna baaki" and o["note"] == "⏳ Pakka karna baaki — tab tak is Gmail se kuchh use nahi hota", o
     assert not o["ok"] and not o["del"], o

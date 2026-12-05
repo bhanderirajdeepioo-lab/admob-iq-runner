@@ -420,6 +420,74 @@ test("[C-U11] a waiting line feeds no build even while its company builds from a
   assert.equal((await token(bid)).status, 200);
 });
 
+test("[C-U11] an answer holds for the line as its box showed it: Haan / Nahi carry the line's Gmail (and Nahi \"still waiting\") — a line changed meanwhile (another Gmail, already confirmed) is left as it is (confirmed / deleted 0, no audit row); a plain Disconnect is unchanged; a bad gmail is a 400; an older line with no Gmail answers to null", async (tc) => {
+  const t = await world();
+  const g = mockGoogle(tc, { api: apiOf(threeAccounts()) });
+  const f = await connectFlow(t, tc, { g, base: Z, cookie: t.ck, products: ["admob"], confirm: false });
+  const [id] = f.ids;
+  const gm = line({ json: f.list }, id).gmail;
+  assert.ok(typeof gm === "string" && gm.includes("@"), "the box shows the line's Gmail");
+  const send = (how, body, i = id) => t.call("POST", "/api/connect/" + how, { ...P(t), body: { id: i, ...body } });
+  for (const v of [5, "x".repeat(321), {}, true, ["a"]]) {
+    const r = await send("confirm", { gmail: v });
+    assert.deepEqual([r.status, r.json.error, r.json.field], [400, "bad_request", "gmail"], JSON.stringify(v));
+  }
+  assert.equal((await send("delete", { gmail: 5, pending: true })).status, 400);
+  const was = { confirmed: 0 };
+  for (const [how, body, k] of [["confirm", { gmail: "other@example.test" }, "confirmed"], ["confirm", { gmail: null }, "confirmed"],
+    ["confirm", { gmail: gm.toUpperCase() }, "confirmed"], ["delete", { gmail: "other@example.test", pending: true }, "deleted"]]) {
+    const r = await send(how, body);
+    assert.deepEqual([r.status, r.json[k], pend(t, id)], [200, 0, 1], how + " " + JSON.stringify(body));
+    assert.equal(line(r, id).pending, true, "the answer's list repaints the line as it is");
+  }
+  assert.deepEqual([audit(t, "connect_confirm"), audit(t, "disconnect"), mine(t, "zeta")], [[], [], []]);
+  let r = await send("confirm", { gmail: gm });
+  assert.deepEqual([r.json.confirmed, pend(t, id), mine(t, "zeta")], [1, 0, [pub(9)]], "the Gmail the box showed: Haan holds");
+  // a box opened before that Haan (another tab): its Nahi removes nothing from the confirmed line
+  r = await send("delete", { gmail: gm, pending: true });
+  assert.deepEqual([r.status, r.json.deleted, pend(t, id), audit(t, "disconnect")], [200, 0, 0, []]);
+  assert.ok(line(r, id) && !("pending" in line(r, id)));
+  // Settings' own Disconnect (no box: no gmail, no pending) is as before
+  r = await send("delete", {});
+  assert.deepEqual([r.json.deleted, pend(t, id), audit(t, "disconnect").length], [1, undefined, 1]);
+  // a line saved before D17 (no Gmail: NULL, or empty): its box says "Gmail pata nahi" and sends null
+  for (const [v, how, k] of [[null, "confirm", "confirmed"], ["", "delete", "deleted"], ["", "confirm", "confirmed"]]) {
+    const o = await seedRow(t, { tenant: "zeta", products: ["admob"], pending: true });
+    t.db.sqlite.prepare("UPDATE connections SET google_email = ? WHERE id = ?").run(v, o);
+    assert.equal(line(await t.call("GET", "/api/connect/list", P(t)), o).gmail, null);
+    r = await send(how, how === "delete" ? { gmail: null, pending: true } : { gmail: null }, o);
+    assert.deepEqual([r.status, r.json[k]], [200, 1], JSON.stringify(v) + " " + how);
+  }
+});
+
+test("[C-U11] the Haan is written first: a failed read after it still answers 200 with the line confirmed (logged \"connect: confirm\"), never a 500 that shows a written Haan as failed", async (tc) => {
+  const t = await world();
+  const g = mockGoogle(tc, { api: apiOf(threeAccounts()) });
+  const f = await connectFlow(t, tc, { g, base: Z, cookie: t.ck, products: ["admob"], confirm: false });
+  const [id] = f.ids;
+  const prepare = t.db.prepare.bind(t.db), err = tc.mock.method(console, "error", () => {});
+  tc.mock.method(t.db, "prepare", (sql) => (sql === "SELECT * FROM connections WHERE id = ?" && pend(t, id) === 0
+    ? { bind: () => ({ first: async () => { throw new Error("D1_ERROR: boom"); } }) } : prepare(sql)));
+  const r = await answer(t, "confirm", id, P(t));
+  assert.equal(r.status, 200, r.text);
+  assert.deepEqual([r.json.confirmed, pend(t, id), audit(t, "connect_confirm").length], [1, 0, 1]);
+  assert.ok(err.mock.calls.some((x) => x.arguments[0] === "connect: confirm"));
+  assert.deepEqual(mine(t, "zeta"), [], "nothing claimed this time: the line's next due scan claims");
+});
+
+test("[C-U11] accounts a Haan joins reach the partner job's next call at once: a claim that takes accounts clears this isolate's tenant list cache (30 s)", async (tc) => {
+  const t = await world();
+  const key = await ghKey();
+  const g = mockGoogle(tc, { api: apiOf(threeAccounts()) }, { gh: key });
+  const f = await connectFlow(t, tc, { g, base: Z, cookie: t.ck, products: ["admob"], confirm: false });
+  const [id] = f.ids;
+  const k = await sign(t.env, "rk1", "zeta");
+  assert.equal((await job(t, key, "tenants")).json.keys.includes(k), false, "the list read (and kept) while zeta holds nothing");
+  assert.equal((await answer(t, "confirm", id, P(t))).json.confirmed, 1);
+  assert.deepEqual(mine(t, "zeta"), [pub(9)]);
+  assert.ok((await job(t, key, "tenants")).json.keys.includes(k), "the job's next call sees the join");
+});
+
 test("[C-U11] the page: a waiting line's AdMob account says what Haan does (judega / nahi judega + why); the root build is named only on the owner's page; a confirmed line keeps its D15 mark; the root company's lines none", () => {
   const html = readFileSync(new URL("../../frontend/index.html", import.meta.url), "utf8");
   const src = html.slice(html.indexOf("const cnP="), html.indexOf("function cnBlock("));
@@ -446,23 +514,57 @@ test("[C-U11] the page: a waiting line's AdMob account says what Haan does (jude
   assert.match(ctx.cnMark({}, { accounts: [pub(9)] }, "zeta")(pub(9)), /✅ is company me juda/);
 });
 
-test("[C-U11] the page: after Haan / Nahi the line's own copy (a line cut for size: list?row=) goes and the lists are read again — no stale \"Pakka karna baaki\" whose Nahi would remove a confirmed line; a failed answer keeps it", async () => {
+test("[C-U11] the page: after Haan / Nahi the line's own copy (a line cut for size: list?row=) goes and the lists are read again — no stale \"Pakka karna baaki\" whose Nahi would remove a confirmed line; the answer carries the Gmail the box showed (Nahi: still waiting); the toast says what the Worker did; a partner on its lock card has the note read again at once; a failed answer keeps the copy", async () => {
   const html = readFileSync(new URL("../../frontend/index.html", import.meta.url), "utf8");
   const src = html.slice(html.indexOf("async function cnAsk("), html.indexOf("// back from Google: /?cn=ok"));
-  const run = async (own, status) => {
-    const calls = [], c = { id: "cn_x", pending: true, owner_made: false, items: [] };
+  const run = async ({ own = false, status = 200, v = "1", data = {}, lock = false, gmail = "g@example.test" } = {}) => {
+    const calls = [], c = { id: "cn_x", pending: true, owner_made: false, items: [], ...(gmail === undefined ? {} : { gmail }) };
     const ctx = { ME: { admin_api: own }, CNS: { by: {}, rows: { cn_x: c } }, cnLine: () => [{ products: [] }, c, "zeta"], cnMark: () => null, cnNames: () => null,
-      pkWho: () => "", puTName: (x) => x, cnHas: () => false, puE: String, cnFound: () => "", pkAsk: async () => "1",
-      cnApi: async (m, p, b) => { calls.push(m + " " + p + " " + b.id); return { status, data: status === 200 ? { ok: true, tenant: "zeta", connections: [] } : { error: "x" } }; },
-      puOk: (r) => r.status === 200, bToast: () => calls.push("toast"), puFail: () => calls.push("fail"), cnPaint: () => calls.push("paint"),
-      puEnsure: () => calls.push("puEnsure"), cnEnsure: () => calls.push("cnEnsure") };
+      pkWho: () => "", puTName: (x) => x, cnHas: () => false, puE: String, cnFound: () => "", pkAsk: async () => v, CN_T: "🔗 Connect",
+      cnApi: async (m, p, b) => { calls.push(m + " " + p + " " + JSON.stringify(b)); return { status, data: status === 200 ? { ok: true, tenant: "zeta", connections: [], ...data } : { error: "x" } }; },
+      puOk: (r) => r.status === 200, bToast: (x) => calls.push("toast " + x), puFail: () => calls.push("fail"), cnPaint: () => calls.push("paint"),
+      puEnsure: () => calls.push("puEnsure"), cnEnsure: () => calls.push("cnEnsure"), lockTick: () => calls.push("lockTick"),
+      document: { getElementById: (x) => (lock && x === "lock-note" ? {} : null) } };
     vm.runInNewContext(src + ";this.cnAsk=cnAsk;", ctx);
     await ctx.cnAsk("cn_x");
     return [calls, "cn_x" in ctx.CNS.rows];
   };
-  assert.deepEqual(await run(false, 200), [["POST confirm cn_x", "toast", "paint", "cnEnsure"], false], "partner: re-read here");
-  assert.deepEqual(await run(true, 200), [["POST confirm cn_x", "toast", "paint", "puEnsure"], false], "owner: puEnsure re-reads Connect too");
-  assert.deepEqual(await run(false, 409), [["POST confirm cn_x", "fail", "paint", "cnEnsure"], true], "a failed answer: the copy stays");
+  const H = 'POST confirm {"id":"cn_x","gmail":"g@example.test"}', N = 'POST delete {"id":"cn_x","gmail":"g@example.test","pending":true}';
+  assert.deepEqual(await run({ data: { confirmed: 1 } }), [[H, "toast ✅ Pakka ho gaya", "paint", "cnEnsure"], false], "partner: re-read here");
+  assert.deepEqual(await run({ data: { confirmed: 0 } }), [[H, "toast Ye line badal chuki hai — dobara dekhein", "paint", "cnEnsure"], false], "a line changed meanwhile");
+  assert.deepEqual(await run({ v: "0", data: { deleted: 1 } }), [[N, "toast ✋ Hata diya — is Gmail se kuchh nahi juda", "paint", "cnEnsure"], false]);
+  assert.deepEqual(await run({ v: "0", data: { deleted: 0 } }), [[N, "toast Ye line badal chuki hai — kuchh nahi hataya", "paint", "cnEnsure"], false]);
+  assert.deepEqual(await run({ own: true, lock: true, data: { confirmed: 1 } }), [[H, "toast ✅ Pakka ho gaya", "paint", "puEnsure"], false], "owner: puEnsure re-reads Connect too (its lock card has its own minute)");
+  assert.deepEqual(await run({ lock: true, data: { confirmed: 1 } }), [[H, "toast ✅ Pakka ho gaya", "paint", "cnEnsure", "lockTick"], false], "a partner's lock card: its note read again at once");
+  assert.deepEqual((await run({ gmail: null, data: { confirmed: 1 } }))[0][0], 'POST confirm {"id":"cn_x","gmail":null}', "a line with no Gmail: null");
+  assert.deepEqual(await run({ status: 409 }), [[H, "fail", "paint", "cnEnsure"], true], "a failed answer: the copy stays");
+  assert.deepEqual(await run({ v: null }), [[], true], "the box closed: nothing sent");
+});
+
+test("[C-U11] the page: lockTick reads the lock card again (its run lines and note; unlocked → reload); lockWait runs it each minute unless a Connect is busy", async () => {
+  const html = readFileSync(new URL("../../frontend/index.html", import.meta.url), "utf8");
+  const src = html.slice(html.indexOf("async function lockTick("), html.indexOf("// the owner's side: the company's own lines"));
+  const calls = [], el = { innerHTML: "" };
+  let tick = null, me = { locked: true };
+  const ctx = { CNS: { busy: {} }, loadMe: async () => me, location: { reload: () => calls.push("reload") }, lockRun: () => "L1<br>L2",
+    lockNote: () => calls.push("note"), document: { getElementById: (x) => (x === "lock-run" ? el : null) }, setInterval: (f, ms) => { tick = [f, ms]; } };
+  vm.runInNewContext(src + ";this.lockTick=lockTick;this.lockWait=lockWait;", ctx);
+  await ctx.lockTick();
+  assert.deepEqual([calls, el.innerHTML], [["note"], "L1<br>L2"]);
+  me = { locked: false };
+  await ctx.lockTick();
+  assert.deepEqual(calls, ["note", "reload"]);
+  ctx.lockWait();
+  assert.equal(tick[1], 60000);
+  me = { locked: true };
+  ctx.CNS.busy = { cn_x: 1 };
+  tick[0]();
+  await new Promise((r) => setTimeout(r, 0));
+  assert.deepEqual(calls, ["note", "reload"], "a Connect busy: the minute skips");
+  ctx.CNS.busy = {};
+  tick[0]();
+  await new Promise((r) => setTimeout(r, 0));
+  assert.deepEqual(calls, ["note", "reload", "note"]);
 });
 
 test("[C-U11] the page: the lock card's note for a run waiting for a \"Haan\" says who gives it — the owner, when this login has no \"Pakka karein\" of its own (a viewer; a partner_admin whose only waiting line is the owner's)", () => {
@@ -474,10 +576,19 @@ test("[C-U11] the page: the lock card's note for a run waiting for a \"Haan\" sa
     vm.runInNewContext(src + ";this.f=lockNoteTxt;", ctx);
     return ctx.f();
   };
-  const OWN = { id: "a", owner_made: false, pending: true }, OWNERS = { id: "b", owner_made: true, pending: true };
+  const AD = [{ product: "admob", state: "ok" }], OWN = { id: "a", owner_made: false, pending: true, items: AD }, OWNERS = { id: "b", owner_made: true, pending: true, items: AD };
   assert.equal(note("partner_admin", [OWNERS]), "Owner se baat karo. ");
   assert.equal(note("partner_admin", [OWNERS, OWN]), "", "its own Pakka karein is on the page");
   assert.equal(note("partner_admin", [OWNERS, { ...OWN, disconnected: true }]), "Owner se baat karo. ", "a disconnected line has no Pakka karein");
+  // its own waiting line without AdMob (GA4 only, AdMob skipped): its Haan does not start the run — the owner's does
+  assert.equal(note("partner_admin", [OWNERS, { ...OWN, items: [{ product: "ga4", state: "ok" }] }]), "Owner se baat karo. ");
+  assert.equal(note("partner_admin", [OWNERS, { ...OWN, items: [{ product: "admob", state: "skipped" }, { product: "ga4", state: "ok" }] }]), "Owner se baat karo. ");
+  assert.equal(note("partner_admin", [OWNERS, { ...OWN, items: [{ product: "admob", state: "error" }] }]), "", "an AdMob read that failed is still its Haan to give");
+  assert.equal(note("partner_admin", [OWNERS, { id: "c", owner_made: false, pending: true }]), "Owner se baat karo. ", "no items: no AdMob seen");
+  // right after an answer the list is newer than ME.run: a confirmed AdMob line (its own, or the owner's) means the run waits no more
+  assert.equal(note("partner_admin", [OWNERS, { ...OWN, pending: false }]), "", "its own Haan just given");
+  assert.equal(note("partner_admin", [{ ...OWNERS, pending: false }]), "", "the owner's line confirmed");
+  assert.equal(note("partner_admin", [{ id: "g", owner_made: false, items: [{ product: "ga4", state: "ok" }] }]), "", "no AdMob line at all: not a Haan to wait for");
   assert.equal(note("partner_admin", []), "Neeche Connect se apna Google account jodo. ");
   assert.equal(note("partner_admin", null), "", "lists not read yet: nothing guessed");
   assert.equal(note("partner_admin", [OWNERS], "account"), "");

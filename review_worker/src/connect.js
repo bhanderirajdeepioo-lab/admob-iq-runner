@@ -9,7 +9,7 @@
 
 import { ApiError, b64urlBytes } from "./auth.js";
 import { GOOGLE, fixedHost, b64url, keyOk, sign, openSigned, cookieOf, cookie, reply, connectIdentity } from "./google.js";
-import { identify, dbReady, TENANT_ID_RE, buildAccounts, baseOf, tenantBases, lockedOf } from "./tenant.js";
+import { identify, dbReady, TENANT_ID_RE, buildAccounts, baseOf, tenantBases, lockedOf, clearCaches } from "./tenant.js";
 import { CTRL_RE, githubConfig, selectApp } from "./config.js";
 import { REG } from "./sections.js";
 import { json, readJsonBody } from "./index.js";
@@ -725,11 +725,13 @@ async function claimAccounts(c, row, entry, at) {
   // no company holds it, and the line is (still) there and confirmed
   const free = "FROM json_each(?) WHERE value NOT IN (SELECT account_id FROM tenant_accounts) AND EXISTS (SELECT 1 FROM connections WHERE id = ? AND pending = 0)";
   // one transaction: the audit row names exactly the accounts the insert takes (none free → no row)
-  await c.db.batch([
+  const w = await c.db.batch([
     c.db.prepare(`INSERT INTO audit_log (at, actor, tenant_id, action, detail) SELECT ?, ?, ?, 'accounts_auto', json_object('row', ?, 'accounts', json_group_array(value)) ${free} HAVING count(*) > 0`)
       .bind(at, c.who.email, row.tenant_id, row.id, add, row.id),
     c.db.prepare(`INSERT OR IGNORE INTO tenant_accounts (tenant_id, account_id) SELECT ?, value ${free}`).bind(row.tenant_id, add, row.id),
   ]);
+  // the tenant list (30 s cache) has the join at once: the partner job's tenants call comes right after its re-scan
+  if (w[1].meta.changes) clearCaches();
 }
 
 /**
@@ -891,17 +893,19 @@ async function hDelete(c) {
   const { db } = c;
   const row = await rowOf(c, c.body.id, "id");
   // no call to Google: a revoke would remove the account's whole grant to the client, live runner tokens included
-  const cond = "id = ? AND tenant_id = ?" + (c.partner ? " AND owner_made = 0" : "");
+  // D28: the box's "Nahi" (pending: true) removes the line only while it still waits, with the Gmail the box showed
+  const [seen, args] = shown(c);
+  const cond = "id = ? AND tenant_id = ?" + (c.partner ? " AND owner_made = 0" : "") + (c.body.pending === true ? " AND pending = 1" : "") + seen;
   const r = await db.batch([
     db.prepare(`INSERT INTO audit_log (at, actor, tenant_id, action, detail) SELECT ?,?,?,?,? WHERE EXISTS (SELECT 1 FROM connections WHERE ${cond})`)
-      .bind(new Date().toISOString(), c.who.email, row.tenant_id, "disconnect", JSON.stringify({ row: row.id, ...(row.pending ? { pending: 1 } : {}) }), row.id, row.tenant_id),
-    db.prepare(`DELETE FROM connections WHERE ${cond}`).bind(row.id, row.tenant_id),
+      .bind(new Date().toISOString(), c.who.email, row.tenant_id, "disconnect", JSON.stringify({ row: row.id, ...(row.pending ? { pending: 1 } : {}) }), row.id, row.tenant_id, ...args),
+    db.prepare(`DELETE FROM connections WHERE ${cond}`).bind(row.id, row.tenant_id, ...args),
   ]);
   return json(200, { ok: true, deleted: r[1].meta.changes ? 1 : 0, ...(await listOut(c, row.tenant_id)) });
 }
 
 /**
- * D28: POST confirm {id} — "✅ Haan, jodo" on a line waiting for it, by whoever may Disconnect it (the owner any line, a
+ * D28: POST confirm {id, gmail?} (gmail: the line's Gmail as its box showed it — another one now: nothing) — "✅ Haan, jodo" on a line waiting for it, by whoever may Disconnect it (the owner any line, a
  * partner_admin its own): from now on the line is used, and its AdMob accounts join as a D15 / D27b claim of its scan as saved
  * (a scan still running claims when it saves). Audit 'connect_confirm'. A confirmed line changes nothing. No root list →
  * nothing changes (503): its claim could not run.
@@ -912,21 +916,34 @@ async function hConfirm(c) {
   let done = 0;
   if (row.pending) {
     if (!(await buildAccounts(c.env, c.url))) throw new ApiError(503, "root_unavailable");
-    const at = new Date().toISOString(), cond = "id = ? AND tenant_id = ? AND pending = 1" + (c.partner ? " AND owner_made = 0" : "");
+    // the Haan holds for the Gmail the box showed (a Reconnect meanwhile → nothing; the page repaints the line)
+    const [seen, args] = shown(c);
+    const at = new Date().toISOString(), cond = "id = ? AND tenant_id = ? AND pending = 1" + (c.partner ? " AND owner_made = 0" : "") + seen;
     const r = await db.batch([
       db.prepare(`INSERT INTO audit_log (at, actor, tenant_id, action, detail) SELECT ?,?,?,?,? WHERE EXISTS (SELECT 1 FROM connections WHERE ${cond})`)
-        .bind(at, c.who.email, row.tenant_id, "connect_confirm", JSON.stringify({ row: row.id }), row.id, row.tenant_id),
-      db.prepare(`UPDATE connections SET pending = 0 WHERE ${cond}`).bind(row.id, row.tenant_id),
+        .bind(at, c.who.email, row.tenant_id, "connect_confirm", JSON.stringify({ row: row.id }), row.id, row.tenant_id, ...args),
+      db.prepare(`UPDATE connections SET pending = 0 WHERE ${cond}`).bind(row.id, row.tenant_id, ...args),
     ]);
     done = r[1].meta.changes ? 1 : 0;
-    const cur = done ? await db.prepare("SELECT * FROM connections WHERE id = ?").bind(row.id).first() : null;
-    const e = cur && parse(cur.products, []).includes("admob") ? entryOf(parse(cur.found_json, {}), "admob") : null;
-    if (e && !e.error) {
-      await claimAccounts(c, cur, e, at).catch((x) => console.error("connect: claim", errType(x)));
-      await noteApps(c, cur, e, at).catch((x) => console.error("connect: apps", errType(x)));
-    }
+    // the Haan is written: a failed read or claim after it never makes it look failed (the line's next due scan claims)
+    if (done) await (async () => {
+      const cur = await db.prepare("SELECT * FROM connections WHERE id = ?").bind(row.id).first();
+      const e = cur && parse(cur.products, []).includes("admob") ? entryOf(parse(cur.found_json, {}), "admob") : null;
+      if (e && !e.error) {
+        await claimAccounts(c, cur, e, at).catch((x) => console.error("connect: claim", errType(x)));
+        await noteApps(c, cur, e, at).catch((x) => console.error("connect: apps", errType(x)));
+      }
+    })().catch((x) => console.error("connect: confirm", errType(x)));
   }
   return json(200, { ok: true, confirmed: done, ...(await listOut(c, row.tenant_id)) });
+}
+
+/** D28: the Gmail a box showed (`gmail`: an address, or null for a line with none — the list's `gmail`) as extra SQL; not sent → none. */
+function shown(c) {
+  const g = c.body.gmail;
+  if (g === undefined) return ["", []];
+  if (g !== null && (typeof g !== "string" || g.length > 320)) throw bad("gmail");
+  return [" AND NULLIF(google_email, '') IS ?", [g]];
 }
 
 const HANDLERS = { start: hStart, callback: hCallback, list: hList, scan: hScan, delete: hDelete, tick: hTick, confirm: hConfirm };

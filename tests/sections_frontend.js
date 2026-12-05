@@ -132,6 +132,13 @@ ctx.window = ctx; ctx.globalThis = ctx; ctx.self = ctx;
 vm.createContext(ctx);
 try { vm.runInContext(fs.readFileSync(scriptPath, 'utf8'), ctx, { filename: 'index.js' }); } catch (e) { errors.push('TOPLEVEL ' + e.message); }
 const run = code => vm.runInContext(code, ctx);
+// (D28) the page's own "Pakka?" box (pkAsk) needs a real DOM: here a box that replaced a browser confirm() is answered by the step's
+// ctx.confirm (its title + who line as the message), and a box D28 added before a change that never asked says "Haan" (the box
+// itself is checked in a real browser: tests/test_accounts_ui.py, C-U11)
+const PK_WAS = ['Disconnect karein?', 'Company se hatayein?', 'User delete karein?'];
+ctx.PK = o => { const who = String(o.body || '').match(/<div class="pk-who">(.*?)<\/div>/), m = o.title + (who ? ' ' + who[1].replace(/<[^>]+>/g, '') : '');
+  return PK_WAS.includes(o.title) ? (ctx.confirm(m) ? '1' : '0') : '1'; };
+run('pkAsk=async(o)=>PK(o);');
 const out = {};
 const step = async (name, fn) => { try { out[name] = await fn(); } catch (e) { errors.push(name + ': ' + (e.stack || e.message)); } };
 const canon = v => JSON.stringify(v, (k, x) => (x && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.keys(x).sort().map(q => [q, x[q]])) : x));

@@ -1333,7 +1333,9 @@ def test_partners_flow_users_inside_each_partner_its_next_step_and_per_partner_a
     assert r["delRest"] == {"posts": ["POST /api/admin/users"], "bodies": [{"email": "two@example.test", "role": "staff", "tenants": ["op"]}]}
     assert r["delOnly"] == {"posts": ["POST /api/admin/users/delete"], "bodies": [{"email": "v-nl@example.test"}]}
     assert r["delNo"] == {"posts": [], "bodies": []}
-    assert r["confirms"] == ["Remove two@example.test from P nc?", "Delete v-nl@example.test?", "Remove two@example.test from P op?"]
+    # (D28) the page's own "Pakka?" box, as the harness answers it: its title + who line
+    assert r["confirms"] == ["Company se hatayein? two@example.test · P nc", "User delete karein? v-nl@example.test · P nl",
+                             "Company se hatayein? two@example.test · P op"]
     # All companies: "abhi data nahi bana" + the next step, once the lists are in; open / unknown / no list: nothing added
     assert r["step"] == {"nu": " — User add karein", "nc": " — AdMob Connect baaki", "nf": " — Pichhla run fail", "op": "", "zz": ""}
     assert '<div class="banner dcheck">⚠️ P nu: abhi data nahi bana — User add karein</div>' in r["allHtml"]
