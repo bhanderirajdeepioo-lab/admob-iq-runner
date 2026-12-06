@@ -808,7 +808,7 @@ async function hScan(c) {
 
 /**
  * D17: the partner job's hourly look (POST /api/runner/rescan, before its tenants list): every due item of every live row
- * (D28: confirmed) of a partner company — what a page load there would scan — oldest look first, one at a time, at most RESCAN_MAX item
+ * of a partner company — what a page load there would scan — oldest look first, one at a time, at most RESCAN_MAX item
  * scans or RESCAN_MS per call; the rest wait for the next call. Never the root company's rows (its build is not the
  * partner job's). No root list → nothing (fails closed, as a D15 claim does). One item's failure never stops the rest.
  */
@@ -821,7 +821,9 @@ export async function rescanDue(env, url, ctx) {
   const off = new Set((await db.prepare("SELECT tenant_id, section FROM section_off").all()).results.map((x) => x.tenant_id + "|" + x.section));
   const shown = (t, p) => typeof REG.connect[p].section !== "string" || !off.has(t + "|" + REG.connect[p].section);
   const due = [], now = Date.now();
-  for (const r of (await db.prepare("SELECT * FROM connections WHERE disconnected = 0 AND pending = 0").all()).results) {
+  // D28c: a line waiting for its "Haan" is read again too (its box stays fresh, and D26 knows every company's apps); nothing
+  // joins from it before the Haan — claimAccounts and noteApps write only for a confirmed line (their SQL)
+  for (const r of (await db.prepare("SELECT * FROM connections WHERE disconnected = 0").all()).results) {
     if (!partners.has(r.tenant_id)) continue;
     const found = parse(r.found_json, {});
     for (const p of inReg(parse(r.products, [])).filter((x) => discovers(x) && shown(r.tenant_id, x))) {

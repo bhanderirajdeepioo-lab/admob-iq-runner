@@ -48,7 +48,7 @@ async function world() {
   return t;
 }
 
-test("[C-U11] a new Connect line waits for its \"Haan\": back from Google to its own box (?cn=ok&row=<id>); its scans run (the box shows what they found) but nothing joins, no app is noted, the partner job neither builds nor re-scans it; its marks say what Haan does", async (tc) => {
+test("[C-U11] a new Connect line waits for its \"Haan\": back from Google to its own box (?cn=ok&row=<id>); its scans run (the box shows what they found) but nothing joins, no app is noted, the partner job never builds it — its hourly re-scan reads it again once due (D28c: the box stays fresh) and still nothing joins; its marks say what Haan does", async (tc) => {
   const t = await world();
   const key = await ghKey();
   const g = mockGoogle(tc, { api: apiOf(threeAccounts()) }, { gh: key });
@@ -67,14 +67,18 @@ test("[C-U11] a new Connect line waits for its \"Haan\": back from Google to its
   assert.deepEqual(line(await t.call("GET", "/api/connect/list?tenant=zeta", O(t)), id).marks, { [pub(9)]: "join", [pub(1)]: "root", [pub(3)]: "other" });
   // its next step and run line: connected, its "Haan" not given yet
   assert.deepEqual((await tenantRow(t, "zeta")).run, { lines: [GATE_CONFIRM], k: "confirm" });
-  // the partner job: zeta is not built, and its line is not looked at again once due
+  // the partner job: zeta is not built; once due, its line is read again (D28c) — and still nothing joins, it still waits
   const l = await job(t, key, "tenants");
   assert.equal(l.status, 200, l.text);
   assert.equal(l.json.keys.includes(await sign(t.env, "rk1", "zeta")), false);
   due(t, id);
+  const at = () => JSON.parse(t.db.q("SELECT found_json FROM connections WHERE id = ?", id)[0].found_json).admob.at;
+  const was = at();
   const r = await job(t, key, "rescan");
-  assert.deepEqual(r.json, { ok: true, due: 0, done: 0, failed: 0, left: 0 }, r.text);
-  assert.deepEqual([mine(t, "zeta"), pend(t, id)], [[], 1]);
+  assert.deepEqual(r.json, { ok: true, due: 1, done: 1, failed: 0, left: 0 }, r.text);
+  assert.notEqual(at(), was, "read again: the box stays fresh");
+  assert.deepEqual([mine(t, "zeta"), audit(t, "accounts_auto"), apps(t, "zeta"), pend(t, id)], [[], [], 0, 1], "still nothing joined, no app noted, still waiting");
+  assert.equal((await job(t, key, "tenants")).json.keys.includes(await sign(t.env, "rk1", "zeta")), false, "still not built");
 });
 
 test("[C-U11] a company that already holds its account (the owner's list) still waits on its only AdMob line's Haan: not built, no app noted, run line \"pakka karna baaki\"; Haan → built, apps noted", async (tc) => {
