@@ -10,18 +10,24 @@
     ['partner_lock', 375, 812], ['partner_lock', 1470, 900],   // (D23) a locked partner admin: its "Data not ready" page
     // (D28, C-U11) back from Google (?cn=ok&row=<its line>): the owner with a new Gmail's line for Partner D, Partner A's admin with
     // its own; the owner back from a Reconnect of a line already confirmed
-    ['owner_ret', 1470, 900], ['partner_ret', 375, 812], ['owner_ok', 1000, 900]];
+    ['owner_ret', 1470, 900], ['partner_ret', 375, 812], ['owner_ok', 1000, 900],
+    // (D26b, C-U12) the owner's own Google Ads card (Partner A the root company): at 375 / 1000 / 1470; back from its Connect with a new
+    // line waiting for its Haan; back from a refused one (its flash)
+    ['owner_mcc', 375, 812], ['owner_mcc', 1000, 900], ['owner_mcc', 1470, 900], ['owner_mccret', 1000, 900], ['owner_mccerr', 1470, 900]];
   for (const [who, w, h] of CASES) {
     const name = who + '_' + w, R = OUT.cases[name] = { errors: [] };
     document.cookie = 'cu1=' + name + '; path=/';
     try { localStorage.clear(); sessionStorage.clear(); } catch (e) {}   // each case starts clean (the page keeps unsaved ticks there)
+    // (D26b) the card's Connect was the click before the trip to Google (what cnClick keeps for the way back)
+    if (/^owner_mcc(ret|err)$/.test(who)) try { sessionStorage.setItem('cn_t', 'partner-a'); sessionStorage.setItem('cn_o', '1'); } catch (e) {}
     // (D24, C-U7) the tab this browser picked last: the wide owner page opens on it ($ rate); a partner's admin, and (D27) an owner
     // whose browser picked 👥 Users before it went, remembered a tab the page does not have → its first tab
     try { if (name === 'owner_1470') localStorage.setItem('aa_tab', 'fx'); if (who === 'partner_admin' || name === 'owner_1000') localStorage.setItem('aa_tab', 'users'); } catch (e) {}
     const f = document.createElement('iframe');
     f.style.cssText = 'width:' + w + 'px;height:' + h + 'px;border:0;display:block';
     const loaded = new Promise(r => f.addEventListener('load', r, { once: true }));
-    f.src = who === 'owner_ok' ? '/?cn=ok&row=cn_rowa0123456789ab' : /_ret$/.test(who) ? '/?cn=ok&row=cn_rowp0123456789ab' : '/';
+    f.src = who === 'owner_mccret' ? '/?cn=ok&row=cn_rowo0123456789ab' : who === 'owner_mccerr' ? '/?cn_err=denied'
+      : who === 'owner_ok' ? '/?cn=ok&row=cn_rowa0123456789ab' : /_ret$/.test(who) ? '/?cn=ok&row=cn_rowp0123456789ab' : '/';
     document.body.appendChild(f);
     await Promise.race([loaded, sleep(30000)]);
     try { await run(f, who, w, R); } catch (e) { R.errors.push(String((e && e.stack) || e)); }
@@ -62,11 +68,12 @@
     ev("typeof hubNavPage==='function'?hubNavPage('settings'):show('settings')");
     const owner = who.startsWith('owner');
     R.ready = !!await until(() => owner
-      ? q('#pu-root details[data-ac-k^="t:"]') && q('#pu-root [data-pu-edit]') && q('[data-cn-s] .pill') && q('details[data-ac-k^="acc:"]')
+      ? q('#pu-root details[data-ac-k^="t:"]') && q('#pu-root [data-pu-edit]') && q(who.startsWith('owner_mcc') ? '#cn-own .cn-os .pill' : '[data-cn-s] .pill') && q('details[data-ac-k^="acc:"]')
       : q('#cn-root form') && q('details[data-ac-k^="acc:"]'));
     if (!R.ready) throw new Error('the screen never filled: ' + JSON.stringify({ screen: !!S(), pu: !!q('#pu-root'), rows: !!q('#pu-root details[data-ac-k^="t:"]'),
       users: !!q('#pu-root [data-pu-edit]'), cn: !!q('[data-cn-s] .pill'), acc: !!q('details[data-ac-k^="acc:"]'), cnRoot: !!q('#cn-root form') }));
     await sleep(500);
+    R.ownCard = !!D.getElementById('cn-own');   // (D26b) the owner's own Google Ads card: the owner page with one root company only
 
     // (D24, check C-U7) the screen in tabs, one part at a time: each read below is made in the tab that holds what it reads (a tap on
     // the tab, as a reader does); the screen-wide reads walk every tab
@@ -111,7 +118,46 @@
       a.haan = (await until(() => sent.length > n0 && sent.slice(n0), 30)) || [];
     };
     const plain = async (k, e, ms = 1200) => { const n0 = sent.length; e.click(); await sleep(200); const b = !!box(); await sleep(ms); R.nobox[k] = { box: b, sent: sent.slice(n0) }; };
+    if (who.startsWith('owner_mcc')) return mcc();
     if (who !== 'owner' && who !== 'partner_admin') return back();
+
+    // (D26b, C-U12) the owner's own Google Ads (MCC) card: above the tab bar, on screen in every tab, in no company's row; its closed line
+    // (its name + a pill per state) opens by a tap where it is (the page never jumps); every fold in it open: the design guard, nothing
+    // sideways; its Connect Google Ads only, on the root company; the root company's own Connect without Google Ads and without the
+    // card's lines; a card line's Disconnect asks in the page's box ("Owner · sab partners"; Ruko: nothing sent). owner_mccret: back
+    // from Google, its new line's box, then Haan; owner_mccerr: a refused Connect's flash in the card, not in the root company's row
+    async function mcc() {
+      const C = () => D.getElementById('cn-own'), dt = () => C().querySelector(':scope > details'), sm = () => dt().querySelector(':scope > summary');
+      const bar = () => q('.aa-tabs'), pills = () => [...sm().querySelectorAll('.pill')].map(txt), blk = () => C().querySelector('[data-cn-t]');
+      const rb = () => q('#pu-root [data-cn-t="partner-a"]'), lines = b => [...b.querySelectorAll('details.cn-row:not([data-cn-k$="|m"])')].map(d => d.getAttribute('data-cn-k'));
+      const M = R.mcc = { title: txt(sm().querySelector('h3')), inScreen: S().contains(C()), inRow: !!C().closest('#pu-root,details[data-ac-k^="t:"]') };
+      M.above = !!bar() && !!(C().compareDocumentPosition(bar()) & 4) && C().getBoundingClientRect().bottom <= bar().getBoundingClientRect().top + 1;
+      M.tabs = {}; for (const k of T) { await inTab(k); M.tabs[k] = vis(sm()); }
+      await inTab('partners');
+      if (who === 'owner_mccret') {
+        const b = await until(box, 150); if (!b) throw new Error('no Connect box');
+        M.ret = { first: Object.assign(read(b), { secs: [...b.querySelectorAll('.cn-sec')].map(s => [txt(s.querySelector('.cn-sh')), txt(s.querySelector('.cn-km'))].filter(Boolean).join(' | ')) }),
+          open: dt().open, wait: pills() };
+        const n0 = sent.length; b.querySelector('[data-pk="1"]').click(); await until(() => sent.length > n0, 30); await sleep(1500);
+        M.ret.after = { gone: !box(), sent: sent.slice(n0), toast: txt(D.getElementById('btoast')), pills: pills(), lines: lines(blk()) };
+        return; }
+      if (who === 'owner_mccerr') { M.err = { open: dt().open, card: txt(blk()), root: rb() ? txt(rb()) : null }; return; }
+      M.closed = { open: dt().open, pills: pills() };
+      W.scrollTo(0, 0); await sleep(150);
+      const y0 = sm().getBoundingClientRect().top, s0 = W.scrollY; await tap(sm(), 400);
+      M.tapped = { open: dt().open, dy: Math.round((sm().getBoundingClientRect().top - y0) * 10) / 10, ds: Math.round(W.scrollY - s0) };
+      await openAll(C()); await sleep(300);
+      M.design = design(C(), facts());
+      const cw = D.documentElement.clientWidth;
+      M.wide = { sw: D.documentElement.scrollWidth, cw, sticks: [...C().querySelectorAll('*')].filter(e => { const r = e.getBoundingClientRect(); return r.width && (r.right > cw + 1 || r.left < -1); }).length };
+      M.form = [...blk().querySelectorAll('form')].map(f => [f.getAttribute('action'), f.getAttribute('method'), [...f.querySelectorAll('input')].map(i => i.type + ':' + i.name + '=' + i.value), txt(f.querySelector('button'))]);
+      M.hint = txt(blk().querySelector('.cn-hint')); M.line = txt(C().querySelector('.ac-in > .ac-line'));
+      M.lines = lines(blk()); M.match = !!blk().querySelector('details[data-cn-k$="|m"]');
+      M.logins = [...blk().querySelectorAll('details.cn-row')].map(d => ({ name: txt(d.querySelector('summary .ac-nm')), pills: [...d.querySelector('summary').querySelectorAll('.pill')].map(txt) }));
+      M.root = rb() && { ticks: [...rb().querySelectorAll('input[name=p]')].map(i => i.value), lines: lines(rb()), match: !!rb().querySelector('details[data-cn-k$="|m"]') };
+      await ask('oaDisc', C().querySelector('[data-cn-del="cn_rowm0123456789ab"]'), false);
+      R.browserConfirm = nConfirm;
+    }
 
     // back from Google (?cn=ok&row=<id>): the line's box, once the lists are read. A new Gmail's line waits for its "Haan" — the owner
     // closes the box (✕: nothing sent, the line says it waits, its partner's row too), taps the line's "Pakka karein" and says Haan;

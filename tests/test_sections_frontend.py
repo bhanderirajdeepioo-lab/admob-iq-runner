@@ -195,8 +195,18 @@ def _cn_world():
     own_done = dict(own_due, items=[_item("admob", "ok", found=ADMOB_FOUND)])
     two_due = _row("od2", [_item("admob", "pending", due=True), _item("ga4", "pending", due=True)], owner_made=True, owner=True)
     two_done = dict(two_due, items=[_item("admob", "ok", found=ADMOB_FOUND), _item("ga4", "ok")])
+    # D26b (C-U12): alpha = the root company (BASES): the owner's own Google Ads lines the Worker marks owner_ads (joined, waiting for
+    # its Haan, disconnected) beside the root's own AdMob line; beta: a partner with its own line
+    oa = lambda tag, gm, **kw: dict(_row(tag, [_item("ads", "ok", found=ADS_FOUND)], owner_made=True, owner=True), owner_ads=True, gmail=gm, **kw)
+    oa_on, oa_wait = oa("oa1", "mcc.one@example.test"), oa("oa2", "mcc.two@example.test", pending=True)
+    oa_off = dict(oa("oa3", "mcc.three@example.test"), disconnected=True)
+    root_own = dict(_row("ra1", [_item("admob", "ok", found=ADMOB_FOUND)], owner=True), gmail="root.admin@example.test")
+    beta_own = dict(_row("pb1", [_item("admob", "ok")], owner=True), gmail="beta.admin@example.test")
     return {
         "products": PRODUCTS, "reasons": REASONS,
+        "oc": {"lists": {"alpha": _list("alpha", [oa_on, oa_wait, oa_off, root_own], MATCH), "beta": _list("beta", [beta_own])}},
+        "oc_none": {"lists": {"alpha": _list("alpha", [root_own], MATCH), "beta": _list("beta", [beta_own])}},
+        "oc_wait": {"lists": {"alpha": _list("alpha", [oa_wait, root_own], MATCH), "beta": _list("beta", [beta_own])}},
         "ro": {"lists": {"alpha": _list("alpha", ro_rows)}, "scan": _list("alpha", [_row("ro1", [_item("admob", "ok", found=ADMOB_FOUND)]), ro_rows[1]]),
                "del": dict(_list("alpha", ro_rows[:1]), deleted=1)},
         "ro_del": cid("ro2"),
@@ -325,6 +335,8 @@ def report(tmp_path_factory):
                # Phase 3: the owner host's /api/me bases (admins: every tenant; staff: their own), tenant id order; stores: the Worker reads ?t= on the store APIs
                "owner_bases": _me(reg, [], role="owner", tenant=None, ro=False, admin=True, admin_api=True, bases=BASES, stores=True),
                "owner_one_base": _me(reg, [], role="owner", tenant=None, ro=False, admin=True, admin_api=True, bases=BASES[:1], stores=True),
+               # (D26b) two companies at "/": no one root company — the owner card fails safe (none), as the Worker marks no line then
+               "owner_two_roots": _me(reg, [], role="owner", tenant=None, ro=False, admin=True, admin_api=True, bases=[BASES[0], dict(BASES[1], base="")], stores=True),
                "admin_beta_only": _me(reg, [], role="owner", tenant=None, ro=False, admin=True, admin_api=True, bases=BASES[1:], stores=True),
                "staff_beta": _me(reg, [], role="staff", tenant=None, ro=False, admin=False, admin_api=False, bases=BASES[1:], stores=True),
                "staff_root": _me(reg, [], role="staff", tenant=None, ro=False, admin=False, admin_api=False, bases=BASES[:1]),
@@ -1356,3 +1368,69 @@ def test_d20b_design_fixes_in_the_page_source():
     assert re.search(r"\.cn-ids>summary\{[^}]*min-height:36px", h) and "'ac-row cn-row'" in h
     # 6: the Overview "Needs attention" pill is neutral at 0
     assert "uni-pn':'p-r'" in h.replace('"', "'") or "'p-r':'uni-pn'" in h.replace('"', "'")
+
+
+# ── D26b (C-U12): the owner's own Google Ads (MCC) card ─────────────────────────────────────────────────────────────────────────
+def _ticks(h):
+    return re.findall(r'<input type="checkbox" name="p" value="([^"]+)"', h)
+
+
+def _ids_in(h, tags):
+    return [t for t in tags if cid(t) in h]
+
+
+OA = ["oa1", "oa2", "oa3"]
+
+
+@needs_node
+@pytest.mark.check("C-U12")
+def test_owner_card_in_every_company_view_above_the_tabs_never_in_a_row(report):
+    r = O(report, "cn_owner_card")
+    for v in ("root", "beta", "all"):
+        h = r[v]["settings"]
+        assert h.count('id="cn-own"') == 1 and h.index('id="cn-own"') < h.index(' aa-tabs" role="tablist"'), v   # above the tab bar
+        assert 'id="cn-own"' not in r[v]["pu"], v                                                       # in no company's row
+        card = r[v]["card"]
+        assert '<input type="hidden" name="p" value="ads"><input type="hidden" name="tenant" value="alpha"><button type="submit">Connect</button>' in card, v
+        assert _ticks(card) == [] and card.count("<form") == 1, v                                       # Google Ads only, nothing to tick
+        assert _ids_in(card, OA + ["ra1", "pb1"]) == OA and "Match" not in card, v                      # its lines only, no Match
+    # the company view's own list, plus the root company's (the card's) — never another company's
+    assert r["root"]["fetched"] == ["GET /api/connect/list?tenant=alpha"]
+    assert r["beta"]["fetched"] == ["GET /api/connect/list?tenant=alpha", "GET /api/connect/list?tenant=beta"]
+    assert sorted(r["all"]["fetched"]) == ["GET /api/connect/list?tenant=alpha", "GET /api/connect/list?tenant=beta"]
+    assert r["lock"]["fetched"] == ["GET /api/connect/list?tenant=beta"]      # the lock view has no card: the root company's list not read
+    # the root company's own block: no Google Ads tick, none of the card's lines, its Match as before; a partner's: as before
+    assert _ticks(r["root"]["root"]) == ["admob", "ga4"] and _ids_in(r["root"]["root"], OA + ["ra1"]) == ["ra1"] and "Match" in r["root"]["root"]
+    assert _ticks(r["beta"]["beta"]) == ["admob", "ga4", "ads"] and _ids_in(r["beta"]["beta"], ["pb1"]) == ["pb1"]
+    assert 'data-cn-t="beta"' in r["beta"]["pu"] and 'data-cn-t="alpha"' not in r["beta"]["pu"]
+
+
+@needs_node
+@pytest.mark.check("C-U12")
+def test_owner_card_pills_say_each_state(report):
+    r = O(report, "cn_owner_card")
+    assert _text(r["root"]["sum"]) == "✓ 1 connected ⏳ Pakka karna baaki Disconnected"
+    assert _text(r["none"]["sum"]) == "Not connected" and _text(r["wait"]["sum"]) == "⏳ Pakka karna baaki"
+    assert 'class="pill p-g">✓ 1 connected' in r["root"]["sum"] and 'class="pill p-r">Disconnected' in r["root"]["sum"]
+
+
+@needs_node
+@pytest.mark.check("C-U12")
+def test_owner_card_fails_safe_and_never_on_a_partner_host(report):
+    r = O(report, "cn_owner_card")
+    for v in ("noBases", "twoRoots"):      # no one root company: no card; each company's own Connect as before (Google Ads ticked)
+        assert r[v]["card"] == "" and 'id="cn-own"' not in r[v]["settings"], v
+        assert _ticks(r[v]["root"]) == ["admob", "ga4", "ads"], v
+    assert r["partner"]["card"] == "" and 'id="cn-own"' not in r["partner"]["settings"] and "Owner Google Ads" not in r["partner"]["settings"]
+
+
+@needs_node
+@pytest.mark.check("C-U12")
+def test_owner_card_refused_connect_flashes_where_it_was_clicked(report):
+    r = O(report, "cn_owner_card")
+    fail = "Fail ❌ (" + REASONS["denied"] + ")"
+    c, w = r["fromCard"], r["fromRow"]
+    assert c["kept"] == {"t": "alpha", "o": "1"} and c["flash"] == {"err": "denied", "t": "alpha", "o": True} and c["left"] == [False, False]
+    assert fail in _text(c["card"]) and fail not in _text(c["row"]) and c["open"] is True      # the card's: there, the card open
+    assert w["kept"] == {"t": "alpha", "o": None} and w["flash"] == {"err": "denied", "t": "alpha"}
+    assert fail in _text(w["row"]) and fail not in _text(w["card"]) and w["open"] is False     # the row's: there only

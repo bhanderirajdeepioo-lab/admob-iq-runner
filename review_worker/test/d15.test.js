@@ -242,7 +242,7 @@ test("[C-U10] Kya mila on the owner's line of a partner marks each AdMob account
   const html = readFileSync(new URL("../../frontend/index.html", import.meta.url), "utf8");
   const src = html.slice(html.indexOf("const CNS="), html.indexOf("function cnCard("));
   const ctx = { puE: (v) => String(v), ME: { admin_api: true }, appIconId: () => "<i></i>", appIcon: () => "<i></i>", fmtDY: (d) => d,
-    cnRootId: () => "alpha", puApi: () => null };
+    cnRootId: () => "alpha", cnOwnRoot: () => "alpha", puApi: () => null };   // (D26b: the owner card's root, as the page has it)
   vm.runInNewContext(src + ";this.cnBlock=cnBlock;this.CNS=CNS;", ctx);
   const acc = (n) => ({ id: pub(n), apps_total: 0, ad_units_total: 0, apps: [] });
   const line = (owner_made) => ({ id: "r" + Number(owner_made), gmail: "g@example.test", consent_by: OWNER, consent_at: "2026-12-05", owner_made, disconnected: false,

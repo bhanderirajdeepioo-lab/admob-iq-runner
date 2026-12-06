@@ -445,20 +445,24 @@ function rowOut(c, r, statusOnly, cut) {
   return { row: { ...out, items }, found: cut ? null : sent };
 }
 
-/** rows → {connections, match}; `first` (a scanned row) is taken first by the size rule, the array keeps its order. */
-function view(c, rows, first = null) {
+/**
+ * rows → {connections, match}; `first` (a scanned row) is taken first by the size rule, the array keeps its order. `oa`: the
+ * owner's own Google Ads lines among them (D26b, ownerAds) — marked owner_ads for the owner page's card, never in the Match.
+ */
+function view(c, rows, first = null, oa = new Set()) {
   const order = first ? [...rows.filter((r) => r.id === first), ...rows.filter((r) => r.id !== first)] : rows;
   const byId = new Map(), founds = [];
   let sum = 0, partial = false;
   for (const r of order) {
     const statusOnly = c.partner && !!r.owner_made;
     const cut = !statusOnly && sum > LIMITS.LIST_FOUND_MAX;   // a CPU guard only: a cut row loads by list?row=<id>
-    partial ||= cut;
+    partial ||= cut && !oa.has(r.id);   // a cut card line (D26b) is never in this Match: it leaves it whole
     const o = rowOut(c, r, statusOnly, cut);
+    if (oa.has(r.id)) o.row.owner_ads = true;
     byId.set(r.id, o.row);
     if (o.found) {
       sum += JSON.stringify(o.found).length;   // ~what this viewer is sent (a hidden entry adds 0, a pending marker a few bytes)
-      founds.push(o.found);
+      if (!oa.has(r.id)) founds.push(o.found);
     }
   }
   const m = matchFound(founds);
@@ -468,12 +472,28 @@ function view(c, rows, first = null) {
 async function listOut(c, tenant, first = null) {
   const [rows, mine] = await Promise.all([c.db.prepare(LIST_SQL).bind(tenant).all(),
     c.db.prepare("SELECT account_id FROM tenant_accounts WHERE tenant_id = ? ORDER BY account_id").bind(tenant).all()]).then((x) => [x[0].results, x[1].results]);
-  const v = view(c, rows, first);
+  const oa = await ownerAds(c, tenant, rows);
+  const v = view(c, c.partner ? rows.filter((r) => !oa.has(r.id)) : rows, first, oa);
   await markPending(c, tenant, v.connections);
   return {
     ok: true, tenant, accounts: mine.map((x) => x.account_id), products: Object.keys(REG.connect).map((id) => ({ id, label: REG.connect[id].label })),
     ...v, reasons: REASONS,
   };
+}
+
+/**
+ * D26b (owner, 6 Dec: "google ads muje ak owner level pe chahiye"): the ids of the owner's own Google Ads lines among `rows` —
+ * owner-made, with Google Ads, on the root company as the D26 road finds it (runner.js rootTenant: the one company whose
+ * accounts cover the root build): the lines it lends to every partner. The owner page draws them in a card of their own, never
+ * in a company's line or its Match; a partner host (the root company's own address too) never gets them. No such one company
+ * (no root list, or two companies cover the root build; the road lends nothing then): the owner page marks none — each stays in
+ * its company's line — and a partner host fails closed: any owner-made Google Ads line may be the owner's MCC line, none is shown.
+ */
+async function ownerAds(c, tenant, rows) {
+  const cand = rows.filter((r) => r.owner_made && parse(r.products, []).includes("ads"));
+  if (!cand.length) return new Set();
+  const roots = (await tenantBases(c.env, c.url)).filter((x) => x.base === "");
+  return (roots.length === 1 ? roots[0].id === tenant : !!c.partner) ? new Set(cand.map((r) => r.id)) : new Set();
 }
 
 /**
@@ -522,6 +542,8 @@ async function rowOf(c, id, field, { start = false, tenant = c.partner ? c.rc.si
   if (c.partner && !start) sql += " AND owner_made = 0";
   const r = await c.db.prepare(sql).bind(...args).first();
   if (!r || (c.partner && start && r.owner_made && !r.disconnected && !needsUpdate(r).length)) throw notFound();
+  // D26b: the owner's own Google Ads line is never a partner's to Reconnect / Update (the root company's admin included)
+  if (c.partner && r.owner_made && (await ownerAds(c, r.tenant_id, [r])).size) throw notFound();
   return r;
 }
 
@@ -643,20 +665,25 @@ async function hCallback(c) {
   const sealed = await sealToken(env, `cn1|${st.t}|${id}`, rt);
   const at = new Date().toISOString(), actor = c.who.email;
   const P = JSON.stringify(products), S = JSON.stringify(skipped), detail = JSON.stringify({ row: id, products, ...(gone ? { joined: gone.id } : {}) });
+  // D26b (C-U12: no partner gets it before its Haan): a line that only now becomes the owner's Google Ads line, lent to every
+  // partner — the card's Connect joined into this Gmail's line without Google Ads (e.g. the owner's AdMob line of the root
+  // company) — waits for its own Haan, as a new line does; one already lent after its Haan (a disconnected one too) does not
+  const card = async (ls) => (await ownerAds(c, st.t, ls)).size > 0;
+  const fresh = !!into && !!ownerMade && (await card([{ id, owner_made: 1, products: P }])) && !(await card([into, gone].filter((l) => l && !l.pending)));
   if (into) {
     // tied to the rows as read: a Reconnect that landed during the exchange (e.g. the owner's) is never overwritten, a
     // joined line is removed only with this update (the new token in place)
     const both = gone ? " AND EXISTS (SELECT 1 FROM connections WHERE id = ? AND enc_token = ?)" : "";
     // D28: a line already confirmed stays confirmed (its box only says "Theek hai"); a line joined into it (e2) brings its own "Haan".
     // A Haan holds for its Gmail only: another Gmail on the line (a Reconnect across sides skips e1) waits again, and a
-    // joined line of another Gmail brings none (SET reads the row as it was: google_sub here is the old Gmail)
+    // joined line of another Gmail brings none (SET reads the row as it was: google_sub here is the old Gmail); `fresh` above
     const r = await db.batch([
       db.prepare("UPDATE connections SET products=?, skipped=?, granted=?, enc_token=?, iv=?, disconnected=0, found_json='{}', scan_at=NULL, "
         + "owner_made=?, consent_by=?, consent_at=?, google_sub=?, google_email=?, "
-        + "pending = CASE WHEN google_sub IS NOT NULL AND google_sub != ? THEN 1 WHEN pending = 1 AND COALESCE((SELECT pending FROM "
+        + "pending = CASE WHEN ? = 1 THEN 1 WHEN google_sub IS NOT NULL AND google_sub != ? THEN 1 WHEN pending = 1 AND COALESCE((SELECT pending FROM "
         + "connections WHERE id = ? AND (google_sub IS NULL OR google_sub = ?)), 1) = 1 THEN 1 ELSE 0 END "
         + "WHERE id=? AND tenant_id=? AND enc_token=?" + both)
-        .bind(P, S, keep, sealed.enc, sealed.iv, ownerMade, actor, at, gid.sub, gid.email, gid.sub, gone ? gone.id : "", gid.sub, id, st.t,
+        .bind(P, S, keep, sealed.enc, sealed.iv, ownerMade, actor, at, gid.sub, gid.email, fresh ? 1 : 0, gid.sub, gone ? gone.id : "", gid.sub, id, st.t,
           into.enc_token, ...(gone ? [gone.id, gone.enc_token] : [])),
       ...(gone ? [db.prepare("DELETE FROM connections WHERE id = ? AND tenant_id = ? AND enc_token = ? AND EXISTS "
         + "(SELECT 1 FROM connections WHERE id = ? AND enc_token = ?)").bind(gone.id, st.t, gone.enc_token, id, sealed.enc)] : []),
@@ -684,7 +711,7 @@ async function hList(c) {
   const rowId = c.url.searchParams.get("row");
   if (rowId === null) return json(200, await listOut(c, await tenantOf(c)));
   const r = await rowOf(c, rowId, "row");
-  const conns = view(c, [r]).connections;
+  const conns = view(c, [r], null, await ownerAds(c, r.tenant_id, [r])).connections;
   await markPending(c, r.tenant_id, conns);
   return json(200, { ok: true, tenant: r.tenant_id, connections: conns });
 }

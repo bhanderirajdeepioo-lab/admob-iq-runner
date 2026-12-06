@@ -214,6 +214,24 @@ PEND_A_OWNER = {"id": "cn_rowq0123456789ab", "owner_made": True, "disconnected":
                 "items": [{"product": "admob", "state": "ok", "error": None, "text": "Jud gaya ✅"}]}
 STATE = {}   # (D28) per case: the lines confirmed / deleted in this run
 
+# (D26b, C-U12) owner_mcc*: Partner A is the root company (its base "/"); the owner's own Google Ads (MCC) lines on it, marked
+# owner_ads as the Worker marks them — one joined (a manager account, two children, long names), one disconnected; owner_mccret: a
+# new one back from Google, waiting for its Haan
+OA_ON, OA_OFF, OA_NEW = "cn_rowm0123456789ab", "cn_rown0123456789ab", "cn_rowo0123456789ab"
+OA_GMAIL, OA_OLD_GMAIL, OA_NEW_GMAIL = "owner.mcc.login.with.a.long.address@example.test", "owner.old.mcc.login@example.test", "owner.second.mcc.login@example.test"
+OA_FOUND = {"customers": [{"id": "5550000011", "name": "Example Owner Manager Account With A Long Name", "manager": True, "children_total": 2, "children": [
+    {"id": "5550000012", "name": "Example Owner Child One", "manager": False, "apps": [{"store_id": LONG[0][1], "store": "GOOGLE_APP_STORE"}]},
+    {"id": "5550000013", "name": "Example Owner Child Two", "manager": False, "apps": [{"store_id": LONG[3][1], "store": "GOOGLE_APP_STORE"}]}]}]}
+
+
+def oa_line(id, gmail, **kw):
+    return dict({"id": id, "owner_made": True, "owner_ads": True, "disconnected": False, "needs_update": [], "gmail": gmail,
+                 "items": [_it("ads", "ok", "Jud gaya ✅", OA_FOUND)]}, **kw)
+
+
+OA_LINES = [oa_line(OA_ON, OA_GMAIL), oa_line(OA_OFF, OA_OLD_GMAIL, disconnected=True, items=[_it("ads", "ok", "Jud gaya ✅")])]
+OA_BASES = [{"id": "partner-a", "name": "Partner A", "base": ""}, {"id": "partner-c", "name": "Partner C", "base": "/t/partner-c"}]
+
 
 def cn_rows(tid, case):
     """A company's Connect lines as the Worker sends them: the owner's host adds who tapped Connect and when; (D28) a line
@@ -224,6 +242,8 @@ def cn_rows(tid, case):
         rows.append(PEND_D)
     if case.startswith("partner_ret") and tid == "partner-a":
         rows += [PEND_A, PEND_A_OWNER]
+    if case.startswith("owner_mcc") and tid == "partner-a":
+        rows += OA_LINES + ([oa_line(OA_NEW, OA_NEW_GMAIL, pending=True)] if case.startswith("owner_mccret") else [])
     st = STATE.get(case, {})
     rows = [{k: v for k, v in r.items() if k not in ("pending", "marks")} if r["id"] in st.get("confirm", ()) else r
             for r in rows if r["id"] not in st.get("delete", ())]
@@ -266,7 +286,7 @@ def me(case):
     view = {"sections": IDS, "sec": [s["id"] for s in REG["sections"] if s.get("keys")], "tabs_off": []}
     if case.startswith("owner"):
         return {"email": "owner@example.test", "role": "owner", "tenant": None, "ro": False, "admin": True, "admin_api": True,
-                "locked": False, "stores": True, **view}
+                "locked": False, "stores": True, **view, **({"bases": OA_BASES} if case.startswith("owner_mcc") else {})}
     lock = case.startswith("partner_lock")      # a partner whose first build has not run: the lock card, Connect below it
     return {"email": "admin@example.test", "role": "partner_admin", "tenant": {"id": "partner-a", "name": "Partner A"}, "ro": True,
             "admin": False, "admin_api": False, "locked": lock, **view,
@@ -840,3 +860,70 @@ def test_back_from_a_reconnect_of_a_confirmed_line_only_theek_hai(run):
     assert cases["owner_ok_1000"]["nobox"] == {"same": {"box": False, "sent": ["/api/admin/users"]}}   # a user's Save that changes nothing: no box
     assert [(p["path"], p["body"]) for p in posts if p["case"] == "owner_ok_1000"] == [
         ("/api/admin/users", {"email": "viewer@example.test", "role": "partner_viewer", "tenants": ["partner-a"]})]
+
+
+MCC = ("owner_mcc_375", "owner_mcc_1000", "owner_mcc_1470")
+
+
+@pytest.mark.check("C-U12")
+def test_the_owners_google_ads_card_above_the_tabs_in_no_companys_row(run):
+    """D26b: the owner page with its root company (Partner A here) has the 🔗 Owner Google Ads (MCC) card above the tab bar, on screen
+    in every tab, in no company's row; its closed line names it with a pill per state; a tap opens it where it is; every fold in it
+    open: the design guard, nothing sideways (375 / 1000 / 1470); its one Connect is Google Ads only on the root company; its lines are
+    the owner's own Google Ads lines only (no Match); the root company's own Connect has no Google Ads tick and none of them; a card
+    line's Disconnect asks in the page's box with "Owner · sab partners" (Ruko: nothing sent). No card on a partner's host, nor on an
+    owner page with no root company (fails safe, as the Worker marks no line then)."""
+    cases, posts = run
+    for k in MCC:
+        M = cases[k]["mcc"]
+        assert (M["title"], M["inScreen"], M["inRow"], M["above"]) == ("🔗 Owner Google Ads (MCC)", True, False, True), (k, M)
+        assert len(M["tabs"]) >= 2 and all(M["tabs"].values()), (k, M["tabs"])                 # the same in every tab
+        assert M["closed"] == {"open": False, "pills": ["✓ 1 connected", "Disconnected"]}, (k, M["closed"])
+        t = M["tapped"]
+        assert t["open"] and abs(t["dy"]) <= 3 and t["ds"] == 0, (k, t)                         # the page never jumps
+        assert M["design"] == CLEAN and M["wide"]["sw"] <= M["wide"]["cw"] and M["wide"]["sticks"] == 0, (k, M["design"], M["wide"])
+        assert M["form"] == [["/api/connect/start", "get", ["hidden:p=ads", "hidden:tenant=partner-a"], "Connect"]], (k, M["form"])
+        assert M["hint"] == "", (k, M["hint"])                                                  # the plan's elements only: no hint line
+        assert M["line"].startswith("Ek baar jodein — har partner ko sirf uski apni apps ka Google Ads data apne aap milega"), (k, M["line"])
+        assert M["lines"] == [OA_ON, OA_OFF] and not M["match"], (k, M["lines"], M["match"])
+        assert M["logins"] == [{"name": OA_GMAIL, "pills": ["Google Ads ✓"]}, {"name": OA_OLD_GMAIL, "pills": ["Disconnected", "Google Ads"]}], (k, M["logins"])
+        assert M["root"] == {"ticks": ["admob", "ga4"], "lines": [r["id"] for r in CN_ROWS], "match": True}, (k, M["root"])
+        b = cases[k]["pk"]["oaDisc"]
+        assert isinstance(b, dict), (k, b)
+        assert (b["title"], b["who"], b["btns"]) == ("Disconnect karein?", OA_GMAIL + " · Owner · sab partners", ["Ruko", "Haan, Disconnect"]), (k, b)
+        assert b["notes"] == [], (k, b["notes"])                                                # D28: the Gmail's name only, no note
+        assert b["focus"] and b["fits"] and b["design"] == CLEAN and _keys_held(b) and _still(b["moved"]), (k, b)
+        assert b["ruko"]["gone"] and b["ruko"]["sent"] == [] and b["ruko"]["focus"] and _still(b["ruko"]["moved"]), (k, b["ruko"])
+        assert cases[k]["browserConfirm"] == 0 and cases[k]["ownCard"], k
+        assert not [p for p in posts if p["case"] == k], k                                       # nothing sent
+    for k in OWNER + PARTNER:
+        assert cases[k]["ownCard"] is False, k
+
+
+@pytest.mark.check("C-U12")
+def test_back_from_the_cards_connect_its_box_says_owner_then_haan(run):
+    """D26b: back from Google after the card's Connect: the card open, the new line's D28 box — its Gmail with "Owner · sab partners" (no
+    company), what Google Ads found, the note that nothing is used before Haan and that after it each partner gets only its own apps'
+    Google Ads data (from the partner job's next run); while it waits the card's line says so; Haan → POST confirm, the card counts it."""
+    cases, posts = run
+    r = cases["owner_mccret_1000"]["mcc"]["ret"]
+    b = r["first"]
+    assert (b["title"], b["who"], b["btns"]) == ("🔗 Connect ka nateeja", OA_NEW_GMAIL + " · Owner · sab partners",
+                                               ["✋ Nahi, galti se hua — hatao", "✅ Haan, jodo"]), b
+    assert b["notes"] == ['Jab tak "Haan" nahi dabate, is Gmail se kuchh use nahi hoga. Haan ke baad har partner ko sirf uski apni apps ka '
+                          'Google Ads data milega (partner job ke agle run se).'], b["notes"]
+    assert len(b["secs"]) == 1 and b["secs"][0].startswith("Google Ads | Kya mila:"), b["secs"]
+    assert b["focus"] and b["fits"] and b["design"] == CLEAN and _keys_held(b), b
+    assert r["open"] is True and r["wait"] == ["✓ 1 connected", "⏳ Pakka karna baaki", "Disconnected"], r
+    a = r["after"]
+    assert (a["gone"], a["sent"], a["toast"], a["pills"]) == (True, ["/api/connect/confirm"], "✅ Pakka ho gaya", ["✓ 2 connected", "Disconnected"]), a
+    assert a["lines"] == [OA_ON, OA_OFF, OA_NEW], a["lines"]
+    assert [(p["path"], p["body"]) for p in posts if p["case"] == "owner_mccret_1000"] == [("/api/connect/confirm", {"id": OA_NEW, "gmail": OA_NEW_GMAIL})]
+
+
+@pytest.mark.check("C-U12")
+def test_a_refused_card_connect_flashes_in_the_card_only(run):
+    cases, _ = run
+    e = cases["owner_mccerr_1470"]["mcc"]["err"]
+    assert e["open"] is True and "Fail ❌ (denied)" in e["card"], e
+    assert e["root"] is not None and "Fail ❌" not in e["root"], e

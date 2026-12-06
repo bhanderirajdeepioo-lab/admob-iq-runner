@@ -1359,7 +1359,9 @@ test("[C-L2] an owner-made connection is status-only on the partner host", async
   const t = await setupPartner();
   const g = mockGoogle(tc, { api: apiOf(fixture({ mark: "Ownerseen" })) });
   const ck = await adminA(t);
-  const id = (await connectFlow(t, tc, { g, tenant: "alpha" })).ids[0];
+  // AdMob + GA4: here every company covers the root build, so an owner-made Google Ads line may be the owner card's (D26b), which
+  // no partner host gets at all (d26b.test.js); an owner-made line on a partner's line, Google Ads too: d26b.test.js (D16)
+  const id = (await connectFlow(t, tc, { g, tenant: "alpha", products: ["admob", "ga4"] })).ids[0];
   const MARKS = ["Ownerseen", pub(9), OWNER];
   const full = await t.call("GET", "/api/connect/list?tenant=alpha", own(t));
   for (const s of MARKS) assert.ok(full.text.includes(s), "owner host gets it in full: " + s);

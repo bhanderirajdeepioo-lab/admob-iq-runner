@@ -39,7 +39,7 @@
       await until(() => at().location.pathname === '/t/partner-b/' && at().document.querySelector('.screen.on[data-screen=settings] #pu-root [data-cn-t] form'), 300);
       await sleep(600);
       R.path = at().location.pathname; R.search = at().location.search;
-      const e = at().document.querySelector('.screen.on[data-screen=settings] [data-cn-t]');
+      const e = at().document.querySelector('.screen.on[data-screen=settings] #pu-root [data-cn-t]');   // (D26b: not the owner card's)
       R.flash = e ? e.innerText.replace(/\s+/g, ' ') : '';
       R.rows = [...at().document.querySelectorAll('#pu-root details.ac-row[data-ac-k^="t:"]')].map(d => d.innerText.replace(/\s+/g, ' '));
       return;
@@ -116,7 +116,16 @@
     R.users = [...S().querySelectorAll('#pu-root details[data-ac-k^="t:"] .ac-urow')].filter(r => r.querySelector('[data-pu-edit]'))
       .map(r => txt(r.querySelector('.ac-nm')) + ' ' + txt(r.querySelector('.ac-sub')) + ' @' + r.querySelector('[data-pu-edit]').getAttribute('data-t'));   // (a closed row's text has no spaces between its parts)
     R.addPartner = !!q('[data-pu-tadd]') && !!q('#pu-tid');
-    R.connectTenants = [...S().querySelectorAll('[data-cn-t] form')].map(x => (x.querySelector('input[name=tenant]') || {}).value);
+    R.connectTenants = [...S().querySelectorAll('[data-cn-t]:not([data-cn-o]) form')].map(x => (x.querySelector('input[name=tenant]') || {}).value);
+    // (D26b, C-U12) the owner's own Google Ads card: the same in every company view, above the tab bar, in no company's row; its
+    // Connect Google Ads only, on the root company
+    const oc = q('#cn-own'), bar = q('.aa-tabs');
+    R.ownCard = oc && { forms: [...oc.querySelectorAll('[data-cn-t] form')].map(x => [...x.querySelectorAll('input')].map(i => i.type + ':' + i.name + '=' + i.value)),
+      title: txt(oc.querySelector('summary h3')), above: !!bar && !!(oc.compareDocumentPosition(bar) & 4) && oc.getBoundingClientRect().bottom <= bar.getBoundingClientRect().top + 1,
+      inRow: !!oc.closest('#pu-root,details[data-ac-k^="t:"]'), wraps: S().querySelectorAll('#cn-own [data-cn-t]').length };
+    // each company's own Connect ticks (the root company's: no Google Ads — the card's)
+    R.ticks = Object.fromEntries([...S().querySelectorAll('[data-cn-t]:not([data-cn-o]) form')].map(x => [(x.querySelector('input[name=tenant]') || {}).value,
+      [...x.querySelectorAll('input[name=p][type=checkbox]')].map(i => i.value)]));
     // "＋ Add user" sits inside each company's row drawn here: only the open company's on its page
     R.addUser = [...S().querySelectorAll('#pu-root details[data-ac-k^="uf:"]')].map(d => d.getAttribute('data-ac-k').slice(3));
     R.cards = [...S().querySelectorAll('.ac-hd h3')].map(txt);

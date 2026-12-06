@@ -790,5 +790,38 @@ const RENDER_STUBS = `['renderOverview','renderPlacements','renderReport','rende
     } finally { at('/'); ctx.confirm = () => false; ADMIN.tenants.tenants = T0; ADMIN.users.users = U0; }
     return r; });
 
+  // ── D26b (C-U12): the owner's own Google Ads (MCC) card — above the tabs in every company view, never in a company's row; its Connect
+  //    Google Ads only, on the root company; the root company's row without Google Ads and without the card's lines (nor their apps in
+  //    its Match); a pill per state; no card on a partner host, nor without exactly one root company; a refused Connect's flash where
+  //    it was clicked ──
+  await step('cn_owner_card', async () => {
+    const r = {}, wrap = (tid, o) => ({ target: { closest: sel => (sel === '[data-cn-t]'
+      ? { getAttribute: a => (a === 'data-cn-t' ? tid : null), hasAttribute: a => !!o && a === 'data-cn-o' } : null) } });
+    const view = async (persona, path, cn, lock) => { at(path); await settle(); fresh({ me: me(W.me[persona]), files: 'owner', cn }); run('ACO.delete("cn-own")');
+      await run('loadMe()'); run('DATA={accounts:[],apps_catalog:[]}; HUB.on=false;'); if (lock) run('PU.lock=true');   // the owner's lock view (a company with no data yet)
+      await run('puEnsure()'); await settle();
+      if (lock) return { fetched: cnFetched() };
+      return { fetched: cnFetched(), settings: run('renderSettings()').innerHTML, card: run('cnOwnCard()'), root: run("cnBlock('alpha')"),
+        beta: run("cnBlock('beta')"), sum: run("cnOwnSum('alpha')"), pu: ELS['pu-root'].innerHTML }; };
+    try {
+      r.root = await view('owner_bases', '/', C.oc);
+      r.beta = await view('owner_bases', '/t/beta/', C.oc);
+      r.all = await view('owner_bases', '/t/all/', C.oc);
+      r.none = await view('owner_bases', '/', C.oc_none);
+      r.wait = await view('owner_bases', '/', C.oc_wait);
+      r.noBases = await view('owner', '/', C.oc);
+      r.twoRoots = await view('owner_two_roots', '/', C.oc);
+      r.lock = await view('owner_bases', '/t/beta/', C.oc, true);
+      at('/'); await boot('partner_admin', C.oc); await run('cnEnsure()'); run('show("settings")'); await settle();
+      r.partner = { settings: run('renderSettings()').innerHTML, card: run('cnOwnCard()') };
+      for (const [n, o] of [['fromCard', true], ['fromRow', false]]) {   // the click, the trip to Google, a refusal back
+        await view('owner_bases', '/', C.oc);
+        await run('cnClick')(wrap('alpha', o)); const kept = { t: SS.get('cn_t') || null, o: SS.get('cn_o') || null };
+        ctx.location.search = '?cn_err=denied'; run('cnBoot()'); await settle(); ctx.location.search = '';
+        r[n] = { kept, flash: run('CNS.flash'), left: [SS.has('cn_t'), SS.has('cn_o')], card: run("cnBlock('alpha',1)"), row: run("cnBlock('alpha')"), open: run("ACO.has('cn-own')") };
+      }
+    } finally { at('/'); ctx.location.search = ''; run('ACO.delete("cn-own")'); run('PU.lock=false'); }
+    return r; });
+
   process.stdout.write(JSON.stringify({ errors, out }));
 })().catch(e => { errors.push('MAIN ' + (e.stack || e.message)); process.stdout.write(JSON.stringify({ errors, out })); });

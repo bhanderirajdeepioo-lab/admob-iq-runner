@@ -25807,7 +25807,8 @@ function cnTick(ev,tid){ const s=cnHas(CNS.off,tid)?CNS.off[tid]:(CNS.off[tid]=n
 // server gives the second claim to no one, leaving that item at "Jod raha hai…" with no retry
 let cnQ=Promise.resolve(); function cnEnsure(){ return cnQ=cnQ.then(cnEnsure0,cnEnsure0); }
 async function cnEnsure0(){ if(!cnAllowed()) return;
-  const own=!!ME.admin_api, cur=acCur(), ids=own?(PU.t?(PU.t.tenants||[]).map(t=>t.id).filter(id=>!cur||id===cur):[]):[ME.tenant.id]; if(!ids.length) return;
+  // (D26b) the owner: the root company's list too, in every company view — the owner card's lines (none in the lock view: no card there)
+  const own=!!ME.admin_api, cur=acCur(), rt=own&&!PU.lock?cnOwnRoot():null, ids=own?(PU.t?(PU.t.tenants||[]).map(t=>t.id).filter(id=>!cur||id===cur||id===rt):[]):[ME.tenant.id]; if(!ids.length) return;
   for(const tid of ids){ const r=await cnApi('GET','list'+(own?'?tenant='+encodeURIComponent(tid):'')); if(puOk(r)) CNS.by[tid]=r.data; else puFail(r); }
   cnPaint();
   const conns=tid=>(CNS.by[tid]&&Array.isArray(CNS.by[tid].connections))?CNS.by[tid].connections:[];
@@ -25928,15 +25929,19 @@ function cnApps(AP,nm,lab){ const L=[], by=new Map(), line=o=>{ L.push(o); if(o.
   const pill=(o,p,n)=>o[p]?cnP('p-g',n+' ✓',n+': '+o[p].join(', ')):AP.done[p]===true&&andr(o)?cnP('cn-no',n+' ✗'):'';
   return '<div class="cn-sec cn-apps"><div class="cn-sh"><b>Apps</b>: '+L.length+'</div><div class="cn-list">'+L.map(o=>cnApp(o.app,o.pk,cnPl(o.pl)+pill(o,'admob',lab('admob'))
     +(o.fbY?cnP('p-g','Firebase ✓'):o.fbN&&!o.fbQ&&AP.done.ga4===true?cnP('cn-no','Firebase ✗'):'')+pill(o,'ga4','GA4')+pill(o,'ads',lab('ads'))+(o.admob&&!o.pk?cnP('p-y','Store link nahi'):''))).join('')+'</div></div>'; }
-function cnBlock(tid){ const L=cnAllowed()&&CNS.by[tid]; if(!L||typeof L!=='object') return '';
+// oa (D26b): the owner card's block — the owner's own Google Ads lines of the root company (the Worker marks them owner_ads), its
+// Connect Google Ads only; else a company's block, without those lines (the root company's on the owner page: no Google Ads tick)
+function cnBlock(tid,oa){ const L=cnAllowed()&&CNS.by[tid]; if(!L||typeof L!=='object') return '';
   const own=!!ME.admin_api, off=cnHas(CNS.off,tid)?CNS.off[tid]:new Set(), P=Array.isArray(L.products)?L.products:[], R=L.reasons||{}, lab={}; P.forEach(p=>{ lab[p.id]=p.label; });
   const name=id=>cnHas(lab,id)?lab[id]:id, nm=cnNames(L), rows=[], WH={};   // WH[product]: every connected login read it whole
-  let h=(own?'<h5>'+CN_T+'</h5>':'')+'<form method="get" action="/api/connect/start" onchange="cnTick(event,'+puE(JSON.stringify(String(tid)))+')" onsubmit="return !!this.querySelector(\'input[name=p]:checked\')">'
-    +P.map(p=>'<label><input type="checkbox" name="p" value="'+puE(p.id)+'"'+(off.has(p.id)?'':' checked')+'> '+puE(p.label)+'</label>').join('')
+  const PF=own&&tid===cnOwnRoot()?P.filter(p=>p.id!=='ads'):P;   // (D26b) the owner's Google Ads of the root company: the owner card only
+  let h=oa?'<form method="get" action="/api/connect/start"><input type="hidden" name="p" value="ads"><input type="hidden" name="tenant" value="'+puE(tid)+'"><button type="submit">Connect</button></form>'
+    :(own?'<h5>'+CN_T+'</h5>':'')+'<form method="get" action="/api/connect/start" onchange="cnTick(event,'+puE(JSON.stringify(String(tid)))+')" onsubmit="return !!this.querySelector(\'input[name=p]:checked\')">'
+    +PF.map(p=>'<label><input type="checkbox" name="p" value="'+puE(p.id)+'"'+(off.has(p.id)?'':' checked')+'> '+puE(p.label)+'</label>').join('')
     +(own?'<input type="hidden" name="tenant" value="'+puE(tid)+'">':'')+'<button type="submit">Connect</button></form>'
     +(own?'<div class="cn-hint">Partner ka apna Gmail use karein</div>':'');
-  const F=CNS.flash, e=F&&(!own||!F.t||F.t===tid)&&F.err; if(e) h+='<div class="cn-err">'+puE('Fail ❌ ('+(cnHas(R,e)?R[e]:e)+')')+'</div>';
-  (Array.isArray(L.connections)?L.connections:[]).forEach(c0=>{
+  const F=CNS.flash, e=F&&(!own||!F.t||F.t===tid)&&!F.o===!oa&&F.err; if(e) h+='<div class="cn-err">'+puE('Fail ❌ ('+(cnHas(R,e)?R[e]:e)+')')+'</div>';
+  (Array.isArray(L.connections)?L.connections:[]).filter(c0=>!c0.owner_ads===!oa).forEach(c0=>{
     const c=cnRowOf(c0), items=c.items||[], ids=[], up=Array.isArray(c.needs_update)&&c.needs_update.length;
     // the owner's click on a partner-made row would put the owner's browser Gmail into the partner's row: text only there
     const link=!own||c.owner_made, a=w=>link?'<a href="'+puE('/api/connect/start?row='+encodeURIComponent(c.id))+'">'+w+'</a>':w;
@@ -25968,7 +25973,8 @@ function cnBlock(tid){ const L=cnAllowed()&&CNS.by[tid]; if(!L||typeof L!=='obje
     rows.push(r+'</div></details>'); });
   // the Match: one line per app of the company (logo + name + a ✓ / ✗ pill per product the match has — Google Ads only when it carries ads), its hints under it
   const M=L.match||{}, MA=Array.isArray(M.apps)?M.apps:[], MH=!M.partial&&Array.isArray(M.hints)?M.hints:[];
-  if(MA.length||MH.length||M.partial){ const cols=P.filter(p=>MA.some(x=>cnHas(x,p.id))), pks=new Set(MA.map(x=>x.package));
+  // (D26b) a company's block only: the owner card's lines are never in the Match
+  if(!oa&&(MA.length||MH.length||M.partial)){ const cols=P.filter(p=>MA.some(x=>cnHas(x,p.id))), pks=new Set(MA.map(x=>x.package));
     const pn=id=>{ for(const c of (Array.isArray(L.connections)?L.connections:[]).map(cnRowOf)) for(const it of c.items||[]) if(it.product==='ga4'&&it.found&&Array.isArray(it.found.accounts))
       for(const a of it.found.accounts) for(const p of a.properties||[]) if(p.id===id&&p.name) return p.name; return ''; };
     rows.push(cnDet(tid+'|m','ac-row cn-row','<span class="ac-nm">Match'+(M.partial?' +':'')+'</span><span class="ac-sub">'+cnN(MA.length,'app','apps')+'</span>')+'<div class="ac-in"><div class="cn-list">'
@@ -25980,6 +25986,20 @@ function cnBlock(tid){ const L=cnAllowed()&&CNS.by[tid]; if(!L||typeof L!=='obje
       +'</div></details>'); }
   return h+(rows.length?'<div class="cn-box">'+rows.join('')+'</div>':''); }
 function cnCard(){ return cnAllowed()&&!ME.admin_api?'<div class="card" id="cn-root" '+AA_P('connect')+' onclick="cnClick(event)">'+CN_H+cnBlock(ME.tenant.id)+'</div>':''; }
+// D26b (owner, 6 Dec: "google ads muje ak owner level pe chahiye jo me owner level pe add kru to jo jo partern ki app ho usme vo sab
+// partern ki app ko apna apna spending apne aap mil jaye"): the owner's own Google Ads (MCC) lines — the D26 road's, kept on the root
+// company — in a card of their own above the tabs, the same in every company view, never in a company's line: one line (a pill per
+// state), on a tap what it does, Connect (Google Ads only) and the lines. Its root: the one company at "/" (as the Worker's: none → no card)
+const CN_OA='Owner · sab partners';
+const cnOwnRoot=()=>{ const r=((ME&&ME.admin_api&&ME.bases)||[]).filter(x=>x.base===''); return r.length===1?r[0].id:null; };
+function cnOwnSum(rt){ const L=cnHas(CNS.by,rt)?CNS.by[rt]:null; if(!L||!Array.isArray(L.connections)) return '';
+  const C=L.connections.filter(c=>c.owner_ads), n=C.filter(c=>!c.disconnected&&!c.pending).length, w=C.some(c=>c.pending&&!c.disconnected), d=C.filter(c=>c.disconnected).length;
+  // the plan's states, word for word: Not connected / ⏳ Pakka karna baaki / ✓ N connected / Disconnected (a space: pills never touch)
+  return [n&&cnP('p-g','✓ '+n+' connected'),w&&cnP('p-y','⏳ Pakka karna baaki'),d&&cnP('p-r','Disconnected'),!C.length&&cnP('p-y','Not connected')].filter(Boolean).join(' '); }
+function cnOwnCard(){ const rt=cnAllowed()&&cnOwnRoot(); if(!rt) return '';
+  return '<div id="cn-own">'+acDet('cn-own','ac-card ac-fold','<h3>🔗 Owner Google Ads (MCC)</h3><span class="cn-os" data-cn-os="'+puE(rt)+'">'+cnOwnSum(rt)+'</span>')
+    +'<div class="ac-in"><div class="ac-line">Ek baar jodein — har partner ko sirf uski apni apps ka Google Ads data apne aap milega (partner job ke agle run se, har ghante :30 IST).</div>'
+    +'<div data-cn-t="'+puE(rt)+'" data-cn-o="1" onclick="cnClick(event)">'+cnBlock(rt,1)+'</div></div></details></div>'; }
 // D20: the Connect status in a partner's row (owner host): its joined Google lines, or "Not connected" ('' until its list is in)
 const cnRootId=()=>{ const r=((ME&&ME.bases)||[]).find(x=>x.base===''); return r?r.id:null; };   // the root company: its lines are not Connect lines
 function cnSum(tid){ if(tid===cnRootId()) return ''; const L=cnHas(CNS.by,tid)?CNS.by[tid]:null, C=L&&Array.isArray(L.connections)?L.connections:null; if(!C) return '';
@@ -25990,30 +26010,34 @@ function cnSum(tid){ if(tid===cnRootId()) return ''; const L=cnHas(CNS.by,tid)?C
 // owner host: only the connect blocks (and each row's Connect status), so the panel's inputs keep what is typed, the focus and the caret
 function cnPaint(){ if(!cnAllowed()) return;
   if(ME.admin_api){ document.querySelectorAll('#pu-root [data-cn-t]').forEach(w=>{ w.innerHTML=cnBlock(w.getAttribute('data-cn-t')); });
-    document.querySelectorAll('#pu-root [data-cn-s]').forEach(w=>{ w.innerHTML=cnSum(w.getAttribute('data-cn-s')); }); return; }
+    document.querySelectorAll('#cn-own [data-cn-t]').forEach(w=>{ w.innerHTML=cnBlock(w.getAttribute('data-cn-t'),1); });   // (D26b) the owner card's
+    document.querySelectorAll('#pu-root [data-cn-s]').forEach(w=>{ w.innerHTML=cnSum(w.getAttribute('data-cn-s')); });
+    document.querySelectorAll('#cn-own [data-cn-os]').forEach(w=>{ w.innerHTML=cnOwnSum(w.getAttribute('data-cn-os')); }); return; }
   const r=document.getElementById('cn-root'); if(r) r.innerHTML=CN_H+cnBlock(ME.tenant.id); lockNote(); }
 async function cnClick(ev){ const w=ev.target&&ev.target.closest?ev.target.closest('[data-cn-t]'):null;
   // owner host: the partner block of the last click (Connect / Reconnect / Update leave the page right after it) gets a cn_err flash
-  if(w) try{ sessionStorage.setItem('cn_t',w.getAttribute('data-cn-t')); }catch(x){}
+  if(w) try{ sessionStorage.setItem('cn_t',w.getAttribute('data-cn-t')); if(w.hasAttribute('data-cn-o')) sessionStorage.setItem('cn_o','1'); else sessionStorage.removeItem('cn_o'); }catch(x){}   // (D26b: the owner card's — its flash there)
   const ok=ev.target&&ev.target.closest?ev.target.closest('button[data-cn-ok]'):null; if(ok){ cnAsk(ok.getAttribute('data-cn-ok')); return; }
   const t=ev.target&&ev.target.closest?ev.target.closest('button[data-cn-del]'):null; if(!t) return;
   const id=t.getAttribute('data-cn-del'), f=cnLine(id);   // D28: the in-page box, with the line's Gmail (not the browser's "Disconnect?")
-  if(await pkAsk({title:'Disconnect karein?',body:pkWho(f&&f[1].gmail||'Ye Connect line',ME.admin_api&&f?puTName(f[2]):''),yes:'Haan, Disconnect',bad:true})!=='1') return;
+  if(await pkAsk({title:'Disconnect karein?',body:pkWho(f&&f[1].gmail||'Ye Connect line',ME.admin_api&&f?(f[3]?CN_OA:puTName(f[2])):''),yes:'Haan, Disconnect',bad:true})!=='1') return;
   const r=await cnApi('POST','delete',{id});
   if(puOk(r)&&r.data.tenant) CNS.by[r.data.tenant]=r.data; else puFail(r); cnPaint(); }
-// D28: a Connect line by its id, in whichever company's list holds it → [list, the line (its own Kya mila when the list cut it), company id]
-const cnLine=id=>{ for(const k of Object.keys(CNS.by)){ const L=CNS.by[k], c=L&&Array.isArray(L.connections)?L.connections.find(x=>x&&x.id===id):null; if(c) return [L,cnRowOf(c),k]; } return null; };
+// D28: a Connect line by its id, in whichever company's list holds it → [list, the line (its own Kya mila when the list cut it), company
+// id, (D26b) the owner card's line]
+const cnLine=id=>{ for(const k of Object.keys(CNS.by)){ const L=CNS.by[k], c=L&&Array.isArray(L.connections)?L.connections.find(x=>x&&x.id===id):null; if(c) return [L,cnRowOf(c),k,!!c.owner_ads]; } return null; };
 // D28 (1): what a Gmail's Connect found — asked on the way back from Google (?cn=ok&row=<id>) and from a waiting line's "Pakka
 // karein": per product its Kya mila, per AdMob account what "Haan" does. A waiting line: Haan (the Worker starts using it) / Nahi (the
 // line is removed, as a Disconnect); a line already confirmed (its Reconnect / Update / Gmail jodo): only "Theek hai"
-async function cnAsk(id){ const f=cnLine(id); if(!f) return; const [L,c,tid]=f, own=!!ME.admin_api;
+async function cnAsk(id){ const f=cnLine(id); if(!f) return; const [L,c,tid,oa]=f, own=!!ME.admin_api;
   if(c.disconnected||!(own||!c.owner_made)) return;   // only who may Disconnect the line answers for it
   const lab={}; (Array.isArray(L.products)?L.products:[]).forEach(p=>{ lab[p.id]=p.label; });
   const mk=cnMark(c,L,tid), nm=cnNames(L), R=L.reasons||{};
-  const body=pkWho(c.gmail||'Gmail pata nahi',own?puTName(tid):'')
+  const body=pkWho(c.gmail||'Gmail pata nahi',own?(oa?CN_OA:puTName(tid)):'')   // (D26b: the owner card's line is no company's)
     +(c.items||[]).map(it=>'<div class="cn-sec"><div class="cn-sh"><b>'+puE(cnHas(lab,it.product)?lab[it.product]:it.product)+'</b>'+(c.pending&&it.state==='ok'?'':': '+puE(it.text))+'</div>'
       +cnFound(it,R,it.product==='admob'?mk:null,null,nm,null,it.product!=='admob')+'</div>').join('')
-    +(c.pending?'<div class="pk-note">Jab tak "Haan" nahi dabate, is Gmail se kuchh use nahi hoga — koi account nahi judega, iska data nahi banega.</div>':'');
+    +(c.pending?'<div class="pk-note">'+(oa?'Jab tak "Haan" nahi dabate, is Gmail se kuchh use nahi hoga. Haan ke baad har partner ko sirf uski apni apps ka Google Ads data milega (partner job ke agle run se).'
+      :'Jab tak "Haan" nahi dabate, is Gmail se kuchh use nahi hoga — koi account nahi judega, iska data nahi banega.')+'</div>':'');
   const v=await pkAsk({title:CN_T+' ka nateeja',body,yes:c.pending?'✅ Haan, jodo':'✅ Theek hai',no:c.pending?'✋ Nahi, galti se hua — hatao':null});
   if(!c.pending||!v) return;
   // the answer holds for the line as shown (still waiting, the same Gmail): a line changed meanwhile is left as it is now
@@ -26025,12 +26049,13 @@ async function cnAsk(id){ const f=cnLine(id); if(!f) return; const [L,c,tid]=f, 
 // back from Google: /?cn=ok or /?cn_err=<code> → the flash, the query dropped, Settings (its due items get looked at there)
 function cnBoot(stay){ let q; try{ q=new URLSearchParams(location.search||''); }catch(e){ return; }
   const e=q.get('cn_err'), err=e&&/^[a-z_]{1,24}$/.test(e)?e:null; if(q.get('cn')!=='ok'&&!err) return;
-  let t=null; try{ t=sessionStorage.getItem('cn_t'); }catch(x){}
+  let t=null, o=false; try{ t=sessionStorage.getItem('cn_t'); o=sessionStorage.getItem('cn_o')==='1'; }catch(x){}
   // D20b: Google returns to "/", which draws the root company only: go on to the page of the company whose Connect was clicked
   const to=ME&&ME.admin_api&&t&&t!==acCur()?(ME.bases||[]).find(x=>x.id===t):null;
   if(to){ location.replace(to.base+'/'+location.search+(location.hash||'')); return; }
-  try{ sessionStorage.removeItem('cn_t'); }catch(x){}
-  CNS.flash=err?{err,t}:null;   // t unknown (no stored click): every partner block, as there is no telling which
+  try{ sessionStorage.removeItem('cn_t'); sessionStorage.removeItem('cn_o'); }catch(x){}
+  CNS.flash=err?(o?{err,t,o}:{err,t}):null;   // (D26b: o — the owner card's Connect) t unknown (no stored click): every partner block, as there is no telling which
+  if(o&&ME&&ME.admin_api) ACO.add('cn-own');   // (D26b) back from the owner card's Connect: the card open, its line's box over it
   const rw=q.get('row'); CNS.ask=!err&&rw&&/^[\w-]{1,64}$/.test(rw)?rw:null;   // D28: the line Google came back for → its box (cnEnsure0)
   try{ history.replaceState(history.state,'',location.pathname+(location.hash||'')); }catch(x){}
   AATAB=ME&&ME.admin_api?'partners':'connect';   // the tab that holds Connect (its flash)
@@ -26088,7 +26113,7 @@ function renderSettings(){
   const have=[cn&&'connect',pu&&'partners','accounts',fx&&'fx'].filter(Boolean), on=aaTabNow(have);
   if(have.length>1){ s.dataset.aa=on; if(AAHELD) s.style.minHeight=AAHELD; }   // (a blank a tab tap holds stays across this rebuild)
   const tabs=aaBar(have,on,ME&&ME.tenant?LOGOUT_A:'');
-  s.innerHTML=(ME&&ME.tenant&&!tabs?LOGOUT_H:'')+tabs+pu+cn+accCard+save
+  s.innerHTML=(ME&&ME.tenant&&!tabs?LOGOUT_H:'')+cnOwnCard()+tabs+pu+cn+accCard+save   // (D26b: the owner's own Google Ads card above the tabs)
     +(PH||(acCur()&&acCur()!==cnRootId())?'':'<div class="ac-hint">➕ <b style="color:var(--ink)">Naya AdMob account add karna hai?</b> Mujhe bolo — step-by-step guide kar dunga (OAuth token → GitHub secret). Naya account add hote hi uski apps yahan selection ke liye aa jaayengi.</div>')
     +'</div>'+fx;
   aaCounts(s);

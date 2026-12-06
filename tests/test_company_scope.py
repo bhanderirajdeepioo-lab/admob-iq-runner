@@ -225,6 +225,20 @@ def test_a_company_page_shows_only_that_company(run, case, me):
     assert c["cards"][0] == "🤝 Partners" and "👥 Users" not in c["cards"] and "🏢 AdMob accounts" in c["cards"], c["cards"]
 
 
+@pytest.mark.check("C-U12")
+@pytest.mark.parametrize("case", ["owner_root", "owner_partner_b", "owner_all"])
+def test_the_owners_google_ads_card_is_the_same_in_every_company_view(run, case):
+    """D26b: the owner's page has the 🔗 Owner Google Ads (MCC) card above the tab bar in every company view — the root company, a
+    partner, All companies — never inside a company's row; one Connect, Google Ads only, on the root company (no tick to change)."""
+    cases, _, _ = run
+    assert cases[case]["ownCard"] == {"forms": [["hidden:p=ads", "hidden:tenant=" + A]], "title": "🔗 Owner Google Ads (MCC)",
+                                      "above": True, "inRow": False, "wraps": 1}, cases[case]["ownCard"]
+    # each company's own Connect as before, but the root company's has no Google Ads tick (its owner's Google Ads: the card)
+    three = ["admob", "ga4", "ads"]
+    want = {"owner_root": {A: ["admob", "ga4"]}, "owner_partner_b": {B: three}, "owner_all": {A: ["admob", "ga4"], B: three, N: three}}[case]
+    assert cases[case]["ticks"] == want, cases[case]["ticks"]
+
+
 @pytest.mark.check("C-U2")
 def test_all_companies_lists_every_company_user_and_add_partner(run):
     cases, _, _ = run
@@ -252,8 +266,9 @@ def test_add_user_starts_on_the_open_company_and_a_save_keeps_the_others(run):
     # after the page's own "Pakka?" box (D28)
     assert cases["owner_root"]["delBox"] == ["Company se hatayein?", "both@example.test · " + CO[A][0]], cases["owner_root"]["delBox"]
     assert not [p for p in posts if p["case"] == "owner_root" and p["path"] == "/api/admin/users/delete"]
-    for case, me in (("owner_root", A), ("owner_partner_b", B)):   # Connect is asked for the open company only
-        assert {re.sub(r"^tenant=", "", g["query"]) for g in gets if g["case"] == case} == {me}, case
+    for case, me in (("owner_root", A), ("owner_partner_b", B)):   # Connect is asked for the open company only (D26b: + the root
+        # company's, for the owner's own Google Ads card — the same in every company view; none of its other lines drawn: C-U12)
+        assert {re.sub(r"^tenant=", "", g["query"]) for g in gets if g["case"] == case} == {me, A}, case
 
 
 @pytest.mark.check("C-U3")
