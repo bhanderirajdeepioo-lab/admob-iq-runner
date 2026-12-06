@@ -1,5 +1,6 @@
 // D28 (C-U11): a Connect line waits for its "✅ Haan, jodo" — nothing is used from it until then (no AdMob account joins,
-// no app is noted, the partner job neither builds nor re-scans it, its token is never handed out); "✋ Nahi" removes it.
+// no app is noted, the partner job never builds it — D28c: its hourly re-scan reads it, nothing joins — its token is never
+// handed out); "✋ Nahi" removes it.
 // Synthetic only: alpha = the root (ACCOUNTS), beta = [pub(3)], zeta / eta = partners with no account yet. node --test
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -462,6 +463,49 @@ test("[C-U11] D26 × D28: the owner's Google Ads line on the root company waits 
   assert.deepEqual((await token(m2.json.ticket, o1)).json, { error: "invalid_grant" });
   assert.equal(g.google().length, 1, "no further Google call");
   assert.equal("ads_owner" in (await manifest()).json, false);
+});
+
+test("[C-U11] D28c × D26: the partner job's re-scan reads a waiting line too — a company whose only line came back waiting with no scan (another Gmail) holds up every partner's owner Ads line (ads_apps_unread) only until the job reads it; then its apps are known (one it shares with the partner is left out on the owner road) and still nothing joins from it: no account, no app noted, still waiting, not built; its grant gone → Reconnect, still waiting, nothing joined, its last scan still counts", async (tc) => {
+  const t = await setupRoots({ files: { ...rootsSite(), "/_apps.json": JSON.stringify(["com.example.alpha", "com.example.alpha2"]) } });
+  const key = await ghKey();
+  // gamma's Google: pub(4) (gamma's: one app beta has too) and pub(9) (nobody's: a claim would take it)
+  const fx = { ...fixture({ mark: "G" }) };
+  fx[`${API.ADMOB}/accounts`] = { account: [pub(4), pub(9)].map((a) => ({ name: "accounts/" + a, publisherId: a, currencyCode: "USD" })) };
+  fx[`${API.ADMOB}/accounts/${pub(4)}/apps`] = { apps: ["com.example.shared", "com.example.gamma"].map((s, i) => ({ appId: appId(i + 1, pub(4)), platform: "ANDROID", linkedAppInfo: { appStoreId: s, displayName: "G" + i } })) };
+  fx[`${API.ADMOB}/accounts/${pub(4)}/adUnits`] = { adUnits: [] };
+  const g = mockGoogle(tc, { api: apiOf(fx) }, { gh: key });
+  const AT = new Date().toISOString();   // fresh: only gamma's line is due
+  const admob = (accounts) => ({ admob: { at: AT, error: null, truncated: false, accounts: accounts.map(([id, pkgs]) => ({ id, apps_total: pkgs.length, ad_units_total: 0,
+    apps: pkgs.map((p, i) => ({ id: appId(i + 1, id), platform: "ANDROID", store_id: p, name: "Demo " + p })) })) } });
+  await seedRow(t, { tenant: "alpha", products: ["admob"], owner_made: true, found: admob([[pub(1), ["com.example.alpha"]], [pub(2), ["com.example.alpha2"]]]) });
+  await seedRow(t, { tenant: "beta", products: ["admob"], found: admob([[pub(3), ["com.example.beta", "com.example.shared"]]]) });
+  const o1 = await seedRow(t, { tenant: "alpha", products: ["ads"], owner_made: true, found: { ads: { at: AT, error: null, truncated: false,
+    customers: [{ id: "9876500100", name: "Owner MCC", manager: true, children_total: 0, children: [] }] } } });
+  await seedTenants(t.db, [{ id: "gamma", name: "Gamma Demo", host: "gamma.example.test", accounts: [pub(4)] }]);
+  const gid = await seedRow(t, { tenant: "gamma", products: ["admob"], pending: true });   // back waiting, its scan not run
+  const k = await sign(t.env, "rk1", "beta");
+  const manifest = async () => { const m = await job(t, key, "manifest", { key: k }); assert.equal(m.status, 200, m.text); return m.json; };
+  const lent = [[{ refresh_token: o1, login_customer_id: "9876500100" }], ["com.example.beta"], 1, false];
+  const owner = (m) => [m.ads_owner, m.ads_apps, m.ads_apps_left, "ads_apps_unread" in m];
+  const m = await manifest();
+  assert.deepEqual(["ads_owner" in m, m.ads_apps_unread], [false, 1], "gamma's apps not known: no owner line");
+  const r = await job(t, key, "rescan");
+  assert.deepEqual(r.json, { ok: true, due: 1, done: 1, failed: 0, left: 0 }, r.text);
+  assert.deepEqual(owner(await manifest()), lent, "gamma's apps known: the app it shares with beta is nobody's on the owner road");
+  const still = async (why) => {
+    assert.deepEqual([mine(t, "gamma"), apps(t, "gamma"), audit(t, "accounts_auto"), pend(t, gid)], [[pub(4)], 0, [], 1], why);
+    assert.equal((await job(t, key, "tenants")).json.keys.includes(await sign(t.env, "rk1", "gamma")), false, why + ": not built");
+  };
+  await still("nothing joined (pub(9) is free), no app noted, still waiting");
+  // its grant gone: the job's next look marks it for Reconnect, as a page load would
+  due(t, gid);
+  g.routes.refresh = () => new Response(JSON.stringify({ error: "invalid_grant" }), { status: 400 });
+  const r2 = await job(t, key, "rescan");
+  assert.deepEqual(r2.json, { ok: true, due: 1, done: 1, failed: 0, left: 0 }, r2.text);
+  assert.equal(t.db.q("SELECT disconnected FROM connections WHERE id = ?", gid)[0].disconnected, 1);
+  await still("dead grant: still waiting, nothing joined");
+  assert.equal((await tenantRow(t, "gamma")).run.k, "connect");
+  assert.deepEqual(owner(await manifest()), lent, "a disconnected line's last scan still says gamma's apps");
 });
 
 test("[C-U11] an answer holds for the line as its box showed it: Haan / Nahi carry the line's Gmail (and Nahi \"still waiting\") — a line changed meanwhile (another Gmail, already confirmed) is left as it is (confirmed / deleted 0, no audit row); a plain Disconnect is unchanged; a bad gmail is a 400; an older line with no Gmail answers to null", async (tc) => {
