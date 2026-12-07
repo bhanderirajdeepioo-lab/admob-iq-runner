@@ -502,6 +502,8 @@ jobs:
           if [ "${over90:-0}" != 0 ]; then echo "::warning::${over90} data file(s) over 90 MB: GitHub refuses a pushed file over 100 MB"; fi
 
       - name: Push refreshed data + site back to the PRIVATE repo
+        env:
+          GH_TOKEN: ${{ github.token }}   # read-only: which of two runner commits is later (page_sha.txt below)
         run: |
           cp -f frontend/index.html site/index.html 2>/dev/null || true
           cd _private
@@ -531,8 +533,26 @@ jobs:
                     ../review_worker/src/index.js >/dev/null 2>&1; then
               rm -rf worker && mkdir -p worker && cp -a ../review_worker/src/. worker/
             fi
+            # page_sha.txt = the runner commit whose page + Worker are in site/ and worker/. page.yml publishes a page-only
+            # push in minutes, so a page from LATER code than this run's may be there: it stays, byte for byte, with its
+            # marker (an older page never comes back); otherwise this run's page + Worker go in and the marker names it.
+            P=$(cat page_sha.txt 2>/dev/null) || P=""; st=""
+            if [[ "$P" =~ ^[0-9a-f]{40}$ ]] && [ "$P" != "${GITHUB_SHA:-}" ]; then
+              st=$(curl -fsS --retry 3 --max-time 30 -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
+                     "https://api.github.com/repos/$GITHUB_REPOSITORY/compare/$GITHUB_SHA...$P" 2>/dev/null \
+                   | python3 -c 'import json,sys; print(json.load(sys.stdin).get("status", ""))' 2>/dev/null) || st=""
+            fi
+            if [ "$st" = ahead ]; then
+              rm -rf worker
+              for f in worker site/index.html site/manifest.webmanifest site/icon-180.png site/icon-192.png site/icon-512.png; do
+                git checkout -q HEAD -- "$f" 2>/dev/null || true
+              done
+            elif [[ "${GITHUB_SHA:-}" =~ ^[0-9a-f]{40}$ ]]; then
+              echo "$GITHUB_SHA" > page_sha.txt
+            fi
             git add -A data site
             if [ -d worker ]; then git add -A worker; fi
+            if [ -f page_sha.txt ]; then git add page_sha.txt; fi
             if git diff --cached --quiet; then echo "nothing to commit"; pushed=1; break; fi
             git commit -q -m "refresh $(date -u '+%F %H:%M') UTC"
             if git push -q origin HEAD:main 2>/dev/null; then echo "pushed on attempt $i"; pushed=1; break; fi
@@ -544,7 +564,7 @@ jobs:
         # WHY: Cloudflare Workers Builds (the push-to-deploy hook on the private repo) has failed to deploy for hours at
         # a time (a toolchain change in its build image broke every build) while every refresh here succeeded, so the
         # dashboard kept showing old data. This step
-        # deploys the exact tree just pushed, with the private repo's own wrangler.toml: the same `wrangler deploy`
+        # deploys the private repo's newest tree (normally the one just pushed; see below), with its own wrangler.toml: the same `wrangler deploy`
         # Workers Builds runs. Builds stays connected as a second path; deploying the same files twice is harmless
         # (assets are content-hashed and unchanged files are not uploaded again). Worker secrets are kept by deploy.
         # Runs even when there was nothing new to commit, so a deploy missed earlier is caught up here.
@@ -562,31 +582,42 @@ jobs:
             echo "::warning::Cloudflare deploy secrets not set: deploy left to Workers Builds"; exit 0
           fi
           cd _private
-          n=$(find site -type f | wc -l | tr -d ' '); echo "site files: $n (Cloudflare Workers Paid: 100,000)"
-          [ "$n" -le 95000 ] || { echo "::error::site has $n files, over 95,000: deploy skipped — tell the owner"; exit 1; }
           # wrangler's scratch files must never be committed by the compaction step's `git add -A` (local exclude, not a commit)
           mkdir -p .git/info && printf '.wrangler/\nnode_modules/\n' >> .git/info/exclude
-          # workers.dev and preview URLs bypass Cloudflare Access: both must be TOP-LEVEL false (a line under [vars] does not count)
-          worker=$(python3 -c 'import tomllib; c = tomllib.load(open("wrangler.toml", "rb")); print(c.get("name", "") if c.get("workers_dev") is False and c.get("preview_urls") is False else "")' 2>/dev/null) || worker=""
-          [ -n "$worker" ] || { echo "::error::wrangler.toml must keep top-level workers_dev = false and preview_urls = false: deploy skipped"; exit 1; }
-          sha=$(git rev-parse --short=12 HEAD)
-          ok=0; rc=0
-          for i in 1 2 3; do
-            rc=0; timeout -k 10 240 npx -y wrangler@4.151.1 deploy --tag "$sha" --message "runner" > /tmp/deploy.log 2>&1 || rc=$?
-            if [ "$rc" = 0 ]; then ok=1; echo "deployed on attempt $i"; break; fi
-            echo "deploy attempt $i failed (exit $rc)"; [ "$i" = 3 ] || sleep $((i * 20))
-          done
-          if [ "$ok" != 1 ]; then
-            # PUBLIC LOG: never print wrangler's own lines. Only a fixed class + Cloudflare's numeric error codes.
-            codes=$(grep -oE 'code: [0-9]+' /tmp/deploy.log | grep -oE '[0-9]+' | sort -u | head -5 | paste -sd, - || true)
-            cls=other
-            if [ "$rc" = 124 ]; then cls=timeout
-            elif grep -q 'Authentication error' /tmp/deploy.log; then cls=auth
-            elif grep -q 'Build failed' /tmp/deploy.log; then cls=bundle
+          # refresh.yml and page.yml both deploy, and the deploy that FINISHES last is what is live: so each deploys the
+          # private repo's NEWEST main (not its own snapshot), and once more when another run pushed while it deployed:
+          # an older page or older data never stays live behind a later push
+          for pass in 1 2; do
+            { git fetch -q --depth=1 origin main && git reset -q --hard origin/main; } > /dev/null 2>&1 \
+              || echo "::warning::the private repo's latest main could not be read: deploying this run's own tree"
+            n=$(find site -type f | wc -l | tr -d ' '); echo "site files: $n (Cloudflare Workers Paid: 100,000)"
+            [ "$n" -le 95000 ] || { echo "::error::site has $n files, over 95,000: deploy skipped — tell the owner"; exit 1; }
+            # workers.dev and preview URLs bypass Cloudflare Access: both must be TOP-LEVEL false (a line under [vars] does not count)
+            worker=$(python3 -c 'import tomllib; c = tomllib.load(open("wrangler.toml", "rb")); print(c.get("name", "") if c.get("workers_dev") is False and c.get("preview_urls") is False else "")' 2>/dev/null) || worker=""
+            [ -n "$worker" ] || { echo "::error::wrangler.toml must keep top-level workers_dev = false and preview_urls = false: deploy skipped"; exit 1; }
+            sha=$(git rev-parse --short=12 HEAD)
+            ok=0; rc=0
+            for i in 1 2 3; do
+              rc=0; timeout -k 10 240 npx -y wrangler@4.151.1 deploy --tag "$sha" --message "runner" > /tmp/deploy.log 2>&1 || rc=$?
+              if [ "$rc" = 0 ]; then ok=1; echo "deployed on attempt $i"; break; fi
+              echo "deploy attempt $i failed (exit $rc)"; [ "$i" = 3 ] || sleep $((i * 20))
+            done
+            if [ "$ok" != 1 ]; then
+              # PUBLIC LOG: never print wrangler's own lines. Only a fixed class + Cloudflare's numeric error codes.
+              codes=$(grep -oE 'code: [0-9]+' /tmp/deploy.log | grep -oE '[0-9]+' | sort -u | head -5 | paste -sd, - || true)
+              cls=other
+              if [ "$rc" = 124 ]; then cls=timeout
+              elif grep -q 'Authentication error' /tmp/deploy.log; then cls=auth
+              elif grep -q 'Build failed' /tmp/deploy.log; then cls=bundle
+              fi
+              echo "::error::Cloudflare deploy failed 3 times (class: $cls, last exit: $rc, Cloudflare codes: ${codes:-none}); details stay private"
+              exit 1
             fi
-            echo "::error::Cloudflare deploy failed 3 times (class: $cls, last exit: $rc, Cloudflare codes: ${codes:-none}); details stay private"
-            exit 1
-          fi
+            [ "$pass" = 1 ] || break
+            git fetch -q --depth=1 origin main > /dev/null 2>&1 || break
+            [ "$(git rev-parse origin/main)" != "$(git rev-parse HEAD)" ] || break
+            echo "the private repo moved during the deploy: deploying its newest tree"
+          done
           # belt and braces: the Worker's workers.dev and preview URLs must still be off after the deploy
           resp=$(curl -fsS --max-time 20 -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
                  "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/scripts/$worker/subdomain" 2>/dev/null) || true

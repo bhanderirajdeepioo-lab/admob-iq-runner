@@ -1,0 +1,245 @@
+name: AdMob IQ — page + Worker deploy (public runner)
+
+# ─────────────────────────────────────────────────────────────────────────────
+# WHY THIS JOB EXISTS
+# refresh.yml publishes the page (frontend/index.html + its PWA files) and the Worker (review_worker/src) only after
+# its whole data build, so a push that changed only those files took an hour or more to go live. This job puts just
+# those files into the PRIVATE repo's site/ and worker/ and deploys them in minutes, but ONLY when every file changed
+# since the code that built the live data (the newest good refresh and partner runs, every run after them and every
+# run still going) is page, Worker, test or doc: then the new page reads exactly the data files the live builds wrote.
+# Anything else (admob_iq/, config/, the section registry, a workflow, a new frontend file …) is published by
+# refresh.yml after its build, as before.
+#
+# page_sha.txt (PRIVATE repo root) = the runner commit whose page + Worker are in site/ and worker/. refresh.yml's
+# push step keeps a page from LATER code than its own, so a build that started on older code never puts an older
+# page back; this job leaves a later page alone the same way.
+#
+# Starts on a push to main that touches the page or the Worker, after every good refresh / partner run (a page held
+# back by a data build in flight goes live as soon as that build is done), or a manual click on main. Never on a pull
+# request, so a fork never reaches the secrets. Same secrets as refresh.yml; nothing new.
+# PUBLIC LOG: fixed lines and counts only; no private file is ever named.
+# ─────────────────────────────────────────────────────────────────────────────
+
+on:
+  push:
+    branches: [main]
+    paths: ["frontend/**", "review_worker/src/**"]
+  workflow_run:
+    workflows: ["AdMob IQ — refresh (public runner)", "AdMob IQ — partner refresh (public runner)"]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read                 # this repo is never written to
+  actions: read                  # the refresh / partner run lists: which code built the live data
+
+concurrency:
+  group: admob-iq-page           # one running + one waiting; a newer start replaces the waiting one
+  cancel-in-progress: false
+
+jobs:
+  page:
+    # main only: a manual click on another branch would publish that branch's unreviewed page
+    if: github.ref == 'refs/heads/main' && (github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success')
+    runs-on: ubuntu-24.04            # PINNED as refresh.yml
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4      # this repo at the commit to publish (a workflow_run: main's newest)
+        with:
+          persist-credentials: false
+
+      - name: Page-only since the live data's code? (one fixed line)
+        id: decide
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 - <<'PY' 2>/dev/null || echo "page-only since the live data's code: no (the check failed)"
+          import json, os, re, subprocess
+          # page code = what build_static.py's static_files copies; review_worker/src = the Worker, except the section
+          # registry (sections.json + sections.js generated from it), which the data build reads too; the rest never ships
+          SAFE = re.compile(r"frontend/(index\.html|manifest\.webmanifest|icon-(180|192|512)\.png|dashboard_live_demo\.html)"
+                            r"|review_worker/(?!src/sections\.(json|js)$).+|tests/.+|qa/.+|(.+/)?[^/]+\.md")
+          SHA = re.compile(r"[0-9a-f]{40}")
+          HEAD = os.environ["GITHUB_SHA"]
+          N = 50
+
+          def api(path):
+              r = subprocess.run(["curl", "-fsS", "--retry", "3", "--max-time", "30",
+                                  "-H", "Authorization: Bearer " + os.environ["GH_TOKEN"], "-H", "Accept: application/vnd.github+json",
+                                  "https://api.github.com/repos/%s/%s" % (os.environ["GITHUB_REPOSITORY"], path)],
+                                 capture_output=True, text=True)
+              try:
+                  return json.loads(r.stdout) if r.returncode == 0 else None
+              except ValueError:
+                  return None
+
+          def builds(wf):
+              """(commit of the newest good run of wf on main, or "" = none; every commit whose build may have written the
+              live data: that run's, every run after it — one that failed after its push wrote data too — and every run
+              still going); None = could not be read."""
+              j = api("actions/workflows/%s/runs?branch=main&per_page=%d" % (wf, N))
+              runs = j.get("workflow_runs") if isinstance(j, dict) else None
+              if not isinstance(runs, list) or not all(isinstance(r, dict) for r in runs):
+                  return None
+              good, shas = None, []
+              for r in runs:                                       # newest first
+                  if good is None or r.get("status") != "completed":
+                      shas.append(r.get("head_sha"))
+                  if good is None and r.get("conclusion") == "success":
+                      good = r.get("head_sha")
+              if good is None and len(runs) >= N:                  # no good run in a whole page: further back = unknown
+                  return None
+              return (good or "", shas) if all(isinstance(s, str) and SHA.fullmatch(s) for s in shas) else None
+
+          def since(base):
+              """yes = only page / Worker / test / doc files changed from base to HEAD; newer = base has HEAD already."""
+              c = api("compare/%s...%s" % (base, HEAD))
+              st = c.get("status") if isinstance(c, dict) else None
+              if st in ("identical", "behind"):
+                  return "newer"
+              files = c.get("files") if st == "ahead" else None
+              if not isinstance(files, list) or len(files) >= 300:      # the API lists at most 300 files: more = unknown
+                  return "no"
+              names = [n for f in files for n in (f.get("filename"), f.get("previous_filename") or f.get("filename"))]
+              return "yes" if all(isinstance(n, str) and SAFE.fullmatch(n) for n in names) else "no"
+
+          root, part = builds("refresh.yml"), builds("partner.yml")
+          page, why = 0, "no (the live data's code could not be read)"
+          if root and root[0] and part is not None:                 # no partner run ever: no partner tree to read
+              r = since(root[0])
+              if r == "newer":
+                  why = "no (refresh.yml already published this commit or a later one)"
+              elif r != "yes" or (part[0] and since(part[0]) not in ("yes", "newer")):
+                  why = "no (code other than the page changed since the live data was built: refresh.yml publishes it)"
+              elif all(since(s) in ("yes", "newer") for s in set(root[1] + part[1]) - {root[0], part[0]}):
+                  page, why = 1, "yes"
+              else:
+                  why = "no (a build on other code is running or ended without success: refresh.yml publishes it)"
+          print("page-only since the live data's code: " + why)
+          with open(os.environ["GITHUB_OUTPUT"], "a") as f:
+              f.write("page=%d\n" % page)
+          PY
+
+      - name: Put the page + Worker code into the PRIVATE repo (those files only)
+        id: push
+        if: steps.decide.outputs.page == '1'
+        env:
+          DATA_REPO: ${{ secrets.DATA_REPO }}
+          DATA_REPO_TOKEN: ${{ secrets.DATA_REPO_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -uo pipefail
+          test -n "$DATA_REPO"       || { echo "::error::DATA_REPO secret missing (format: owner/repo)"; exit 1; }
+          test -n "$DATA_REPO_TOKEN" || { echo "::error::DATA_REPO_TOKEN secret missing"; exit 1; }
+          auth=$(printf 'x-access-token:%s' "$DATA_REPO_TOKEN" | base64 -w0); echo "::add-mask::$auth"
+          # site/ whole (the deploy uploads all of it), worker/, the toml and the page marker; data/ is never fetched
+          timeout 300 git -c http.extraheader="AUTHORIZATION: basic $auth" clone -q --depth=1 --filter=blob:none --sparse \
+            "https://github.com/$DATA_REPO.git" _private > /dev/null 2>&1 || { echo "::error::could not clone the private data repo"; exit 1; }
+          cd _private
+          # every later git call (the lazy blob reads, the deploy step's fetch, the push) signs in the same way (runner disk only)
+          git config http.https://github.com/.extraheader "AUTHORIZATION: basic $auth"
+          git sparse-checkout set --no-cone /wrangler.toml /page_sha.txt /site/ /worker/ > /dev/null 2>&1 \
+            || { echo "::error::could not check out the site"; exit 1; }
+          git config user.name  "admob-iq-bot"
+          git config user.email "admob-iq-bot@users.noreply.github.com"
+          done_as=""
+          for i in 1 2 3 4 5; do
+            git fetch -q --depth=1 --filter=blob:none origin main > /dev/null 2>&1 || { sleep 5; continue; }
+            git reset -q --hard origin/main > /dev/null 2>&1 || { sleep 5; continue; }
+            # a page from LATER runner code is there already (a later page push, a refresh on later code): leave it
+            P=$(cat page_sha.txt 2>/dev/null) || P=""
+            if [[ "$P" =~ ^[0-9a-f]{40}$ ]] && [ "$P" != "$GITHUB_SHA" ]; then
+              st=$(curl -fsS --retry 3 --max-time 30 -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
+                     "https://api.github.com/repos/$GITHUB_REPOSITORY/compare/$GITHUB_SHA...$P" 2>/dev/null \
+                   | python3 -c 'import json,sys; print(json.load(sys.stdin).get("status", ""))' 2>/dev/null) || st=""
+              if [ "$st" = ahead ]; then echo "a page from later code is in the private repo already: nothing to do"; done_as=later; break; fi
+            fi
+            # the page code: what build_static.py's static_files copies (index.html + the PWA files), byte for byte
+            for f in index.html manifest.webmanifest icon-180.png icon-192.png icon-512.png; do
+              if [ -f "../frontend/$f" ]; then cp -f "../frontend/$f" "site/$f"; fi
+            done
+            # the Worker code: refresh.yml's own checks and copy (test_page_deploy keeps the two texts equal)
+            if [ -f ../review_worker/src/index.js ] && [ -f ../review_worker/src/package.json ] && command -v node >/dev/null 2>&1 \
+               && ( for f in ../review_worker/src/*.js; do node --check "$f" >/dev/null 2>&1 || exit 1; done ) \
+               && node --input-type=module -e 'const { pathToFileURL } = await import("node:url"); await import(pathToFileURL(process.argv[1]).href);' \
+                    ../review_worker/src/index.js >/dev/null 2>&1; then
+              rm -rf worker && mkdir -p worker && cp -a ../review_worker/src/. worker/
+            fi
+            diff -rq ../review_worker/src worker > /dev/null 2>&1 \
+              || echo "::warning::the Worker code did not pass its checks: the private repo keeps its last Worker"
+            echo "$GITHUB_SHA" > page_sha.txt
+            git add -A -- site page_sha.txt > /dev/null 2>&1
+            if [ -d worker ]; then git add -A -- worker > /dev/null 2>&1; fi
+            if git diff --cached --quiet; then echo "nothing to commit: the private repo has this page + Worker already"; done_as=same; break; fi
+            git commit -q -m "page + worker from runner $(printf '%.7s' "$GITHUB_SHA")" > /dev/null 2>&1
+            if git push -q origin HEAD:main > /dev/null 2>&1; then echo "pushed on attempt $i"; done_as=pushed; break; fi
+            echo "push attempt $i rejected — retrying on latest main"; sleep $((5 + RANDOM % 26))
+          done
+          [ -n "$done_as" ] || { echo "::error::push to the private repo failed after 5 attempts"; exit 1; }
+          # deploy what was pushed; a push or a manual run also redeploys a tree that has this page already (a missed
+          # deploy is caught up); a later page's own job deploys that one
+          if [ "$done_as" = pushed ] || { [ "$done_as" = same ] && [ "$GITHUB_EVENT_NAME" != workflow_run ]; }; then
+            echo "deploy=1" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Deploy the pushed site to Cloudflare (direct, does not wait for Workers Builds)
+        # The SAME run text as refresh.yml's deploy step (test_page_deploy keeps them equal): the private repo's own
+        # wrangler.toml, pinned wrangler, workers.dev / preview URLs must stay off, wrangler output never printed.
+        # No continue-on-error: nothing runs after it, so a failed deploy shows as a red run.
+        if: steps.push.outputs.deploy == '1'
+        timeout-minutes: 15
+        env:
+          CLOUDFLARE_API_TOKEN:  ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
+            echo "::warning::Cloudflare deploy secrets not set: deploy left to Workers Builds"; exit 0
+          fi
+          cd _private
+          # wrangler's scratch files must never be committed by the compaction step's `git add -A` (local exclude, not a commit)
+          mkdir -p .git/info && printf '.wrangler/\nnode_modules/\n' >> .git/info/exclude
+          # refresh.yml and page.yml both deploy, and the deploy that FINISHES last is what is live: so each deploys the
+          # private repo's NEWEST main (not its own snapshot), and once more when another run pushed while it deployed:
+          # an older page or older data never stays live behind a later push
+          for pass in 1 2; do
+            { git fetch -q --depth=1 origin main && git reset -q --hard origin/main; } > /dev/null 2>&1 \
+              || echo "::warning::the private repo's latest main could not be read: deploying this run's own tree"
+            n=$(find site -type f | wc -l | tr -d ' '); echo "site files: $n (Cloudflare Workers Paid: 100,000)"
+            [ "$n" -le 95000 ] || { echo "::error::site has $n files, over 95,000: deploy skipped — tell the owner"; exit 1; }
+            # workers.dev and preview URLs bypass Cloudflare Access: both must be TOP-LEVEL false (a line under [vars] does not count)
+            worker=$(python3 -c 'import tomllib; c = tomllib.load(open("wrangler.toml", "rb")); print(c.get("name", "") if c.get("workers_dev") is False and c.get("preview_urls") is False else "")' 2>/dev/null) || worker=""
+            [ -n "$worker" ] || { echo "::error::wrangler.toml must keep top-level workers_dev = false and preview_urls = false: deploy skipped"; exit 1; }
+            sha=$(git rev-parse --short=12 HEAD)
+            ok=0; rc=0
+            for i in 1 2 3; do
+              rc=0; timeout -k 10 240 npx -y wrangler@4.151.1 deploy --tag "$sha" --message "runner" > /tmp/deploy.log 2>&1 || rc=$?
+              if [ "$rc" = 0 ]; then ok=1; echo "deployed on attempt $i"; break; fi
+              echo "deploy attempt $i failed (exit $rc)"; [ "$i" = 3 ] || sleep $((i * 20))
+            done
+            if [ "$ok" != 1 ]; then
+              # PUBLIC LOG: never print wrangler's own lines. Only a fixed class + Cloudflare's numeric error codes.
+              codes=$(grep -oE 'code: [0-9]+' /tmp/deploy.log | grep -oE '[0-9]+' | sort -u | head -5 | paste -sd, - || true)
+              cls=other
+              if [ "$rc" = 124 ]; then cls=timeout
+              elif grep -q 'Authentication error' /tmp/deploy.log; then cls=auth
+              elif grep -q 'Build failed' /tmp/deploy.log; then cls=bundle
+              fi
+              echo "::error::Cloudflare deploy failed 3 times (class: $cls, last exit: $rc, Cloudflare codes: ${codes:-none}); details stay private"
+              exit 1
+            fi
+            [ "$pass" = 1 ] || break
+            git fetch -q --depth=1 origin main > /dev/null 2>&1 || break
+            [ "$(git rev-parse origin/main)" != "$(git rev-parse HEAD)" ] || break
+            echo "the private repo moved during the deploy: deploying its newest tree"
+          done
+          # belt and braces: the Worker's workers.dev and preview URLs must still be off after the deploy
+          resp=$(curl -fsS --max-time 20 -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
+                 "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/scripts/$worker/subdomain" 2>/dev/null) || true
+          sub=$(printf '%s' "$resp" | python3 -c 'import json,sys; r=json.load(sys.stdin)["result"]; print("open" if r.get("enabled") or r.get("previews_enabled") else "closed")' 2>/dev/null) || sub=unknown
+          echo "workers.dev / preview URLs: $sub"
+          case "$sub" in
+            closed) ;;
+            open) echo "::error::workers.dev or preview URLs are ON after the deploy: tell the owner"; exit 1 ;;
+            *) echo "::warning::workers.dev / preview URL status could not be read after the deploy: check it from the Mac" ;;
+          esac
