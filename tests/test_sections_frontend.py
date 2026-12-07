@@ -1298,6 +1298,7 @@ def test_partners_flow_users_inside_each_partner_its_next_step_and_per_partner_a
         "nw": [on, ["y", "⏳ Pehla run " + nxt], cn1],                      # the list came 3 h ago (:10): the next :30 IST after that
         "ng": [on, ["y", "⏳ Run chal raha hai"], cn1],
         "nd": [on, ["y", "⏳ Publish ho raha hai"], cn1],
+        "nn": [on, ["r", "⚠️ AdMob me data nahi"], cn1],                   # D27c: its run is over, AdMob gave no rows
         "nf": [on, ["r", "⚠️ Pichhla run fail"], cn1],
         "ox": [["y", "🔐 OTP not updated"], ["g", "✅ Open"], cn1],
         "oy": [["r", "🔐 OTP off"], ["g", "✅ Open"], cn1],
@@ -1353,6 +1354,22 @@ def test_partners_flow_users_inside_each_partner_its_next_step_and_per_partner_a
     assert '<div class="banner dcheck">⚠️ P nu: abhi data nahi bana — User add karein</div>' in r["allHtml"]
     assert '<div class="banner fault">⚠️ other line</div>' in r["allHtml"]
     assert "P nu: abhi data nahi bana</div>" in r["allNoUsers"]
+
+
+@needs_node
+@pytest.mark.check("C-U16")
+def test_d27c_a_run_over_with_no_admob_data_is_its_own_red_step_and_sends_a_viewer_to_the_owner(report):
+    # the Worker's run.k "nodata" (its run is over, AdMob gave no rows): a red "⚠️ AdMob me data nahi" — never "⏳ Publish ho raha hai"
+    rows = O(report, "pu_flow")["rows"]
+    assert rows["nn"]["pills"] == [["g", "🔐 OTP on"], ["r", "⚠️ AdMob me data nahi"], ["b", "🔗 1 connected"]]
+    assert rows["nd"]["pills"][1] == ["y", "⏳ Publish ho raha hai"]          # a build still being published: as before
+    # the owner's Data line keeps its own words + the Worker's lines (as each no-data state)
+    assert rows["nn"]["data"] == "⏳ Pehla data abhi nahi bana<br>Run poora hua, par AdMob se koi data nahi mila.<br>y"
+    # a viewer is sent to the owner (as on a failed run or a Connect not done); its note element follows
+    r = O(report, "d20bfix")
+    assert r["viewer_nodata"] == "Owner se baat karo. " and r["viewer_el_nodata"] == "Owner se baat karo. "
+    assert r["admin_nodata"] == ""                                         # a partner admin with a Connect line: it checks its Gmail there
+    assert r["viewer"]["done"] == ""                                       # a build being published: nothing to do
 
 
 def test_d20b_design_fixes_in_the_page_source():

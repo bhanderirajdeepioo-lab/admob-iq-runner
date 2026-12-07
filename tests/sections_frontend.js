@@ -686,17 +686,22 @@ const RENDER_STUBS = `['renderOverview','renderPlacements','renderReport','rende
     run('ME.locked=true; CNS.by={}'); const note = mk('span'); note.setAttribute('id', 'lock-note');
     r.admin_unknown = run('lockNoteTxt()');                                           // the list is not in yet
     run('CNS.by={alpha:' + JSON.stringify(CNL([ln({})])) + '}'); r.admin_has_line = run('lockNoteTxt()');   // a line, the run going on
+    // D27c (C-U16): its run is over and AdMob gave no rows — an admin with a Connect line is not sent to the owner (it can check its Gmail below)
+    run('ME.run=' + JSON.stringify({ lines: ['Run poora hua, par AdMob se koi data nahi mila.'], k: 'nodata' })); r.admin_nodata = run('lockNoteTxt()'); run('ME.run=undefined');
     run('CNS.by={alpha:' + JSON.stringify(CNL([])) + '}'); r.admin_no_line = run('lockNoteTxt()'); run('cnPaint()'); r.admin_el = note.textContent;
     await boot('partner_all', {});
     const runLines = l => { run('ME.run=' + JSON.stringify(l ? { lines: l } : {})); return run('lockNoteTxt()'); };
     r.viewer = { never: runLines(['Abhi tak koi run nahi chala.', 'Agla run: 15:30 IST (har ghante :30 IST pe)']), failed: runLines(['Pichhla run poora nahi hua.', 'x']),
-      running: runLines(['Run chal raha hai — 15:01 IST se (16 min)', 'Step 2/30: Reading AdMob']), done: runLines(['Data aa gaya — dashboard publish ho raha hai.', 'x']), none: runLines(null) };
+      running: runLines(['Run chal raha hai — 15:01 IST se (16 min)', 'Step 2/30: Reading AdMob']), done: runLines(['Build ho gaya — dashboard publish ho raha hai.', 'x']), none: runLines(null) };
     runLines(['Run chal raha hai — 15:01 IST se (1 min)']); run('lockNote()'); r.viewer_el_running = note.textContent;   // the element follows the run
     runLines(['Abhi tak koi run nahi chala.']); run('lockNote()'); r.viewer_el_never = note.textContent;
     // D27 (C-U9): the run gate "connect" (no AdMob login yet): the viewer is sent to the owner; once a run goes on, nothing
     const gate = (k, l) => { run('ME.run=' + JSON.stringify({ lines: l, k })); return run('lockNoteTxt()'); };
     r.viewer_gate = { connect: gate('connect', ['AdMob abhi Connect nahi hua — Connect ke baad agle run (har ghante :30 IST pe) me pehla data banega.']),
       running: gate('running', ['Run chal raha hai — 15:01 IST se (1 min)']) };
+    // D27c (C-U16): its run is over and AdMob gave no rows (run.k "nodata"): the viewer is sent to the owner too
+    r.viewer_nodata = gate('nodata', ['Run poora hua, par AdMob se koi data nahi mila.', 'Sahi Google account (AdMob wala) juda hai ye dekh lein.']);
+    run('lockNote()'); r.viewer_el_nodata = note.textContent;
     // 5 + 8 + 9: Settings — undecided account, no (finance), the root-only line, the save bar under the accounts
     const D = { accounts: [{ account_id: acc, label: 'Main', token: 'ok', apps: [{}, {}], last_sync: '2026-12-04' }], apps_catalog: [{ account_id: acc, app_id: 'a1', app_name: 'Demo One', rev: 5 }],
       fx_month: { r: { '2026-07': 85.9 }, src: { '2026-07': 'auto' }, prov: '2026-07', fin_at: '2026-07-22T10:00:00Z', cfg: { manual: {} } } };
@@ -718,7 +723,7 @@ const RENDER_STUBS = `['renderOverview','renderPlacements','renderReport','rende
     const G = (k, l) => ({ run: { lines: l || ['x'], k } });
     const open = { locked: false, why: undefined };
     ADMIN.tenants.tenants = [P('op', open), P('lk', { why: 'other_accounts', ...G('connect', [GC]) }), P('nu', G('connect', [GC])), P('nl', G('connect', [GC])), P('nc', G('connect', [GC])),
-      P('na', G('account')), P('nr', G('root')), P('nw', G('wait')), P('ng', G('running')), P('nd', G('done')), P('nf', G('failed')),
+      P('na', G('account')), P('nr', G('root')), P('nw', G('wait')), P('ng', G('running')), P('nd', G('done')), P('nn', G('nodata', ['Run poora hua, par AdMob se koi data nahi mila.', 'y'])), P('nf', G('failed')),
       P('ox', { ...open, access: { state: 'error', made: true, msg: 'x' } }), P('oy', { ...open, access: { state: 'none' } }),
       P('constructor', G('connect', [GC]))];   // (a valid partner id that is also an Object.prototype key)
     ADMIN.users.users = [
@@ -729,7 +734,7 @@ const RENDER_STUBS = `['renderOverview','renderPlacements','renderReport','rende
       { email: 'c@example.test', role: 'partner_viewer', disabled: false, tenants: ['constructor'], logins: {} }];
     const CL = (t, cs) => ({ ok: true, tenant: t, products: C.products, connections: cs, match: { apps: [], hints: [], partial: false }, reasons: C.reasons });
     const ln = { id: 'cn_p1', owner_made: false, disconnected: false, needs_update: [], gmail: 'gmail.1@example.test', items: [{ product: 'admob', state: 'ok', error: null, text: 'Jud gaya ✅', due: false }] };
-    const lists = {}; for (const t of ['op', 'ox', 'oy', 'na', 'nr', 'nw', 'ng', 'nd', 'nf']) lists[t] = CL(t, [ln]);
+    const lists = {}; for (const t of ['op', 'ox', 'oy', 'na', 'nr', 'nw', 'ng', 'nd', 'nn', 'nf']) lists[t] = CL(t, [ln]);
     const btn = attrs => ({ target: { closest: () => ({ hasAttribute: a => a in attrs, getAttribute: a => (a in attrs ? attrs[a] : null), disabled: false }) } });
     const block = (h, id) => { const o = h.indexOf('<details class="ac-row" data-ac-k="t:' + id + '"'); if (o < 0) return null;
       const n = h.indexOf('<details class="ac-row" data-ac-k="t:', o + 10), e = h.indexOf('<details class="ac-row ac-add" data-ac-k="tadd"', o); return h.slice(o, [n, e, h.length].filter(x => x > o).sort((a, b) => a - b)[0]); };

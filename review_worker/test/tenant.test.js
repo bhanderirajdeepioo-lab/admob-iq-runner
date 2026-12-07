@@ -609,7 +609,7 @@ test("[C-P8] the lock page and a locked partner's /api/me: asked again every min
   await both(["Run chal raha hai — 15:01 IST se (21 min)", "Step 15/30: Reading GA4", "Aakhri update 15:16 IST"], "running");
   for (const s of ["built", "pushed"]) {
     set(s, "teardown");
-    await both(["Data aa gaya — dashboard publish ho raha hai.", "Aakhri update 15:16 IST"], "done");
+    await both(["Build ho gaya — dashboard publish ho raha hai.", "Aakhri update 15:16 IST"], "done");
   }
   set("failed", null);
   await both(["Pichhla run poora nahi hua.", NEXT, "Aakhri update 15:16 IST"], "failed");

@@ -613,7 +613,7 @@ def test_an_empty_company_is_one_line_and_out_of_the_join(rep):
     assert not any("Gamma" in x or "is range me data nahi" in x for x in t["lbl"]), t["lbl"]
     assert t["gamma_gets"] == ["GET /t/gamma/dashboard.json.gz"], "none of its files is asked for"
     assert t["html"] == '<div class="banner dcheck">⚠️ Gamma Demo: abhi koi data nahi</div>', t["html"]
-    # no D27 next step: the Worker's lock reads an empty build as none yet — its step would wrongly say "Publish ho raha hai"
+    # no D27 next step: the line says it (D27c: its step would be "AdMob me data nahi")
     assert r["step"]["html"] == '<div class="banner dcheck">⚠️ Gamma Demo: abhi koi data nahi</div>', r["step"]["html"]
     assert r["step"]["html_lists"] == r["step"]["html"], "the partner lists already loaded (Partners tab): still no step"
     assert r["step"]["admin"] == r["step"]["two_admin"], r["step"]

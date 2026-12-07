@@ -15001,7 +15001,7 @@ async function loadAllData(me){
     else if(!c.D){ c.st='fail'; allLine(1,c.name+': data load nahi hua ('+(e||'network')+') — All ke total '+c.name+' ke bina hain'); }
     co.push(c); }
   // D21b (owner, 7 Dec: "Haan, badlo"): a build with no data yet (empty) stays out of the join while another company has data — one line, the
-  // words it had before (no D27 next step: the Worker's lock reads an empty build as none yet), none of its files' / ₹ / Review / range lines;
+  // words it had before (no D27 next step: the line says it — D27c: its step would be "AdMob me data nahi"), none of its files' / ₹ / Review / range lines;
   // its build time is kept for the stale line, its build problems for the red banner (allJoin). Every company empty: the page's own empty state
   if(co.some(c=>c.D&&c.D.empty!==true)) co.forEach(c=>{ if(c.D&&c.D.empty===true){ c.gen=c.D.generated_at; c.faults=c.D.build_faults; c.D=null; c.st='empty'; allLine(0,c.name+': abhi koi data nahi'); } });
   if(co.some(c=>c.st==='none')) allNoneStep(me);   // D27: its line names the next step
@@ -25664,7 +25664,8 @@ function puCard(){ return ME&&ME.admin_api?'<div id="pu-root" oninput="puRead()"
 const puUsersOf=id=>((PU.u&&PU.u.users)||[]).filter(u=>(u.tenants||[]).includes(id));
 const puT=id=>((PU.t&&PU.t.tenants)||[]).find(x=>x.id===id), puTName=id=>{ const t=puT(id); return t?(t.name||t.id):id; };
 // D27: a partner's state in one pill [colour, emoji, words]: open, locked by other accounts, or — before its first data — the next step,
-// from its users (any? any login?) and the Worker's run gate (run.k: connect · account · root · wait · running · failed · done)
+// from its users (any? any login?) and the Worker's run gate (run.k: connect · confirm · account · root · wait · running · failed · done ·
+// nodata — D27c: its run is over and AdMob gave no rows)
 function puStep(t,us){ if(!t.locked) return ['g','✅','Open'];
   if(t.why==='other_accounts') return ['r','🔒','Locked'];
   const k=t.run&&t.run.k;
@@ -25674,6 +25675,7 @@ function puStep(t,us){ if(!t.locked) return ['g','✅','Open'];
   if(k==='running') return ['y','⏳','Run chal raha hai'];
   if(k==='failed') return ['r','⚠️','Pichhla run fail'];
   if(k==='done') return ['y','⏳','Publish ho raha hai'];
+  if(k==='nodata') return ['r','⚠️','AdMob me data nahi'];
   if(k==='wait') return ['y','⏳','Pehla run '+new Date((Math.floor((PU.at||Date.now())/36e5)+1)*36e5+198e5).toISOString().slice(11,16)+' IST'];   // the job's next run (:30 IST) after the list came: its state is from then
   return ['y','⏳','Data abhi nahi']; }
 // D27: All companies' line of a company with no data yet: its next step, once the partner and user lists are here
@@ -28164,7 +28166,7 @@ return {sync, paint, retry, on:()=>ON, ready:()=>!!FILE, view:SV, want,
 const LOCK_TXT='Ye page har 1 minute me khud dobara dekhta hai; data aate hi dashboard khul jayega.';
 // the lock card's one sentence of help: a partner admin with no Connect line yet is told to Connect (unknown until its list is in,
 // so nothing before then); a viewer is sent to the owner only when the run failed or never ran (the Worker's fixed first lines) or
-// AdMob is not connected yet (D27: run.k 'connect')
+// AdMob is not connected yet (D27: run.k 'connect'), or (D27c) its run is over and AdMob gave no rows (run.k 'nodata')
 const LOCK_IDLE=['Pichhla run poora nahi hua.','Abhi tak koi run nahi chala.'];
 function lockNoteTxt(){ if(!ME||!ME.tenant) return '';
   const k=ME.run&&ME.run.k;
@@ -28175,7 +28177,7 @@ function lockNoteTxt(){ if(!ME||!ME.tenant) return '';
     // run waits no more (the list is newer than ME.run right after an answer)
     const ad=c=>!c.disconnected&&(c.items||[]).some(it=>it.product==='admob'&&it.state!=='skipped'), A=C?C.filter(ad):[];
     return k==='confirm'&&A.length&&A.every(c=>c.pending&&c.owner_made)?'Owner se baat karo. ':''; }
-  const l=ME.run&&Array.isArray(ME.run.lines)?ME.run.lines:null; return l&&(LOCK_IDLE.includes(l[0])||k==='connect'||k==='confirm')?'Owner se baat karo. ':''; }
+  const l=ME.run&&Array.isArray(ME.run.lines)?ME.run.lines:null; return l&&(LOCK_IDLE.includes(l[0])||k==='connect'||k==='confirm'||k==='nodata')?'Owner se baat karo. ':''; }
 function lockNote(){ const el=document.getElementById('lock-note'); if(el) el.textContent=lockNoteTxt(); }
 const LOGOUT_A='<a class="ac-btn" href="/cdn-cgi/access/logout">Logout</a>', LOGOUT_H='<div class="ac-top">'+LOGOUT_A+'</div>';
 const lockRun=()=>ME&&ME.run&&Array.isArray(ME.run.lines)?ME.run.lines.map(puE).join('<br>'):'';

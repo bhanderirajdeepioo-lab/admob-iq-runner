@@ -276,7 +276,7 @@ export async function getIndex(env, request, base = "") {
   return val;
 }
 
-async function readMaybeGzipJson(res) {
+export async function readMaybeGzipJson(res) {
   const buf = new Uint8Array(await res.arrayBuffer());
   let text;
   if (buf.length > 2 && buf[0] === 0x1f && buf[1] === 0x8b) {

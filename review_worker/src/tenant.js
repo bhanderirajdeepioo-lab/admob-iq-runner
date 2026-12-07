@@ -8,7 +8,7 @@ import { ApiError, verifyAccess, isAdmin } from "./auth.js";
 import { ensureSchema } from "./db.js";
 import { reply } from "./google.js";
 import { REG } from "./sections.js";
-import { json, readJsonBody } from "./index.js";
+import { json, readJsonBody, readCapped, readMaybeGzipJson } from "./index.js";
 import { ensureAccess, seatCount, accessOn, msgOf, SEAT_LIMIT, SEAT_WARN } from "./access.js";
 
 // No D1 "owner" role: the owner is ADMIN_EMAILS only (D5: only the owner adds users).
@@ -91,7 +91,7 @@ const inRegOrder = (set) => REG.sections.map((s) => s.id).filter((id) => set.has
 let hostCache = new Map();   // host → {at, site}
 let userCache = new Map();   // email → {at, u: {role, disabled, tenants}}   (found users only)
 let tenantRowsCache = null;  // {at, rows}
-let accountsCache = new Map();   // base ("" = the root) → {at, list}   (60 s)
+let accountsCache = new Map();   // base ("" = the root) → {at, list, empty}   (60 s)
 
 /** Every cache of this isolate dropped: after an admin write, and (D27b) after a Connect claim took accounts. */
 export function clearCaches() {
@@ -188,20 +188,28 @@ export async function tenantRows(env) {
 
 // ── the data lock (AM2) ────────────────────────────────────────────────────────────────────────
 
-/** The AdMob accounts a build holds (`base` = "" the root, "/t/<id>" a partner tree), or null when missing, unreadable or empty (→ locked). */
-export async function buildAccounts(env, url, base = "") {
+/** A build's _accounts.json (`base` = "" the root, "/t/<id>" a partner tree): {list} its AdMob accounts, or null when missing,
+ * unreadable or empty (→ locked); (D27c) {empty} true only when the file is there and holds none (a build AdMob gave no rows). */
+async function readAccounts(env, url, base) {
   const hit = accountsCache.get(base);
-  if (fresh(hit, ACCOUNTS_TTL_MS)) return hit.list;
-  let list = null;
+  if (fresh(hit, ACCOUNTS_TTL_MS)) return hit;
+  let list = null, empty = false;
   try {
     const res = await env.ASSETS.fetch(new Request(new URL(base + "/_accounts.json", url)));
     const j = res.status === 200 ? await res.json() : null;
     if (Array.isArray(j) && j.length && j.every((a) => typeof a === "string")) list = j;
+    empty = Array.isArray(j) && !j.length;
   } catch (e) {
     console.error("tenant: accounts", errType(e));
   }
-  accountsCache.set(base, { at: Date.now(), list });
-  return list;
+  const v = { at: Date.now(), list, empty };
+  accountsCache.set(base, v);
+  return v;
+}
+
+/** The AdMob accounts a build holds, or null when missing, unreadable or empty (→ locked). */
+export async function buildAccounts(env, url, base = "") {
+  return (await readAccounts(env, url, base)).list;
 }
 
 /** A partner sees data only while every account in the build is theirs. */
@@ -293,15 +301,16 @@ const GATE = {
 };
 /** A partner's last run row (null: none yet) → its status lines at `now`; `gate` (runGate): why no run will build it. Fixed words,
  * times and labels only (no escaping needed). `open` (D26): an open partner's failed run — its own lines, and no next run while
- * any gate (unknown too) says the job skips it. */
-export function runLines(r, now, gate = null, open = false) {
+ * any gate (unknown too) says the job skips it. `empty` (D27c): its built / pushed run's build is live and AdMob gave it no rows. */
+export function runLines(r, now, gate = null, open = false, empty = false) {
   const last = r ? "Aakhri update " + hm(Date.parse(r.updated_at)) : null;
   if (!open && GATE[gate] && !(r && r.state === "running")) return [GATE[gate], ...(last ? [last] : [])];
   const next = "Agla run: " + hm(nextRunAt(now)) + " (har ghante :30 IST pe)";
   if (!r) return ["Abhi tak koi run nahi chala.", next];
   const i = RUN_STEPS.findIndex((s) => s[0] === r.step);   // the stage it is on (a failed build: the one it stopped at)
   if (r.state === "failed") return ["Pichhla run poora nahi hua.", ...(i < 0 ? [] : ["Ruka: " + RUN_STEPS[i][1]]), ...(gate ? [] : [next]), last];
-  if (r.state !== "running") return ["Data aa gaya — dashboard publish ho raha hai.", last];   // built / pushed
+  // built / pushed: (D27c) its empty build is live (emptyRun) — or it is being published, which may be empty too (not seen before the deploy)
+  if (r.state !== "running") return empty ? [...NODATA, next, last] : ["Build ho gaya — dashboard publish ho raha hai.", last];
   const start = Date.parse(r.started_at);
   return ["Run chal raha hai — " + hm(start) + " se (" + Math.max(0, Math.floor((now - start) / 60000)) + " min)",
     ...(i < 0 ? [] : [`Step ${i + 1}/${RUN_STEPS.length}: ${RUN_STEPS[i][1]}`]), last];
@@ -324,8 +333,30 @@ async function runGate(env, db, tenantId, url) {
   return acc.results.some((x) => root.includes(x.account_id)) ? "root" : null;
 }
 
-/** D17 (C-P8): a locked partner's own run status {lines (runLines), k: the gate (D27) · wait · running · failed · done}, or null when D1
- * or the root list cannot say (then none, never an error or a guessed step; a run in progress still shows). */
+// D27c: a built / pushed run whose build AdMob gave no rows says so, never "publish ho raha hai" each hour (the lock card's own
+// last line says the dashboard opens once data comes)
+const NODATA = ["Run poora hua, par AdMob se koi data nahi mila.", "Sahi Google account (AdMob wala) juda hai ye dekh lein."];
+const DASH_CAP = 64 * 1024;   // an empty build's dashboard.json.gz is ~1 KB
+
+/** D27c: the partner tree's live build is this run's empty one — its _accounts.json is [] and its dashboard (empty) was made after
+ * the run started; an older empty build means this run's build is not deployed yet. Anything unreadable: false (as before). */
+async function emptyRun(env, url, tenantId, startedAt) {
+  const base = "/t/" + tenantId;
+  if (!(await readAccounts(env, url, base)).empty) return false;
+  try {
+    const res = await env.ASSETS.fetch(new Request(new URL(base + "/dashboard.json.gz", url)));
+    const buf = res.status === 200 ? await readCapped(res, DASH_CAP) : null;   // by its bytes: asset responses carry no Content-Length
+    if (!buf) return false;
+    const d = await readMaybeGzipJson(new Response(buf));
+    return d.empty === true && Date.parse(d.generated_at) >= Date.parse(startedAt);
+  } catch (e) {
+    console.error("tenant: empty build", errType(e));
+    return false;
+  }
+}
+
+/** D17 (C-P8): a locked partner's own run status {lines (runLines), k: the gate (D27) · wait · running · failed · done · (D27c) nodata},
+ * or null when D1 or the root list cannot say (then none, never an error or a guessed step; a run in progress still shows). */
 export async function lockLines(env, tenantId, url) {
   try {
     const db = await dbReady(env);
@@ -335,7 +366,8 @@ export async function lockLines(env, tenantId, url) {
     ]);
     if (gate === "unknown" && !(r && r.state === "running")) return null;
     const k = GATE[gate] && !(r && r.state === "running") ? gate : !r ? "wait" : r.state === "failed" ? "failed" : r.state === "running" ? "running" : "done";
-    return { lines: runLines(r, Date.now(), gate), k };
+    const nodata = k === "done" && (await emptyRun(env, url, tenantId, r.started_at));
+    return { lines: runLines(r, Date.now(), gate, false, nodata), k: nodata ? "nodata" : k };
   } catch (e) {
     console.error("tenant: run", errType(e));
     return null;

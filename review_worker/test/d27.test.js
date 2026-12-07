@@ -62,7 +62,7 @@ test("[C-U9] a locked partner's next step is the hourly job's own rule: no live 
   for (const s of ["built", "pushed"]) {
     run(t, s, "teardown");
     const d = (await gamma(t)).run;
-    assert.deepEqual([d.k, d.lines[0]], ["done", "Data aa gaya — dashboard publish ho raha hai."], s);
+    assert.deepEqual([d.k, d.lines[0]], ["done", "Build ho gaya — dashboard publish ho raha hai."], s);
   }
   // D1 cannot answer: no run at all (never a guessed step), the list still answers
   const prep = t.db.prepare.bind(t.db);

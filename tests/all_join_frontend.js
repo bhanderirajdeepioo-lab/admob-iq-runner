@@ -1125,7 +1125,7 @@ const tAll = () => FETCHED.filter(u => / \/t\/all\//.test(u));
     r.three = { same_data: three.D === two.D, diff_lazy: Object.keys(two.lazy).filter(f => two.lazy[f] !== three.lazy[f]), same_lbl: canon(three.lbl) === canon(two.lbl),
       same_key: three.key === two.key, lbl: three.lbl, lines: three.lines, html: three.html, gamma_gets: three.gamma_gets, two_lines: two.lines, st: three.st,
       admin: three.admin, two_admin: two.admin };
-    // no D27 next step on its line: the Worker's lock reads an empty build as none yet (its step would say "Publish ho raha hai")
+    // no D27 next step on its line: the line says it (D27c: its step would be "AdMob me data nahi")
     base({ g: empty(GEN), lock: { locked: true, why: 'no_build', run: { lines: ['x'], k: 'done' } } }); const sp = await look();
     run(`PU.t=${JSON.stringify(API['/api/admin/tenants'][1])}; PU.u={users:[]};`);   // the lists already here (the Partners tab was opened)
     r.step = { html: sp.html, html_lists: run('allLinesHtml()'), admin: sp.admin, two_admin: two.admin };
