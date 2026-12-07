@@ -4,6 +4,8 @@ A push that changes only the page (frontend/index.html + its PWA files) or the W
 minutes instead of after the data build — never a page whose data the live builds did not write, never an older page
 back over a newer one. Static checks on the parsed workflows plus tests/test_partner_workflow.py's shell harness running
 the REAL `run:` texts (bash -e) against a local bare repo, with a curl that answers GitHub's API from a table.
+No QA check tags (C-…): the QA table is MULTI_PUBLISHER_PLAN.md's, and these checks are not in it; they run in every
+full pytest.
 Synthetic values only: fake commits 111…/222…, tenant beta, fake tokens."""
 import base64
 import json
@@ -112,7 +114,6 @@ NOT_PAGE = ["review_worker/src/sections.json", "review_worker/src/sections.js",
             "cron-worker/worker.js", "data/x.json", ".gitignore", "tests"]
 
 
-@pytest.mark.check("C-PD1")
 def test_only_page_worker_test_or_doc_changes_since_both_live_builds_go(tmp_path):
     sh = PSh(tmp_path)
     assert decide(sh, api(root_cmp=ahead(*PAGE_ONLY), part_cmp=ahead(*PAGE_ONLY))) == \
@@ -129,7 +130,6 @@ def test_only_page_worker_test_or_doc_changes_since_both_live_builds_go(tmp_path
     assert decide(sh, api(root_cmp=ahead(*["tests/t%d.py" % i for i in range(300)]), part_cmp=ahead()))[0] == "page=0"
 
 
-@pytest.mark.check("C-PD1")
 def test_a_commit_the_root_build_already_has_or_a_rewritten_history_is_left_to_refresh(tmp_path):
     sh = PSh(tmp_path)
     for st, why in (("identical", "already published"), ("behind", "already published"), ("diverged", "publishes it")):
@@ -137,7 +137,6 @@ def test_a_commit_the_root_build_already_has_or_a_rewritten_history_is_left_to_r
         assert out == "page=0" and why in line, st
 
 
-@pytest.mark.check("C-PD2")
 def test_partner_trees_built_on_older_non_page_code_hold_the_page_back(tmp_path):
     sh = PSh(tmp_path)
     page = ahead("frontend/index.html")
@@ -150,7 +149,6 @@ def test_partner_trees_built_on_older_non_page_code_hold_the_page_back(tmp_path)
     assert decide(sh, api(part=LIVE, root_cmp=page))[0] == "page=1"                # same code for both
 
 
-@pytest.mark.check("C-PD1", "C-PD2")
 def test_anything_unknown_means_no(tmp_path):
     sh = PSh(tmp_path)
     page = ahead("frontend/index.html")
@@ -176,7 +174,6 @@ def test_anything_unknown_means_no(tmp_path):
     assert all("--retry" in c for c in calls)                                     # a passing network blip is no "no"
 
 
-@pytest.mark.check("C-PD1", "C-PD2")
 def test_a_build_on_other_code_still_running_or_ended_badly_holds_the_page_back(tmp_path):
     """The revert case: HEAD undoes a build change whose run is still going, or failed after its push: that run's data
     is (or soon will be) live, so the page waits for refresh.yml. A run on the same page-only code or later code is fine."""
@@ -239,7 +236,6 @@ def later_page(st):
 
 
 @needs_node
-@pytest.mark.check("C-PD3")
 def test_the_page_job_changes_only_the_page_code_the_worker_and_the_marker(tmp_path):
     sh = PSh(tmp_path)
     sh.commit(PRIV)
@@ -266,7 +262,6 @@ def test_the_page_job_changes_only_the_page_code_the_worker_and_the_marker(tmp_p
 
 
 @needs_node
-@pytest.mark.check("C-PD4")
 def test_a_page_from_later_code_is_left_alone_and_an_older_one_is_replaced(tmp_path):
     sh = PSh(tmp_path)
     sh.commit(dict(PRIV, **{"page_sha.txt": LATER + "\n"}))
@@ -285,7 +280,6 @@ def test_a_page_from_later_code_is_left_alone_and_an_older_one_is_replaced(tmp_p
 
 
 @needs_node
-@pytest.mark.check("C-PD4")
 def test_a_marker_that_is_not_a_commit_is_never_sent_anywhere(tmp_path):
     sh = PSh(tmp_path)
     sh.commit(dict(PRIV, **{"page_sha.txt": "x$(touch /tmp/no)\n"}))
@@ -296,7 +290,6 @@ def test_a_marker_that_is_not_a_commit_is_never_sent_anywhere(tmp_path):
 
 
 @needs_node
-@pytest.mark.check("C-PD3")
 def test_nothing_new_redeploys_on_a_push_or_a_click_but_not_after_every_build(tmp_path):
     sh = PSh(tmp_path)
     seed = {k: v for k, v in PRIV.items() if k != "worker/gone.js"}
@@ -312,7 +305,6 @@ def test_nothing_new_redeploys_on_a_push_or_a_click_but_not_after_every_build(tm
 
 
 @needs_node
-@pytest.mark.check("C-PD3")
 def test_a_push_that_lands_first_is_kept_and_the_page_goes_on_top(tmp_path):
     """A root refresh pushes between this job's fetch and its push: attempt 1 is rejected, attempt 2 keeps both."""
     sh = PSh(tmp_path)
@@ -337,7 +329,6 @@ def test_a_push_that_lands_first_is_kept_and_the_page_goes_on_top(tmp_path):
 
 
 @needs_node
-@pytest.mark.check("C-PD3")
 def test_a_worker_that_fails_its_checks_keeps_the_last_worker_and_says_so(tmp_path):
     sh = PSh(tmp_path)
     sh.commit(PRIV)
@@ -348,7 +339,6 @@ def test_a_worker_that_fails_its_checks_keeps_the_last_worker_and_says_so(tmp_pa
     assert changed(before, sh.tree()) == {"site/index.html", "page_sha.txt"}
 
 
-@pytest.mark.check("C-PD3")
 def test_missing_secrets_or_an_unreachable_private_repo_stop_with_a_fixed_error(tmp_path):
     sh = PSh(tmp_path)
     sh.commit(PRIV)
@@ -382,7 +372,6 @@ def refresh_push(sh, marker, st, **env):
 
 
 @needs_node
-@pytest.mark.check("C-PD4")
 def test_refresh_keeps_a_page_and_worker_from_later_code_byte_for_byte(tmp_path):
     t = refresh_push(PSh(tmp_path), LATER, "ahead")
     assert t["page_sha.txt"] == (LATER + "\n").encode() and t["site/index.html"] == b"old page"
@@ -393,7 +382,6 @@ def test_refresh_keeps_a_page_and_worker_from_later_code_byte_for_byte(tmp_path)
 
 
 @needs_node
-@pytest.mark.check("C-PD4")
 def test_refresh_puts_its_own_page_worker_and_marker_otherwise(tmp_path):
     for i, (marker, st) in enumerate(((OLDER, "behind"), (OLDER, "diverged"), (OLDER, None), (None, None),
                                       ("x" * 40, None), (HEAD, None))):
@@ -450,7 +438,6 @@ def deploy(sh, pushes, **env):
     return r, [json.loads(x) for x in log.read_text().splitlines()]
 
 
-@pytest.mark.check("C-PD4", "C-PD5")
 @pytest.mark.parametrize("job", ["page", "refresh"])
 def test_the_deploy_that_finishes_last_deploys_the_newest_tree(tmp_path, job):
     """refresh.yml and page.yml both deploy, and what is live is the deploy that FINISHES last: so each deploys the
@@ -491,7 +478,6 @@ def _deploy(wf, job):
     return step(wf, job, "Deploy the pushed site to Cloudflare")
 
 
-@pytest.mark.check("C-PD6")
 def test_page_job_starts_only_from_main_never_from_a_pull_request():
     wf = load(PAGE)
     on = wf[True]                                                             # YAML 1.1 reads the key `on` as True
@@ -512,7 +498,6 @@ def test_page_job_starts_only_from_main_never_from_a_pull_request():
     assert secrets == {"DATA_REPO", "DATA_REPO_TOKEN", "CLOUDFLARE_API_TOKEN", "CLOUDFLARE_ACCOUNT_ID"}
 
 
-@pytest.mark.check("C-PD5")
 def test_page_job_deploys_with_refreshs_own_deploy_text_only_after_its_push():
     page, refresh = load(PAGE), load(REFRESH)
     dep, ref = _deploy(page, "page"), _deploy(refresh, "refresh")
@@ -529,7 +514,6 @@ def _worker_sync(text):
     return m.group(0)
 
 
-@pytest.mark.check("C-PD3")
 def test_worker_copy_is_refreshs_own_and_the_page_code_is_what_the_build_ships():
     page_push = run_of(load(PAGE), "page", "Put the page")
     refresh_push_text = run_of(load(REFRESH), "refresh", "Push refreshed data")
