@@ -803,7 +803,7 @@ DAY_READ = {"2026-01-0%d" % i: "2026-01-0%dT22:3%d:00Z" % (i, i) for i in range(
 def _roas_day(tmp, final, next_fix, day_next, taken=True):
     """_roas's real build path with the Day D0: the cache holds DAY_CACHE / DAY_READ, and this read is 6 Jan's
     morning read (complete and on time: Demo's ₹2,700 is taken; Puzzle has no 6 Jan). day_next: 7 Jan's Day moment (the
-    page runs on the real clock). taken False: nothing taken yet — no Day number in the cache, and this read is too late
+    page runs at T0). taken False: nothing taken yet — no Day number in the cache, and this read is too late
     for 6 Jan (the page's "Day number abhi shuru nahi hua")."""
     d = tmp / "data"
     d.mkdir(exist_ok=True)
@@ -858,8 +858,11 @@ def _waitfwd(dash):
 
 # the "partial" payload: the cache fixed till 2 Jan, the latest read incomplete (one account's day-1 failed) with its
 # final_till 5 Jan; its moment for 6 Jan is 12 h from now → 3–5 Jan are final already (the next complete refresh
-# fixes them), 7 Jan is final 36 h from now. The node page runs on the real clock, so the moments are relative to it.
-PART_NEXT = datetime.now(timezone.utc).replace(second=0, microsecond=0) + timedelta(hours=12)
+# fixes them), 7 Jan is final 36 h from now. "now" is T0, ONE instant for these moments and the node page's clock
+# (roas_fx_frontend.js): a full run that reaches the page hours after this import (Mac sleep, Low Power Mode) renders as
+# a short one does.
+T0 = datetime.now(timezone.utc).replace(second=0, microsecond=0)
+PART_NEXT = T0 + timedelta(hours=12)
 # 7 Jan's Day moment passed an hour ago (its morning read can still come: the limit is 3 h) / 4 h ago (missed)
 DAY_LATE, DAY_MISS = (PART_NEXT - timedelta(hours=h) for h in (13, 16))
 
@@ -962,10 +965,12 @@ def ov(tmp_path_factory):
     with open(os.path.join(ROOT, "frontend", "index.html"), encoding="utf-8") as f:
         script = max(re.findall(r"<script>(.*?)</script>", f.read(), re.S), key=len)
     (tmp / "app.js").write_text(script, encoding="utf-8")
+    ms = int(T0.timestamp() * 1000)
     out = subprocess.run([NODE, os.path.join(ROOT, "tests", "roas_fx_frontend.js"), str(tmp / "app.js"),
-                          str(tmp / "fx.json")], check=True, capture_output=True, text=True, timeout=300)
+                          str(tmp / "fx.json"), str(ms)], check=True, capture_output=True, text=True, timeout=300)
     rep = json.loads(out.stdout)
     assert rep["errors"] == []
+    assert rep["now"] == [ms, ms]                   # the page's clock: T0 (Date.now() and new Date()), not the real one
     return {k: v["ov"] for k, v in rep["other"].items()} | {"_fx": fx} | {"_fb": {k: v["fb"] for k, v in
                                                                                 rep["other"].items()}} | \
         {"_dc": {k: v["dc"] for k, v in rep["other"].items()}, "_bh": {k: v["bh"] for k, v in rep["other"].items()},
@@ -1754,7 +1759,7 @@ def _day_tip(hh, rest, when="agle din"):
 
 
 def _hh(t):
-    """t's IST clock time (the page's moments run on the real clock, so a test's moment is relative to it)."""
+    """t's IST clock time (the page runs at T0, so a test's moment is relative to it)."""
     return (t + timedelta(hours=5, minutes=30)).strftime("%H:%M")
 
 

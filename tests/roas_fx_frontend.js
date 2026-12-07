@@ -6,10 +6,15 @@
 // Each is rendered in $ and in ₹ (CURVIEW), all apps and one app; and the screens one tap away read in both views
 // (spendByApp = the app page, hubSpend, the date-wise table, Overview) — they must show the tab's own spend.
 // Prints ONE JSON report the pytest asserts on.
-// usage: node roas_fx_frontend.js <script.js> <fixture.json>
+// usage: node roas_fx_frontend.js <script.js> <fixture.json> [now_ms]
+// now_ms: the page's clock, fixed (Date.now() and new Date()) — a test whose moments are relative to "now" passes the
+// instant it took them, so a run that reaches the page hours later (Mac sleep, Low Power Mode) renders as a short one does
 'use strict';
 const fs = require('fs'), vm = require('vm');
-const [scriptPath, fixturePath] = process.argv.slice(2);
+const [scriptPath, fixturePath, nowMs] = process.argv.slice(2);
+const T0 = nowMs === undefined ? null : Number(nowMs);
+const PageDate = T0 === null ? Date
+  : class extends Date { constructor(...a) { super(...(a.length ? a : [T0])); } static now() { return T0; } };
 const errors = [];
 const any = new Proxy(function () {}, {
   get: (t, k) => k === Symbol.toPrimitive ? (() => '') : (k === 'then' ? undefined : (k === 'length' ? 0 : any)),
@@ -33,7 +38,7 @@ const ctx = {
   fetch: () => new Promise(() => {}), setTimeout: () => 0, clearTimeout() {}, setInterval: () => 0, clearInterval() {},
   requestAnimationFrame: () => 0, cancelAnimationFrame() {}, matchMedia: () => ({ matches: false, addEventListener() {}, addListener() {} }),
   addEventListener() {}, removeEventListener() {}, DecompressionStream: any, Response: any, Blob: any, AbortController: any,
-  URLSearchParams, URL, TextDecoder, TextEncoder, Intl, Date, Math, JSON, Promise, Array, Object, Number, String, Boolean, RegExp,
+  URLSearchParams, URL, TextDecoder, TextEncoder, Intl, Date: PageDate, Math, JSON, Promise, Array, Object, Number, String, Boolean, RegExp,
   Error, TypeError, Set, Map, WeakMap, Symbol, Float64Array, Uint8Array, isNaN, isFinite, parseInt, parseFloat, unescape, escape,
   encodeURIComponent, decodeURIComponent, performance: { now: () => 0 }, getComputedStyle: () => any, innerWidth: 375,
   innerHeight: 812, scrollY: 0, scrollTo() {}, alert() {}, confirm: () => false, prompt: () => null,
@@ -118,4 +123,4 @@ if (ctx.__FX.dclinks) try {
     try{ o.blocked=has(); dcSeen(); o.blockedSeen=has(); DCS=null; o.blockedReload=has(); }finally{ localStorage=ls; DCS=null; }
     return JSON.stringify(o); })()`));
 } catch (e) { errors.push('dcs: ' + (e.stack || e.message)); }
-process.stdout.write(JSON.stringify({ errors, out, other, wd, dcs }));
+process.stdout.write(JSON.stringify({ errors, out, other, wd, dcs, now: run('[Date.now(), +new Date()]') }));
