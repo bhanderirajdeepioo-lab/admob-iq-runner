@@ -648,6 +648,7 @@ html.lockmode .topbar>div:first-of-type{flex:none}html.lockmode .tb-ctl{flex:1 1
   .ec-chw svg text{font-family:inherit}
   .ec-tip{position:absolute;left:0;top:0;z-index:6;min-width:176px;max-width:250px;background:#0b1220;border:1px solid #38507a;border-radius:9px;padding:8px 11px;font-size:12px;color:var(--ink2);box-shadow:0 8px 24px rgba(0,0,0,.5);display:none;line-height:1.5}
   .ec-tip.on{display:block}
+  .ec-tip{pointer-events:none}   /* nothing to tap in it: a finger on it reaches the chart below (SCRUB slides on from a pinned day) */
   .ec-tip .d{font-size:11.5px;color:var(--muted);font-weight:650}
   .ec-tip .v{font-size:17px;font-weight:800;color:#fff;margin:0 0 3px}.ec-tip .v small{font-size:11px;font-weight:600;color:var(--muted);margin-left:4px}
   .ec-tip .r{display:flex;justify-content:space-between;gap:14px}
@@ -715,6 +716,7 @@ html.lockmode .topbar>div:first-of-type{flex:none}html.lockmode .tb-ctl{flex:1 1
   .uni-st{container-type:inline-size}
   /* ===== Phase 3: touch polish + iOS/Android standalone (add-to-home-screen) ===== */
   body{-webkit-tap-highlight-color:transparent;-webkit-text-size-adjust:100%}
+  svg{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}   /* a finger held on a chart scrubs it (SCRUB): no text pick, no iOS menu */
   @media(max-width:760px){
     .hamb{display:none}                                     /* bottom-bar "More" opens the nav drawer now */
     .topbar{padding-top:calc(9px + env(safe-area-inset-top,0px))}   /* clear the notch/status bar in standalone */
@@ -6899,6 +6901,7 @@ function ecTipOff(){ const w=document.getElementById('ec-chw'); if(!w) return; c
   w.querySelectorAll('.ec-gl,.ec-hd').forEach(el=>{ el.style.visibility='hidden'; }); EC.pin=false; }
 function ecWire(){ if(EC.wired) return; EC.wired=true;
   document.addEventListener('pointerdown',e=>{ if(!EC.pin) return; const t=e.target; if(t&&t.closest&&t.closest('#ec-chw')) return; ecTipOff(); },true);   // a tap elsewhere closes a pinned tooltip
+  document.addEventListener('iqscrub',()=>{ if(EC.pin) ecTipOff(); });   // a finger scrubbing (SCRUB) — this chart or another: a tap's pinned tooltip goes
   let tm=0; window.addEventListener('resize',()=>{ clearTimeout(tm); tm=setTimeout(()=>{ const w=document.getElementById('ec-chw');
     if(ecOn()&&w&&EC.ch&&Math.abs((w.clientWidth||0)-(EC.ch.cw||0))>2) ecDraw(); },120); }); }
 function ecPaint(){ const s=(EC.el&&EC.el.isConnected!==false)?EC.el:document.querySelector('.screen[data-screen=ecpm]'); if(!s||!DATA) return;
@@ -7516,6 +7519,7 @@ function wire(){ if(S.wired) return; S.wired=true;
     const t=s0.t; if(!inAu(t)) return; const h=tipFor(t); if(h){ showTip(h,p.clientX,p.clientY,true); tipT=Date.now(); return; }
     const sv=t.closest('svg[data-hv]'); if(sv&&SPK[sv.id]&&hov(sv,p.clientX,p.clientY,true)) tipT=Date.now(); },{passive:true});
   document.addEventListener('scroll',()=>{ if(tipPinned&&Date.now()-tipT>250) hideTip(); },{capture:true,passive:true});
+  document.addEventListener('iqscrub',()=>{ if(tipPinned) hideTip(); });   // a finger scrubbing a chart (SCRUB) moves the numbers: a tap's pinned ones let go
   document.addEventListener('click',onClick);
   document.addEventListener('keydown',e=>{ const t=e.target; if(!inAu(t)) return;
     if(e.key==='Escape'){ hideTip(); return; }
@@ -14012,6 +14016,68 @@ function bChartHover(ev,ov){ const svg=ov.ownerSVGElement; if(!svg)return;
     tg.style.visibility='visible'; }
 }
 function bChartLeave(ov){ const svg=ov.ownerSVGElement; if(!svg)return; ['.bcg','.bch','.bch2','.bct'].forEach(s=>{const el=svg.querySelector(s); if(el)el.style.visibility='hidden';}); }
+// Touch scrub, every chart (owner, 8 Dec 2026, his phone screenshot of the Overview cards: "Hold and Swipe touch pe number dikhe
+// date pe … Every chart esa hi krna he"). A finger held still on a chart (HOLD ms) or moved sideways on it scrubs: the page stops
+// scrolling and the chart's own hover — the code a mouse uses, fed the finger's point as mouse + pointer events — follows the
+// finger, so the day under it shows its numbers. A swipe that starts up / down still scrolls the page; in a box that scrolls
+// sideways a sideways swipe still scrolls it (there a hold starts the scrub). After the finger lifts, that day stays until a touch
+// starts outside the chart. Each <svg> gets its touch listeners as it is added, so only charts can hold up the page's scrolling;
+// a chart = an svg of 100 x 50 px or more, outside buttons / links / the bars. A tooltip a tap pinned lets go on 'iqscrub'.
+const SCRUB=(()=>{ const HOLD=250, SLOP=8, SB=new WeakSet(); let S=null, hov=null, raf=0;
+  const top=t=>{ let s=t&&t.closest?t.closest('svg'):null; while(s&&s.ownerSVGElement) s=s.ownerSVGElement; return s; };
+  const side=s=>{ for(let e=s.parentElement;e&&e!==document.body;e=e.parentElement) if(e.scrollWidth>e.clientWidth+1&&/auto|scroll/.test(getComputedStyle(e).overflowX)) return true; return false; };
+  const fire=(t,type,x,y,rel)=>{ const o={bubbles:!/enter|leave/.test(type),cancelable:true,composed:true,view:window,clientX:x,clientY:y,screenX:x,screenY:y,relatedTarget:rel||null};
+    try{ t.dispatchEvent(type.charAt(0)==='p'?new PointerEvent(type,Object.assign({pointerId:1,pointerType:'mouse',isPrimary:true},o)):new MouseEvent(type,o)); }catch(e){} };
+  const leave=(o,t,x,y)=>{ fire(o,'pointerout',x,y,t); fire(o,'mouseout',x,y,t);
+    for(let e=o;e&&e.nodeType===1&&!(t&&e.contains(t));e=e.parentNode){ fire(e,'pointerleave',x,y,t); fire(e,'mouseleave',x,y,t); } };
+  // a part of the chart that answers a mouse itself (a data-* or on* attribute on it or on a group above it, the svg not counted)
+  const marked=e=>[...e.attributes].some(a=>a.name.startsWith('data-')||a.name.startsWith('on'));
+  const own=(e,s)=>{ for(;e&&e!==s&&e.nodeType===1;e=e.parentNode) if(marked(e)) return true; return false; };
+  // the finger's point, kept inside the chart (a finger drifting off it keeps its day) → the chart's part under it: the one at
+  // the finger, else one up / down the same column that answers a mouse (the bar under a finger above it, the hover layer under
+  // a date label), else the one at the finger — fed to it as a mouse moving there
+  function at(){ raf=0; if(!S||!S.on||!S.s.isConnected) return; const s=S.s, r=s.getBoundingClientRect(), x=Math.max(r.left+1,Math.min(r.right-1,S.x)), y=Math.max(r.top+1,Math.min(r.bottom-1,S.y));
+    const hit=yy=>document.elementsFromPoint(x,yy).find(e=>e===s||s.contains(e))||s, h0=hit(y);
+    let t=own(h0,s)?h0:null;   // the column is searched only from empty space or a label (a chart's own drawing answers for itself)
+    if(!t&&S.mk&&(h0===s||/^(text|tspan|line)$/i.test(h0.nodeName))) for(let k=0;!t&&k<=8;k++){ const h=hit(r.top+r.height*(k===0?.5:(k-.5)/8)); if(own(h,s)) t=h; }
+    if(t) S.lt=t; else if(S.lt&&S.lt.isConnected&&s.contains(S.lt)){ const b=S.lt.getBoundingClientRect(), d=x<b.left?b.left-x:(x>b.right?x-b.right:0);
+      if(d<=Math.max(8,b.width)) t=S.lt; }   // in the gap next to the last bar / dot of this scrub: it stays (no blink); further away: not
+    t=t||h0;
+    if(t!==hov){ const o=hov&&hov.isConnected?hov:null; hov=t; if(o) leave(o,t,x,y);
+      fire(t,'pointerover',x,y,o); fire(t,'mouseover',x,y,o); const en=[]; for(let e=t;e&&e.nodeType===1&&!(o&&e.contains(o));e=e.parentNode) en.push(e);
+      en.reverse().forEach(e=>{ fire(e,'pointerenter',x,y,o); fire(e,'mouseenter',x,y,o); }); }
+    fire(t,'pointermove',x,y); fire(t,'mousemove',x,y); }
+  function go(){ if(!S||S.on) return; S.on=true; clearTimeout(S.tm); S.mk=[...S.s.querySelectorAll('*')].some(marked);   // no marked part: no column search per frame
+    try{ S.s.dispatchEvent(new CustomEvent('iqscrub',{bubbles:true})); }catch(e){} at(); }
+  function start(e){ if(S){ clearTimeout(S.tm); S=null; } const p=e.touches&&e.touches[0], s=e.currentTarget; if(!p||e.touches.length!==1) return;
+    const r=s.getBoundingClientRect(); if(r.width<100||r.height<50||s.closest('button,a,.topbar,.botbar')) return;   // an icon, not a chart
+    S={s,x:p.clientX,y:p.clientY,x0:p.clientX,y0:p.clientY,on:false,side:side(s)}; S.tm=setTimeout(go,HOLD);
+    if(S.side&&s.style.touchAction==='pan-y') s.style.touchAction=''; }   // its box began to slide after it was bound: from the next touch it slides
+  function move(e){ if(!S) return; const p=e.touches&&e.touches[0]; if(!p||e.touches.length!==1){ end(); return; } S.x=p.clientX; S.y=p.clientY;
+    if(!S.on){ const dx=Math.abs(S.x-S.x0), dy=Math.abs(S.y-S.y0); if(dx<SLOP&&dy<SLOP) return;
+      if(dx>dy&&!S.side) go(); else { clearTimeout(S.tm); S=null; return; } }   // up / down (or a sideways box): the page's own scroll
+    if(e.cancelable) e.preventDefault(); if(!raf) raf=requestAnimationFrame(at); }
+  function end(){ if(!S) return; clearTimeout(S.tm); if(S.on){ if(raf) cancelAnimationFrame(raf); at(); } S=null; }
+  const menu=e=>{ if(S&&S.on) e.preventDefault(); };   // (Android: a long press opens no menu)
+  // iPhone Safari stops a page scroll for good only on a touch's first move (a hold's tiny jitter is that move), so the chart
+  // itself says "up / down only" (touch-action: pan-y): there a sideways swipe never starts the page's scroll (WebKit's own
+  // swipe guard), up / down stays the page's. Not on an icon, on a chart in a box that can slide sideways (it must still slide),
+  // or on one whose CSS already chose
+  const pan=s=>{ if(s.closest('button,a,.topbar,.botbar')||getComputedStyle(s).touchAction!=='auto') return false;
+    for(let e=s.parentElement;e&&e!==document.body;e=e.parentElement) if(/auto|scroll/.test(getComputedStyle(e).overflowX)) return false;
+    return true; };
+  function bind(n,P){ const L=n.nodeName==='svg'?[n]:n.querySelectorAll?n.querySelectorAll('svg'):[];
+    for(const s of L){ if(SB.has(s)||s.ownerSVGElement) continue; SB.add(s);
+      s.addEventListener('touchstart',start,{passive:true}); s.addEventListener('touchmove',move,{passive:false});
+      s.addEventListener('touchend',end,{passive:true}); s.addEventListener('touchcancel',end,{passive:true}); s.addEventListener('contextmenu',menu); if(pan(s)) P.push(s); } }
+  const each=ns=>{ const P=[]; ns.forEach(n=>bind(n,P)); P.forEach(s=>{ s.style.touchAction='pan-y'; }); };   // all reads first, then the writes (one style pass, not one per chart)
+  try{ if(typeof MutationObserver==='function'&&document.body&&typeof document.body.nodeType==='number'&&typeof document.elementsFromPoint==='function'){
+    new MutationObserver(rs=>each(rs.flatMap(r=>[...r.addedNodes].filter(n=>n.nodeType===1)))).observe(document.body,{childList:true,subtree:true});
+    each([document.body]);
+    // the day stays until a touch starts outside its chart: then the chart sees the mouse leave (and the page a mouse move there)
+    document.addEventListener('touchstart',e=>{ const o=hov, p=e.touches&&e.touches[0]; if(!o||!p) return; if(!o.isConnected){ hov=null; return; }
+      if(top(e.target)===top(o)) return; hov=null; leave(o,e.target,p.clientX,p.clientY); fire(document.body,'pointermove',p.clientX,p.clientY); fire(document.body,'mousemove',p.clientX,p.clientY); },{passive:true,capture:true}); } }catch(e){}
+  return {_:{state:()=>S, hov:()=>hov}}; })();
 // btcFit (B-01): every bTrendChart on the page is watched (a MutationObserver finds new ones, a ResizeObserver their width);
 // when its real width is under 700px and not what it was drawn at (a phone guess off, a 2-column card, a fold opened, the
 // screen turned), it is redrawn at that width — and back to the 1000-unit drawing when it grows past 700px. Hidden charts
@@ -19120,6 +19186,7 @@ function wire(){ if(WIRED) return; WIRED=true;
     if(k0){ const [k,...args]=k0.getAttribute('data-tk').split(':'); const h=TIPS[k]&&TIPS[k](...args); if(h){ showTip(h,p.clientX,p.clientY,true); tipT=Date.now(); } return; }
     const sv=t.closest('svg[data-hv]'); if(sv&&SPK[sv.id]&&hov(sv,p.clientX,p.clientY,true)) tipT=Date.now(); },{passive:true});
   document.addEventListener('scroll',()=>{ if(tipPinned&&Date.now()-tipT>250) hideTip(); },{capture:true,passive:true});
+  document.addEventListener('iqscrub',()=>{ if(tipPinned) hideTip(); });   // a finger scrubbing a chart (SCRUB) moves the numbers: a tap's pinned ones let go
   document.addEventListener('mouseover',e=>{ const t=e.target; if(!inStudio(t)&&hlApp==null) return; const a0=inStudio(t)?t.closest('[data-app]'):null; const id=a0?a0.getAttribute('data-app'):null;
     if(id===hlApp) return; hlApp=id;
     roots().forEach(r=>{ r.querySelectorAll('[data-app].us-hl').forEach(el=>el.classList.remove('us-hl'));
@@ -21923,6 +21990,7 @@ function tlHtml(){ const i1=ix(W.t), i0=Math.max(0,Math.min(ix(W.f),i1-41)), n=i
   s+=`<text x="0" y="40" font-size="11" fill="var(--muted)">Old users/day</text><text x="0" y="54" font-size="10" fill="var(--faint)">all apps</text>`;
   if(PT.ret!=null&&isFinite(Y(PT.ret))) s+=`<line x1="${(X(Math.max(0,ws))).toFixed(1)}" x2="${X(n-1).toFixed(1)}" y1="${Y(PT.ret).toFixed(1)}" y2="${Y(PT.ret).toFixed(1)}" stroke="var(--muted)" stroke-dasharray="2 3" opacity=".8"/>`;
   s+=`<path d="${pathOf(rt.map((v,i)=>i<=ws?v:null),X,Y)}" fill="none" stroke="var(--as-s-ret)" stroke-width="1.6" opacity=".45"/><path d="${pathOf(rt.map((v,i)=>i>=ws?v:null),X,Y)}" fill="none" stroke="var(--as-s-ret)" stroke-width="2.2"/>`;
+  rt.forEach((v,i)=>{ if(v!=null) s+=`<rect data-tk="tld:${i0+i}" x="${(X(i)-hw).toFixed(1)}" y="8" width="${(2*hw).toFixed(1)}" height="70" fill="transparent"/>`; });   // a day's number on hover / a finger (SCRUB)
   if(li>=0){ s+=`<circle cx="${X(li).toFixed(1)}" cy="${Y(rt[li]).toFixed(1)}" r="3.2" fill="var(--as-s-ret)"/>`; LB.push({x:X(li)+8,y:Y(rt[li]),t:endT,p:1,c:'var(--as-s-ret)',b:1,fs:11,dys:[0,-6,6]}); }
   if(avgT&&isFinite(Y(PT.ret))) LB.push({x:X(n-1)+8,y:Y(PT.ret),t:avgT,p:3,c:'var(--muted)',dys:[0,-6,6,-11,11]});
   [[96,'📦 Updates'],[138,'🔔 Change started']].forEach(([y,l])=>{ s+=`<line x1="${padL}" x2="${w-padR}" y1="${y}" y2="${y}" stroke="var(--line)" stroke-dasharray="2 4"/><text x="0" y="${y+4}" font-size="11" fill="var(--muted)">${l}</text>`; });
@@ -21944,6 +22012,7 @@ function tlHtml(){ const i1=ix(W.t), i0=Math.max(0,Math.min(ix(W.f),i1-41)), n=i
   return `<div class="as-ph"><div><div class="as-eyebrow">When did it happen</div><h2>Timeline</h2><div class="as-hint">${span(f0,W.t)} · ${nU} updates · ${nA} open alerts on the day the change started (← = started earlier) · marker = list${w>(TLW||1000)?' · <b class="as-tlcue">← swipe for older days</b>':''}</div></div></div><div class="as-tlw">${s}</div>`; }
 function renderTl(){ const box=$('as-tl'); if(!box) return; TLW=box.clientWidth||TLW; box.innerHTML=tlHtml(); const tw=box.querySelector('.as-tlw'); if(tw) tw.scrollLeft=tw.scrollWidth; }
 const tlL=(M,d)=>String(d).split(',').reduce((o,x)=>o.concat((M||{})[x]||[]),[]), tlD=d=>{ const D=String(d).split(','); return D.length>1?span(D[0],D[D.length-1]):fd(D[0]); };
+TIPS.tld=i=>{ const v=PD.ret[+i], d=dOf(+i); if(v==null) return ''; return `<div class="as-tt">${fd(d)} · all apps</div>${trow('Old users/day',fN(v))}${d>M.settled?'<div class="as-tsm">⏳ not final</div>':''}`; };
 TIPS.tlu=d=>{ const L=tlL(tlHtml.ups,d); return `<div class="as-tt">📦 ${tlD(d)} · ${L.length} update</div>`+L.map(([a,r])=>`<div class="as-row"><span>${ic(a,14,'ail')}${esc(a.store)} · ${esc(a.acc)}</span><b>${esc(r[1])}</b></div><div class="as-tsm">${UPDW(r[2])}</div>`).join(''); };
 TIPS.tla=d=>{ const L=tlL(tlHtml.als,d); return `<div class="as-tt">🔔 ${tlD(d)} · ${L.length} alert</div>`+L.map(([x,b])=>`<div class="as-row"><span>${ic(A[x.a],14,'ail')}${esc(A[x.a].store)} · ${esc(A[x.a].acc)}</span><b class="${x.sev==='bigda'?'as-bad':(x.sev==='dhyan'?'as-watch':'as-good')}">${SW[x.sev]}</b></div><div class="as-tsm">${esc(metName(x))}${b?' · started '+fd(startedOf(x)):''}</div>`).join(''); };
 
@@ -22395,6 +22464,7 @@ function wire(){ if(WIRED) return; WIRED=true;
   // any scroll (the page, the drawer, a table box, the timeline) hides the tooltip — a pinned one too: it would float over
   // other rows (the scroll that a tap may cause itself is over before the tooltip opens: it opens on touchend)
   addEventListener('scroll',()=>{ if(tapAt&&Date.now()-tapAt<350) return; const tipEl=$('as-tip'); if(tipEl&&tipEl.classList.contains('as-on')) hideTip(); },{passive:true,capture:true});
+  document.addEventListener('iqscrub',()=>{ if(tipPinned) hideTip(); });   // a finger scrubbing a chart (SCRUB) moves the numbers: a tap's pinned ones let go
   // on a phone a TAP shows the tooltip (pinned until the next tap elsewhere): a marked element, a small chart or a big one.
   // A tap = the finger lifted within 600 ms, moved under 10 px and the page did not scroll — a swipe never pins one
   let T0=null;
@@ -24280,7 +24350,8 @@ function tlHtml(){ const i1=W.i1, i0=Math.max(0,Math.min(W.c0,W.i0)), n=i1-i0+1,
   const rx=X(dDiff(f0,wS(W.i0))), rw=X(dDiff(f0,wE(W.i1))+1)-rx; s+=`<rect x="${rx.toFixed(1)}" y="4" width="${rw.toFixed(1)}" height="${h-26}" rx="6" fill="rgba(34,211,238,.045)" stroke="rgba(34,211,238,.22)" stroke-dasharray="3 3"/><text x="${(rx+6).toFixed(1)}" y="15" font-size="10.5" fill="var(--cyan)">chosen range · ${wkSpan(W.i0,W.i1)}</text>`;
   if(W.c1<W.i0){ const cx=X(dDiff(f0,wS(W.c0))), cw2=X(dDiff(f0,wE(W.c1))+1)-cx; s+=`<rect x="${cx.toFixed(1)}" y="4" width="${cw2.toFixed(1)}" height="${h-26}" rx="6" fill="rgba(125,143,174,.05)" stroke="rgba(125,143,174,.25)" stroke-dasharray="2 4"/><text x="${(cx+6).toFixed(1)}" y="15" font-size="10.5" fill="var(--vs-ghost)">vs</text>`; }
   s+=`<text x="0" y="34" font-size="11" fill="var(--muted)">Profit/day</text><text x="0" y="48" font-size="10" fill="var(--faint)">install week</text><line x1="${padL}" x2="${w-padR}" y1="${Y(0)}" y2="${Y(0)}" stroke="var(--line2)"/>`;
-  vals.forEach((v,k)=>{ if(v==null) return; const i=i0+k, x=Xw(i), e=pakka(i,H)>M.today, y0=Y(0), y1=Y(v);
+  vals.forEach((v,k)=>{ if(v==null) return; const i=i0+k, x=Xw(i), e=pakka(i,H)>M.today, y0=Y(0), y1=Y(v), cw=X(7)-X(0);
+    s+=`<rect data-tk="tlw:${i}" x="${(x-cw/2).toFixed(1)}" y="8" width="${cw.toFixed(1)}" height="82" fill="transparent"/>`;   // the week's whole column (hover / finger)
     s+=`<rect class="vs-mk" data-tk="tlw:${i}" x="${(x-bw/2).toFixed(1)}" y="${Math.min(y0,y1).toFixed(1)}" width="${bw.toFixed(1)}" height="${Math.max(1.5,Math.abs(y1-y0)).toFixed(1)}" rx="2" fill="${v>=0?'var(--good)':'var(--bad)'}" opacity="${e?.5:.9}"${e?` stroke="${v>=0?'var(--good)':'var(--bad)'}" stroke-dasharray="2 2"`:''}/>`; });
   [[104,'📦 Updates'],[138,'🔔 Value alerts'],[166,'ℹ️ Engine info']].forEach(([y,l])=>{ s+=`<line x1="${padL}" x2="${w-padR}" y1="${y}" y2="${y}" stroke="var(--line)" stroke-dasharray="2 4"/><text x="0" y="${y+4}" font-size="11" fill="var(--muted)">${l}</text>`; });
   if(!ALS.length) s+=`<text x="${padL+8}" y="134" font-size="10.5" fill="var(--faint)">0 khule — engine ne koi value alert nahi khola</text>`;
@@ -24770,6 +24841,7 @@ function wire(){ if(WIRED) return; WIRED=true;
     PIN={el:k0,at:Date.now()};
     const [k,...args]=k0.getAttribute('data-tk').split(':'); const h=TIPS[k]&&TIPS[k](...args); if(h) showTip(h,p.clientX,p.clientY,true); },{passive:true});
   addEventListener('scroll',()=>{ if(PIN.at&&Date.now()-PIN.at<350) return; const tp=$('vs-tip'); if(tp&&tp.classList.contains('vs-on')) hideTip(); },{passive:true,capture:true});
+  document.addEventListener('iqscrub',()=>{ if(tipPinned) hideTip(); });   // a finger scrubbing a chart (SCRUB) moves the numbers: a tap's pinned ones let go
   document.addEventListener('mouseover',e=>{ const t=e.target; if(!inStudio(t)&&hlApp==null) return; const a0=inStudio(t)?t.closest('[data-app]'):null; const id=a0?a0.getAttribute('data-app'):null;
     if(id===hlApp) return; hlApp=id;
     roots().forEach(r=>{ r.querySelectorAll('[data-app].vs-hl').forEach(el=>el.classList.remove('vs-hl'));
@@ -24991,10 +25063,19 @@ function valCurveSvg(series,band,o){ const ph=!!o.ph, W=ph?400:1000, H=ph?230:25
   const h=o.h100?`<line x1="${mL}" y1="${y(100).toFixed(1)}" x2="${W-mR}" y2="${y(100).toFixed(1)}" stroke="#ffd479" stroke-width="1.4" stroke-dasharray="6 4"/><text x="${mL+6}" y="${(y(100)-6).toFixed(1)}" text-anchor="start" font-size="${fs}" font-weight="700" fill="#ffd479">Money back</text>`:'';
   let L=''; series.forEach(s=>{ const v=s.v||[]; runs(i=>valOk(v[i])).forEach(r=>{ if(r.length<2) return;
       L+=`<path d="M${r.map(i=>xi(i).toFixed(1)+' '+y(+v[i]).toFixed(1)).join(' L')}" fill="none" stroke="${s.color}" stroke-width="${s.width||2.4}"${s.dash?` stroke-dasharray="${s.dash}"`:''}${s.op?` stroke-opacity="${s.op}"`:''} stroke-linejoin="round" stroke-linecap="round"/>`; });
-    if(s.dots) v.forEach((x,i)=>{ if(valOk(x)) L+=`<circle cx="${xi(i).toFixed(1)}" cy="${y(+x).toFixed(1)}" r="${ph?3:3.6}" fill="${s.dots==='hollow'?'#0b1220':s.color}" stroke="${s.color}" stroke-width="1.6"><title>${VAL_TL[i]} · ${s.dots==='hollow'?'≈ ':''}${o.fmt(+x)}</title></circle>`; }); });
+    if(s.dots) v.forEach((x,i)=>{ if(valOk(x)) L+=`<circle cx="${xi(i).toFixed(1)}" cy="${y(+x).toFixed(1)}" r="${ph?3:3.6}" fill="${s.dots==='hollow'?'#0b1220':s.color}" stroke="${s.color}" stroke-width="1.6"/>`; }); });
   let xl=''; for(let i=0;i<10;i++){ const t=ph?VAL_TLP[i]:VAL_TL[i]; if(!t) continue;
     xl+=`<line x1="${xi(i).toFixed(1)}" y1="${mT+ph2}" x2="${xi(i).toFixed(1)}" y2="${mT+ph2+4}" stroke="#3a4a66" stroke-width="1"/><text x="${xi(i).toFixed(1)}" y="${H-9}" text-anchor="middle" font-size="${fs}" fill="#8496b5">${t}</text>`; }
-  return `<svg viewBox="0 0 ${W} ${H}" class="val-curve" style="width:100%;height:auto;display:block" data-ph="${ph?1:0}">${g}${b}${h}${L}${xl}</svg>`; }
+  // the hover (mouse) / scrub (finger): o.tip(i) → {v, est, s} — the main line's number at that age (est: ≈ the projection) + the dotted one's
+  const ts=ph?1.5:1, pts=[]; if(o.tip) for(let i=0;i<10;i++){ const t=o.tip(i); if(!t||!valOk(t.v)) continue; const s2=valOk(t.s);
+    pts.push({x:+xi(i).toFixed(1),y:+y(+t.v).toFixed(1),l:VAL_TL[i],v:(t.est?'≈ ':'')+o.fmt(+t.v),s:s2?(o.sl||'')+o.fmt(+t.s):null,sy:s2?+y(+t.s).toFixed(1):null}); }
+  const hv=!pts.length?'':`<line class="bcg" x1="0" x2="0" y1="${mT}" y2="${mT+ph2}" stroke="#cfe8ff" stroke-opacity=".4" stroke-width="1" style="visibility:hidden;pointer-events:none"/>`
+    +`<circle class="bch" r="${ph?4.4:5}" fill="#3dd0f0" stroke="#0b1220" stroke-width="1.6" style="visibility:hidden;pointer-events:none"/>`
+    +`<circle class="bch2" r="${ph?4:4.4}" fill="#8496b5" stroke="#0b1220" stroke-width="1.6" style="visibility:hidden;pointer-events:none"/>`
+    +`<g class="bct" style="visibility:hidden;pointer-events:none"><rect class="bctbg" rx="${7*ts}" fill="#0b1220" stroke="#38507a" stroke-width="1"/><text class="bctd" font-size="${11*ts}" font-weight="600" fill="#8496b5"></text><circle class="bcrdot" r="${3.4*ts}" fill="#3dd0f0"/><text class="bctr" font-size="${13.5*ts}" font-weight="700" fill="#eaf6ff"></text><circle class="bcsdot" r="${3.4*ts}" fill="#8496b5"/><text class="bcts" font-size="${13.5*ts}" font-weight="700" fill="#eaf6ff"></text></g>`
+    +`<rect x="${mL}" y="${mT}" width="${pw}" height="${ph2}" fill="transparent" style="cursor:crosshair" onmousemove="bChartHover(event,this)" onmouseleave="bChartLeave(this)"/>`;
+  const pa=pts.length?` data-pts='${JSON.stringify(pts).replace(/&/g,'&amp;').replace(/'/g,'&#39;')}' data-ts="${ts}"`:'';
+  return `<svg viewBox="0 0 ${W} ${H}" class="val-curve" style="width:100%;height:auto;display:block" data-ph="${ph?1:0}"${pa}>${g}${b}${h}${L}${xl}${hv}</svg>`; }
 const valLg=(c,t,dash,op)=>`<span><i style="display:inline-block;width:16px;height:0;border-top:2px ${dash||'solid'} ${c}${op?';opacity:'+op:''}"></i>${t}</span>`;
 function valLast(a){ let j=-1; (a||[]).forEach((v,i)=>{ if(valOk(v)) j=i; }); return j; }
 function valCurve(d,W,paid,ph){ const cur=csym(), C=valM(d.curve);
@@ -25007,7 +25088,7 @@ function valCurve(d,W,paid,ph){ const cur=csym(), C=valM(d.curve);
     if(hasN) S.push({v:nrm,color:'#8496b5',width:1.8,dash:'2 5'});
     if(hasP) S.push({v:proj,color:'#3dd0f0',width:2.2,dash:'7 5',dots:'hollow'});
     S.push({v:obs,color:'#3dd0f0',width:2.8,dots:'solid'});
-    const svg=valCurveSvg(S,hasP?band:null,{fmt:valP100,h100:true,ph});
+    const svg=valCurveSvg(S,hasP?band:null,{fmt:valP100,h100:true,ph,sl:'Normal ',tip:j=>({v:obs[j]!=null?obs[j]:proj[j],est:obs[j]==null,s:hasN?nrm[j]:null})});
     const lgd=`<div class="lgd">${valLg('#3dd0f0','Installs '+uniSpan(w0.from,w0.to))}${hasP?valLg('#3dd0f0','≈ andaza (aage ka)','dashed'):''}${hasP?'<span><i class="dot" style="background:rgba(61,208,240,.28)"></i>≈ range</span>':''}${prev.length?valLg('#94a3b8','Last 4 weeks','solid',.7):''}${hasN?valLg('#8496b5','Normal (older weeks)','dotted'):''}${valLg('#ffd479',cur+'100 = money back','dashed')}</div>`;
     return `<div style="padding:10px 17px 0"><div style="font-size:12.5px;font-weight:700;color:var(--ink2);margin:4px 0 8px">Per ${cur}100 of ads — kitna wapas aaya, install ke kitne din baad</div><div id="val-curve">${svg}</div>${lgd}
       <div class="faint" style="font-size:11.5px;margin-top:6px">Line 100 ke upar gayi = ads ka poora paisa wapas.${C.shape==='portfolio'?' ≈ andaza dusre apps ke hisaab se (is app ke purane hafte abhi kam).':''}</div></div>`; }
@@ -25016,7 +25097,7 @@ function valCurve(d,W,paid,ph){ const cur=csym(), C=valM(d.curve);
   const jo=valLast(w0.rpi), obs=w0.rpi.map((x,j)=>j<=jo&&valOk(x)?+x:null), P=w0.rpip||[], proj=obs.map((v,j)=>j===jo?v:(j>jo&&valOk(P[j])?+P[j]:null)), hasP=proj.some((v,j)=>j>jo&&v!=null);
   const S=J.slice(1,5).map(w=>({v:w.rpi.map(x=>valOk(x)?+x:null),color:'#94a3b8',width:1.5,op:.6}));
   if(hasP) S.push({v:proj,color:'#3dd0f0',width:2.2,dash:'7 5',dots:'hollow'}); S.push({v:obs,color:'#3dd0f0',width:2.8,dots:'solid'});
-  return `<div style="padding:10px 17px 0"><div style="font-size:12.5px;font-weight:700;color:var(--ink2);margin:4px 0 8px">Earning per install — install ke kitne din baad kitna</div><div id="val-curve">${valCurveSvg(S,null,{fmt:valMoney,ph})}</div>
+  return `<div style="padding:10px 17px 0"><div style="font-size:12.5px;font-weight:700;color:var(--ink2);margin:4px 0 8px">Earning per install — install ke kitne din baad kitna</div><div id="val-curve">${valCurveSvg(S,null,{fmt:valMoney,ph,tip:j=>({v:obs[j]!=null?obs[j]:proj[j],est:obs[j]==null,s:null})})}</div>
     <div class="lgd">${valLg('#3dd0f0','Installs '+uniSpan(w0.from,w0.to))}${hasP?valLg('#3dd0f0','≈ andaza (aage ka)','dashed'):''}${S.length>(hasP?2:1)?valLg('#94a3b8','Last 4 weeks','solid',.7):''}</div></div>`; }
 // one "Back in N days" cell: the per-100 number (✅ once it reached 100) · ≈ when a GA4 day was short · ≈ italic projection · "in N days"
 // a week without judged spend: "No ads" only when its spend is KNOWN to be nothing — a week whose Google Ads spend is
@@ -26537,12 +26618,13 @@ function rvChartSvg(ch,fx){
   const pw=(W-L-R)/n, bw=Math.max(3,pw-3), base=H-B, y=v=>T+(base-T)*(1-Math.max(v,0)/vmax);
   const ai=(ch.after_idx==null||!isFinite(Number(ch.after_idx)))?null:Number(ch.after_idx);
   const out=['<svg viewBox="0 0 '+W+" "+H+'" role="img" aria-label="'+rvEsc(ch.cap||"chart")+'" preserveAspectRatio="xMidYMid meet">',
-    '<line class="ax" x1="'+L+'" x2="'+(W-R)+'" y1="'+base+'" y2="'+base+'"/>'];
+    '<line class="ax" x1="'+L+'" x2="'+(W-R)+'" y1="'+base+'" y2="'+base+'"/>'], pts=[];
   vals.forEach((v,i)=>{ if(v==null) return; const x0=L+i*pw+(pw-bw)/2, yt=y(v), hgt=base-yt, r=Math.max(0,Math.min(3,bw/2,hgt));
     const cls=(ai!=null&&i>=ai)?"b1":"b0";
-    const tip=(tips&&tips[i]!=null)?String(tips[i]):((labels[i]!=null?labels[i]:"")+": "+rvChartVal(v,fmt,fx,false));
+    const tip=(tips&&tips[i]!=null)?String(tips[i]):((labels[i]!=null?labels[i]:"")+": "+rvChartVal(v,fmt,fx,false)), k=tip.indexOf(": ");
     out.push('<path class="'+cls+'" d="M'+f1(x0)+","+base+" V"+f1(yt+r)+" Q"+f1(x0)+","+f1(yt)+" "+f1(x0+r)+","+f1(yt)+" H"+f1(x0+bw-r)+
-      " Q"+f1(x0+bw)+","+f1(yt)+" "+f1(x0+bw)+","+f1(yt+r)+" V"+base+' Z"><title>'+rvEsc(tip)+"</title></path>"); });
+      " Q"+f1(x0+bw)+","+f1(yt)+" "+f1(x0+bw)+","+f1(yt+r)+" V"+base+' Z"/>');
+    pts.push({x:+f1(x0+bw/2),y:+f1(yt),l:k>=0?tip.slice(0,k):String(labels[i]!=null?labels[i]:""),v:k>=0?tip.slice(k+2):tip,s:null,sy:null}); });   // the hover / finger (SCRUB) box: "label: value" 
   if(before!=null){ const yb=y(before);
     out.push('<line class="ref" x1="'+L+'" x2="'+(W-R)+'" y1="'+f1(yb)+'" y2="'+f1(yb)+'"/>');
     out.push('<text class="reft" x="'+(L+2)+'" y="'+f1(yb-4)+'">before '+rvChartVal(before,fmt,fx,true)+"</text>"); }
@@ -26557,7 +26639,13 @@ function rvChartSvg(ch,fx){
   out.push('<text class="vl" x="'+f1(Math.min(xl,W-R-1))+'" y="'+f1(y(vals[last])-4)+'" text-anchor="end">'+rvChartVal(vals[last],fmt,fx,true)+"</text>");
   out.push('<text class="xl" x="'+L+'" y="'+(H-5)+'">'+rvEsc(labels[0]!=null?labels[0]:"")+"</text>");
   out.push('<text class="xl" x="'+(W-R)+'" y="'+(H-5)+'" text-anchor="end">'+rvEsc(labels[n-1]!=null?labels[n-1]:"")+"</text>");
+  // the shared hover (bChartHover — a mouse, or a finger via SCRUB): guide line, dot on the bar's top, box with "label" + value
+  out.push('<line class="bcg" x1="0" x2="0" y1="'+T+'" y2="'+base+'" stroke="#cfe8ff" stroke-opacity=".4" stroke-width="1" style="visibility:hidden;pointer-events:none"/>'
+    +'<circle class="bch" r="4.2" fill="var(--rv-bar1)" stroke="#0b1220" stroke-width="1.6" style="visibility:hidden;pointer-events:none"/>'
+    +'<g class="bct" style="visibility:hidden;pointer-events:none"><rect class="bctbg" rx="7" fill="#0b1220" stroke="#38507a" stroke-width="1"/><text class="bctd" font-size="11" font-weight="600" fill="#8496b5"></text><circle class="bcrdot" r="3.4" fill="var(--rv-bar1)"/><text class="bctr" font-size="13.5" font-weight="700" fill="#eaf6ff"></text><circle class="bcsdot" r="3.4" fill="#8496b5"/><text class="bcts" font-size="13.5" font-weight="700" fill="#eaf6ff"></text></g>'
+    +'<rect x="'+L+'" y="'+T+'" width="'+(W-L-R)+'" height="'+(base-T)+'" fill="transparent" style="cursor:crosshair" onmousemove="bChartHover(event,this)" onmouseleave="bChartLeave(this)"/>');
   out.push("</svg>");
+  const pa="<svg data-pts='"+JSON.stringify(pts).replace(/&/g,"&amp;").replace(/'/g,"&#39;")+"' "; out[0]=out[0].replace("<svg ",()=>pa);   // (a function: "$" in a value stays "$")
   return out.join(""); }
 function rvDetailHtml(det,f,key,P,fx){
   if(!det) return "";
@@ -28292,6 +28380,7 @@ function wire(){ if(WIRED) return; WIRED=true;
   // moved more than 40 px (it would float over another app's row with the first app's numbers)
   document.addEventListener('scroll',()=>{ const tp=$('rs-tip'); if(!tp||!tp.classList.contains('rs-on')) return; if(!tipPinned){ hideTip(); return; }
     const el=PIN.el; if(!el||!el.isConnected){ hideTip(); return; } if(PIN.y!=null&&Math.abs(el.getBoundingClientRect().top-PIN.y)>40) hideTip(); },{capture:true,passive:true});
+  document.addEventListener('iqscrub',()=>{ if(tipPinned) hideTip(); });   // a finger scrubbing a chart (SCRUB) moves the numbers: a tap's pinned ones let go
   document.addEventListener('click',onClick);
   document.addEventListener('keydown',e=>{ if(e.key!=='Enter'&&e.key!==' ') return; const sc=e.target.closest&&e.target.closest('#rs-root .rs-sc[role="button"][data-rsgo]'); if(sc){ e.preventDefault(); goTo(sc.getAttribute('data-rsgo')); } });
   document.addEventListener('input',e=>{ const t=e.target; if(!inS(t)) return;

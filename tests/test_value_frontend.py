@@ -460,6 +460,15 @@ def test_phone_layout(report, fixture, html):
         if a["pay"]["chart"]:
             assert a["pay"]["chart_ph"] == "1" and a["pay"]["chart_x_phone"] == ["0", "7", "30", "90", "1 yr"]
             assert a["pay"]["chart_x_desk"] == ["Install day", "1 d", "3 d", "1 wk", "2 wk", "30 d", "60 d", "90 d", "6 mo", "1 yr"]
+            # the hover (mouse) / scrub (finger, SCRUB) box: one point per age the main line has, sitting on that line's dot —
+            # a real day solid, the ≈ projection hollow (and its number "≈ …"); the second number is the dotted Normal line
+            pts, dots = a["pay"]["chart_pts"], {(x, y): h for x, y, h in a["pay"]["chart_dots"]}
+            assert a["pay"]["chart_hov"] and pts, r["app"]
+            assert all(p["l"] in a["pay"]["chart_x_desk"] for p in pts) and [p["x"] for p in pts] == sorted(p["x"] for p in pts)
+            assert all(dots.get((p["x"], p["y"])) == p["v"].startswith("≈ ") for p in pts), r["app"]
+            assert all(p["s"] is None or (paid(d) and p["s"].startswith("Normal ")) for p in pts), r["app"]
+            norm = {x: y for x, y in a["pay"]["chart_norm"]}
+            assert all(p["s"] and p["sy"] == norm[p["x"]] for p in pts if p["x"] in norm), r["app"]   # on the Normal line's own point
     block = html.split("@media(max-width:430px){      /* a phone: one tile a row")[1].split("}\n  }")[0]
     assert ".val-tiles{grid-template-columns:minmax(0,1fr)}" in block and ".val-x{display:none}" in block
 

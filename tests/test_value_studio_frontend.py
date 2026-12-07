@@ -424,3 +424,16 @@ def test_the_decode_follows_the_month_table(report):
     r = J(report, "fxmemo")
     assert r["same"] is True and r["rebuilt"] is True
     assert r["has"] is True and (r["fx0"], r["fx1"]) == (70, 95)
+
+
+def test_timeline_week_columns_answer_a_finger(report):
+    """Each install-week bar of the timeline sits in its week's whole column, and the column answers a mouse or a finger
+    (SCRUB) with the bar's own tooltip: sliding along the bars never drops into a blank gap between two weeks."""
+    t = J(report, "tlWeeks")
+    cols, bars = t["cols"], {b["i"]: b for b in t["bars"]}
+    assert cols and sorted(c["i"] for c in cols) == sorted(bars), (len(cols), len(bars))
+    for c, tip in zip(cols, t["tips"]):
+        b = bars[c["i"]]
+        assert c["x"] - 0.15 <= b["x"] and b["x"] + b["w"] <= c["x"] + c["w"] + 0.15 and c["w"] > b["w"], (c, b)
+        assert tip.startswith("Installs ") and "Profit/day" in tip, tip
+    assert all(abs(a["x"] + a["w"] - b["x"]) < 0.25 for a, b in zip(cols, cols[1:]) if b["i"] == a["i"] + 1)

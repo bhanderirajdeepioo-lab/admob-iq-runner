@@ -134,6 +134,11 @@ get('alerts', `JSON.stringify(VS._.ALS().map(z=>({id:z.x.id,app:z.x.app_id,close
 get('chgTable', `(()=>{ ${RESET} valScreen(); VS._.ST.chgView='table'; const t=VS._.chg(); VS._.ST.chgView='cards'; return t; })()`);
 
 // ── the printed numbers on the charts ──────────────────────────────────────────────────────────────────────────────
+// ── the timeline's install-week bars: each week's whole column answers a mouse / a finger (SCRUB) like its bar ──
+get('tlWeeks', `(()=>{ ${RESET} KWIN='90'; valScreen(); const raw=VS._.tl(), TP=VS._.TIPS;
+  const cols=[...raw.matchAll(/<rect data-tk="tlw:(\\d+)" x="([\\d.-]+)" y="8" width="([\\d.]+)" height="82" fill="transparent"\\/>/g)].map(m=>({i:+m[1],x:+m[2],w:+m[3]}));
+  const bars=[...raw.matchAll(/<rect class="vs-mk" data-tk="tlw:(\\d+)" x="([\\d.-]+)" y="[\\d.-]+" width="([\\d.]+)"/g)].map(m=>({i:+m[1],x:+m[2],w:+m[3]}));
+  return JSON.stringify({cols, bars, tips:cols.map(c=>__text(TP.tlw(c.i)))}); })()`);
 get('labels', `(()=>{ ${RESET} KWIN='30'; valScreen(); const k=VS._.kpis(), tl=VS._.tl(), m=VS._.map();
   const L=h=>(h.match(/<span class="vs-sl[^"]*" data-p="\\d"[^>]*>(?:<i><\\/i>)?[^<]+</g)||[]).map(x=>x.replace(/<[^>]*>/g,'').replace(/<$/,''));
   return JSON.stringify({kpi:L(k), map:L(m).length, tl:(tl.match(/<text class="vs-cl"[^>]*>[^<]+</g)||[]).map(x=>x.replace(/<[^>]*>/g,'').replace(/<$/,'')), PT:VS._.PT().profD}); })()`);

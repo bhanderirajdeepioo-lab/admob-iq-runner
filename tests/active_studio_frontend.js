@@ -168,6 +168,11 @@ get('texts', `(()=>{ const T=[]; for(const k of ['7','14','30','60']){ for(const
   A.forEach(a=>{ const row=actRows().find(x=>x.app_id===a.id); if(!row) return; APP=row.app; ACTAPP=a.id; T.push(__text(__studio(actScreen()))); __flush(); }); ${RESET}
   CURVIEW='INR'; T.push(__text(__studio(actScreen()))); __flush(); CURVIEW='USD';
   return JSON.stringify(T); })()`);
+// ── the timeline's line: each drawn day is a hover / finger (SCRUB) column with that day's number ──
+get('tlDays', `(()=>{ ${RESET} actScreen(); __flush(); const raw=AS._.tl(), PD=AS._.PD(), TP=AS._.TIPS;
+  const cols=[...raw.matchAll(/<rect data-tk="tld:(\\d+)" x="([\\d.-]+)" y="8" width="([\\d.]+)" height="70" fill="transparent"\\/>/g)].map(m=>({i:+m[1],x:+m[2],w:+m[3]}));
+  return JSON.stringify({cols, ret:cols.map(c=>PD.ret[c.i]), day:cols.map(c=>AS._.dOf(c.i)), tips:cols.map(c=>__text(TP.tld(c.i))), settled:AS._.M().settled,
+    want:(()=>{ const W=AS._.W(), i1=AS._.ix(W.t), i0=Math.max(0,Math.min(AS._.ix(W.f),i1-41)), L=[]; for(let i=i0;i<=i1;i++) if(PD.ret[i]!=null) L.push(i); return L; })()}); })()`);
 get('alerts', `JSON.stringify(AS._.ALERTS().map(x=>({k:x.k,a:x.a,sev:x.sev,kind:x.kind,at:x.at})))`);
 get('chg', `(()=>{ ${RESET} actScreen(); __flush(); AS._.ST.folds=new Set(['achhi','info','theek','chhoti','purana']); return AS._.chg(); })()`);
 get('chgTable', `(()=>{ ${RESET} actScreen(); __flush(); AS._.ST.chgView='table'; const h=AS._.chg(); AS._.ST.chgView='cards'; return h; })()`);

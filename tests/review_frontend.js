@@ -110,6 +110,12 @@ charts.push({ cap: 'Synthetic flat', labels: ['1 Sep', '2 Sep'], vals: [0, 0], f
               after_idx: 1, marks: [[1, 'Shuru · v1.0.8']] });
 ctx.__CHARTS = charts;
 scen('charts', `__CHARTS.map(c => String(rvChartSvg(c)))`);
+// the hover / finger (SCRUB) box of each bar: what the bar's old <title> said, as "label" + value
+scen('chart_pts', `__CHARTS.map(c => { const s = String(rvChartSvg(c)), m = s.match(/data-pts='([^']*)'/);
+  return { pts: m ? JSON.parse(m[1].replace(/&#39;/g, "'").replace(/&amp;/g, '&')) : null, bars: (s.match(/<path class="b[01]"/g) || []).length,
+    hov: s.includes('onmousemove="bChartHover(event,this)" onmouseleave="bChartLeave(this)"'), title: s.includes('<title>'),
+    want: c.vals.map((v, i) => v == null ? null : (c.tips && c.tips[i] != null ? String(c.tips[i]) : (c.labels[i] != null ? c.labels[i] : '') + ': ' + rvChartVal(v, c.fmt || 'n', undefined, false))).filter(x => x != null),
+    }; })`);
 scen('chart_caps', J(charts.map(c => c.cap)));
 // ── review fixes: decided whole-app 🚩, today's 🚩 lifts, small-app chip, decision review days, a newer day ──
 const APP = k => DOC.apps.find(a => a.key === k);

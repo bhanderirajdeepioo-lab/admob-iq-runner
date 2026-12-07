@@ -501,3 +501,19 @@ def test_the_day_table_takes_each_days_own_month_rate(report):
         assert abs(_inr(x["rev"]) - want) <= max(0.6, 0.006 * want), x
         if x["a1"]:
             assert abs(_inr(x["pu"]) - want / x["a1"]) <= 0.006 * want / x["a1"] + 1e-9, x
+
+
+def test_timeline_days_answer_a_finger(report):
+    """Every day the timeline's "Old users/day" line draws is a column a mouse or a finger (SCRUB) reads: the columns touch
+    (no blank gap between two days), and each one's tooltip is that day's date + the line's own number."""
+    t = J(report, "tlDays")
+    cols = t["cols"]
+    assert cols and [c["i"] for c in cols] == t["want"] and t["want"][0] > 0, ([c["i"] for c in cols][:3], t["want"][:3])   # the window's own days (not from day 0)
+    assert all(abs(a["x"] + a["w"] - b["x"]) < 0.25 for a, b in zip(cols, cols[1:]) if b["i"] == a["i"] + 1)
+    for v, d, tip in zip(t["ret"], t["day"], t["tips"]):
+        dd = date.fromisoformat(d)
+        assert tip.startswith("%d %s · all apps" % (dd.day, dd.strftime("%b"))) and "Old users/day" in tip, tip
+        m = re.search(r"Old users/day\s*([\d,.]+)( lakh)?", tip)
+        got = float(m.group(1).replace(",", "")) * (1e5 if m.group(2) else 1)
+        assert abs(got - v) <= (0.006 * v if m.group(2) else 0.5), (tip, v)
+        assert ("⏳ not final" in tip) == (d > t["settled"]), tip

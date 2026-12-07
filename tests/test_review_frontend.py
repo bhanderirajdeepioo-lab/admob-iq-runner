@@ -218,6 +218,13 @@ def test_calendar_colours_and_charts(rep):
     assert len(charts) >= 3
     for svg in charts:
         assert svg.lstrip().startswith("<svg") and "NaN" not in svg and "undefined" not in svg
+    # each bar answers a mouse or a finger (SCRUB) with what its old <title> said: "label" on top, the value under it
+    for c in S(rep, "chart_pts"):
+        pts = c["pts"]
+        assert c["hov"] and not c["title"] and pts and len(pts) == c["bars"] == len(c["want"]), c
+        assert [p["x"] for p in pts] == sorted(p["x"] for p in pts) and all(4 <= p["x"] <= 336 for p in pts)
+        for p, w in zip(pts, c["want"]):
+            assert (p["l"] + ": " + p["v"] == w) if ": " in w else (p["v"] == w), (p, w)
 
 
 # ── review fixes ────────────────────────────────────────────────────────────────────────────────
