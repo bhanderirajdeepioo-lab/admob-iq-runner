@@ -14,13 +14,17 @@ wiring. No real data: apps "app~synth-…", countries AA … DH, the calendar 20
   app b  60 install days, only EE: no country covered (no app answer)   ·   app c  spend under 5 USD every day: its file
   holds only its real numbers (no model: "jd" 0)
 """
+import atexit
 import copy
 import gzip
 import hashlib
 import json
 import math
 import os
+import pathlib
 import re
+import shutil
+import tempfile
 from datetime import date, datetime, timedelta, timezone
 
 import pytest
@@ -104,7 +108,31 @@ def write_app(site, data, key, countries, ndays, today, seed, nvr=("AA", "BB", "
         json.dump({"v": 2, "days": store}, f)
 
 
+_WORLDS = {}            # (generator, its arguments) → (the folder it wrote once this session, its answer)
+
+
+def cached(tmp, key, write):
+    """write(folder) → its world's files, once per key this session: an empty or missing tmp then gets a copy of the
+    same files and write's answer with tmp's paths (its dicts copied). A world takes 0.75–1.5 s to write and 3 ms to
+    copy, and ~250 breakeven tests each start from one (TODO #5). A tmp holding anything is written as before."""
+    tmp = pathlib.Path(tmp)
+    if tmp.exists() and any(tmp.iterdir()):
+        return write(tmp)
+    if key not in _WORLDS:
+        d = pathlib.Path(tempfile.mkdtemp(prefix="be_world_"))
+        atexit.register(shutil.rmtree, d, True)
+        _WORLDS[key] = d, write(d)
+    d, out = _WORLDS[key]
+    shutil.copytree(d, tmp, dirs_exist_ok=True)
+    return tuple(str(tmp) + o[len(str(d)):] if isinstance(o, str) and o.startswith(str(d)) else copy.deepcopy(o)
+                 for o in out)
+
+
 def make(tmp, today=TODAY):
+    return cached(tmp, ("make", today), lambda d: _make(d, today))
+
+
+def _make(tmp, today):
     site, data = str(tmp / "site"), str(tmp / "data")
     os.makedirs(site, exist_ok=True)
     os.makedirs(data, exist_ok=True)
@@ -1789,3 +1817,32 @@ def test_the_apps_median_benchmark_is_gone():
     import inspect
     assert "app_med" not in inspect.getsource(be).replace("app_med is gone", "") .replace('"app_med" not in', "")
     assert "app_med" not in be.fit([], {}, TODAY.toordinal())
+
+
+def _files(root):
+    """{relative path: its bytes, a .gz file's unpacked} under root."""
+    out = {}
+    for d, _, fs in os.walk(root):
+        for f in fs:
+            p = os.path.join(d, f)
+            with open(p, "rb") as h:
+                b = h.read()
+            out[os.path.relpath(p, root)] = gzip.decompress(b) if f.endswith(".gz") else b
+    return out
+
+
+def test_a_cached_world_is_the_world_written_fresh(tmp_path):
+    """make / paid_world hand out copies of a world written once a session (cached): each copy holds the very files a
+    fresh write gives, its answer the same with its own paths, and an argument set never gets another's world."""
+    from tests import test_be_paid as P
+    cases = (("make", make, lambda t: _make(t, TODAY)),
+             ("paid", P.paid_world, lambda t: P._paid_world(t, True, None, None, False)),
+             ("own", lambda t: P.paid_world(t, own=True), lambda t: P._paid_world(t, True, None, None, True)))
+    for name, got, fresh in cases:
+        a, b = tmp_path / name / "copy", tmp_path / name / "fresh"
+        b.mkdir(parents=True)
+        ra, rb = got(a), fresh(b)
+        assert _files(a) == _files(b), name
+        assert [x.replace(str(a), "T") if isinstance(x, str) else x for x in ra] == \
+               [x.replace(str(b), "T") if isinstance(x, str) else x for x in rb], name
+    assert _files(tmp_path / "paid" / "copy") != _files(tmp_path / "own" / "copy")

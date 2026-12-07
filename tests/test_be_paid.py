@@ -194,7 +194,12 @@ def paid_world(tmp, twin=True, life=None, fold=None, own=False):
     through the newest day) and `life` (AdMob's daily revenue); fold: (D, keep) — the paid cube's activity date D folded
     near-empty (_fold: its All rows too, Σ of its pack); own: the paid All rows from their own D0 … D30 read (the file's
     "all": "cohort" — an independent read: Σ of the pack's rows as GA4 has them whole, never folded) → (site, data,
-    dashboard, the scratch folder)."""
+    dashboard, the scratch folder). Written once per argument set this session; each call gets its own copy
+    (T.cached)."""
+    return T.cached(tmp, ("paid", twin, repr(life), repr(fold), own), lambda d: _paid_world(d, twin, life, fold, own))
+
+
+def _paid_world(tmp, twin, life, fold, own):
     site, data, dash = T.make(tmp)
     if twin:
         T.write_app(site, data, KD, dict(T.CTY), T.NDAYS, T.TODAY, 29)

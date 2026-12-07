@@ -8,6 +8,7 @@ session then runs at that F (the build's own 7: GA4_FINAL_DAYS=7 python -m pytes
 that compares another F with the pin takes the pin's modules from final_days.pin, never the session's own."""
 
 import os
+import subprocess
 import sys
 
 os.environ.setdefault("IMPACT_ANY", "false")
@@ -29,6 +30,35 @@ def pytest_configure(config):
     from admob_iq.engine import active, uninstall, value
     for mod in (active, uninstall, value):
         mod.ALERT_POLICY = False
+    LOW_POWER.append(low_power_now())
+
+
+def low_power(pmset_text):
+    """`pmset -g` → is macOS Low Power Mode on (None: no such line)."""
+    for line in pmset_text.splitlines():
+        k = line.split()
+        if k[:1] == ["lowpowermode"]:
+            return k[1:2] == ["1"]
+    return None
+
+
+def low_power_now():
+    try:
+        return low_power(subprocess.run(["pmset", "-g"], capture_output=True, text=True, timeout=5).stdout)
+    except (OSError, subprocess.SubprocessError):
+        return None                                # not a Mac: nothing to say
+
+
+LOW_POWER = []                                     # the session's start, then its end
+
+
+def pytest_terminal_summary(terminalreporter):
+    """The health line of a slow run: Low Power Mode at the start or the end made every full run of 5–7 Dec 2026 ~2×
+    slower (51–55 min instead of 27–29, TODO #5) and said so nowhere."""
+    LOW_POWER.append(low_power_now())
+    if any(LOW_POWER):
+        terminalreporter.write_line("⚠️ Low Power Mode ON — this run is ~2× slower (27 → 52 min). System Settings → "
+                                    "Battery → Low Power Mode → Never", yellow=True, bold=True)
 
 
 @pytest.fixture(autouse=True)
