@@ -258,15 +258,16 @@ html.lockmode .topbar>div:first-of-type{flex:none}html.lockmode .tb-ctl{flex:1 1
   .ov{display:grid;grid-template-columns:2fr 1fr;gap:14px}
   .ov-kpi{grid-column:1/-1;grid-row:1;margin:0}
   .ov-note{grid-column:1/-1;grid-row:2}
-  .ov-chart{grid-column:1/-1;grid-row:3}
-  .ov-apps{grid-column:1/-1;grid-row:4;min-width:0}                 /* full width → all columns fit */
+  .ov-trio{grid-column:1/-1;grid-row:3;min-width:0}
+  .ov-chart{grid-column:1/-1;grid-row:4}
+  .ov-apps{grid-column:1/-1;grid-row:5;min-width:0}                 /* full width → all columns fit */
   .ov-apps.card.pad0{overflow-x:auto}                               /* beats .card.pad0{overflow:hidden} so it scrolls, not clips */
   .ov-apps.card.pad0 table{min-width:960px}                 /* keep columns readable → proper horizontal scroll on narrow windows */
   .ov-apps th,.ov-apps td{border-right:1px solid var(--line)}   /* Excel-style column dividers */
   .ov-apps th:last-child,.ov-apps td:last-child{border-right:none}
-  .ov-datewise{grid-column:1/-1;grid-row:5;min-width:0}
-  .ov-movers{grid-column:1;grid-row:6}
-  .ov-attn{grid-column:2;grid-row:6}
+  .ov-datewise{grid-column:1/-1;grid-row:6;min-width:0}
+  .ov-movers{grid-column:1;grid-row:7}
+  .ov-attn{grid-column:2;grid-row:7}
   .ov-datewise.card.pad0{overflow-x:auto}                           /* horizontal scroll, matches Revenue-by-app table */
   .dw-full{overflow-x:auto}
   .ov-datewise table,.dw-full table{min-width:640px}
@@ -319,7 +320,7 @@ html.lockmode .topbar>div:first-of-type{flex:none}html.lockmode .tb-ctl{flex:1 1
     .aval{min-width:70px}
     /* Overview mobile: stack KPIs(bigger) → apps → chart → movers/attn tap-strips */
     .ov{display:flex;flex-direction:column;gap:12px}
-    .ov-kpi{order:1}.ov-apps{order:2}.ov-datewise{order:3}.ov-chart{order:4}.ov-movers{order:5}.ov-attn{order:6}.ov-note{order:7}
+    .ov-kpi{order:1}.ov-trio{order:2}.ov-chart{order:3}.ov-apps{order:4}.ov-datewise{order:5}.ov-movers{order:6}.ov-attn{order:7}.ov-note{order:8}
     /* KPIs stay 2-up on phones (bigger numbers). 3 classes so this still wins over the
        .row.c4/.c5 → 1-column rule in the ≤430px block below. With Ad spend that's 5 tiles,
        so the last one spans the full width instead of sitting alone in half. */
@@ -377,7 +378,7 @@ html.lockmode .topbar>div:first-of-type{flex:none}html.lockmode .tb-ctl{flex:1 1
   /* wide tables scroll INSIDE their card at every width (it was clipped, unreachable, at 761–1000px: ROAS, Mediation) */
   .card.pad0{overflow-x:auto;overflow-y:hidden}
   /* 761–1000px (sidebar shown): the Overview "Needs attention" column was ~160px — Top movers + Needs attention stack */
-  @media(max-width:1000px){.ov-movers{grid-column:1/-1}.ov-attn{grid-column:1/-1;grid-row:7}}
+  @media(max-width:1000px){.ov-movers{grid-column:1/-1}.ov-attn{grid-column:1/-1;grid-row:8}}
   /* Movers / Recommendations rows: names WRAP (2 lines) instead of being cut to a few letters */
   .mv-nm,.mv-sub,.rc-nm,.rc-sub,.bl-apph{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:anywhere}
   .mv-row{display:flex;align-items:center;gap:10px;padding:9px 6px;border-top:1px solid var(--line);cursor:pointer}
@@ -1504,8 +1505,22 @@ body.hub-app #apk>.cx{display:none}body.hub-app #apk-btn{width:auto}   /* "📱 
 .hub-kh b{color:var(--ink2);font-size:11.5px;font-weight:800;text-transform:uppercase;letter-spacing:.05em}
 .hub-kh span{min-width:0;overflow-wrap:anywhere}
 .hub-kpp{margin-bottom:18px}
-.hub-kpp>.ov-kpi{margin:0}
-@media(min-width:761px){.ov.ov-nk{margin-top:-14px}}   /* its first grid row (the tiles) moved up: no empty row gap */
+.hub-kpp>.ov-kpi{margin:0}.hub-kpp>.ov-trio,.hub-kpp>.ov-chart{margin-top:14px}
+.ov-trio{container-type:inline-size}.trio-r{display:grid;gap:14px;grid-template-columns:minmax(0,1fr)}
+/* (each container-query block below closes on a line of its own: tests read the page's CSS one such block at a time) */
+@container (min-width:640px){
+  .trio-r:not(.trio-1){grid-template-columns:repeat(2,minmax(0,1fr))}.trio-r.trio-3>[data-trio=rev]{grid-column:1/-1}   /* (1 card: full width) */
+}
+@container (min-width:900px){
+  .trio-r.trio-3{grid-template-columns:repeat(3,minmax(0,1fr))}.trio-r.trio-3>[data-trio=rev]{grid-column:auto}
+}
+.trio-c{display:flex;flex-direction:column;gap:6px;min-width:0}.trio-h{display:flex;flex-wrap:wrap;gap:2px 8px;align-items:baseline;font-size:13px}
+.trio-h .faint{font-size:11.5px}.trio-v{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap}.trio-n{font-size:24px;font-weight:800;color:var(--ink);font-variant-numeric:tabular-nums}
+.trio-ch{font-size:13px;font-weight:700}.trio-f{display:flex;flex-wrap:wrap;gap:2px 14px;font-size:11px}.trio-f span{display:inline-flex;align-items:center;gap:6px}.trio-none{display:flex;align-items:center;justify-content:center;min-height:170px;color:var(--muted);font-size:12.5px;text-align:center}
+.trio-sw{display:inline-block;width:16px;height:0;border-top:2.4px solid var(--ink2)}.trio-sw.trio-dash{border-top:2px dashed #8496b5}.ov-chart .ct .tag{white-space:nowrap}
+@media(min-width:761px){.ov.ov-nk{margin-top:-14px}   /* its first grid row (the tiles) moved up: no empty row gap */
+  .ov.ov-nk>.ov-apps{grid-row:3}.ov.ov-nk>.ov-datewise{grid-row:4}.ov.ov-nk>.ov-movers,.ov.ov-nk>.ov-attn{grid-row:5}}   /* (the Users & revenue row + the chart moved up too) */
+@media(min-width:761px) and (max-width:1000px){.ov.ov-nk>.ov-attn{grid-row:6}}
 .hub-back{display:inline-flex;align-items:center;justify-content:center;gap:6px;flex:none;height:36px;padding:0 12px 0 9px;border-radius:10px;
   border:1px solid var(--line2);background:var(--panel2);color:var(--ink);font:inherit;font-size:13px;font-weight:750;cursor:pointer;white-space:nowrap}
 .hub-back[hidden]{display:none}
@@ -5657,7 +5672,8 @@ function show(id){
   if(id==='baseline') loadBaseline();     // lazy-fetch the baseline payload on first open
   if(id==='settings'){ puEnsure(); cnEnsure(); }     // owner: the Partners & Users panel · owner + partner_admin: Connect (no-op for everyone else)
   if(id==='mediation'){ loadMED(()=>medRerender()); if(APP) verEnsure(APP,()=>verRepaint(APP)); }   // lazy-fetch daily-by-source → window to period
-  if(id==='overview'&&!TABS_OFF.has('mediation')) Promise.resolve().then(()=>{ if(bqScr()==='overview') loadMED(bqOvPaint); });   // 📡 its two revenue tiles (Meta · AdMob): the same file, once the Overview really is on screen (render() passes through it)
+  if(id==='overview'&&!TABS_OFF.has('mediation')) Promise.resolve().then(()=>{ if(bqScr()==='overview') loadMED(bqOvPaint); });
+  if(id==='overview'&&!TABS_OFF.has('active')&&!ACTPF&&!ACTPFERR) Promise.resolve().then(()=>{ if(bqScr()==='overview') loadACTPf(trioPaint); });   // 📊 its Users & revenue row: the 📅 Daily file   // 📡 its two revenue tiles (Meta · AdMob): the same file, once the Overview really is on screen (render() passes through it)
   if(id==='deductions') loadDED(()=>dedRerender());  // lazy-fetch per-unit decay → window to period
   if(id==='uninstall'){ loadUNI(()=>uniRerender()); US.ensure(()=>uniRerender()); }   // lazy-fetch the GA4 uninstall detail (uninstall.json.gz) + the 🧭 Studio's file
   if(id==='active'){ actEnsure(); AS.ensure(()=>actRerender()); }   // the open app's active_<key>.json.gz (also after setApp on this screen) + the 🧭 Studio's file
@@ -5899,7 +5915,8 @@ function hubOv(s){ if(!HUB.on||!APP||!s) return s;
     // owner: "sab KPI upar, uske neeche feature" — the Overview's own period tiles move up under the latest-day ones; its
     // "Only this app" strip goes (the head above + the top bar's ← say which app, and the way out)
     const k=s.querySelector('.ov>.ov-kpi'), p=d.querySelector('#hub-kpp'), v=s.querySelector('.ov-app');
-    if(k&&p){ p.appendChild(k); const g=s.querySelector('.ov'); if(g) g.classList.add('ov-nk'); } else if(p&&p.parentNode) p.parentNode.removeChild(p);
+    if(k&&p){ p.appendChild(k); ['.ov>.ov-trio','.ov>.ov-chart'].forEach(q=>{ const e=s.querySelector(q); if(e) p.appendChild(e); });   // (owner: "yaha pe graph add karo")
+      const g=s.querySelector('.ov'); if(g) g.classList.add('ov-nk'); } else if(p&&p.parentNode) p.parentNode.removeChild(p);
     if(v&&v.parentNode) v.parentNode.removeChild(v); }catch(e){}
   const o=hubRvOpen(); if(!o||!o.f) hubRvEnsure(hubCardsPaint);   // today's Review card: the cards repaint in place when it lands
   return s; }
@@ -5946,7 +5963,7 @@ function hubOvHtml(name){ const acc=apkAcc(name).acc, R=hubRev(name), ac=hubAct(
     +`<div class="hub-kpp" id="hub-kpp"><div class="hub-kh"><b>${hubPerName()}</b><span>${hAttr(curWinDates())} · upar 🗓 Period se badlo</span></div></div>`
     +`<div class="hub-fh"><h3>Features</h3><span class="hub-fn" id="hub-fn">${hubFcNote()}</span></div>`
     +`<div class="hub-fcs" id="hub-fcs">${hubCardsHtml(name)}</div>`
-    +`<div class="hub-sep"><span>📊 More · revenue table, date-wise, chart</span></div>`; }
+    +`<div class="hub-sep"><span>📊 More · revenue table, date-wise</span></div>`; }
 const HUB_RVST={red:'bigda',amber:'dhyan',green:'behtar',normal:'normal',wait:'jaldi',na:'lagu',nodata:'lagu'};
 // card id, tab, label, icon, source (rv:<review feature> = today's Review card for the app)
 const HUB_FC=[['revenue','revenue','Revenue & Ad units','💵','rv:kamai'],['ecpm','ecpm','eCPM','📈','ecpm'],['active','active','Active users','👥','rv:active'],
@@ -6158,7 +6175,6 @@ function renderOverview(){
     fp.forEach(p=>{ const T=allD(p.app).today_date; (p.daily||[]).forEach(r=>{if(axs.has(r[0])&&r[0]!==T)dr[r[0]]=(dr[r[0]]||0)+r[1]*kR(r[0]);}); });   // (All: no company's open day)
     trendDates=ax; trendSeries=ax.map(d=>Math.round((dr[d]||0)/1e6*100)/100);
   }
-  const trendTitle=ap?('Revenue trend · '+appIcon(APP,18,'ail')+APP):'Revenue trend · portfolio';
   const inc=(DATA.movers.increasing||[]).filter(p=>!APP||p.app===APP);
   const dec=(DATA.movers.decreasing||[]).filter(p=>!APP||p.app===APP);
   // Alert items carry {place, app, country, severity, metrics[], lost} — there is NO `message`
@@ -6196,6 +6212,19 @@ function renderOverview(){
     appsShown.forEach(x=>{ const dd=(by[x.name]||{}).installs_daily; if(dd&&dd[d]&&trendIn(x.name,d))v+=dd[d]; });
     return Math.round(v*100)/100; }):[];
   const plSeries=SHOWSP?trendSeries.map((r,i)=>Math.round((r-(spendSeries[i]||0))*100)/100):[];
+  // 📈 the Revenue & ad spend chart (owner, 7 Dec 2026: "ad spend and revenue dono ka graph — 30 din ka dikhna chahiye with
+  // today — upar time picker ke sath change hoga … lekin default 30 days"): the Period's days; a one-day Period (Today /
+  // Yesterday) shows the last 30 days up to today, today's part-day shaded "live". (The tiles' sparkbars above keep their
+  // own series: a part-day never reads as their drop.)
+  let chD=trendDates, chR=trendSeries, chS=spendSeries;
+  if(fb){ const ax=gAxis().slice(-30), axs=new Set(ax), dr={}, by=(SHOWSP&&DATA.roas.by_app)||{};
+    fp.forEach(p=>(p.daily||[]).forEach(r=>{ if(axs.has(r[0])) dr[r[0]]=(dr[r[0]]||0)+r[1]*kR(r[0]); }));
+    chD=ax; chR=ax.map(d=>Math.round((dr[d]||0)/1e6*100)/100);
+    chS=SHOWSP?ax.map(d=>{ let v=0; appsShown.forEach(x=>allAt(x.name,()=>{ const dd=roasDaily(by[x.name]); if(dd[d]) v+=dd[d]; })); return Math.round(v/1e6*100)/100; }):[]; }
+  // the part-day shaded "live" from the earliest today on the chart (All companies: a company a day behind has its part-day
+  // a day earlier — every later day holds a part-day too)
+  const chT=fp.reduce((m,p)=>{ const t=allD(p.app).today_date||''; return t&&chD.includes(t)&&(fb||(winOf(p.app)||winSet).has(t))&&(!m||t<m)?t:m; },'');
+  const chI=chT?chD.indexOf(chT):-1, chLive=chD.length>1&&chI>=0;
   // date-wise mini-table: latest N COMPLETE days (partial today excluded), newest first. "View more" → full screen.
   const dwLast=()=>{const T=DATA.today_date||'';const comp=T?gAxis().filter(d=>d!==T):gAxis().slice();return comp.slice(-DATEWISE_DEFAULT_DAYS);};
   const dwRows=dateWiseRows(dwLast(),undefined,dwLast);   // (All: each company's own last complete days)
@@ -6229,8 +6258,16 @@ function renderOverview(){
       +`gap:2px 4px;align-items:baseline;justify-content:start">`
       +row('By date',dy.has?money(dy.val):'—',dy.has?dy.roas:null,pDay,kn)
       +row('By 24h',show?money(d0):'—',r,p24,false)+'</div></td>'; };
+  // eCPM vs the days right before the Period (owner, 7 Dec 2026: "ecpm % bhi () me dikhao compare with yesterday ki kitne + −
+  // hua"): the same number of days (Yesterday → the day before; Today → yesterday), each app on its own company's days in All
+  const PV=new Map(), pvOf=ws=>{ if(!PV.has(ws)){ const w=[...ws].sort(), ax=gAxis(), i=ax.indexOf(w[0]); PV.set(ws,new Set(i>0?ax.slice(Math.max(0,i-w.length),i):[])); } return PV.get(ws); };
+  const appPrev={}; (DATA.placements||[]).forEach(p=>{ const ps=pvOf(winOf(p.app)||winSet), m=sumDaily(p.daily,ps), g=appPrev[p.app]=appPrev[p.app]||{e:0,i:0,ps}; g.e+=m.earn; g.i+=m.impr; });
+  const ecCell=(name,ec,has)=>{ const q=appPrev[name], ep=q&&q.i?q.e/(q.i*1000):null, ch=has&&ep>0?ec/ep-1:null;
+    if(ch==null) return `<td>${has?cm(ec):'—'}</td>`;
+    const ds=[...q.ps].sort(), lab=ds.length===1?fmtDY(ds[0]):fmtRange(ds[0],ds[ds.length-1]);
+    return `<td title="${hAttr('Pichhle '+(ds.length===1?'din':ds.length+' din')+' ('+lab+') ka eCPM '+cm(ep)+' — usse '+ecPct(ch))}">${cm(ec)}<div class="${ecCls(ch)}" style="font-size:11px;margin-top:2px;font-weight:700">(${ecPct(ch)})</div></td>`; };
   const appRows=appsShown.slice().sort((a,b)=>((appAgg[b.name]||{e:0}).e)-((appAgg[a.name]||{e:0}).e)).map(ap2=>{const g=appAgg[ap2.name]||{e:0,i:0};const ec=g.i?g.e/(g.i*1000):0;const pl=g.e/1e6-(SPA[ap2.name]||0);const newr=CVAL[ap2.name]||0;const oldr=g.e/1e6-(CVAL1[ap2.name]||0);const d1=CVAL1[ap2.name]||0;
-    return `<tr class="clk" onclick="openAppDetail('${ap2.name.replace(/'/g,'')}')"><td class="nm"><span style="display:inline-flex;align-items:center;gap:9px">${appIcon(ap2.name,22)}<span>${ap2.name}${storeLnk(ap2.name)}${appAccTag(ap2.name)}</span></span></td>${SHOWSP?`<td>${INST[ap2.name]!=null?Math.round(INST[ap2.name]).toLocaleString():'—'}</td>`+roasCell(g.e/1e6,SPA[ap2.name]||0):''}<td>${money(g.e/1e6)}</td>${SHOWSP?`${d0Cell(ap2.name,d1)}<td>${money(newr)}</td><td class="${oldr<0?'down':''}">${plFmt(oldr)}</td><td class="${pl>=0?'up':'down'}">${plFmt(pl)}</td>`:''}<td>${g.i?cm(ec):'—'}</td><td>${ap2.placements}</td><td><span class="hs ${hb(ap2.avg_health)}">${ap2.avg_health}</span></td></tr>`;}).join('');
+    return `<tr class="clk" onclick="openAppDetail('${ap2.name.replace(/'/g,'')}')"><td class="nm"><span style="display:inline-flex;align-items:center;gap:9px">${appIcon(ap2.name,22)}<span>${ap2.name}${storeLnk(ap2.name)}${appAccTag(ap2.name)}</span></span></td>${SHOWSP?`<td>${INST[ap2.name]!=null?Math.round(INST[ap2.name]).toLocaleString():'—'}</td>`+roasCell(g.e/1e6,SPA[ap2.name]||0):''}<td>${money(g.e/1e6)}</td>${SHOWSP?`${d0Cell(ap2.name,d1)}<td>${money(newr)}</td><td class="${oldr<0?'down':''}">${plFmt(oldr)}</td><td class="${pl>=0?'up':'down'}">${plFmt(pl)}</td>`:''}${ecCell(ap2.name,ec,!!g.i)}<td>${ap2.placements}</td><td><span class="hs ${hb(ap2.avg_health)}">${ap2.avg_health}</span></td></tr>`;}).join('');
   // mobile card-list of the SAME apps (shown ≤760px; desktop keeps the table). Nothing dropped.
   const appCards=appsShown.slice().sort((a,b)=>((appAgg[b.name]||{e:0}).e)-((appAgg[a.name]||{e:0}).e)).map(ap2=>{const g=appAgg[ap2.name]||{e:0,i:0};const rev=g.e/1e6;const sp=SPA[ap2.name]||0;const pl=rev-sp;const inst=INST[ap2.name];const ec=g.i?g.e/(g.i*1000):0;
     const meta=SHOWSP?`${inst!=null?Math.round(inst).toLocaleString()+' inst':'—'} · ${sp>0?money(sp)+' spend':'organic'} · <span class="hs ${hb(ap2.avg_health)}">${ap2.avg_health}</span>`:`${g.i?cm(ec)+' eCPM':'—'} · ${ap2.placements} pl · <span class="hs ${hb(ap2.avg_health)}">${ap2.avg_health}</span>`;
@@ -6260,13 +6297,89 @@ function renderOverview(){
       <div class="ov-apps card pad0"><div class="ct" style="padding:16px 17px 0"><h3>${APP?'This app':'Revenue by app'}</h3><span class="faint" style="font-size:11.5px">app pe tap = poori report · ↗ = Play Store</span></div>
         <table style="margin-top:10px"><thead><tr><th>App</th>${SHOWSP?'<th>Google Ads installs<div class="faint" style="font-weight:400;font-size:10px;text-transform:none">ads only · not all installs</div></th><th>Spend<div class="faint" style="font-weight:400;font-size:10px;text-transform:none">+ ROAS</div></th>':''}<th>Total Revenue</th>${SHOWSP?'<th>D0 rev<div class="faint" style="font-weight:400;font-size:10px;text-transform:none">Google Ads · '+(DATA.roas.d0?'by date / by 24h':'first 24h')+'</div></th><th>New rev<div class="faint" style="font-weight:400;font-size:10px;text-transform:none">new users · live</div></th><th>Old rev<div class="faint" style="font-weight:400;font-size:10px;text-transform:none">Rev − D0</div></th><th>P/L<div class="faint" style="font-weight:400;font-size:10px;text-transform:none">Rev − Spend</div></th>':''}<th>eCPM</th><th>Placements</th><th>Avg health <span style="cursor:help;color:var(--faint);font-weight:400" title="Health 0–100 = revenue trend 30% + fill/match 20% + eCPM vs peer 20% + show rate 15% + no-IVT 15%.  75+ green · 50–74 yellow · below 50 red.">ⓘ</span></th></tr></thead><tbody>${appRows}</tbody></table></div>
       <div class="ov-datewise card pad0"><div class="ct" style="padding:16px 17px 0"><h3>Date-wise report <span class="faint" style="font-weight:400;font-size:11px">· latest ${dwRows.length} days</span></h3><span class="lnk" onclick="openDateWise('')">View more →</span></div>${dateWiseTable(dwRows)}</div>
-      <div class="ov-chart card"><div class="ct"><h3>${trendTitle}</h3><span class="tag">${trendSeries.length} days</span></div>${bTrendChart(trendDates,trendSeries,{fmt:v=>Math.abs(v*cfx())<10?money(v):csym()+fmtN(v*cfx()),xlab:d=>bDay(d,d.slice(0,4)!==refYear()),color:'#3dd0f0',spend:SHOWSP?spendSeries:null,spendColor:'#e6b84e'})}<div class="lgd"><span><i class="dot" style="background:#3dd0f0"></i> Daily revenue</span>${SHOWSP?'<span><i class="dot" style="background:#e6b84e"></i> Ad spend</span>':''}<span class="faint" style="font-size:11px">· tap / hover a day for its numbers</span></div></div>
+      ${trioHtml()}
+      <div class="ov-chart card"><div class="ct"><h3>${(SHOWSP?'Revenue &amp; ad spend':'Revenue trend')+(hubA||!ap?'':' · '+appIcon(APP,18,'ail')+APP)}</h3><span class="tag">${chD.length} days${chLive?' · today live':''}</span></div>${bTrendChart(chD,chR,Object.assign({fmt:v=>Math.abs(v*cfx())<10?money(v):csym()+fmtN(v*cfx()),xlab:d=>bDay(d,d.slice(0,4)!==refYear()),color:'#3dd0f0',spend:SHOWSP?chS:null,spendColor:'#e6b84e'},chLive?{shade:{from:chI,label:'live'}}:{}))}<div class="lgd"><span><i class="dot" style="background:#3dd0f0"></i> Daily revenue</span>${SHOWSP?'<span><i class="dot" style="background:#e6b84e"></i> Ad spend</span>':''}<span class="faint" style="font-size:11px">· tap / hover a day for its numbers</span></div></div>
       <div class="ov-movers card ov-coll${OVOPEN.movers?' open':''}"><div class="ct" onclick="ovToggle(this)"><h3>📈 Top movers</h3><span class="ov-chev"></span></div><div class="feed">${moversBody}</div></div>
       <div class="ov-attn card ov-coll${OVOPEN.attn?' open':''}"><div class="ct" onclick="ovToggle(this)"><h3>🔔 Needs attention</h3><span class="pill ${(a.counts.critical||0)+(a.counts.warning||0)?'p-r':'uni-pn'}">${(a.counts.critical||0)+(a.counts.warning||0)} alerts</span><span class="ov-chev"></span></div><div class="feed">${alertItems}</div></div>
     </div>`;
   return s;
 }
 
+// ---- 📊 Users & revenue, Firebase-style (owner, 7 Dec 2026, on Firebase's Project Overview: "same tino chiz muje hamare
+// dashboard me chahiye with default 30 days and baki time picker pe jo set ho") ----
+// Daily active users · Day 1 retention · Revenue: the Period (a one-day Period: the last 30 days) as a solid line, the same
+// number of days right before it dashed. Each metric ends on its own last full day — GA4 settles late, today is a part-day
+// — so each card says its own dates. DAU = the window's LAST day (his pick: "DAU aakhri din ka (Firebase jaisa)") vs the
+// previous window's last day; D1 = Σ came back on day 1 ÷ Σ that install day's GA4 new users (the 👥 tab's rule); Revenue =
+// AdMob, Σ over the window, each day at its month's rate (the tiles' rule). GA4: the 📅 Daily file (active_portfolio.json.gz)
+// — the app's own arrays, or the visible apps' sums (actPfSeries); revenue: the placements' daily rows. A comparison whose
+// previous window has under 80% of its days in the data says "—", never a %. No revenue card in the developer copy.
+const TRIO_COV=0.8, TRIO_PREV='#8496b5';
+function trioN(){ const T=DATA.today_date, w=curWinArr().filter(d=>d!==T); return w.length>=2?uniDiff(w[0],w[w.length-1])+1:30; }   // (calendar days: a day no app has a row on still counts; today's part-day never — a Custom range up to today keeps its first day)
+const trioK=x=>{ const a=Math.abs(x); return a>=1e6?(Math.round(x/1e4)/100)+'M':a>=1e3?(Math.round(x/100)/10)+'k':String(Math.round(x)); };
+// N days ending on the Period's last day or the metric's own last day, whichever is earlier, and the N days before them
+function trioWins(N,last){ const w=curWinArr(), pe=w[w.length-1]||'', e=pe&&last&&pe<last?pe:last; if(!e) return null;
+  const cur=[], prev=[]; for(let k=N-1;k>=0;k--){ cur.push(uniAdd(e,-k)); prev.push(uniAdd(e,-k-N)); } return {cur,prev}; }
+// the GA4 side: {last, dau(d), d1(d) → [came back, base], prov(d)} · null while the file is on its way · {none} without data
+function trioGa4(){ const F=ACTPF; if(!F||!Array.isArray(F.apps)) return null;
+  if(APP){ const r=actCurRow(), a=r&&F.apps.find(x=>x&&x.app_id===r.app_id);
+    const ok=d=>/^\d{4}-\d\d-\d\d$/.test(d||''); if(!a||!Array.isArray(a.a1)||!ok(a.start)) return {none:true};
+    const at=(f,d)=>{ const k=uniDiff(a.start,d); return k>=0?actAt(a[f],k):null; }, st=ok(a.settled_till)?a.settled_till:'';
+    return {last:ok(a.data_till)?a.data_till:uniAdd(a.start,a.a1.length-1), dau:d=>{ const v=at('a1',d); return v>0?v:null; },
+      d1:d=>{ const q=at('d1',d), w=at('new',d); return q!=null&&w>0?[q,w]:null; }, prov:d=>!!st&&d>st}; }
+  const S=actPfSeries(actRows()); if(!S||!S.n) return {none:true};
+  const ix=d=>uniDiff(S.from,d), in1=i=>i>=0&&i<S.n; let li=-1;
+  for(let i=S.n-1;i>=0;i--) if(S.ap[i]>0&&!S.inc[i]){ li=i; break; }   // the newest day no big app is missing
+  return {last:li>=0?uniAdd(S.from,li):null, dau:d=>{ const i=ix(d); return in1(i)&&S.ap[i]>0&&!S.inc[i]?S.dau[i]:null; },
+    // Day 1: only a day no big app is missing and whose new users (≥98%) all have their Day 1 — a big app a day behind never
+    // leaves the small apps' % alone on the newest day
+    d1:d=>{ const i=ix(d); return in1(i)&&S.d1d[i]>0&&!S.inc[i]&&S.nw[i]-S.d1d[i]<ACT_PF_MISS*S.nw[i]?[S.d1n[i],S.d1d[i]]:null; },
+    prov:d=>{ const i=ix(d); return in1(i)&&!!S.pv[i]; }}; }
+function trioRev(){ const by={}; let last='';   // its windows end on the last full day: today's part-day never counts — All
+  fPlace().forEach(p=>{ const lc=allD(p.app).latest_complete||''; if(lc&&(!last||lc<last)) last=lc;   // companies: the earliest one's
+    (p.daily||[]).forEach(r=>{ by[r[0]]=(by[r[0]]||0)+r[1]*kR(r[0])/1e6; }); });
+  return {last:last||(DATA&&DATA.latest_complete)||'', v:d=>by[d]==null?null:by[d]}; }
+// the row's layout follows its own width (a container query): 3 cards a row from 900px, else Users + Day 1 side by side and
+// Revenue under them from 640px, else one a row (2 cards: side by side from 640px · 1 card: full width). A card's chart is drawn at its card's width (padding 17px, gap 14px) — the
+// row's width guessed from the window as btcGuessW does — so it is never redrawn on load: a redraw changes the row's height
+// mid-layout.
+function trioCw(id,n){ const w=btcGuessW(), R=w+2*17;
+  return Math.round(n===3&&R>=900?(R-2*14)/3-2*17:R>=640&&(n===2||n===3&&id!=='rev')?(R-14)/2-2*17:w); }
+// one card: its two windows' values (vals(day) → number|null) folded by fold() → headline, change, chart; xo: more chart options
+function trioCard(id,lab,sub,col,W,vals,fold,fmtH,fmtA,k,n,xo){   // (k: the chart's values × k — money in the shown currency, so its steps are round there)
+  const cv=W.cur.map(vals), pv=W.prev.map(vals), cov=a=>a.filter(v=>v!=null).length, sc=a=>a.map(v=>v==null?null:v*(k||1));
+  const h=fold(W.cur,cv), p=cov(pv)>=TRIO_COV*W.prev.length?fold(W.prev,pv):null, ch=h!=null&&p>0?h/p-1:null;
+  const dr=(a)=>fmtRange(a[0],a[a.length-1]), xl=d=>bDay(d,d.slice(0,4)!==refYear());   // (the hover: both days, exact values)
+  return `<div class="card trio-c" data-trio="${id}"><div class="trio-h"><b>${lab}</b><span class="faint">${sub}</span></div>`
+    +`<div class="trio-v"><span class="trio-n">${h==null?'—':fmtH(h)}</span>${ch!=null?`<span class="trio-ch ${ecCls(ch)}" title="${hAttr('Pichhle '+W.prev.length+' din ('+dr(W.prev)+'): '+fmtH(p))}">${ecPct(ch)}</span>`:''}</div>`
+    +bTrendChart(W.cur,sc(cv),Object.assign({cw:trioCw(id,n),gaps:true,auto:true,color:col,fmt:fmtA,tfmt:x=>fmtH(x/(k||1)),xlab:xl,tl:i=>xl(W.cur[i])+' vs '+xl(W.prev[i]),
+      idp:'trio'+id,lines:[{v:sc(pv),color:TRIO_PREV,dash:'5 4',width:1.8}]},xo))
+    +`<div class="trio-f faint"><span><i class="trio-sw" style="border-top-color:${col}"></i>${dr(W.cur)}</span> <span><i class="trio-sw trio-dash"></i>${dr(W.prev)}</span></div></div>`; }
+function trioBox(id,lab,sub,t){ return `<div class="card trio-c" data-trio="${id}"><div class="trio-h"><b>${lab}</b><span class="faint">${sub}</span></div><div class="trio-none">${t}</div></div>`; }
+// GA4's not-final days hatched, from the first one in the window (their numbers can still grow)
+const trioNF=(W,f)=>{ const i=W.cur.findIndex(f); return i>=0?{shade:{from:i,label:'not final'}}:null; };
+function trioHtml(){ try{ return trioRow(); }catch(e){ console.error(e);   // a throw here never blanks the Overview
+  return '<div class="ov-trio" id="ov-trio"><div class="card faint" style="font-size:12.5px">⚠️ Users &amp; revenue cards abhi dikh nahi paye.</div></div>'; } }
+// ga: the GA4 cards — only with a 📅 Daily file, and never when a partner's 👥 tab is switched off
+function trioRow(){ const N=trioN(), ga=!!actPfPtr()&&!TABS_OFF.has('active'), dv=bqDev(), n=(ga?2:0)+(dv?0:1), g=ga?trioGa4():null;
+  if(!n) return '';
+  if(ga&&!ACTPF&&!ACTPFERR) Promise.resolve().then(()=>{ if(bqScr()==='overview') loadACTPf(trioPaint); });   // the 📅 Daily file once the Overview is on screen (render() passes through here)
+  const why=ACTPFERR?'⚠️ GA4 data load nahi hua. <span class="lnk" onclick="ACTPFERR=false;loadACTPf(trioPaint);trioPaint()">Try again</span>':!g?'⏳ GA4 data load ho raha hai…':'GA4 data nahi';
+  const L=[];
+  if(ga&&g&&!g.none&&g.last){ const W=trioWins(N,g.last), hd=W&&[...W.cur].reverse().find(d=>g.dau(d)!=null);   // hd: the headline's day
+    L.push(W?trioCard('dau','Daily active users',hd?`${fmtDY(hd)} · GA4${g.prov(hd)?' · not final':''}`:'GA4','#a78bfa',W,g.dau,
+      (ds,v)=>{ for(let i=v.length-1;i>=0;i--) if(v[i]!=null) return v[i]; return null; },x=>Math.round(x).toLocaleString(),trioK,0,n,trioNF(W,g.prov)):trioBox('dau','Daily active users','GA4',why));
+    let l1=g.last; for(let k=0;k<10&&l1&&!g.d1(l1);k++) l1=uniAdd(l1,-1);   // Day 1 needs the next day: its own last day
+    const W1=g.d1(l1)?trioWins(N,l1):null;
+    L.push(W1?trioCard('d1','Day 1 retention',`${N}-day avg · new users back next day`,'#34d99a',W1,d=>{ const q=g.d1(d); return q?100*q[0]/q[1]:null; },
+      ds=>{ let c=0,dd=0; ds.forEach(d=>{ const q=g.d1(d); if(q){ c+=q[0]; dd+=q[1]; } }); return dd>0?100*c/dd:null; },x=>x.toFixed(1)+'%',x=>(Math.round(x*10)/10)+'%',0,n,
+      trioNF(W1,d=>g.prov(uniAdd(d,1)))):trioBox('d1','Day 1 retention','GA4','Day 1 data nahi')); }   // (a day's Day 1 is final with its next day)
+  else if(ga){ L.push(trioBox('dau','Daily active users','GA4',why)); L.push(trioBox('d1','Day 1 retention','GA4',why)); }
+  if(!dv){ const R=trioRev(), W=R.last?trioWins(N,R.last):null;
+    L.push(W?trioCard('rev','Revenue',`${N}-day total · AdMob`,'#3dd0f0',W,R.v,(ds,v)=>{ const k=v.filter(x=>x!=null); return k.length?k.reduce((a,b)=>a+b,0):null; },
+      x=>money(x),x=>Math.abs(x)<10?csym()+x.toFixed(2):csym()+trioK(x),cfx(),n):trioBox('rev','Revenue','AdMob','Revenue data nahi')); }
+  return `<div class="ov-trio" id="ov-trio"><div class="trio-r trio-${n}">${L.join('')}</div></div>`; }
+function trioPaint(){ const el=document.getElementById('ov-trio'); if(el) el.outerHTML=trioHtml(); }   // (the file landed: the row in place)
 // ===================== 📈 eCPM TREND — opened from the Overview "Avg eCPM" tile (no tab of its own) =====================
 // Owner: "ecpm kpi pe click kru to ek eCPM trend view … daily avg eCPM history, default last 30 days, full pe pura history,
 // day wise, month wise … overall for all apps; niche sab app ka yesterday ka eCPM + last 7 days ke saath comparison (plus
@@ -13755,6 +13868,8 @@ function bMon(m){ if(!m||m.length<7)return m||''; const MO=['Jan','Feb','Mar','A
 //   idp      – a prefix for the chart's own SVG ids (Active users tab: 'act-', so every id in that tab starts with it)
 //   lines    – [{v:[],color,dash,width}] extra dashed series drawn gap-aware (null = a break, never 0); the first one's value
 //              joins the hover (Active users tab: old users, the normal line)
+//   auto     – the scale hugs the data in 4 round steps, line only (an area must start at 0) · tl – i → the hover's day label
+//   tfmt     – the hover's value format (default fmt; e.g. 456,586 where the axis says 456.6k)
 // B-01: a chart narrower than 700px is drawn at its REAL width (1 unit = 1 px), so its text is 10.5–12.5 px on a phone
 // instead of 4 px (a 1000-unit drawing shrunk to 319 px). opts.cw = the width to draw at; without it a first guess from the
 // window, then btcFit() redraws the chart at its measured width once it is on screen (and again when that width changes).
@@ -13777,8 +13892,13 @@ function bTrendChart(months, values, opts){
   const bMax=bHi.filter((v,i)=>bOk(i)).map(Number);
   const XL=(opts.lines||[]).map(l=>({c:l.color||'#8496b5',d:l.dash||'5 4',w:l.width||2,v:(l.v||[]).map(x=>(x==null||x===''||isNaN(+x))?null:+x)}));
   const xlMax=[]; XL.forEach(l=>l.v.forEach(x=>{ if(x!=null) xlMax.push(x); }));
-  const vmax=(Math.max(...real,...(sp.length?sp:[0]),...bMax,...xlMax,0)*1.08)||1, vmin=0;
-  { let L=0; for(let k=0;k<=4;k++) L=Math.max(L,String(fmt(vmax*k/4)).length);   // the y-axis column fits its longest label
+  let vmax=(Math.max(...real,...(sp.length?sp:[0]),...bMax,...xlMax,0)*1.08)||1, vmin=0;
+  if(opts.auto){ const all=[...real,...xlMax], lo=Math.min(...all), hi=Math.max(...all);   // opt-in: the scale hugs the data, 4 round steps (no area)
+    const nice=x=>{ const p=Math.pow(10,Math.floor(Math.log10(x))); for(const m of [1,2,2.5,5,10]) if(m*p>=x) return m*p; return 10*p; };
+    let st=nice(Math.max((hi-lo)/3.2,Math.abs(hi)*0.01,1e-9));
+    for(let g=0;g<8;g++){ vmin=Math.max(0,Math.floor(lo/st)*st); if(vmin+4*st>=hi*1.02) break; st=nice(st*1.01); }
+    vmax=vmin+4*st; }
+  { let L=0; for(let k=0;k<=4;k++) L=Math.max(L,String(fmt(vmin+(vmax-vmin)*k/4)).length);   // the y-axis column fits its longest label
     mL=nar?Math.round(Math.min(W*.3,Math.max(34,L*F.ch+12))):Math.round(Math.min(130,Math.max(56,L*F.ch+14))); pw=W-mL-mR; }
   const xn=opts.xnum?months.map(Number):null, x0=xn?Math.min(...xn):0, x1=xn?Math.max(...xn):0;
   const xi=xn?(i=> mL + (x1>x0? pw*(xn[i]-x0)/(x1-x0) : pw/2)):(i=> mL + (n<=1? pw/2 : pw*i/(n-1)));
@@ -13795,7 +13915,7 @@ function bTrendChart(months, values, opts){
     const top=s.map(i=>`${xi(i).toFixed(1)} ${yv(+bHi[i]).toFixed(1)}`), bot=s.slice().reverse().map(i=>`${xi(i).toFixed(1)} ${yv(+bLo[i]).toFixed(1)}`);
     return `<path d="M${top.join(' L')} L${bot.join(' L')} Z" fill="${col}" fill-opacity=".12"/>`; }).join('');
   let grid='';
-  for(let k=0;k<=4;k++){ const v=vmax*k/4, y=yv(v).toFixed(1);
+  for(let k=0;k<=4;k++){ const v=vmin+(vmax-vmin)*k/4, y=yv(v).toFixed(1);
     grid+=`<line x1="${mL}" y1="${y}" x2="${W-mR}" y2="${y}" stroke="#22314f" stroke-width="1"/>`
         + `<text x="${mL-(nar?6:9)}" y="${(+y+4).toFixed(1)}" text-anchor="end" font-size="${F.y}" fill="#8496b5">${fmt(v)}</text>`; }
   const step=Math.max(1,Math.ceil(n/(nar?Math.max(2,Math.floor(pw/56)):8))); let xl='';
@@ -13816,7 +13936,7 @@ function bTrendChart(months, values, opts){
     if(k!==n-1){ if(xi(n-1)-xi(k)<(wl(k)+wl(n-1))/2+6) xShow.delete(k); xShow.add(n-1); } }                  // never two on top of each other
   const xbox=i=>{ const x=xi(i), tw=wl(i); return x+tw/2>W-1?[W-1-tw,W-1,W-1,'end']:(x-tw/2<1?[1,1+tw,1,'start']:[x-tw/2,x+tw/2,x,'middle']); };   // the end labels stay inside
   { const ix=[...xShow].sort((a,b)=>a-b), keep=new Set(); let left=1e9;   // never two labels touching: thin from the end, the last always kept
-    for(let j=ix.length-1;j>=0;j--){ const b=xbox(ix[j]); if(j===ix.length-1||b[1]+6<=left){ keep.add(ix[j]); left=b[0]; } } xShow=keep; }
+    for(let j=ix.length-1;j>=0;j--){ const b=xbox(ix[j]); if(j===ix.length-1||b[1]+(nar?6:12)<=left){ keep.add(ix[j]); left=b[0]; } } xShow=keep; }
   for(let i=0;i<n;i++){ if(!xShow.has(i)) continue; const x=xi(i).toFixed(1), bx=xbox(i);
     const tx=bx[3]==='middle'?x:bx[2], an=bx[3];
     xl+=`<line x1="${x}" y1="${mT+ph}" x2="${x}" y2="${mT+ph+4}" stroke="#3a4a66" stroke-width="1"/>`
@@ -13832,14 +13952,14 @@ function bTrendChart(months, values, opts){
   (opts.marks||[]).forEach(m=>{ const mi=xn?xn.indexOf(+m.x):months.indexOf(m.x); if(mi<0) return; const mx=xi(mi).toFixed(1), mc=m.color||'#ffd479';
     marksEl+=`<line x1="${mx}" y1="${mT}" x2="${mx}" y2="${(mT+ph).toFixed(1)}" stroke="${mc}" stroke-width="1.4" stroke-dasharray="4 4"/>`
       +(m.label?`<text x="${mx}" y="${(mT-3).toFixed(1)}" text-anchor="middle" font-size="${F.mk}" font-weight="700" fill="${mc}">${m.label}</text>`:''); });
-  const last=`<circle cx="${lx.toFixed(1)}" cy="${ly.toFixed(1)}" r="4.5" fill="${col}"/><text x="${(lx-7).toFixed(1)}" y="${(Math.max(ly-9,14)).toFixed(1)}" text-anchor="end" font-size="${F.last}" font-weight="700" fill="#eaf6ff">${fmt(vals[li])}</text>`;
+  const last=`<circle cx="${lx.toFixed(1)}" cy="${ly.toFixed(1)}" r="4.5" fill="${col}"/><text x="${(lx-7).toFixed(1)}" y="${(Math.max(ly-9,14)).toFixed(1)}" text-anchor="end" font-size="${F.last}" font-weight="700" fill="#eaf6ff" stroke="#111d31" stroke-width="4" stroke-linejoin="round" paint-order="stroke">${fmt(vals[li])}</text>`;
   let markEl='';
   if(opts.mark){ const mi=months.indexOf(opts.mark); if(mi>=0){ const mx=xi(mi).toFixed(1);
     markEl=`<line x1="${mx}" y1="${mT}" x2="${mx}" y2="${(mT+ph).toFixed(1)}" stroke="#ffd479" stroke-width="1.4" stroke-dasharray="4 4"/><circle cx="${mx}" cy="${yv(vals[mi]).toFixed(1)}" r="5.5" fill="#ffd479"/><text x="${mx}" y="${(mT-3).toFixed(1)}" text-anchor="middle" font-size="${F.mark}" font-weight="700" fill="#ffd479">${fmt(vals[mi])}</text>`; } }
   bTrendChart._n=(bTrendChart._n||0)+1; const gid=(opts.idp||'')+'gBT'+bTrendChart._n;   // unique gradient id per chart (idp: a tab's id prefix)
   // hover layer: a transparent overlay snaps to the nearest point → guide line + dot + value label
   const x0v=i=>(!sp.length&&XL.length&&XL[0].v[i]!=null)?XL[0].v[i]:null;   // the first extra line joins the hover (no spend)
-  const pts=vals.map((v,i)=>(G&&v==null)?null:({x:+xi(i).toFixed(1),y:+yv(v).toFixed(1),l:xlab(months[i]),v:fmt(v),s:sp.length?fmt(sp[i]):(x0v(i)!=null?fmt(x0v(i)):null),sy:sp.length?+yv(sp[i]).toFixed(1):(x0v(i)!=null?+yv(x0v(i)).toFixed(1):null)})).filter(p=>p);   // gaps: hover skips missing days
+  const tf=opts.tfmt||fmt, pts=vals.map((v,i)=>(G&&v==null)?null:({x:+xi(i).toFixed(1),y:+yv(v).toFixed(1),l:opts.tl?opts.tl(i):xlab(months[i]),v:tf(v),s:sp.length?tf(sp[i]):(x0v(i)!=null?tf(x0v(i)):null),sy:sp.length?+yv(sp[i]).toFixed(1):(x0v(i)!=null?+yv(x0v(i)).toFixed(1):null)})).filter(p=>p);   // gaps: hover skips missing days
   const c2=(!sp.length&&XL.length)?XL[0].c:'#e6b84e';
   const ptsAttr=JSON.stringify(pts).replace(/&/g,'&amp;').replace(/'/g,'&#39;');
   const hov=`<line class="bcg" x1="0" x2="0" y1="${mT}" y2="${(mT+ph).toFixed(1)}" stroke="#cfe8ff" stroke-opacity=".4" stroke-width="1" style="visibility:hidden;pointer-events:none"/>`
@@ -13864,7 +13984,7 @@ function bTrendChart(months, values, opts){
   const bk=btcKeep(opts._btc,months,values,opts);   // kept so btcFit() can redraw it at its real width
   return `<svg viewBox="0 0 ${W} ${H}" data-pts='${ptsAttr}' id="${bk}" data-w="${W}" style="width:100%;height:auto;display:block">
     <defs><linearGradient id="${gid}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${col}" stop-opacity=".26"/><stop offset="1" stop-color="${col}" stop-opacity="0"/></linearGradient>${shOn?`<pattern id="${gid}h" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="3" height="8" fill="#8496b5" fill-opacity=".16"/></pattern>`:''}</defs>
-    ${grid}${shadeEl}${bandEl}<path d="${areaD}" fill="url(#${gid})"/><path d="${lineD}" fill="none" stroke="${col}" stroke-width="2.4"/>${spEl}
+    ${grid}${shadeEl}${bandEl}${opts.auto?'':`<path d="${areaD}" fill="url(#${gid})"/>`}<path d="${lineD}" fill="none" stroke="${col}" stroke-width="2.4"/>${spEl}
     ${xl}${dots}${ptl}${markEl}${marksEl}${last}${hov}</svg>`;
 }
 // interactive tooltip for every bTrendChart: nearest-point snap with guide line, dot + value label
@@ -13915,7 +14035,7 @@ function btcFit(sv){ try{
   if(!sv.isConnected){ if(btcRO) btcRO.unobserve(sv); if(k&&!document.getElementById(k)) BTC.delete(k); return; }
   const w=Math.round(sv.getBoundingClientRect().width); if(!(w>0)) return;   // not on screen now: fitted when it shows
   const dw=+sv.getAttribute('data-w')||1000, nar=dw<1000;
-  if(w>=700){ if(!nar) return; } else if(nar&&Math.abs(w-dw)<=Math.max(12,dw*.05)) return;
+  if(w>=700){ if(!nar) return; } else if(nar&&Math.abs(Math.max(240,w)-dw)<=Math.max(12,dw*.05)) return;   // (under 240px: drawn at 240, never again)
   const a=BTC.get(k); if(!a) return;
   const html=bTrendChart(a.m,a.v,Object.assign({},a.o,{cw:w>=700?1000:w,_btc:k}));
   if(html.indexOf('<svg')===0) sv.outerHTML=html;
@@ -22361,7 +22481,7 @@ let ACTRANGE='90d', ACTSMOOTH='7d', ACTUSEM='time', ACTUSEPOP='r', ACTREVM='k', 
 let ACTSTEXP='', ACTTILEEXP='', ACTOLDEXP=false, ACTCLEXP=false, ACTTIMEXP=false, ACTVERALL=false, ACTSORT={k:'status',d:1}, ACTRELALL=false;
 let ACTIMPOPEN='', ACTIMPALL=false, ACTIMPHOW=false, ACTUPF='', ACTUPALL=false, ACTIMPJUMP='', ACTIMPJT=0, ACTJUMP='', ACTJT=0;
 let ACTIMPWIN, ACTIMPWK={};   // 📦 Before / after window of this tab's copy of the card (UNIIMPWIN / UNIIMPWK's rule)
-let ACTPF=null, ACTPFL=false, ACTPFERR=false, ACTPFSIG=null, ACTPFC=null, ACTPFR='90d', ACTPFN=14, ACTPFMK=false;   // 📅 Daily — all apps (active_portfolio.json.gz, lazy)
+let ACTPF=null, ACTPFL=false, ACTPFERR=false, ACTPFQ=[], ACTPFSIG=null, ACTPFC=null, ACTPFR='90d', ACTPFN=14, ACTPFMK=false;   // 📅 Daily — all apps (active_portfolio.json.gz, lazy)
 function actRows(){ return (DATA&&DATA.active&&Array.isArray(DATA.active.apps))?DATA.active.apps.filter(r=>r&&typeof r==='object'):[]; }
 function actName(id){ const r=actRows().find(x=>x.app_id===id); return r?r.app:''; }
 // the app on screen: the header's App (ACTAPP only picks between same-named apps), else none (All apps)
@@ -22371,7 +22491,7 @@ function loadACTApp(key,cb){ const r=actRows().find(x=>x.key===key); if(!r||!r.f
   fetchGzJson(r.file+'?t='+Date.now()).then(j=>{ if(!j||typeof j!=='object') throw new Error('file'); ACTD[key]=j; ACTSIG[key]=r.sig; ACTL[key]=false; cb&&cb(); })
     .catch(()=>{ ACTERR[key]=true; ACTL[key]=false; cb&&cb(); }); }   // an error still calls back → "Try again", never "loading" forever
 function actEnsure(){ const r=actCurRow(); if(r&&r.key&&r.file&&r.status!=='error'&&!ACTD[r.key]&&!ACTL[r.key]&&!ACTERR[r.key]) loadACTApp(r.key,()=>actRerender());
-  if(!APP&&actPfPtr()&&!ACTPF&&!ACTPFL&&!ACTPFERR) loadACTPf(()=>actRerender()); }   // All apps: the 📅 Daily file
+  if(!APP&&actPfPtr()&&!ACTPF&&!ACTPFERR) loadACTPf(actRerender); }   // All apps: the 📅 Daily file (already on its way: this tab waits for it too)
 function actRerender(){ const old=document.querySelector('.screen[data-screen=active]'); if(old){ const f=renderActive(); if(old.classList.contains('on')) f.classList.add('on'); old.replaceWith(f); }
   if(ACTIMPJUMP) uniImpJumpNow('act'); if(ACTJUMP) actJumpNow(); }
 // an app's detail sets the header's App (setApp re-renders every screen and stays here); "← All apps" clears both
@@ -23083,9 +23203,13 @@ function asAppPage(r){ const old=actAppOld(r), hint='Is app ka poora purana page
 // counts in that n every day. Tracking-check runs are named (an orange band when the app is big). Unknown = "—" (never 0).
 // A person on 2 apps counts twice.
 function actPfPtr(){ const P=DATA&&DATA.active&&DATA.active.portfolio; return (P&&typeof P==='object'&&typeof P.file==='string'&&P.file)?P:null; }
-function loadACTPf(cb){ const P=actPfPtr(); if(!P||ACTPF){cb&&cb();return;} if(ACTPFL) return; ACTPFL=true; ACTPFERR=false;
-  fetchGzJson(P.file+'?t='+Date.now()).then(j=>{ if(!j||typeof j!=='object'||!Array.isArray(j.apps)) throw new Error('file'); ACTPF=j; ACTPFSIG=P.sig||null; ACTPFC=null; ACTPFL=false; cb&&cb(); })
-    .catch(()=>{ ACTPFERR=true; ACTPFL=false; cb&&cb(); }); }   // an error still calls back → "Try again", never "loading" forever
+// every view waiting on it (the 👥 tab, the Overview's Users & revenue row) is called back once it lands, each once
+function loadACTPf(cb){ const P=actPfPtr(); if(!P||ACTPF){cb&&cb();return;} if(cb&&!ACTPFQ.includes(cb)) ACTPFQ.push(cb); if(ACTPFL) return; ACTPFL=true; ACTPFERR=false;
+  // (one view's throw never starves the other; the Overview's row always — it may have been drawn while another screen
+  // started the file, and its own load skips a file already in hand)
+  const done=()=>{ const q=ACTPFQ.includes(trioPaint)?ACTPFQ:ACTPFQ.concat(trioPaint); ACTPFQ=[]; q.forEach(f=>{ try{ f(); }catch(e){ console.error(e); } }); };
+  fetchGzJson(P.file+'?t='+Date.now()).then(j=>{ if(!j||typeof j!=='object'||!Array.isArray(j.apps)) throw new Error('file'); ACTPF=j; ACTPFSIG=P.sig||null; ACTPFC=null; ACTPFL=false; done(); })
+    .catch(()=>{ ACTPFERR=true; ACTPFL=false; done(); }); }   // an error still calls back → "Try again", never "loading" forever
 function actPfR(v){ ACTPFR=v; actRerender(); }                          // chart window: the owner's standard picker + 6 months
 let ACTPFCUS={from:'',to:''};                                              // its Custom dates
 function actPfCus(f,t){ if(!/^\d{4}-\d\d-\d\d$/.test(f||'')||!/^\d{4}-\d\d-\d\d$/.test(t||'')) return; ACTPFCUS={from:f,to:t}; actPfR('custom'); }

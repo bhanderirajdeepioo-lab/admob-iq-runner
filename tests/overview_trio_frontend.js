@@ -1,0 +1,129 @@
+// 📊 The Overview's Users & revenue row (Daily active users · Day 1 retention · Revenue, Firebase-style: the Period solid, the
+// same number of days before it dashed), the Revenue & ad spend chart's days and the Revenue by app table's eCPM (±%) —
+// the page side, run for real: the dashboard script (the page's largest <script>) in a node vm with stub browser globals, on
+// the SYNTHETIC dashboard + 📅 Daily file (active_portfolio.json.gz) tests/test_overview_trio.py writes (made-up apps, ids
+// and counts — no real data). It reports raw HTML / values; the test parses and asserts them (expected numbers by hand).
+// Prints ONE JSON report.   usage: node overview_trio_frontend.js <script.js> <fixture.json>   (run with LC_ALL=en_US.UTF-8)
+'use strict';
+const fs = require('fs'), vm = require('vm');
+const [scriptPath, fxPath] = process.argv.slice(2);
+const errors = [];
+const any = new Proxy(function () {}, {
+  get: (t, k) => k === Symbol.toPrimitive ? (() => '') : (k === 'then' ? undefined : (k === 'length' ? 0 : any)),
+  apply: () => any, construct: () => any, set: () => true, has: () => true,
+});
+function mk(tag) {
+  const el = { tagName: String(tag || 'div').toUpperCase(), dataset: {}, style: {}, className: '', _h: '', children: [],
+    classList: { add() {}, remove() {}, contains: () => false, toggle() {} }, setAttribute() {}, getAttribute: () => null,
+    appendChild(c) { el.children.push(c); return c; }, append(...cs) { cs.forEach(c => el.children.push(c)); },
+    addEventListener() {}, removeEventListener() {}, querySelector: () => null, querySelectorAll: () => [], insertBefore() {},
+    replaceWith() {}, focus() {}, blur() {}, scrollIntoView() {}, closest: () => null, contains: () => false };
+  Object.defineProperty(el, 'innerHTML', { get: () => el._h, set: v => { el._h = String(v); } });
+  return el;
+}
+let SCR = 'overview';   // the screen on show (bqScr): the 📅 Daily file loads only while the Overview is on screen
+const document = new Proxy({
+  createElement: mk, body: mk('body'), head: mk('head'), documentElement: mk('html'),
+  querySelector: sel => (sel === '.screen.on' ? { dataset: { screen: SCR } } : null),
+  querySelectorAll: () => [], getElementById: () => mk('div'), addEventListener() {}, removeEventListener() {},
+}, { get: (t, k) => (k in t ? t[k] : any) });
+const store = () => { const b = {}; return { getItem: k => (k in b ? b[k] : null), setItem: (k, v) => { b[k] = String(v); }, removeItem: k => { delete b[k]; } }; };
+// the page's fetch never settles: the 📅 Daily file stays "on its way" unless a step puts it in place
+const NET = { calls: [] };
+function fetchStub(url) { NET.calls.push(String(url)); return new Promise(() => {}); }
+const history = { length: 1, state: null, pushState() {}, replaceState() {}, go() {}, back() {} };
+const ctx = {
+  console: { log() {}, info() {}, warn() {}, error: (...a) => errors.push('console.error ' + a.join(' ')) },
+  document, localStorage: store(), sessionStorage: store(), navigator: any, history,
+  location: { href: 'http://localhost/', search: '', hash: '', pathname: '/', origin: 'http://localhost', reload() {} },
+  fetch: fetchStub, setTimeout: () => 0, clearTimeout() {}, setInterval: () => 0, clearInterval() {},
+  requestAnimationFrame: () => 0, cancelAnimationFrame() {}, matchMedia: () => ({ matches: false, addEventListener() {}, addListener() {} }),
+  addEventListener() {}, removeEventListener() {}, DecompressionStream: any, Response: any, Blob: any, AbortController: any,
+  URLSearchParams, URL, TextDecoder, TextEncoder, Intl, Date, Math, JSON, Promise, Array, Object, Number, String, Boolean, RegExp,
+  Error, TypeError, Set, Map, WeakMap, Symbol, Float64Array, Uint8Array, isNaN, isFinite, parseInt, parseFloat, unescape, escape,
+  encodeURIComponent, decodeURIComponent, performance: { now: () => 0 }, getComputedStyle: () => any, innerWidth: 1280,
+  innerHeight: 900, scrollY: 0, scrollTo() {}, alert() {}, confirm: () => false, prompt: () => null,
+  IntersectionObserver: any, ResizeObserver: any, MutationObserver: any, Event: any, CustomEvent: any, HTMLElement: any, Node: any,
+};
+ctx.window = ctx; ctx.globalThis = ctx; ctx.self = ctx;
+vm.createContext(ctx);
+try { vm.runInContext(fs.readFileSync(scriptPath, 'utf8'), ctx, { filename: 'index.js' }); } catch (e) { errors.push('TOPLEVEL ' + e.message); }
+const run = code => vm.runInContext(code, ctx);
+ctx.__FX = JSON.parse(fs.readFileSync(fxPath, 'utf8'));
+const rep = {};
+const step = async (name, f) => { try { rep[name] = await f(); } catch (e) { errors.push(name + ': ' + (e.stack || e.message)); } };
+const J = v => JSON.parse(run(`JSON.stringify(${v})`));
+// a fresh page state: the dashboard, the Period, the app, ₹ / $, the developer copy, the 📅 Daily file (pf: 'file' in hand,
+// 'none' not fetched yet, 'err' failed)
+const set = o => run(`DATA=JSON.parse(JSON.stringify(__FX.${o.dashk || 'dash'})); window.__ax=null; RANGE=${JSON.stringify(o.range || 'yesterday')};
+  RCUSTOM=${JSON.stringify(o.rc || { from: '', to: '' })}; APP=${JSON.stringify(o.app || '')}; CURVIEW=${o.inr ? "'INR'" : 'null'}; window.__DEV_VIEW__=${o.dev ? 'true' : 'false'};
+  ACTPF=${(o.pf || 'file') === 'file' ? `JSON.parse(JSON.stringify(__FX.${o.pfk || 'pf'}))` : 'null'}; ACTPFL=false; ACTPFERR=${o.pf === 'err'}; ACTPFC=null;
+  ACTPFQ=[]; TABS_OFF=new Set(${JSON.stringify(o.off || [])}); ${o.noPtr ? 'delete DATA.active.portfolio;' : ''} 1`);
+const tick = () => new Promise(r => setImmediate(r));
+// the page's fetchGzJson swapped for one the step settles itself (calls counted); restored after
+const ctl = () => run(`__fg=fetchGzJson; __n=0; __calls=[]; fetchGzJson=u=>{ __n++; return new Promise((a,b)=>{ __done=[a,b]; }); }; 1`);
+const unctl = () => run('fetchGzJson=__fg; 1');
+const CASES = {
+  app_y: { app: 'Demo Gallery' }, app_7d: { app: 'Demo Gallery', range: '7d' }, app_lm: { app: 'Demo Gallery', range: 'lastmonth' },
+  app_today: { app: 'Demo Gallery', range: 'today' }, app_inr: { app: 'Demo Gallery', inr: true }, app_dev: { app: 'Demo Gallery', dev: true },
+  puzzle: { app: 'Puzzle Quest' }, short: { app: 'Short App' }, quiet: { app: 'Quiet App' }, all_y: {}, all_7d: { range: '7d' },
+  err: { app: 'Demo Gallery', pf: 'err' }, all_err: { pf: 'err' },
+  // Last month with one day no app has an AdMob row on (14 Feb): still all of February (28 calendar days)
+  gap_lm: { app: 'Demo Gallery', range: 'lastmonth', dashk: 'dash_gap' },
+  // Custom 1 Feb … today (10 Mar): today's part-day is no day of the cards — 1 Feb … 9 Mar, never from 31 Jan
+  cus_today: { app: 'Demo Gallery', range: 'custom', rc: { from: '2026-02-01', to: '2026-03-10' } },
+  // a partner's 👥 tab off / no 📅 Daily file: Revenue alone (full width) · the developer copy without GA4: no row at all
+  off: { app: 'Demo Gallery', off: ['active'] }, noptr: { noPtr: true }, dev_off: { app: 'Demo Gallery', dev: true, off: ['active'] },
+  // All apps, a big app one day behind (its GA4 ends 7 Mar): 8 Mar holds the small apps alone, 7 Mar their Day 1 only
+  lag: { pfk: 'pf_lag' }, bad_till: { app: 'Demo Gallery', pfk: 'pf_bad' },
+};
+(async () => {
+  await step('n', () => Object.fromEntries(['today', 'yesterday', '7d', '30d', 'lastmonth'].map(r => { set({ range: r }); return [r, J('trioN()')]; })));
+  await step('k', () => J('[1442792, 2500000, 456586, 16012, 950].map(trioK)'));
+  await step('wins', () => { set({}); const y = J(`trioWins(30,'2026-03-08')`); set({ range: 'lastmonth' }); return { y, lm: J(`trioWins(28,'2026-03-08')`) }; });
+  await step('html', () => Object.fromEntries(Object.entries(CASES).map(([k, o]) => { set(o); return [k, run('trioHtml()')]; })));
+  // the file not in hand yet: "loading" cards; one fetch once the Overview is on screen (a second draw starts no second
+  // fetch); none while another screen is on show
+  await step('loading', async () => { set({ app: 'Demo Gallery', pf: 'none' }); NET.calls.length = 0;
+    SCR = 'active'; run('trioHtml()'); await tick(); const off = NET.calls.slice(); SCR = 'overview';
+    const h = run('trioHtml()'), h2 = run('trioHtml()'); await tick(); return { h, h2, off, calls: NET.calls.slice(), ACTPFL: J('ACTPFL') }; });
+  // the loader keeps every waiting view: the row started the load, then the 👥 tab opened (actEnsure) — both called back,
+  // each once; a view that throws never starves the other; a failed fetch calls them all too. tab_*: the 👥 tab started
+  // it with the Overview off screen (its row drawn "loading", its own load skipped) — the row is repainted all the same
+  await step('queue', async () => { const out = {};
+    for (const mode of ['ok', 'err', 'tab_ok', 'tab_err']) { const tab = mode.startsWith('tab'); set({ pf: 'none' }); ctl();
+      run(`__tp=trioPaint; __ar=actRerender; trioPaint=function(){ __calls.push('trio'); }; actRerender=function(){ __calls.push('act'); };
+        __boom=function(){ __calls.push('boom'); throw new Error('boom'); }; 1`);
+      if (tab) SCR = 'active';
+      run('trioHtml()'); await tick(); run(tab ? 'actEnsure(); 1' : 'loadACTPf(__boom); actEnsure(); actEnsure(); 1'); SCR = 'overview';
+      const before = J('({n:__n, L:ACTPFL, q:ACTPFQ.length})');
+      run(mode.endsWith('ok') ? '__done[0](JSON.parse(JSON.stringify(__FX.pf)))' : "__done[1](new Error('net'))"); await tick();
+      out[mode] = { before, after: J('({calls:__calls, L:ACTPFL, err:ACTPFERR, has:!!ACTPF, q:ACTPFQ.length})') };
+      run('trioPaint=__tp; actRerender=__ar; 1'); unctl(); }
+    const k = errors.length; for (let i = errors.length - 1; i >= 0; i--) if (/boom/.test(errors[i])) errors.splice(i, 1);
+    out.boomLogged = k - errors.length; return out; });
+  // a throw inside the row: a note in its place (logged), never a blank Overview
+  await step('throw', () => { set({ app: 'Demo Gallery' }); run('__tr=trioRev; trioRev=()=>{ throw new Error("trio-x"); }; 1');
+    const h = run('trioHtml()'); run('trioRev=__tr; 1');
+    const k = errors.length; for (let i = errors.length - 1; i >= 0; i--) if (/trio-x/.test(errors[i])) errors.splice(i, 1);
+    return { h, logged: k - errors.length }; });
+  await step('gap', () => { set({ pfk: 'pf_gap' }); return J(`(()=>{ const g=trioGa4(); return [g.d1('2026-03-01'), g.d1('2026-03-02')]; })()`); });
+  // All companies: the window ends on the EARLIEST visible company's last full day; the chart's live part from its today
+  await step('allco', () => { set({}); const norm = { rev: J('trioRev().last'), ov: run('renderOverview().innerHTML') };
+    run(`__ad=allD; allD=x=>x==='Puzzle Quest'?{latest_complete:'2026-03-08',today_date:'2026-03-09'}:DATA; 1`);
+    const lag = { rev: J('trioRev().last'), html: run('trioHtml()'), ov: run('renderOverview().innerHTML') };
+    set({ app: 'Demo Gallery' }); lag.app = J('trioRev().last'); run('allD=__ad; 1'); return { norm, lag }; });
+  await step('ov', () => Object.fromEntries([['all_y', {}], ['all_7d', { range: '7d' }], ['app_y', { app: 'Demo Gallery' }], ['all_today', { range: 'today' }]]
+    .map(([k, o]) => { set(o); return [k, run('renderOverview().innerHTML')]; })));
+  // the chart's first drawing is at its card's width (innerWidth 1280 here); btcFit never redraws a chart already at its
+  // width — under 240px it is drawn at 240, so 199px is "at its width" too (it was a redraw every frame)
+  await step('fit', () => { set({ app: 'Demo Gallery' }); const h = run('trioHtml()'), id = /<svg[^>]*\bid="([^"]*btc[^"]*)"/.exec(h)[1];
+    const at = (w, dw) => { ctx.__sv = { id, isConnected: true, n: 0, getBoundingClientRect: () => ({ width: w }),
+      getAttribute: k => (k === 'data-w' ? String(dw) : null), set outerHTML(v) { this.n++; } }; run('btcFit(__sv)'); return ctx.__sv.n; };
+    const dws = o => { set(o); return [...run('trioHtml()').matchAll(/data-w="(\d+)"/g)].map(m => +m[1]); };
+    const r = { dw: [...h.matchAll(/data-w="(\d+)"/g)].map(m => +m[1]), at199: at(199, 240), at150: at(150, 240), at300: at(300, 240), at293: at(293, 293), at330: at(330, 293),
+      dev: dws({ app: 'Demo Gallery', dev: true }) };
+    ctx.innerWidth = 1000; r.w1000 = dws({ app: 'Demo Gallery' }); ctx.innerWidth = 430; r.w430 = dws({ app: 'Demo Gallery' }); ctx.innerWidth = 1280;
+    return r; });
+  process.stdout.write(JSON.stringify({ errors, rep }));
+})().catch(e => { errors.push('MAIN ' + (e.stack || e.message)); process.stdout.write(JSON.stringify({ errors, rep })); });
