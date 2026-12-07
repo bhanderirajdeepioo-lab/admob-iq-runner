@@ -50,6 +50,22 @@ html.lockmode .topbar>div:first-of-type{flex:none}html.lockmode .tb-ctl{flex:1 1
   @keyframes iqspin{to{transform:rotate(360deg)}}
   @keyframes iqshim{100%{background-position:-200% 0}}
   @keyframes iqpulse{0%,100%{opacity:.55}50%{opacity:1}}
+  /* D30: the HELSY Reports splash — in the page's HTML, so it is on screen before any code runs. Its own fade starts 1.6 s after it
+     first shows, so it is gone by ~2 s whatever the code does; the shell (iqshell) starts that fade as soon as the first screen
+     (or the lock / error note) has replaced the loader, never before ~1 s */
+  #splash{position:fixed;inset:0;z-index:2147483000;display:grid;place-items:center;background:radial-gradient(55% 42% at 50% 44%,rgba(1,158,201,.17),rgba(1,158,201,0) 70%),var(--bg);-webkit-user-select:none;user-select:none;animation:spOut .4s ease 1.6s forwards}
+  #splash .sp-in{display:flex;flex-direction:column;align-items:center;gap:16px;transform:translateY(-3vh);animation:spIn .55s cubic-bezier(.2,.75,.25,1) both}
+  #splash .sp-mk{width:88px;height:88px;filter:drop-shadow(0 10px 28px rgba(1,158,201,.38))}
+  #splash .sp-mk svg{width:100%;height:100%;display:block}
+  #splash .sp-nm{font:800 29px/1.1 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Arial,sans-serif;letter-spacing:.005em;color:var(--ink);white-space:nowrap}
+  #splash .sp-nm span{font-weight:500;color:#9fdcf0}
+  #splash .sp-bar{width:132px;height:3px;margin-top:4px;border-radius:3px;background:rgba(232,238,251,.09);overflow:hidden}
+  #splash .sp-bar i{display:block;width:42%;height:100%;border-radius:3px;background:linear-gradient(90deg,#019EC9,#7FD3EA);animation:spBar 1.15s ease-in-out infinite}
+  @keyframes spBar{0%{transform:translateX(-105%)}100%{transform:translateX(245%)}}
+  @keyframes spIn{from{opacity:0;transform:translateY(calc(-3vh + 8px)) scale(.96)}to{opacity:1;transform:translateY(-3vh)}}
+  @keyframes spOut{to{opacity:0;visibility:hidden}}
+  @media(min-width:1001px){#splash .sp-mk{width:104px;height:104px}#splash .sp-nm{font-size:34px}#splash .sp-bar{width:150px}}
+  @media(prefers-reduced-motion:reduce){#splash{animation-duration:1ms}#splash .sp-in,#splash .sp-bar i{animation:none}}
   .iqload{max-width:none}
   .iqload .lhead{display:flex;align-items:center;gap:12px;margin:2px 0 4px}
   .iqspin{width:22px;height:22px;border-radius:50%;border:2.5px solid var(--line2);border-top-color:var(--cyan);animation:iqspin .8s linear infinite;flex:none}
@@ -195,6 +211,38 @@ html.lockmode .topbar>div:first-of-type{flex:none}html.lockmode .tb-ctl{flex:1 1
   .banner.dcheck .dc-go{text-align:left}.banner.dcheck .dc-go small{font-weight:600;opacity:.85;white-space:nowrap}
   .banner.dcheck .dc-act{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;margin-top:9px;font-size:12px}.banner.dcheck .dc-act span{opacity:.85}
   .banner.dcheck .dc-seen{min-height:32px;padding:4px 14px;border:1px solid var(--watch);border-radius:999px;background:var(--watch);color:#1b1404;font:inherit;font-weight:800;cursor:pointer}
+  /* D29: the lines that were over the page (#banner) live in the top bar's 🔔 — a red count = lines this device has not seen yet; a
+     tap opens them as one panel (a row per line: icon · name · the rest, the red / amber edge) */
+  .nt-bell{order:2;flex:none;position:relative;display:inline-grid;place-items:center;width:30px;height:30px;margin:-3px 0 -3px 4px;padding:0;border-radius:10px;border:1px solid var(--line2);background:var(--panel);color:var(--ink2);cursor:pointer}
+  .nt-bell[hidden]{display:none}
+  .nt-bell svg{width:17px;height:17px;display:block}
+  .nt-bell:hover{color:var(--ink);background:var(--raise)}
+  .nt-bell.on{color:var(--ink);background:var(--raise);border-color:var(--cyan)}
+  .nt-bell:focus-visible{outline:2px solid var(--cyan);outline-offset:2px}
+  @media(max-width:1000px){.nt-bell::before{content:"";position:absolute;inset:-7px -7px -2px}}   /* a 44 x 39 px tap area; the bell's box and its row stay as they are */
+  .nt-n{position:absolute;top:-1px;right:-7px;min-width:17px;height:17px;padding:0 5px;border-radius:9px;background:#dc2626;color:#fff;font:800 10px/17px -apple-system,BlinkMacSystemFont,system-ui,sans-serif;text-align:center;box-shadow:0 0 0 2px var(--bg)}   /* (white on this red 4.8 : 1; on --bad only 2.8 : 1) */
+  /* (a computer: the controls' own height, so no row of the bar grows. The tab row's -24 px sides left its outer size 48 px short of
+     the row, so an item that wrapped alone (the 🔔 at ~1060–1100 px) shared its line, over the tabs: its basis now takes those sides
+     back — the same drawn size, always a line of its own) */
+  @media(min-width:1001px){.topbar>.hub-bar{flex-basis:calc(100% + 48px)}.nt-bell{width:34px;height:34px;margin:0 0 0 auto}.nt-bell svg{width:18px;height:18px}.nt-n{top:-6px;right:-7px;min-width:18px;height:18px;font-size:10.5px;line-height:18px}}
+  .nt-pop{position:fixed;z-index:95;width:440px;max-width:calc(100vw - 20px);overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:var(--line2) transparent;background:var(--panel);border:1px solid var(--line2);border-radius:14px;box-shadow:0 24px 64px rgba(0,0,0,.62),0 2px 8px rgba(0,0,0,.4)}
+  .nt-pop:focus{outline:none}
+  .nt-hd{position:sticky;top:0;z-index:1;display:flex;align-items:baseline;justify-content:space-between;gap:10px;padding:13px 16px 11px;background:var(--panel);border-bottom:1px solid var(--line)}
+  .nt-hd b{font-size:15px;color:var(--ink)}.nt-hd span{font-size:12px;font-weight:700;color:var(--muted)}
+  .nt-pop .banner{display:flex;gap:10px;margin:0;padding:12px 16px 13px;border:0;border-radius:0;border-bottom:1px solid var(--line);background:transparent;color:var(--ink2);font-size:13px;font-weight:500;line-height:1.45}
+  .nt-pop .banner.nt-last{border-bottom:0}
+  .nt-pop .nt-ic{flex:none;width:20px;font-size:15px;line-height:20px;text-align:center}
+  .nt-pop .nt-bd{flex:1 1 auto;min-width:0;overflow-wrap:anywhere}
+  .nt-pop .nt-t{display:block;font-size:13.5px;font-weight:750;line-height:20px;margin-bottom:3px}.nt-pop .nt-t.nt-solo{margin-bottom:0}
+  .nt-pop .banner.dcheck{box-shadow:inset 3px 0 0 var(--watch)}.nt-pop .banner.fault{box-shadow:inset 3px 0 0 var(--bad)}
+  .nt-pop .banner.dcheck .nt-t{color:var(--watch)}.nt-pop .banner.fault .nt-t{color:var(--bad)}
+  .nt-pop .banner.dcheck .dc-apps{margin-top:7px}
+  .nt-pop .banner.dcheck .dc-go{color:var(--ink);border-color:rgba(230,184,78,.55);font-size:12.5px}
+  .nt-pop .banner.dcheck .dc-act{margin-top:9px}
+  .nt-pop .banner.dcheck .dc-act span{opacity:1;color:var(--muted);font-size:11.5px;line-height:1.4}
+  .nt-none{padding:22px 16px;text-align:center;color:var(--muted);font-size:13px}
+  .nt-scrim{position:fixed;inset:0;z-index:94;background:rgba(4,8,16,.45)}
+  @media(min-width:761px){.nt-scrim{background:transparent}}
   .dc-hist .dch{display:flex;flex-wrap:wrap;align-items:baseline;gap:3px 10px;padding:9px 0;border-top:1px solid var(--line);font-size:12.5px}.dc-hist .ct+.dch{border-top:none;padding-top:0}
   .dc-hist .dch-app{display:inline-flex;align-items:center;gap:6px}.dc-hist .dch-on{color:var(--watch);font-weight:700}.dc-hist .dch-off{color:var(--good);font-weight:700}
   .std-cus{display:flex;gap:7px;align-items:center;flex-wrap:wrap;margin:6px 0 8px}
@@ -4664,6 +4712,7 @@ body.us-lock[data-screen="uninstall"]{overflow:hidden}
 </style>
 </head>
 <body>
+<div id="splash" aria-hidden="true"><div class="sp-in"><div class="sp-mk"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" aria-hidden="true"><polygon points="50.00,7.00 87.24,28.50 87.24,71.50 50.00,93.00 12.76,71.50 12.76,28.50" fill="#019EC9" stroke="#019EC9" stroke-width="9" stroke-linejoin="round"/><polygon points="50.00,13.50 81.61,31.75 81.61,68.25 50.00,86.50 18.39,68.25 18.39,31.75" fill="#1C5787" stroke="#1C5787" stroke-width="6" stroke-linejoin="round"/><path d="M37 27 C31 27 31.5 30 31.5 36 L31.5 43 C31.5 47.5 29.5 49.5 25.5 50 C29.5 50.5 31.5 52.5 31.5 57 L31.5 64 C31.5 70 31 73 37 73" fill="none" stroke="#FFFFFF" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M37 27 C31 27 31.5 30 31.5 36 L31.5 43 C31.5 47.5 29.5 49.5 25.5 50 C29.5 50.5 31.5 52.5 31.5 57 L31.5 64 C31.5 70 31 73 37 73" fill="none" stroke="#FFFFFF" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" transform="translate(100,0) scale(-1,1)"/><rect x="39.5" y="56" width="5.6" height="12" rx="1.4" fill="#019EC9"/><rect x="47.2" y="47" width="5.6" height="21" rx="1.4" fill="#7FD3EA"/><rect x="54.9" y="36" width="5.6" height="32" rx="1.4" fill="#F5B82E"/></svg></div><div class="sp-nm">HELSY <span>Reports</span></div><div class="sp-bar"><i></i></div></div></div>
 <div class="app">
   <aside>
     <div class="brand"><div class="logo" title="AdMob IQ by HELSY Reports"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="36" height="36" aria-hidden="true"><polygon points="50.00,7.00 87.24,28.50 87.24,71.50 50.00,93.00 12.76,71.50 12.76,28.50" fill="#019EC9" stroke="#019EC9" stroke-width="9" stroke-linejoin="round"/><polygon points="50.00,13.50 81.61,31.75 81.61,68.25 50.00,86.50 18.39,68.25 18.39,31.75" fill="#1C5787" stroke="#1C5787" stroke-width="6" stroke-linejoin="round"/><path d="M37 27 C31 27 31.5 30 31.5 36 L31.5 43 C31.5 47.5 29.5 49.5 25.5 50 C29.5 50.5 31.5 52.5 31.5 57 L31.5 64 C31.5 70 31 73 37 73" fill="none" stroke="#FFFFFF" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M37 27 C31 27 31.5 30 31.5 36 L31.5 43 C31.5 47.5 29.5 49.5 25.5 50 C29.5 50.5 31.5 52.5 31.5 57 L31.5 64 C31.5 70 31 73 37 73" fill="none" stroke="#FFFFFF" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" transform="translate(100,0) scale(-1,1)"/><rect x="39.5" y="56" width="5.6" height="12" rx="1.4" fill="#019EC9"/><rect x="47.2" y="47" width="5.6" height="21" rx="1.4" fill="#7FD3EA"/><rect x="54.9" y="36" width="5.6" height="32" rx="1.4" fill="#F5B82E"/></svg></div><div class="nm">AdMob IQ<small>by HELSY Reports</small></div></div>
@@ -4723,9 +4772,10 @@ body.us-lock[data-screen="uninstall"]{overflow:hidden}
       </div>
       <span class="live" id="freshness" title="Data kab update hua"><span class="dot-live"></span> <span id="fresh-txt">Live</span></span>
       <span class="ctrl" id="tzchip" title="Ye numbers is time zone par hain — aapke AdMob account ke hisab se (isliye aapki AdMob app se match karte hain)" style="display:none">🕐 <span id="tz-txt"></span><span id="tz-ab"></span></span>
+      <button type="button" class="nt-bell" id="nt-bell" hidden aria-label="Notifications" aria-haspopup="dialog" aria-expanded="false" aria-controls="nt-pop" onclick="ntToggle()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg><span class="nt-n" id="nt-n" hidden></span></button>
       <div class="hub-bar" id="hub-bar" role="tablist" aria-label="App tabs" hidden onkeydown="hubBarKey(event)"></div>
     </div>
-    <div class="content" id="content"><div id="banner"></div><div id="screens"><div class="iqload" id="bootload">
+    <div class="content" id="content"><div id="pgstate"></div><div id="screens"><div class="iqload" id="bootload">
       <div class="lhead"><div class="iqspin"></div><h2>Your dashboard is loading</h2></div>
       <p class="lsub">AdMob se latest numbers la rahe hain — <b>ek moment…</b> Screen apne aap bhar jayegi.</p>
       <div class="skgrid">
@@ -4754,6 +4804,8 @@ body.us-lock[data-screen="uninstall"]{overflow:hidden}
   </nav>
 </div>
 
+<div class="nt-scrim" id="nt-scrim" onclick="ntClose(true)" hidden></div>
+<div class="nt-pop" id="nt-pop" role="dialog" aria-label="Notifications" tabindex="-1" hidden><div class="nt-hd"><b>Notifications</b><span id="nt-new"></span></div><div id="banner"></div><div class="nt-none" id="nt-none">No notifications</div></div>
 <template id="iqapp"><script>
 const API_BASE = window.__API_BASE__ || "";
 // multi-publisher Phase 3: the owner host shows a partner's dashboard at /t/<id>/ (a function: tests move location.pathname)
@@ -5401,20 +5453,67 @@ function render(){
     apkWire();                    // the App picker over it (button + list with every app's icon)
     document.addEventListener('click',e=>{ const b=e.target&&e.target.closest&&e.target.closest('[data-dcgo]'); if(b) dcGo(b.dataset.dcgo,b.dataset.dcday); });   // 🔎 the amber line's apps (and the history's)
     document.addEventListener('click',e=>{ if(e.target&&e.target.closest&&e.target.closest('[data-dcseen]')) dcSeen(); });   // 🔎 "Dekh liya ✓"
+    document.addEventListener('keydown',e=>{ if(e.key==='Escape'&&NT.open){ e.stopPropagation(); ntClose(true); } },true);   // D29: Esc closes the 🔔 panel (only it: not a drawer behind it too)
+    document.addEventListener('click',e=>{ if(NT.open&&e.target&&e.target.closest&&e.target.closest('#nt-pop [data-dcgo]')) ntClose(); });   // an app's day opened from it: the panel goes
+    document.addEventListener('click',e=>{ const p=NT.open&&e.target&&e.target.closest&&e.target.closest('#nt-pop [data-dcseen]')&&document.getElementById('nt-pop'); if(p) try{ p.focus({preventScroll:true}); }catch(x){} },true);   // "Dekh liya ✓" takes its own button away: the focus stays in the panel
+    window.addEventListener('resize',ntPlace);
     document.addEventListener('click',e=>{const c=e.target.closest('.chip');if(c&&c.parentElement){c.parentElement.querySelectorAll('.chip').forEach(x=>x.classList.remove('on'));c.classList.add('on');}});
   }
-  const bn=document.getElementById('banner');
+  const bn=document.getElementById('banner'), ps=document.getElementById('pgstate');
+  // D29: the whole page's own state (sample data / nothing yet) stays on the page; every other line goes into the top bar's 🔔
+  if(ps) ps.innerHTML=DATA.is_demo?'<div class="banner demo">🧪 SAMPLE DATA — ye demo numbers hain. Setup poora hone ke baad yahan aapka asli AdMob data aa jayega.</div>'
+    :DATA.empty?'<div class="banner empty">⏳ Abhi koi data nahi aaya. Pehle sync ke baad (ya AdMob me is duration ki earning aane par) yahan dikh jayega.</div>':'';
   if(bn){
-    if(DATA.is_demo){ bn.innerHTML='<div class="banner demo">🧪 SAMPLE DATA — ye demo numbers hain. Setup poora hone ke baad yahan aapka asli AdMob data aa jayega.</div>'; }
-    else if(DATA.empty){ bn.innerHTML='<div class="banner empty">⏳ Abhi koi data nahi aaya. Pehle sync ke baad (ya AdMob me is duration ki earning aane par) yahan dikh jayega.</div>'; }
-    else bn.innerHTML=faultBannersHtml();
+    bn.innerHTML=DATA.is_demo||DATA.empty?'':faultBannersHtml();
     if(SEC_FAILED.length) bn.innerHTML+='<div class="banner fault">⚠️ Ye section load nahi ho paya: '+SEC_FAILED.map(x=>String(x).replace(/[^a-z0-9_]/g,'')).join(', ')+' — page reload karo</div>';
     if(isAll()) bn.innerHTML+='<div id="allbn">'+allLinesHtml()+'</div>';
     if(ME&&ME.admin_api){ bn.innerHTML+='<div id="seatbn">'+seatLineHtml()+'</div>'; seatsEnsure(); }
   }
+  ntSync();                       // D29: the 🔔's count and rows
   updateFreshness();
   HUB.hold++; try{ show('overview'); }finally{ HUB.hold--; }   // ✨ hub: not a route — the caller shows the real screen next
 }
+// D29 (7 Dec 2026, owner: "ye alert ko uppar ak notification ka sign jesa rakh do usme pata chale agar notification alert aata he"):
+// the lines over the page (#banner: a part not updating, the 🔎 data check, a section that failed, All companies, Cloudflare seats)
+// sit in the top bar's 🔔 panel, the same words. The red count = the lines this device has not seen yet; a line is its words with the
+// numbers left out (plan C-U14: a minute count going up is not a new line, and the same words under another company or All companies
+// are the line already seen); opening the panel sees them all. Seen lines live in localStorage, each dropped 30 days after it was last there.
+const NT={open:false, mo:null};
+const ntKey=el=>String(el.textContent||'').replace(/\d+/g,'#').replace(/\s+/g,' ').trim();
+function ntSeen(){ try{ const o=JSON.parse(localStorage.getItem('iq_nt_seen_v1')||'{}'); return o&&typeof o==='object'&&!Array.isArray(o)?o:{}; }catch(e){ return {}; } }
+// a line as a row: its leading icon in its own column, its name (the words before " — ", or before a short "…: ") bold, the rest after
+function ntDeco(el){ el.dataset.nk=ntKey(el); el.classList.add('nt-d');
+  const tn=[...el.childNodes].find(x=>x.nodeType===3&&x.textContent.trim()), ic=document.createElement('span'), bd=document.createElement('div');
+  ic.className='nt-ic'; ic.setAttribute('aria-hidden','true'); ic.textContent='•'; bd.className='nt-bd';
+  if(tn){ let s=tn.textContent.replace(/^\s+/,''); const m=/^(\p{Extended_Pictographic}\uFE0F?)\s*/u.exec(s); if(m){ ic.textContent=m[1]; s=s.slice(m[0].length); }
+    let i=s.indexOf(' — '), j=i+3; if(i<1){ i=s.indexOf(': '); j=i+2; if(i>=48) i=-1; }
+    const b=document.createElement('b'); b.className='nt-t'; b.textContent=i>0?s.slice(0,i):s; tn.replaceWith(b,i>0?s.slice(j):'');
+    let n=b.nextSibling; while(n&&n.nodeType===3&&!n.textContent.trim()) n=n.nextSibling; if(!n) b.classList.add('nt-solo'); }   // (a name with nothing under it: no gap below)
+  bd.append(...el.childNodes); el.append(ic,bd); }
+function ntSync(){ const bn=document.getElementById('banner'), bell=document.getElementById('nt-bell'); if(!bn||!bell) return;
+  if(!NT.mo){ NT.mo=new MutationObserver(ntSync); NT.mo.observe(bn,{childList:true,subtree:true}); }   // allPaint / seatsEnsure / Dekh liya write it later
+  const L=[...bn.querySelectorAll('.banner')]; L.forEach((el,i)=>{ if(!el.classList.contains('nt-d')) ntDeco(el); el.classList.toggle('nt-last',i===L.length-1); });
+  const S=ntSeen(), td=new Date().toISOString().slice(0,10); let ch=false;
+  L.forEach(el=>{ const k=el.dataset.nk; if((NT.open||S[k])&&S[k]!==td){ S[k]=td; ch=true; } });   // open: on screen = seen; a seen line still there stays seen
+  Object.keys(S).forEach(k=>{ if(!((Date.parse(td)-Date.parse(S[k]))/864e5<=30)){ delete S[k]; ch=true; } });
+  if(ch) try{ localStorage.setItem('iq_nt_seen_v1',JSON.stringify(S)); }catch(e){}
+  const n=L.filter(el=>!S[el.dataset.nk]).length, nb=document.getElementById('nt-n'), no=document.getElementById('nt-none');
+  bell.hidden=false; if(nb){ nb.hidden=!n; nb.textContent=n?String(n):''; }
+  bell.setAttribute('aria-label',n?'Notifications, '+n+' new':'Notifications'); if(no) no.hidden=L.length>0; }
+// the panel under the 🔔: a phone gets the width less 10 px a side, a wider screen 440 px at the bell's right edge; above the bottom bar
+function ntPlace(){ const b=document.getElementById('nt-bell'), p=document.getElementById('nt-pop'); if(!b||!p||p.hidden) return;
+  const r=b.getBoundingClientRect(), w=window.innerWidth, ph=w<=760, bb=document.querySelector('.botbar'),
+    bot=bb&&getComputedStyle(bb).display!=='none'?bb.getBoundingClientRect().top:window.innerHeight;
+  p.style.top=Math.round(r.bottom+8)+'px'; p.style.left=ph?'10px':'auto'; p.style.right=(ph?10:Math.max(10,Math.round(w-r.right)))+'px';
+  p.style.width=ph?'auto':''; p.style.maxHeight=Math.max(120,Math.round(bot-r.bottom-20))+'px'; }
+function ntOpen(){ const b=document.getElementById('nt-bell'), p=document.getElementById('nt-pop'), sc=document.getElementById('nt-scrim'), h=document.getElementById('nt-new'); if(!b||!p) return;
+  const S=ntSeen(), nw=[...document.querySelectorAll('#banner .banner')].filter(el=>!S[el.dataset.nk]).length; if(h) h.textContent=nw?nw+' new':'';
+  NT.open=true; p.hidden=false; if(sc) sc.hidden=false; b.classList.add('on'); b.setAttribute('aria-expanded','true'); ntPlace(); p.scrollTop=0; ntSync();
+  try{ p.focus({preventScroll:true}); }catch(e){} }
+function ntClose(back){ const b=document.getElementById('nt-bell'), p=document.getElementById('nt-pop'), sc=document.getElementById('nt-scrim'); if(!p||p.hidden) return;
+  NT.open=false; p.hidden=true; if(sc) sc.hidden=true;
+  if(b){ b.classList.remove('on'); b.setAttribute('aria-expanded','false'); if(back) try{ b.focus({preventScroll:true}); }catch(e){} } }
+function ntToggle(){ const p=document.getElementById('nt-pop'); if(p&&!p.hidden) ntClose(); else ntOpen(); }
 // ---- live freshness + auto-refresh ----
 function alBadge(el){ if(!el) return; const n=alertsBadgeN(); el.textContent=n; el.hidden=n===0||n==='0'; }   // the sidebar badge hides at 0, as the bottom bar does
 function relTime(iso){
@@ -28263,10 +28362,10 @@ const oST=W.setTimeout, oCT=W.clearTimeout, oSI=W.setInterval, oCI=W.clearInterv
 const oF=W.fetch, oMO=W.MutationObserver, hasOwn=(o,k)=>Object.prototype.hasOwnProperty.call(o,k);
 const tpl=D.getElementById('iqapp'), sEl=tpl&&(tpl.content||tpl).querySelector('script'), SRC=sEl?sEl.text:'';
 const baseOf=p=>{ const m=/^\/t\/([a-z0-9][a-z0-9_-]{0,31})\//.exec(String(p||'')); return m?m[1]:null; };   // = the page's tBase()
-let G=1, EV=null, EVS=null, PB=null, CUR=null, SKIPHASH='';
+let G=1, EV=null, EVS=null, PB=null, CUR=null, SKIPHASH='', spEnd=null;
 const TM=new Set(), RF=new Set(), LS=[], EX=new Set(), SEEN=new Set();   // this instance's timers · frames · listeners on lasting targets · handler names made · handler texts read
 // the first state to come back to: the body as parsed (without the code), the head's own nodes, <html>'s attributes
-const B0=D.body.cloneNode(true); ['iqapp','iqshell'].forEach(id=>{ const x=B0.querySelector('#'+id); if(x) x.remove(); });
+const B0=D.body.cloneNode(true); ['iqapp','iqshell','splash'].forEach(id=>{ const x=B0.querySelector('#'+id); if(x) x.remove(); });
 const H0=new Set(D.head.childNodes), A0=[...HTML.attributes].map(a=>[a.name,a.value]);
 // ---- the gate: everything the instance starts carries its number G; a later instance number = it never runs / settles ----
 const gate=p=>{ const g=G; return new Promise((ok,no)=>p.then(v=>{ if(g===G) ok(v); },e=>{ if(g===G) no(e); })); };
@@ -28320,7 +28419,7 @@ function run(){ PB=snap(); CUR=baseOf(location.pathname); W.__iqT=CUR; EV=EVS=nu
   s.text='(function(){window.__iqEval=function(__s){return eval(__s)};window.__iqSet=function(__n,__v){eval(\'"use strict";\'+__n+\'=__v\')};\n'+SRC+'\n}).call(window)\n//# sourceURL=admob-iq.js';
   D.head.appendChild(s); s.remove(); EV=W.__iqEval; EVS=W.__iqSet; W.__iqGen=G; }
 // the old instance: nothing of it runs again; what it left on the window / document / <html> / <head> goes; the body as parsed comes back
-function stop(){ G++;
+function stop(){ G++; if(spEnd) spEnd();
   TM.forEach(id=>{ oCT.call(W,id); oCI.call(W,id); }); TM.clear(); RF.forEach(id=>oCAF.call(W,id)); RF.clear();
   LS.splice(0).forEach(x=>{ try{ oRem.call(x[0],x[1],x[2],x[3]); }catch(e){} });
   EX.forEach(n=>{ try{ delete W[n]; }catch(e){} }); EX.clear(); SEEN.clear();
@@ -28332,7 +28431,7 @@ function stop(){ G++;
 // ---- the top bar while the new company loads: as it was (no old company's name or number), the new company in the picker ----
 // Every piece of the bar keeps its old box (display, width, height) until the new company's first screen is drawn, so the tab row and
 // the picker do not move; what is the old company's own (the "x min ago" chip, the time zone, an open app's name) is kept as an empty box.
-const BOX=['.topbar>.hamb','#hub-back','.topbar>div:first-of-type','.topbar>.spacer','.topbar>.tb-ctl','#apk','#smp-pick','#rangectl','#rangecustom','#rangemon','#tpick','#curtoggle','#freshness','#tzchip','#hub-bar'];
+const BOX=['.topbar>.hamb','#hub-back','.topbar>div:first-of-type','.topbar>.spacer','.topbar>.tb-ctl','#apk','#smp-pick','#rangectl','#rangecustom','#rangemon','#tpick','#curtoggle','#freshness','#tzchip','#nt-bell','#hub-bar'];
 function grab(){ const q=id=>D.getElementById(id), b=D.body, a=D.activeElement, tc=D.querySelector('.topbar>.tb-ctl');
   return {cls:['hub-on','hub-in','hub-app'].filter(c=>b.classList.contains(c)), scr:b.getAttribute('data-screen'),
     bar:q('hub-bar')?q('hub-bar').innerHTML:'', barOn:!!(q('hub-bar')&&!q('hub-bar').hidden),
@@ -28346,6 +28445,7 @@ function hold(o,u){ const q=id=>D.getElementById(id), b=D.body, inApp=o.cls.incl
   const bar=q('hub-bar'); if(bar&&o.barOn){ bar.innerHTML=o.bar; bar.removeAttribute('data-sig'); bar.hidden=false; bar.inert=true; }
   const r=q('rangesel'); if(r&&o.rng){ r.innerHTML=o.rng[0]; r.value=o.rng[1]; }
   const m=q('rangemon'); if(m){ m.innerHTML=o.mon; m.inert=true; }
+  const nb=q('nt-bell'); if(nb) nb.inert=true;   // (the new company's 🔔: no count until its first screen)
   const c=q('curtoggle'); if(c&&o.cur) c.innerHTML=o.cur;
   const nv=[...D.querySelectorAll('[data-hnav]')]; o.nav.forEach((k,i)=>{ if(nv[i]) nv[i].className=k; });
   const tp=q('tpick'); let name='';
@@ -28356,12 +28456,12 @@ function hold(o,u){ const q=id=>D.getElementById(id), b=D.body, inApp=o.cls.incl
   st.textContent=(o.box||[]).map(([s,d,w,h])=>s+(d==='none'||d==='contents'?'{display:'+d+'!important}'
     :'{display:'+d+'!important;box-sizing:border-box!important;flex:none!important;width:'+w+'px!important;min-width:0!important;max-width:none!important;height:'+h+'px!important;min-height:0!important;max-height:none!important}')).join('\n')
     +'\n#freshness,#tzchip,#fx-rate,.topbar>div:first-of-type'+(inApp?',#hub-back,#apk-nm':'')+'{visibility:hidden!important}'   // (the title can name the old company's app — eCPM's "eCPM · <app>" outside an app view; the $1 = ₹ rate is the company's own)
-    +'\n#hub-bar,#rangemon{pointer-events:none!important}'   // (the copies are inert too; this also holds where inert is unknown: iOS < 15.5)
+    +'\n#hub-bar,#rangemon,#nt-bell{pointer-events:none!important}'   // (the copies are inert too; this also holds where inert is unknown: iOS < 15.5)
     +'\n.topbar>div:first-of-type{position:relative!important}.topbar>div:first-of-type::after{content:"";visibility:visible;position:absolute;left:0;top:50%;width:min(70%,240px);height:12px;margin-top:-6px;border-radius:6px;background:linear-gradient(90deg,var(--panel) 25%,var(--raise) 37%,var(--panel) 63%);background-size:200% 100%;animation:iqshim 1.4s ease-in-out infinite}';   // the app's name: a loading line (the page's own skeleton look)
   D.head.appendChild(st);
   const tc=D.querySelector('.topbar>.tb-ctl'); if(tc&&o.sl) tc.scrollLeft=o.sl[0]; if(bar&&o.sl) bar.scrollLeft=o.sl[1];
   // the new instance draws the real bar: the held parts open up again once its first screen (or its lock / error note) replaced the loader
-  const g=G, done=()=>{ if(g!==G) return true; if(q('bootload')) return false; st.remove(); [q('hub-bar'),q('rangemon')].forEach(x=>{ if(x) x.inert=false; }); return true; };
+  const g=G, done=()=>{ if(g!==G) return true; if(q('bootload')) return false; st.remove(); [q('hub-bar'),q('rangemon'),q('nt-bell')].forEach(x=>{ if(x) x.inert=false; }); return true; };
   const mo=new oMO(()=>{ if(done()) mo.disconnect(); }); mo.observe(b,{childList:true,subtree:true}); }
 // ---- the switch ----
 function go(url,push){ let u; try{ u=new URL(url,location.href); }catch(e){ return; }
@@ -28380,6 +28480,20 @@ W.__iqDoc=Math.random().toString(36).slice(2);
 // Back / Forward onto another company's step: that company, on the step's own view (a fresh load of that address would open the same)
 oAdd.call(W,'popstate',()=>{ SKIPHASH=''; if(baseOf(location.pathname)!==CUR){ SKIPHASH=location.href; go(location.href,false); } });
 oAdd.call(W,'hashchange',e=>{ if(SKIPHASH&&e.newURL===SKIPHASH){ SKIPHASH=''; e.stopImmediatePropagation(); } },true);   // (that step's own hash came with it: the new instance already opened it)
+// D30 (7 Dec 2026, owner: "starting me helsy reports ka splash … ak professional experience hona chahiye" → "A While loading"): the
+// splash is in the page's HTML; its own CSS fade starts 1.6 s after it first shows (gone by ~2 s whatever happens). Once the first
+// screen — or the lock / error note — has replaced the loader, the fade starts at once, but never before ~1 s on screen (the
+// animation's own clock is the time it has been up). B0 has no splash: a company switch never shows it.
+let SP=D.getElementById('splash');
+if(SP){ let A=null, mo=null; try{ A=SP.getAnimations().find(a=>a.animationName==='spOut')||null; }catch(e){}
+  // a switch inside its 2 s ends it at once (stop()): held here, it would keep the old body, and with it the old company, alive
+  const end=spEnd=()=>{ if(mo) mo.disconnect(); if(SP) SP.remove(); SP=A=mo=spEnd=null; }, at=()=>A?+A.currentTime||0:0;   // (at: ms it has been up)
+  // its own CSS end, then out of the page — on its own clock, which starts at its first frame: a slow device may not have drawn one
+  // yet (a hidden tab draws none; 3 s without one: armed anyway)
+  let tries=0; const arm=()=>{ if(!SP) return; if(A&&A.startTime==null&&!D.hidden&&++tries<60) return void oST.call(W,arm,50); oST.call(W,end,Math.max(0,2000-at())+60); };
+  arm();
+  const fade=()=>{ if(!A) return; const t=at(); if(t<1600) oST.call(W,()=>{ if(A&&at()<1600){ A.currentTime=1600; oST.call(W,end,460); } },Math.max(0,1000-t)); };
+  if(D.getElementById('bootload')){ mo=new oMO(()=>{ if(!D.getElementById('bootload')){ if(mo) mo.disconnect(); fade(); } }); mo.observe(D.body,{childList:true,subtree:true}); } else fade(); }
 run();
 })();
 </script>
