@@ -7,7 +7,7 @@ import { readFileSync } from "node:fs";
 import vm from "node:vm";
 import {
   setupRoots, seedTenants, seedUser, seedRow, partnerCookie, mockGoogle, mockGh, ghKey, ghJwt, connectFlow, fixture, apiOf, appId, fakeToken, pub,
-  ACCOUNTS, OWNER, CN_OK
+  rootsSite, ACCOUNTS, OWNER, CN_OK
 } from "./harness.js";
 import { API, RESCAN_ACTOR } from "../src/connect.js";
 import { sign } from "../src/google.js";
@@ -28,8 +28,8 @@ function threeAccounts() {
 }
 
 /** setupRoots (alpha = root with ACCOUNTS, beta = [pub(3)]) + tenants with no account: zeta (its partner_admin), eta. */
-async function world() {
-  const t = await setupRoots();
+async function world(o = {}) {
+  const t = await setupRoots(o);
   await seedTenants(t.db, [{ id: "zeta", name: "Zeta Demo", host: "zeta.example.test", accounts: [] },
     { id: "eta", name: "Eta Demo", host: "eta.example.test", accounts: [] }]);
   await seedUser(t.db, { email: ADMIN_Z, role: "partner_admin", tenants: ["zeta"] });
@@ -157,8 +157,11 @@ test("[C-P4] an account the owner took away is never auto-joined again; a re-sca
   assert.deepEqual([mine(u, "alpha"), mine(u, "zeta"), autos(u).length], [[...ACCOUNTS].sort(), [], 0]);
 });
 
-test("[C-U10] the owner's Connect on a partner's line joins the AdMob accounts no company holds, as the partner's own Connect does; never another company's or the root build's; the partner job then builds it from that line, AdMob only", async (tc) => {
-  const t = await world();
+test("[C-U10][C-U18] the owner's Connect on a partner's line joins the AdMob accounts no company holds, as the partner's own Connect does; never another company's or the root build's; the partner job then builds it from that line — its AdMob, and (D31) its GA4 and Google Ads on the owner road", async (tc) => {
+  // the root build's apps list + beta's whole scan: every other company's apps are known (D26), so the owner road is open
+  const t = await world({ files: { ...rootsSite(), "/_apps.json": JSON.stringify(["com.example.alpha"]) } });
+  await seedRow(t, { tenant: "beta", products: ["admob"], found: { admob: { at: "2026-10-01T00:00:00.000Z", error: null, truncated: false,
+    accounts: [{ id: pub(3), apps: [{ id: appId(1, pub(3)), platform: "ANDROID", store_id: "com.example.x3", name: "X" }] }] } } });
   const g = mockGoogle(tc, { api: apiOf(threeAccounts()) });
   const o = await connectFlow(t, tc, { g, tenant: "eta", products: ["admob", "ga4", "ads"] });
   assert.deepEqual(o.scans.map((r) => r.status), [200, 200, 200]);
@@ -167,7 +170,8 @@ test("[C-U10] the owner's Connect on a partner's line joins the AdMob accounts n
   assert.equal(t.db.q("SELECT owner_made FROM connections WHERE id = ?", row)[0].owner_made, 1);
   assert.deepEqual(autos(t).map((a) => [a.actor, a.tenant_id, JSON.parse(a.detail)]), [[OWNER, "eta", { row, accounts: [pub(9)] }]]);
 
-  // the partner job picks eta with no other step and builds it from the owner's line: its AdMob only, never its GA4 / Ads
+  // the partner job picks eta with no other step and builds it from the owner's line: its AdMob; its GA4 (the property whose
+  // every Android stream is eta's app) and its Ads (eta's apps' rows only: ads_owner + ads_apps), never eta's own Ads road
   tc.mock.restoreAll();
   const key = await ghKey();
   mockGh(tc, key);
@@ -178,7 +182,8 @@ test("[C-U10] the owner's Connect on a partner's line joins the AdMob accounts n
   assert.ok(l.json.keys.includes(k), "eta is built");
   const m = await post("manifest", { key: k });
   assert.equal(m.status, 200, m.text);
-  assert.deepEqual([m.json.admob, m.json.ga4, m.json.ga4_props, m.json.ads, m.json.ads_logins], [[{ account_id: pub(9), refresh_token: row }], {}, [], null, []]);
+  assert.deepEqual([m.json.admob, m.json.ga4, m.json.ga4_props, m.json.ads, m.json.ads_logins], [[{ account_id: pub(9), refresh_token: row }], { [row]: row }, ["1"], null, []]);
+  assert.deepEqual([m.json.ads_owner, m.json.ads_apps], [[{ refresh_token: row, login_customer_id: "9876500001" }], ["com.example.alphaZeta", "com.example.betaZeta"]]);
 });
 
 test("[C-U10] the owner's line of a partner: an account the owner took away stays away — on the owner's next Connect and on the partner job's re-scan", async (tc) => {

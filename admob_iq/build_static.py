@@ -594,6 +594,8 @@ def _uninstall_step(dashboard, data_dir, out_dir, s, revenue=None, now=None):
     the dashboard is left exactly as the AdMob build made it, and the log gets the error TYPE only (GA4
     error texts can carry property / stream ids, and this log is public). revenue = admob_revenue (the update-impact
     card's ARPDAU). now: the build's clock (None: the real one — tests and the fixture pin it)."""
+    if s.get("partner_build") and s.get("ga4_owner_unread") == "1":   # D31: the Worker left the owner's GA4 out (another
+        print("ga4 owner apps skipped: OtherAppsUnread", file=sys.stderr)   # company's apps not known this run): a line
     try:
         from .uninstall_build import run_uninstall
         files = run_uninstall(dashboard, data_dir, out_dir, s, now=now, revenue=revenue) or []

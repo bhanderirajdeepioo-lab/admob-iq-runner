@@ -249,27 +249,34 @@ async function hManifest(c) {
   // P: the Android packages of the assigned accounts' apps (never shown or stored; sent only with an owner line, D26: its filter)
   const P = new Set(used.flatMap(({ acc, row }) => list((accEntry(row, acc) || {}).apps))
     .filter((a) => a && a.platform === "ANDROID" && typeof a.store_id === "string" && a.store_id).map((a) => a.store_id));
-  const own = rows.filter((r) => !r.owner_made);
+  // D31 (8 Dec): the owner's Connect on this company's own line (owner-made) counts as the company's own Connect — its
+  // AdMob above, its GA4 and Google Ads here — but only on the owner road (D26's filter below): the owner's Gmail also sees
+  // the root's and the other companies' data. The company's own lines first (rows: owner_made 0 first), each item once.
   const ga4 = {}, props = new Set();
-  for (const r of own) {
-    const e = products(r).includes("ga4") && okEntry(r, "ga4");
-    if (!e) continue;
-    const hit = list(e.accounts).flatMap((a) => list(a && a.properties)).filter((p) => p && PROP_RE.test(p.id || "")
-      && list(p.streams).some((s) => s && s.platform === "ANDROID" && P.has(s.package)));
+  const pid = (p) => p.id.slice("properties/".length);
+  const android = (p) => list(p.streams).filter((s) => s && s.platform === "ANDROID");
+  const ga4Props = (r) => { const e = products(r).includes("ga4") && okEntry(r, "ga4");
+    return e ? list(e.accounts).flatMap((a) => list(a && a.properties)).filter((p) => p && PROP_RE.test(p.id || "")) : []; };
+  for (const r of rows.filter((x) => !x.owner_made)) {
+    const hit = ga4Props(r).filter((p) => android(p).some((s) => P.has(s.package)));
     if (!hit.length) continue;
     ga4[r.id] = r.id;
-    for (const p of hit) props.add(p.id.slice("properties/".length));
+    for (const p of hit) props.add(pid(p));
   }
+  // D31: an owner line's property only when every Android stream of it is one of this company's apps (a cut scan: none)
+  const lent = rows.filter((r) => r.owner_made && !(okEntry(r, "ga4") || {}).truncated).map((r) => [r, ga4Props(r)
+    .filter((p) => !props.has(pid(p)) && android(p).length && android(p).every((s) => P.has(s.package)))]).filter(([, h]) => h.length);
   // D16: every own Ads login whose app campaigns (its own or a child account's) match the AdMob apps, each login id once
   // (the first row that reads it). `ads` stays the first one (the build's one-login settings); the build asks every
   // customer through the first login that lists it, so an account under an MCC and also direct is counted once.
-  const adsLogins = [];
-  for (const r of own) {
+  // D31: such a login of an owner line (owner-made) goes the owner road (ads_owner: only these apps' rows, no name or id)
+  const adsLogins = [], adsOwner = [];
+  for (const r of rows) {
     const e = products(r).includes("ads") && okEntry(r, "ads");
     for (const cu of e ? list(e.customers) : []) {
-      if (cu && !cu.err && ADS_ID_RE.test(cu.id || "") && !adsLogins.some((x) => x.login_customer_id === cu.id)
+      if (cu && !cu.err && ADS_ID_RE.test(cu.id || "") && ![...adsLogins, ...adsOwner].some((x) => x.login_customer_id === cu.id)
         && [cu, ...list(cu.children)].some((y) => list(y && y.apps).some((a) => a && a.store === "GOOGLE_APP_STORE" && P.has(a.store_id)))) {
-        adsLogins.push({ refresh_token: r.id, login_customer_id: cu.id });
+        (r.owner_made ? adsOwner : adsLogins).push({ refresh_token: r.id, login_customer_id: cu.id });
       }
     }
   }
@@ -281,8 +288,6 @@ async function hManifest(c) {
   // build, another partner's scans) is nobody's on this road (whose campaigns they are can't be told): left out, its count
   // in ads_apps_left (the build's line). Another company's apps not known this run: no owner line (ads_apps_unread).
   const rootId = P.size ? await d1(() => rootTenant(env, c.url)) : null;
-  const adsOwner = [];
-  let ownerApps = [], left = 0, unread = false;
   if (rootId && rootId !== tenant.id) {
     // (D28) only a confirmed line: the owner's new Gmail lends nothing before its "Haan"
     const mine = (await d1(() => db.prepare("SELECT id, products, found_json FROM connections WHERE tenant_id = ? AND owner_made = 1 "
@@ -295,21 +300,42 @@ async function hManifest(c) {
         }
       }
     }
-    if (adsOwner.length) {
-      let taken = null;     // not known (or a failed read): no owner line this run (never an app that may be another's)
-      try {
-        const root = await rootApps(env, c.url);
-        const built = await buildAccounts(env, c.url);     // the accounts the root build reads (null: unknown → no owner line)
-        if (root && built && !(await db.prepare(GAP).bind(tenant.id, rootId, JSON.stringify(built)).first()).n) {
-          taken = new Set([...root, ...(await db.prepare(TAKEN).bind(tenant.id, JSON.stringify([...P])).all()).results.map((r) => r.s)]);
-        }
-      } catch (e) {
-        console.error("runner: taken", errType(e));
+  }
+  // the packages another company's AdMob lists (the owner road's filter), asked once, only when that road has a line;
+  // null: not known (or a failed read) — then nothing of that road this run (never an app that may be another's)
+  let taken;
+  const takenOf = async () => {
+    if (taken !== undefined) return taken;
+    taken = null;
+    try {
+      const root = rootId && rootId !== tenant.id ? await rootApps(env, c.url) : null;
+      const built = root && await buildAccounts(env, c.url);     // the accounts the root build reads (null: unknown → none)
+      if (root && built && !(await db.prepare(GAP).bind(tenant.id, rootId, JSON.stringify(built)).first()).n) {
+        taken = new Set([...root, ...(await db.prepare(TAKEN).bind(tenant.id, JSON.stringify([...P])).all()).results.map((r) => r.s)]);
       }
-      unread = !taken;
-      ownerApps = taken ? [...P].filter((p) => !taken.has(p)).sort() : [];
-      left = taken ? P.size - ownerApps.length : 0;
-      if (!ownerApps.length) adsOwner.length = 0;
+    } catch (e) {
+      console.error("runner: taken", errType(e));
+    }
+    return taken;
+  };
+  let ownerApps = [], left = 0, unread = false, ga4Unread = false;
+  if (adsOwner.length) {
+    const tk = await takenOf();
+    unread = !tk;
+    ownerApps = tk ? [...P].filter((p) => !tk.has(p)).sort() : [];
+    left = tk ? P.size - ownerApps.length : 0;
+    if (!ownerApps.length) adsOwner.length = 0;
+  }
+  // D31: an owner line's GA4 property with an app another company's AdMob lists too (the root's included) never; not
+  // known → none of them this run (ga4_unread: the build's line)
+  if (lent.length) {
+    const tk = await takenOf();
+    ga4Unread = !tk;
+    for (const [r, hit] of tk ? lent : []) {
+      const add = hit.filter((p) => !props.has(pid(p)) && android(p).every((s) => !tk.has(s.package)));
+      if (!add.length) continue;
+      ga4[r.id] = r.id;
+      for (const p of add) props.add(pid(p));
     }
   }
   // D17b: the 🆕 apps of these accounts (not ticked yet): the build keeps them off every view and lists them unticked
@@ -324,14 +350,17 @@ async function hManifest(c) {
   } catch (e) {
     console.error("runner: run", errType(e));
   }
+  // the ticket's o: the root company's owner lines only (the owner's line on this company's line is its own row)
+  const o = [...new Set(adsOwner.map((a) => a.refresh_token))].filter((id) => !rows.some((r) => r.id === id));
   return json(200, {
-    ok: true, tenant: tenant.id, ticket: await ticketOf(env, tenant.id, x, [...new Set(adsOwner.map((o) => o.refresh_token))]),
+    ok: true, tenant: tenant.id, ticket: await ticketOf(env, tenant.id, x, o),
     admob: used.map(({ acc, row }) => ({ account_id: acc, refresh_token: row.id })),
     ga4, ga4_props: [...props].sort((x, y) => x.length - y.length || (x < y ? -1 : x > y ? 1 : 0)),
     ads: adsLogins[0] || null, ads_logins: adsLogins, new_apps: newApps,
     ...(adsOwner.length ? { ads_owner: adsOwner, ads_apps: ownerApps } : {}),   // D26 (none: the manifest as before)
     ...(left ? { ads_apps_left: left } : {}),
     ...(unread ? { ads_apps_unread: 1 } : {}),
+    ...(ga4Unread ? { ga4_unread: 1 } : {}),
   });
 }
 
@@ -366,9 +395,10 @@ async function hToken(c) {
     return fail(503, "temporarily_unavailable");
   }
   if (!row) return fail(400, "invalid_grant");
-  // an owner-made row feeds AdMob only (LP5), an owner line a partner reads (D26) Google Ads only; a refresh asks only for
-  // granted ∩ registry scopes
-  const feeds = owner ? ["ads"] : row.owner_made ? ["admob"] : FEEDS;
+  // an owner line of the root company a partner reads (D26) feeds Google Ads only; a row of the company's own — the owner's
+  // Connect on its line too (D31: the manifest gives that row's GA4 / Ads only through the owner road's filter) — every
+  // product it holds; a refresh asks only for granted ∩ registry scopes
+  const feeds = owner ? ["ads"] : FEEDS;
   const scopes = [...new Set(products(row).filter((p) => feeds.includes(p)).flatMap((p) => refreshScopes(row, p)))];
   if (!scopes.length) return fail(400, "invalid_scope");
   if (!configOk(env)) return fail(503, "temporarily_unavailable");

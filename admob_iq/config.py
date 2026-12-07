@@ -62,6 +62,7 @@ def settings() -> dict:
                               else _env("GOOGLE_CLIENT_SECRET")) or None,
         "ga4_refresh_tokens": _env("GA4_REFRESH_TOKENS"),    # JSON {owner email: refresh token}
         "ga4_refresh_token": _env("GA4_REFRESH_TOKEN"),      # older single token ("legacy")
+        "ga4_owner_unread": _env("GA4_OWNER_UNREAD"),       # D31: "1": the owner's GA4 (its line here) left out this run
         "ga4_enabled": _env("GA4_ENABLED", "true").lower() == "true",
         "ga4_min_hours": float(_env("GA4_MIN_HOURS", "20")),        # fetch each app at most once per ~day
         "ga4_retry_hours": float(_env("GA4_RETRY_HOURS", "3")),     # wait after a failed fetch

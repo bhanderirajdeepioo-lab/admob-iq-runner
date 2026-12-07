@@ -263,6 +263,7 @@ jobs:
           export GOOGLE_ADS_OWNER_APPS="$(jq -r '.ads_apps // [] | join(",")' "$M" 2>/dev/null)"   # [ADS] D26: only these apps kept
           export GOOGLE_ADS_OWNER_LEFT="$(jq -r '.ads_apps_left // 0' "$M" 2>/dev/null)"   # [ADS] D26: apps left out (shared): a line
           export GOOGLE_ADS_OWNER_UNREAD="$(jq -r '.ads_apps_unread // 0' "$M" 2>/dev/null)"   # [ADS] D26: another company's apps unknown: a line
+          export GA4_OWNER_UNREAD="$(jq -r '.ga4_unread // 0' "$M" 2>/dev/null)"   # D31: the owner's GA4 (its line here) left out: a line
           export PARTNER_NEW_APPS="$(jq -c '.new_apps // []' "$M" 2>/dev/null)"   # D17b: the 🆕 apps: off every view, listed unticked
           rm -f "$M"
           # D17 (C-P10): the open build stage (admob_iq/stage_clock.py) goes to the Worker every ~60 s with this run's ticket,

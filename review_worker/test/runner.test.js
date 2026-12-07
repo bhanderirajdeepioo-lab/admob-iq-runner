@@ -210,7 +210,8 @@ test("[C-L1][C-G1] root list unreadable or empty (/_accounts.json 404, or []) �
 test("[C-L1][C-L3] manifest(beta) holds no alpha row id, account, property or customer; unknown key → 404; an account also in alpha's tenant_accounts (seeded directly) → 409 account_taken; an account listed by an owner-made and a partner-made row maps to the partner-made row; an account whose only scan entry is {error:\"stopped\"} (or failed) still maps to the first live admob row, and its apps' packages are in neither ga4_props nor the ads match (fail closed, §14.17)", async (tc) => {
   const t = await broker(tc);
   t.db.sqlite.prepare("INSERT INTO tenant_accounts (tenant_id, account_id) VALUES ('beta', ?)").run(pub(4));
-  // owner-made first (created earlier): lists both accounts; brings its own GA4 / Ads that must never be used
+  // owner-made first (created earlier): lists both accounts; its GA4 / Ads go the owner road only (D31) — the root build's
+  // apps list is missing here, so another company's apps are not known: none of them (ga4_unread / ads_apps_unread)
   const om = await t.seed({ tenant: "beta", products: ["admob", "ga4", "ads"], owner_made: true, created_at: "2026-09-01T00:00:00.000Z", found: {
     admob: admobFound([[pub(3), ["com.example.beta"]], [pub(4), ["com.example.beta4"]], [ACCOUNTS[0], ["com.example.alpha"]]]),
     ga4: ga4Found([[555, "com.example.beta"]]), ads: adsFound([cust("9876500009", "com.example.beta")]) } });
@@ -221,12 +222,13 @@ test("[C-L1][C-L3] manifest(beta) holds no alpha row id, account, property or cu
   await t.seed({ tenant: "beta", products: ["admob"], disconnected: true, found: { admob: admobFound([[pub(3), ["com.example.beta"]]]) } });
   const r = await t.manifest(await t.keyOf("beta"));
   assert.equal(r.status, 200, r.text);
-  assert.deepEqual(Object.keys(r.json).sort(), ["admob", "ads", "ads_logins", "ga4", "ga4_props", "new_apps", "ok", "tenant", "ticket"]);
+  assert.deepEqual(Object.keys(r.json).sort(), ["admob", "ads", "ads_apps_unread", "ads_logins", "ga4", "ga4_props", "ga4_unread", "new_apps", "ok", "tenant", "ticket"]);
+  assert.deepEqual([r.json.ads_apps_unread, r.json.ga4_unread], [1, 1]);
   assert.deepEqual(r.json.new_apps, [], "no 🆕 app (D17b)");
-  assert.deepEqual(r.json.ads_logins, [{ refresh_token: pm, login_customer_id: "9876500001" }], "the owner-made row's Ads never");
+  assert.deepEqual(r.json.ads_logins, [{ refresh_token: pm, login_customer_id: "9876500001" }], "the owner-made row's Ads never on the partner's own road");
   assert.deepEqual(r.json.admob, [{ account_id: pub(3), refresh_token: pm }, { account_id: pub(4), refresh_token: om }]);
   for (const e of r.json.admob) assert.deepEqual(Object.keys(e).sort(), ["account_id", "refresh_token"]);
-  assert.deepEqual([r.json.ga4, r.json.ga4_props], [{ [pm]: pm }, ["123", "124"]], "the owner-made row's GA4 never; only matched properties");
+  assert.deepEqual([r.json.ga4, r.json.ga4_props], [{ [pm]: pm }, ["123", "124"]], "the owner-made row's GA4 not known: none; only matched properties");
   assert.deepEqual(r.json.ads, { refresh_token: pm, login_customer_id: "9876500001" });
   assert.equal(r.json.tenant, "beta");
   assert.match(r.json.ticket, /^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]{43}$/);
@@ -255,17 +257,19 @@ test("[C-L1][C-L3] manifest(beta) holds no alpha row id, account, property or cu
   }
 });
 
-test("[C-D7] a partner build's Ads login is a customer of its own partner-made rows; an owner-made Ads entry or another tenant's customer never appears; the broker makes no googleads call", async (tc) => {
+test("[C-D7] a partner build's Ads login is a customer of its own partner-made rows; the owner's line on its line (owner-made, D31) only on the owner road (ads_owner, never ads / ads_logins / the ticket's o); another tenant's customer never appears; the broker makes no googleads call", async (tc) => {
   const t = await broker(tc, { files: { ...rootsSite(), "/_apps.json": '["com.example.alpha"]' } });   // D26: the root build's apps list (none of beta's)
   // the owner's Ads line on the root company (alpha, owner-made): D26 gives its login as an owner line (ads_owner), never as the
   // partner's ads / ads_logins
   const root = await t.seed({ tenant: "alpha", products: ["admob", "ads"], owner_made: true, found: { ads: adsFound([cust("9876500077", "com.example.beta")]) } });
-  await t.seed({ tenant: "beta", products: ["admob", "ads"], owner_made: true, found: { admob: admobFound([[pub(3), ["com.example.beta"]]]),
+  const om = await t.seed({ tenant: "beta", products: ["admob", "ads"], owner_made: true, found: { admob: admobFound([[pub(3), ["com.example.beta"]]]),
     ads: adsFound([cust("9876500009", "com.example.beta")]) } });
   const k = await t.keyOf("beta");
   const m0 = (await t.manifest(k)).json;
-  assert.equal(m0.ads, null, "an owner-made Ads entry alone gives no login");
-  assert.deepEqual([m0.ads_logins, m0.ads_owner], [[], [{ refresh_token: root, login_customer_id: "9876500077" }]]);
+  assert.equal(m0.ads, null, "an owner-made Ads entry alone gives no login of the partner's own");
+  assert.deepEqual([m0.ads_logins, m0.ads_owner, m0.ads_apps], [[], [{ refresh_token: om, login_customer_id: "9876500009" },
+    { refresh_token: root, login_customer_id: "9876500077" }], ["com.example.beta"]]);
+  assert.deepEqual(JSON.parse(Buffer.from(m0.ticket.split(".")[0], "base64url").toString()).o, [root], "o: the root's owner line only");
   // a manager whose child holds the app; a customer with err, a bad id, an Android app of another store are skipped
   const pm = await t.seed({ tenant: "beta", products: ["ads"], found: { ads: adsFound([
     cust("9876500003", "com.example.beta", { err: "no_access" }), cust("x9876", "com.example.beta"),
@@ -375,7 +379,7 @@ test("[C-L1] token: beta ticket + alpha row → 400 invalid_grant with 0 Google 
   assert.equal(big.ticket.length, ticket.length);
 });
 
-test("[C-D11] the broker asks Google only for granted ∩ registry scopes of the products the row feeds: owner-made → admob scope only; partner-made admob+ga4 → both; adwords only for a partner-made row with ads", async (tc) => {
+test("[C-D11] the broker asks Google only for granted ∩ registry scopes of the products the row feeds: the owner's line on the partner's line (owner-made, D31) → every product it holds, as a partner-made one; partner-made admob+ga4 → both; adwords only for a row with ads", async (tc) => {
   const t = await broker(tc);
   const rows = {
     ownerAll: await t.seed({ tenant: "beta", products: ["admob", "ga4", "ads"], owner_made: true }),
@@ -387,13 +391,14 @@ test("[C-D11] the broker asks Google only for granted ∩ registry scopes of the
     pmSkipped: await t.seed({ tenant: "beta", products: ["ga4"], granted: "" }),
   };
   const ticket = (await t.manifest(await t.keyOf("beta"))).json.ticket;
-  const want = { ownerAll: [SCOPE.admob], pmAdmobGa4: [SCOPE.admob, SCOPE.ga4], pmAdmobAds: [SCOPE.admob, SCOPE.ads], pmPartial: [SCOPE.admob], pmExtra: [SCOPE.admob] };
+  const want = { ownerAll: [SCOPE.admob, SCOPE.ga4, SCOPE.ads], ownerGa4: [SCOPE.ga4], pmAdmobGa4: [SCOPE.admob, SCOPE.ga4], pmAdmobAds: [SCOPE.admob, SCOPE.ads],
+    pmPartial: [SCOPE.admob], pmExtra: [SCOPE.admob] };
   for (const [name, scopes] of Object.entries(want)) {
     const before = t.g.google().length;
     assert.equal((await t.token(grant(t, ticket, rows[name]))).status, 200, name);
     assert.equal(t.g.google().slice(before)[0].form.scope, scopes.join(" "), name);
   }
-  for (const name of ["ownerGa4", "pmSkipped"]) {
+  for (const name of ["pmSkipped"]) {
     const before = t.g.google().length;
     assert.deepEqual((await t.token(grant(t, ticket, rows[name]))).json, { error: "invalid_scope" }, name);
     assert.equal(t.g.google().length, before, name);
