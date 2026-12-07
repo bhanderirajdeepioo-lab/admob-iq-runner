@@ -9,7 +9,9 @@ tree the way the owner host does (the root at "/", a partner at "/t/beta/"), and
   * N7: an account in two trees counts only in its D1 owner's tree, with a line (C-A20, first half);
   * a company 404 / 500 / old / failing on a refresh: its line, the rest still shows (C-A19);
   * only the root company: All's DATA is the root page's plus all_key, every lazy file the same (C-A1);
-  * the dropdown has All on top, nothing read-only, every tab opens on All as on the root page (C-A16, automatic part).
+  * the dropdown has All on top, nothing read-only, every tab opens on All as on the root page (C-A16, automatic part);
+  * D21b: a company whose build has no data yet (the engine's own empty dashboard) is one line and out of the join; its build
+    problems stay on the red banner (C-U13).
 Synthetic data only: the harness makes its companies up; the tabs check also runs on the engine's own mock build (built here
 in a temp folder). QA_SITE (when set) is read by the harness for its dashboard's key paths only. Skipped where node is not
 installed."""
@@ -41,7 +43,10 @@ def rep(tmp_path_factory):
         f.write(js)
     subprocess.run([NODE, "--check", path], check=True, capture_output=True)
     build_static.build(out_dir=str(tmp / "site"), data_dir=str(tmp / "data"), today=date(2026, 7, 23), mode="mock")
-    out = subprocess.run([NODE, os.path.join(ROOT, "tests", "all_join_frontend.js"), path, str(tmp / "site" / "dashboard.json.gz")],
+    from admob_iq.api.dataservice import empty_dashboard   # C-U13: the engine's own "no data yet" dashboard
+    with open(tmp / "empty.json", "w", encoding="utf-8") as f:
+        json.dump(empty_dashboard(1), f)
+    out = subprocess.run([NODE, os.path.join(ROOT, "tests", "all_join_frontend.js"), path, str(tmp / "site" / "dashboard.json.gz"), str(tmp / "empty.json")],
                          check=True, capture_output=True, text=True, timeout=300)
     r = json.loads(out.stdout)
     assert r["errors"] == [], r["errors"]
@@ -590,3 +595,58 @@ def test_d21_all_companies_lines_only_for_a_real_difference(rep):
     # (9) three companies: the line names the company whose group the channel clashes with (Beta placed X first, not Alpha)
     assert r["grp3"] == {"g": [["paid", "Paid", ["A", "X"]], ["org", "Organic", []]],
                          "lines": ["Gamma: source.json.gz: groups me X ka group Beta se alag — All me pehle mila group"]}
+
+
+@pytest.mark.check("C-U13")
+def test_an_empty_company_is_one_line_and_out_of_the_join(rep):
+    """D21b (owner, 7 Dec: "Haan, badlo"): live, a partner with no data yet put 6 long lines on All companies (its files 404, its
+    carried-on ₹ table, Review not started, "is range me data nahi"). Now: its one line; All as without it; real lines and its build
+    problems stay."""
+    r = rep["cu13"]
+    t = r["three"]
+    assert t["two_lines"] == [], "the two data companies alone: no line (the world is quiet)"
+    assert t["lines"] == ["Gamma Demo: abhi koi data nahi"], t["lines"]
+    assert t["st"] == ["ok", "ok", "empty"], t["st"]
+    assert t["admin"] == t["two_admin"], "the empty company asks for no partner / user list (no D27 next step)"
+    assert t["same_data"] and t["diff_lazy"] == [] and t["same_lbl"] and t["same_key"], \
+        "All's data, its lazy files, the period label and the build key: the same as without the empty company"
+    assert not any("Gamma" in x or "is range me data nahi" in x for x in t["lbl"]), t["lbl"]
+    assert t["gamma_gets"] == ["GET /t/gamma/dashboard.json.gz"], "none of its files is asked for"
+    assert t["html"] == '<div class="banner dcheck">⚠️ Gamma Demo: abhi koi data nahi</div>', t["html"]
+    # no D27 next step: the Worker's lock reads an empty build as none yet — its step would wrongly say "Publish ho raha hai"
+    assert r["step"]["html"] == '<div class="banner dcheck">⚠️ Gamma Demo: abhi koi data nahi</div>', r["step"]["html"]
+    assert r["step"]["html_lists"] == r["step"]["html"], "the partner lists already loaded (Partners tab): still no step"
+    assert r["step"]["admin"] == r["step"]["two_admin"], r["step"]
+    # its build problems: still on the red banner, named, next to a data company's own (as when it was in the join)
+    fl = r["faults"]
+    assert fl["bf"] == [{"kind": "tz", "names": ["Gamma Demo: Asia/Calcutta"]},
+                        {"kind": "step", "steps": [{"name": "Alpha Demo: roi", "error": "KeyError"},
+                                                   {"name": "Gamma Demo: admob account", "error": "RefreshError"}]}], fl["bf"]
+    assert "Gamma Demo: admob account" in fl["banner"] and "Alpha Demo: roi" in fl["banner"] and "Gamma Demo: Asia/Calcutta" in fl["banner"], fl
+    assert fl["lines"] == ["Gamma Demo: abhi koi data nahi"], fl["lines"]
+    assert r["faults_one"]["bf"] == [{"kind": "step", "steps": [{"name": "Gamma Demo: admob account", "error": "RefreshError"}]}], r["faults_one"]
+    assert r["faults_one"]["banner"] == ("⚠️ Build problem: ye hisse update nahi ho rahe: Gamma Demo: admob account (robot me error)."
+                                         " Fix hone tak ye numbers update nahi honge."), r["faults_one"]["banner"]
+    # the root alone has data (the usual first partner, one company in the join): the same — one line, out of the join, every problem named
+    o = r["one"]
+    assert o["lines"] == ["Gamma Demo: abhi koi data nahi"] and o["st"] == ["ok", "empty"] and o["alln"] == 1, o
+    assert o["gamma_gets"] == ["GET /t/gamma/dashboard.json.gz"], o["gamma_gets"]
+    assert o["bf"] == [{"kind": "step", "steps": [{"name": "Alpha Demo: roi", "error": "KeyError"},
+                                                  {"name": "Gamma Demo: admob account", "error": "RefreshError"}]}], o["bf"]
+    assert r["one_quiet"] == {"bf": [{"kind": "step", "steps": [{"name": "Alpha Demo: roi", "error": "KeyError"}]}],
+                              "lines": ["Gamma Demo: abhi koi data nahi"]}, r["one_quiet"]
+    # the page open: its fault-free hourly build refreshes nothing; a new problem (and its end) reaches the banner on the next refresh
+    q = r["refresh"]
+    assert q["quiet_same"] and q["fault_new"] and q["other_new"] and q["gone_back"], q
+    assert q["fault_bf"] == [{"kind": "step", "steps": [{"name": "Gamma Demo: admob account", "error": "RefreshError"}]}], q["fault_bf"]
+    # its build not renewed (the partner job stopped): still the red stale line
+    assert r["stale"]["html"] == ('<div class="banner dcheck">⚠️ Gamma Demo: abhi koi data nahi</div>'
+                                  '<div class="banner fault">⚠️ Gamma Demo ka data 200 min purana</div>'), r["stale"]["html"]
+    # a data company's real failure: still its line
+    assert r["real_fail"] == ["Gamma Demo: abhi koi data nahi", "Beta Demo: mediation_daily.json load nahi hua — ye hissa Beta Demo ke bina"], r["real_fail"]
+    # every company empty: the page's own empty state (no line, no load error)
+    assert r["all_empty"] == {"empty": True, "lines": []}, r["all_empty"]
+    # its first data: joined on the next refresh, a new build key, no line
+    f = r["first_data"]
+    assert f["apps"] == ["Calc", "Bob's Notes", "Weather", "Gamma App"], f["apps"]
+    assert f["new_key"] and f["key"] == ["alpha", "beta", "gamma"] and f["lines"] == [] and f["st"] == ["ok", "ok", "ok"], f

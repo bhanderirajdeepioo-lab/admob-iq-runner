@@ -5,10 +5,11 @@
 // and every tab opening on the All page.
 // SYNTHETIC data only (made up here; the mock build passed in is the engine's own mock). QA_SITE (when set) is read for
 // its key paths only, never copied or printed.
-//   usage: node all_join_frontend.js <script.js> [mock dashboard.json.gz | ""]     Prints ONE JSON report.
+//   usage: node all_join_frontend.js <script.js> [mock dashboard.json.gz | ""] [empty dashboard.json]     Prints ONE JSON report.
+//   (the empty dashboard: the engine's own empty_dashboard() as JSON, for C-U13)
 'use strict';
 const fs = require('fs'), vm = require('vm'), zlib = require('zlib'), crypto = require('crypto');
-const [scriptPath, mockPath] = process.argv.slice(2);
+const [scriptPath, mockPath, emptyPath] = process.argv.slice(2);
 const errors = [];
 const any = new Proxy(function () {}, {
   get: (t, k) => k === Symbol.toPrimitive ? (() => '') : (k === 'then' ? undefined : (k === 'length' ? 0 : any)),
@@ -1078,6 +1079,93 @@ const tAll = () => FETCHED.filter(u => / \/t\/all\//.test(u));
     r.grp3 = run(`(()=>{ const o=CO, l=ALL_LINES; CO=[{name:'Alpha'},{name:'Beta'},{name:'Gamma'}]; ALL_LINES=[];
       try{ const g=ALL_CLS.grp([{i:0,v:[['paid','Paid',['A']]]},{i:1,v:[['paid','Paid',['X']]]},{i:2,v:[['org','Organic',['X']]]}],'source.json.gz: groups');
         return {g, lines:ALL_LINES.map(x=>x.t)}; }finally{ CO=o; ALL_LINES=l; } })()`);
+    return r;
+  });
+
+  // ── C-U13 (D21b): a company whose build has no data yet (the engine's own empty dashboard) stays out of the join: one line, none of
+  // its files' / ₹ / Review / range lines, the rest as without it; its old build is still a red line, a data company's failure still a
+  // line; every company empty: the page's own empty state; its first data joins on the next refresh ─────────────────────────────
+  await step('cu13', async () => {
+    if (!emptyPath) throw new Error('no empty dashboard (the third argument)');
+    const r = {}, L = () => lines().map(l => l.t), GAMMA = { id: 'gamma', name: 'Gamma Demo', base: '/t/gamma' };
+    const G1 = { id: 'ca-app-' + pubN(4) + '~401', name: 'Gamma App' }, ago = m => new Date(Date.now() - m * 60000).toISOString(), GEN = ago(5);
+    const fxm = (rt, prov) => ({ v: 1, r: rt, src: Object.fromEntries(Object.keys(rt).map(m => [m, 'auto'])), prov, fin_at: null, cfg: { sheet: {}, manual: {} } });
+    // an empty build as the engine writes it (empty_dashboard + the keys every build adds); its ₹ table: the finance rates with the last
+    // one carried on (no daily rates of its own), so its months differ from a data company's real month means
+    const E = JSON.parse(fs.readFileSync(emptyPath, 'utf8'));
+    const empty = gen => ({ ...E, report_tz: 'Asia/Calcutta', report_tz_label: 'Asia/Calcutta (IST)', notify: { dry_run: true, telegram: false, email: false },
+      generated_at: gen, app_store_ids: {}, app_icons: {}, usd_inr: 87.75, fx_month: fxm({ '2024-09': 80.5, '2026-10': 90.25, '2026-11': 90.25, '2026-12': 90.25 }, '2026-12') });
+    const FXD = fxm({ '2024-09': 81.0, '2026-10': 90.25, '2026-11': 88.5, '2026-12': 87.75 }, '2026-12');   // (made-up rates)
+    const grp = (paid, org) => [['paid', 'Paid', paid], ['notif', 'Notification', []], ['org', 'Organic', org], ['oth', 'Other', ['Unassigned']]];
+    const base = (o = {}) => {
+      world({ a: o.a || dash([A1, A2], { gen: GEN, extra: { fx_month: FXD } }), b: o.b || dash([B3], { gen: GEN, extra: { fx_month: FXD } }) });   // (no shared app name: a quiet world)
+      FILES['/source.json.gz'] = gz({ v: 1, at: '2026-11-30', apps: [], groups: grp(['Paid Search'], ['Direct']) });
+      FILES['/t/beta/source.json.gz'] = gz({ v: 1, at: '2026-11-30', apps: [], groups: grp(['Paid Search'], ['Direct']) });
+      // mediation_daily.json as the build writes it (by_app → ad source → rows): two companies' copies are joined (allIdx, depth 2)
+      FILES['/mediation_daily.json'] = Buffer.from(JSON.stringify({ dates: DAYS, names: {}, by_app: { Calc: { 'AdMob Network': [[0, 5, 100]] } } }));
+      FILES['/t/beta/mediation_daily.json'] = Buffer.from(JSON.stringify({ dates: DAYS, names: {}, by_app: { Weather: { 'AdMob Network': [[1, 7, 120]] } } }));
+      API['/api/admin/users'] = [200, { users: [] }];
+      if (!o.g) return;
+      API['/api/me'][1].bases = o.one ? [ALL, ALPHA, GAMMA] : [ALL, ALPHA, BETA, GAMMA];   // one: the root alone has data (the usual first partner)
+      FILES['/t/gamma/dashboard.json.gz'] = gz(o.g);   // the rest of an empty build's tree (as live): no mediation / source / roi / Review file
+      FILES['/t/gamma/selected_apps.json'] = Buffer.from('{"accounts":{}}'); FILES['/t/gamma/app_names.json'] = Buffer.from('{}');
+      API['/api/admin/tenants'] = [200, { tenants: [{ id: 'alpha', name: 'Alpha Demo', accounts: [PA], locked: false }, { id: 'beta', name: 'Beta Demo', accounts: [PB], locked: false },
+        { id: 'gamma', name: 'Gamma Demo', accounts: [], ...(o.lock || { locked: false }) }], sections: [] }]; };
+    const look = async () => {
+      run('PU.t=null; PU.u=null;');
+      const D = JSON.parse(canon(await open('/t/all/'))); await settle(); const key = D.all_key; delete D.all_key;
+      const lazy = {};
+      for (const f of ['mediation_daily.json', 'selected_apps.json', 'review/index.json']) lazy[f] = canon(await run(`dfetch(${JSON.stringify(f + '?t=1')}).then(r=>r.json())`));
+      lazy['source.json.gz'] = canon(await run(`fetchGzJson('source.json.gz?t=1')`));
+      return { D: canon(D), key, lazy, lbl: [run('curWinLabel()'), run('curWinDates()')], lines: L(), html: run('allLinesHtml()'), st: run('CO.map(c=>c.st)'),
+        gamma_gets: FETCHED.filter(u => u.includes('/t/gamma/')).map(u => u.split('?')[0]), admin: FETCHED.filter(u => /\/api\/admin\/(tenants|users)\b/.test(u)).length };
+    };
+    base(); const two = await look();
+    base({ g: empty(GEN) }); const three = await look();
+    r.three = { same_data: three.D === two.D, diff_lazy: Object.keys(two.lazy).filter(f => two.lazy[f] !== three.lazy[f]), same_lbl: canon(three.lbl) === canon(two.lbl),
+      same_key: three.key === two.key, lbl: three.lbl, lines: three.lines, html: three.html, gamma_gets: three.gamma_gets, two_lines: two.lines, st: three.st,
+      admin: three.admin, two_admin: two.admin };
+    // no D27 next step on its line: the Worker's lock reads an empty build as none yet (its step would say "Publish ho raha hai")
+    base({ g: empty(GEN), lock: { locked: true, why: 'no_build', run: { lines: ['x'], k: 'done' } } }); const sp = await look();
+    run(`PU.t=${JSON.stringify(API['/api/admin/tenants'][1])}; PU.u={users:[]};`);   // the lists already here (the Partners tab was opened)
+    r.step = { html: sp.html, html_lists: run('allLinesHtml()'), admin: sp.admin, two_admin: two.admin };
+    // its build problems stay on the red banner, named (as when it was joined), next to a data company's own
+    const BF = { kind: 'step', steps: [{ name: 'admob account', error: 'RefreshError' }] };
+    base({ a: dash([A1, A2], { gen: GEN, extra: { fx_month: FXD, build_faults: [{ kind: 'step', steps: [{ name: 'roi', error: 'KeyError' }] }] } }),
+      g: { ...empty(GEN), build_faults: [{ kind: 'tz', names: ['Asia/Calcutta'], of: 2 }, BF] } });
+    const Df = await open('/t/all/'); await settle();
+    r.faults = { bf: Df.build_faults, banner: run('faultBannerText()'), lines: L() };
+    base({ g: { ...empty(GEN), build_faults: [BF] } }); const Dg = await open('/t/all/'); await settle();   // the only fault: still named
+    r.faults_one = { bf: Dg.build_faults, banner: run('faultBannerText()') };
+    // the root alone has data (the usual first partner): the same one line, out of the join, every build problem named
+    const AF = dash([A1, A2], { gen: GEN, extra: { fx_month: FXD, build_faults: [{ kind: 'step', steps: [{ name: 'roi', error: 'KeyError' }] }] } });
+    base({ one: true, a: AF, g: { ...empty(GEN), build_faults: [BF] } }); const o1 = await look();
+    r.one = { lines: o1.lines, st: o1.st, alln: run('ALLN'), bf: run('DATA.build_faults'), gamma_gets: o1.gamma_gets };
+    base({ one: true, a: AF, g: empty(GEN) }); await open('/t/all/'); await settle();
+    r.one_quiet = { bf: run('DATA.build_faults'), lines: L() };   // its build without a problem: the root's still named (as when it was joined)
+    // the page open, its next hourly empty build: no problem → the same build key (nothing refreshes); a new problem → a new key (the page
+    // draws the red banner again); the problem gone → a new key again
+    base({ g: empty(GEN) }); const q0 = (await open('/t/all/')).all_key;
+    FILES['/t/gamma/dashboard.json.gz'] = gz(empty(ago(1))); const q1 = (await run('loadDashboardData()')).all_key;
+    FILES['/t/gamma/dashboard.json.gz'] = gz({ ...empty(ago(0)), build_faults: [BF] }); const q2 = await run('loadDashboardData()');
+    FILES['/t/gamma/dashboard.json.gz'] = gz({ ...empty(ago(0)), build_faults: [{ kind: 'step', steps: [{ name: 'ga4', error: 'HttpError' }] }] });
+    const q2b = (await run('loadDashboardData()')).all_key;   // one problem swapped for another: a new key too
+    FILES['/t/gamma/dashboard.json.gz'] = gz(empty(ago(0))); const q3 = (await run('loadDashboardData()')).all_key;
+    r.refresh = { quiet_same: q1 === q0, fault_new: q2.all_key !== q1, fault_bf: q2.build_faults, other_new: q2b !== q2.all_key, gone_back: q3 === q0 };
+    // its build not renewed: the stale line still names it
+    base({ g: empty(ago(200)) }); r.stale = { html: (await look()).html };
+    // a data company's real failure: still its line (the empty one still only its own)
+    base({ g: empty(GEN) }); STATUS['/t/beta/mediation_daily.json'] = 500; await open('/t/all/'); await settle();
+    try { await run(`dfetch('mediation_daily.json?t=1').then(r=>r.json())`); } catch (e) { /* the line is the check */ }
+    r.real_fail = L();
+    // every company empty: the page's own empty state, no line, no load error
+    base({ a: empty(GEN), b: empty(GEN), g: empty(GEN) });
+    try { const D = await open('/t/all/'); r.all_empty = { empty: D.empty, lines: L() }; } catch (e) { r.all_empty = { threw: e.message }; }
+    // its first data: joined on the next refresh of the same page (a new build key, no line)
+    base({ g: empty(GEN) }); const k1 = (await open('/t/all/')).all_key;
+    FILES['/t/gamma/dashboard.json.gz'] = gz(dash([G1], { gen: GEN, extra: { fx_month: FXD } }));
+    const D2 = await run('loadDashboardData()');
+    r.first_data = { apps: D2.apps.map(a => a.name), new_key: D2.all_key !== k1, key: D2.all_key.split('|').map(x => x.split('@')[0]), lines: L(), st: run('CO.map(c=>c.st)') };
     return r;
   });
 

@@ -14846,7 +14846,7 @@ function putStripBack(base,strip){ if(!strip||typeof strip!=='object') return;
 // parsed and is never written: a renamed (N3) or dropped (N7) row is a new copy. Every fault is a visible line naming the
 // company (allLine / allLazy → #allbn), never a silent gap.
 const allMap=()=>Object.create(null), allOwn=(o,k)=>Object.prototype.hasOwnProperty.call(o,k), allObjQ=v=>!!v&&typeof v==='object'&&!Array.isArray(v);
-let CO=[], ALL_LINES=[], ALL_LAZY={};   // per company {id, name, base, D, st, moved, drop, ren} · the join's lines · lines a lazy file met
+let CO=[], ALL_LINES=[], ALL_LAZY={};   // per company {id, name, base, D, st, moved, drop, ren, gen / faults (D21b: an empty build's time / build_faults)} · the join's lines · lines a lazy file met
 let APPCO=allMap(), UNITCO=allMap(), NAMECO=allMap(), KEY2CO=allMap(), PUBCO=allMap();   // app id / unit id / display name / file key / AdMob account → company
 const ALL_STALE=[80,110];   // min: a company's data older than this gets a red line (the root, a partner; scale map R4)
 const ALL_PTR={file:'root',v:'ver'};   // a Studio pointer: one file name in every tree; versions joined so a new build of any company refetches
@@ -14973,7 +14973,7 @@ function allLine(red,t,id){ if(ALL_SINK!=null){ ALL_LAZY['j:'+ALL_SINK+':'+t]={r
 function allSink(nm,f){ const o=ALL_SINK; ALL_SINK=nm; try{ return f(); }finally{ ALL_SINK=o; allPaint(); } }   // (synchronous parts only: an async joiner enters it again after its awaits)
 function allLazy(k,red,t){ if(t==null) delete ALL_LAZY[k]; else ALL_LAZY[k]={red:!!red,t}; allPaint(); }
 function allLinesHtml(){ if(!isAll()) return ''; const L=ALL_LINES.slice(), now=Date.now(), esc=v=>String(v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-  CO.forEach(c=>{ const g=c.D?Date.parse(c.D.generated_at):NaN, m=Math.floor((now-g)/6e4); if(m>ALL_STALE[c.base?1:0]) L.push({red:true,t:c.name+' ka data '+m+' min purana'}); });
+  CO.forEach(c=>{ const g=Date.parse(c.D?c.D.generated_at:c.gen), m=Math.floor((now-g)/6e4); if(m>ALL_STALE[c.base?1:0]) L.push({red:true,t:c.name+' ka data '+m+' min purana'}); });
   const td=allL().map(i=>CO[i].D.today_date||'').sort().pop();   // N4: a company whose day is still open while the newest has moved on
   if(ALLN>1) allL().forEach(i=>{ const D=CO[i].D; if(D.today_date&&D.today_date<td) L.push({red:false,t:CO[i].name+' ('+(D.report_tz||'?')+'): '+fmtDY(D.today_date)+' abhi chal raha hai, '+allDayEnd(D.today_date,D.report_tz)+' pe poora — har company ki apni dates (Period ke label me)'}); });
   Object.keys(ALL_LAZY).forEach(k=>L.push(ALL_LAZY[k]));
@@ -15000,6 +15000,10 @@ async function loadAllData(me){
     else if(!c.D&&e===404){ c.st='none'; allLine(0,c.name+': abhi data nahi bana',c.id); }
     else if(!c.D){ c.st='fail'; allLine(1,c.name+': data load nahi hua ('+(e||'network')+') — All ke total '+c.name+' ke bina hain'); }
     co.push(c); }
+  // D21b (owner, 7 Dec: "Haan, badlo"): a build with no data yet (empty) stays out of the join while another company has data — one line, the
+  // words it had before (no D27 next step: the Worker's lock reads an empty build as none yet), none of its files' / ₹ / Review / range lines;
+  // its build time is kept for the stale line, its build problems for the red banner (allJoin). Every company empty: the page's own empty state
+  if(co.some(c=>c.D&&c.D.empty!==true)) co.forEach(c=>{ if(c.D&&c.D.empty===true){ c.gen=c.D.generated_at; c.faults=c.D.build_faults; c.D=null; c.st='empty'; allLine(0,c.name+': abhi koi data nahi'); } });
   if(co.some(c=>c.st==='none')) allNoneStep(me);   // D27: its line names the next step
   if(!co.some(c=>c.D)) throw new Error('all');   // every company failed: the page's own load-error state
   // a company added / removed: the caches keyed by a company's position (ALLSRV, RVK, FXOPC, FXCO, ANYST, a level's _s, a Review id) would
@@ -15076,7 +15080,13 @@ function allJoin(){
   allMaps(L,V); L.forEach(i=>{ CO[i].V=V[i]; });   // V: the company's view in the join (its context getters read it)
   L.forEach(i=>allGuard(ALL_JOIN,V[i],''));
   const D=allObj(ALL_JOIN,L.map(i=>({i,v:V[i]})),'',L.length);
-  D.all_key=L.map(i=>CO[i].id+'@'+(V[i].generated_at||'')).join('|');   // N6: the joined page's build = every company's
+  // D21b: with an empty company on the page every build problem is named, its own too (as when it was joined); its problems are in the
+  // build key, so a change reaches the red banner on the next refresh (its fault-free hourly builds still refresh nothing)
+  const E=CO.map((c,i)=>c.st==='empty'&&Array.isArray(c.faults)&&c.faults.length?{i,v:c.faults}:null).filter(Boolean),
+    F=L.filter(i=>allOwn(V[i],'build_faults')).map(i=>({i,v:V[i].build_faults})).concat(E);
+  if(CO.some(c=>c.st==='empty')&&F.length) D.build_faults=allFaults(F);
+  D.all_key=L.map(i=>CO[i].id+'@'+(V[i].generated_at||'')).join('|')   // N6: the joined page's build = every company's
+    +E.map(e=>'|'+CO[e.i].id+'!'+hubSha1(JSON.stringify(e.v)).slice(0,8)).join('');
   return D; }
 function allMaps(L,V){ APPCO=allMap(); UNITCO=allMap(); NAMECO=allMap(); KEY2CO=allMap(); PUBCO=allMap();
   const put=(M,k,i)=>{ if(typeof k==='string'&&k&&M[k]==null) M[k]=i; }, key=id=>hubSha1(String(id)).slice(0,12);
