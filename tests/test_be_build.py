@@ -870,6 +870,49 @@ def test_an_empty_back_test_is_no_calibration_the_last_good_one_stays(tmp_path, 
     assert isinstance(b["skill"]["c"], list)
 
 
+@pytest.mark.check("C-U17")
+def test_d26c_a_partners_first_calibration_with_too_few_breakeven_days_is_a_state_not_a_failure(tmp_path, monkeypatch, capsys):
+    """D26c: a partner build (PARTNER_BUILD=1) with no calibration yet and an empty back-test (its apps' few breakeven
+    days: e.g. their first Google Ads days, through the owner's MCC) — no health line, no failed count ("calib wait N" in
+    the counts line), no file, nothing saved; the next build tries again. The root build in that state: the failure, as before. With enough days a partner
+    build's files are the root build's, byte for byte."""
+    P = {"partner_build": True}
+    site, data, dash = make(tmp_path / "p")
+    calls = {"n": 0}
+    real_bt = be.backtest
+
+    def thin(*a, **k):
+        calls["n"] += 1
+        return [], []
+    monkeypatch.setattr(be, "backtest", thin)
+    capsys.readouterr()
+    d = copy.deepcopy(dash)
+    assert be.run(d, data, site, P, NOW) == [] and "be" not in d
+    line = be.pop_line()
+    assert capsys.readouterr().err == "" and "failed" not in line and "calib no, calib wait 3" in line   # (3 apps held)
+    assert not [f for f in os.listdir(site) if f.startswith("be_")]
+    assert not os.path.exists(os.path.join(data, "be_tab", "calib.json"))
+    n = calls["n"]
+    assert be.run(copy.deepcopy(dash), data, site, P, NOW + timedelta(hours=1)) == [] and calls["n"] > n
+    assert capsys.readouterr().err == "" and "calib wait 3" in be.pop_line()        # tried again, as quiet
+    assert be.run(copy.deepcopy(dash), data, site, {}, NOW) == []                      # the root build: the failure
+    err = capsys.readouterr().err
+    assert err.count("be skipped:") == 1 and "be skipped: ValueError" in err
+    monkeypatch.setattr(be, "backtest", real_bt)                                         # enough days
+    files = {}
+    for k, s in (("r", {}), ("q", P)):
+        st, dt, ds = make(tmp_path / k)
+        assert be.run(ds, dt, st, s, NOW) == ["/be_*"]
+        be.pop_line()
+        files[k] = {f: open(os.path.join(st, f), "rb").read() for f in sorted(os.listdir(st)) if f.startswith("be_")}
+    assert files["r"] and files["r"] == files["q"]
+    monkeypatch.setattr(be, "backtest", thin)        # a partner's calibration made: an empty back-test, as before
+    capsys.readouterr()
+    assert be.run(copy.deepcopy(ds), dt, st, P, NOW + timedelta(days=1)) == ["/be_*"]     # (the last one answers)
+    line = be.pop_line()
+    assert capsys.readouterr().err.count("be skipped: ValueError") == 1 and "failed" not in line and "wait" not in line
+
+
 def test_a_day_not_broken_even_never_answers_a_day_before_its_age():
     """The model says 100 % on day 3, but the day is only at 80 % on day 10 (not broken even): its BE day comes after
     day 10 — the observed point is on the curve (capped before it, floored after it), even between grid ages 6 and 13."""

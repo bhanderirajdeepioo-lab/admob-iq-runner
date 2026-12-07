@@ -1326,3 +1326,36 @@ def test_every_users_group_with_nothing_to_calibrate_is_never_a_failure(tmp_path
     kept = be.load_calib(data, "a")
     assert kept["built"] == cal0["built"] and kept["tried"] == (T.TODAY + timedelta(days=2)).isoformat()
     assert kept.get("bp") == 1                                      # (kept in this mode: not re-tried every build)
+
+
+@pytest.mark.check("C-U17")
+def test_d26c_a_partners_every_users_group_with_no_calibration_and_too_few_breakeven_days_is_quiet(tmp_path, monkeypatch):
+    """D26c, BE_PAID on (the partner job's switch): a partner build whose every-user group has no calibration yet and an
+    empty back-test — no health line, no failed count ("calib wait N" in the counts line), no file for those apps (an
+    older build's removed), nothing saved for them; the next build tries again; the Google Ads users' app is answered
+    as usual (its files byte for byte the root build's). The root build in that state: the failure, as before."""
+    site, data, dash, scr = paid_world(tmp_path)
+    _state(monkeypatch, scr)
+    real_bt, calls = be.backtest, {"n": 0}
+
+    def thin_bt(key, *a, **k):
+        if key == KA:
+            return real_bt(key, *a, **k)
+        calls["n"] += 1
+        return [], []
+    monkeypatch.setattr(be, "backtest", thin_bt)
+    old = [os.path.join(site, "be_%s%s.json.gz" % (KD, x)) for x in ("", "_o")]     # an older build's files of an app
+    for f in old:
+        _wr(f, {"v": 1})
+    P = {"be_paid": True, "partner_build": True}
+    _, line, err = _go(copy.deepcopy(dash), data, site, P)
+    assert err == "" and "failed" not in line and "calib no, calib wait 3" in line and "calib p yes" in line
+    assert _be(site, KA)["src"] == "p" and not os.path.exists(os.path.join(data, "be_tab", "calib.json"))
+    assert [f for f in os.listdir(site) if f.startswith("be_") and KA not in f] == [] and not any(map(os.path.exists, old))
+    mine = {f: _bytes(os.path.join(site, f)) for f in os.listdir(site) if f.startswith("be_")}
+    n = calls["n"]
+    _, line, err = _go(copy.deepcopy(dash), data, site, P, T.NOW + timedelta(hours=1))
+    assert err == "" and calls["n"] > n and "calib wait 3" in line                       # tried again, as quiet
+    _, line, err = _go(copy.deepcopy(dash), data, site, {"be_paid": True})                 # the root build: as before
+    assert "be skipped: ValueError" in err and "failed 3" in line and "wait" not in line
+    assert {f: _bytes(os.path.join(site, f)) for f in os.listdir(site) if f.startswith("be_")} == mine   # src p: the same

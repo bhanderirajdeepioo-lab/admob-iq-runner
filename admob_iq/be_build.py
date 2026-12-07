@@ -3344,7 +3344,7 @@ def _run(dashboard, data_dir, out_dir, s=None, now=None):
         n = {"refit": 0, "fail": 0, "ec": 0, "ec_fail": 0, "ec_stale": 0, "pfail": 0, "org_fail": 0,
              "fs": 0, "fsl": 0, "coh": 0, "cohw": 0, "sus": 0, "susw": 0, "rskip": 0, "gfail": 0, "sapp": 0,
              "young": 0, "c1s": 0, "c1o": 0, "gap": 0, "gapw": 0, "gapr": 0, "gapl": 0, "lfail": 0, "upi": 0,
-             "upiw": 0, "eco": 0, "ecow": 0, "lfb": 0, "lfbc": 0, "sml": 0, "smlw": 0}   # (⚖️ round 5's counts:
+             "upiw": 0, "eco": 0, "ecow": 0, "lfb": 0, "lfbc": 0, "sml": 0, "smlw": 0, "wait": 0}   # (⚖️ round 5's counts:
         #                                         FSC, the pack gaps' marks / dates, UPI; the lived anchors that fell back
         #                                         to the final one; the small rows answered "data kam")
         fsq = {}                                  # ⚖️ the input guard's broken first-session days per src "p" app key
@@ -3586,6 +3586,15 @@ def _run(dashboard, data_dir, out_dir, s=None, now=None):
                             if paid and not pa:          # (every user's, kept in this mode: stamped as the remake's
                                 cal["bp"] = 1            # failure path stamps it — never re-tried every build for it)
                             save_calib(data_dir, cal, src)
+                    elif thin and old is None and (s or {}).get("partner_build"):
+                        # D26c: a partner's young apps (e.g. their first Google Ads days, through the owner's MCC) — too
+                        # few breakeven days for a first calibration: a state, not a failure (no "be skipped" line, no
+                        # failed count), no file for them yet; nothing saved: the next build tries again. The root
+                        # build's empty back-test stays a failure (its apps always have history).
+                        # shortcut: the back-test runs again every build (a partner's few apps: seconds); a stub like
+                        # calib_p's if it ever shows in the partner build time
+                        n["wait"] += len(held)               # (the counts line: "calib wait N")
+                        held = []
                     else:
                         if thin:
                             raise ValueError("empty back-test")      # (every app failed or unusable: not a calibration)
@@ -3698,8 +3707,9 @@ def _run(dashboard, data_dir, out_dir, s=None, now=None):
         _clean(out_dir, keep)
         if GAP_ON:                               # ⚖️ the ledger caches of apps this build no longer has
             _led_prune(data_dir, {k for _, k, _ in apps})
-        LINE = "be: apps %d, days %d, covered %d, uncovered %d, refit %s, calib %s%s%s%s%s%s%s%s%s%s%s" % (
+        LINE = "be: apps %d, days %d, covered %d, uncovered %d, refit %s, calib %s%s%s%s%s%s%s%s%s%s%s%s" % (
             len(ptr), nd, cov, unc, "yes" if n["refit"] else "no", "yes" if ran.get("a") else "no",
+            (", calib wait %d" % n["wait"]) if n["wait"] else "",     # (D26c: a partner's apps with no calibration yet)
             (", failed %d" % n["fail"]) if n["fail"] else "",
             (", check %d (recent %d)" % (n["sus"], n["susw"])) if n["sus"] else "",
             (", app check %d" % n["sapp"]) if n["sapp"] else "",
