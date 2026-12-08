@@ -259,7 +259,7 @@ def save_store(path, store):
 
 def _state_default():
     return {"v": 1, "routes": {"fetched_at": None, "tried_at": None, "by_package": {}, "stream_errors": 0,
-                               "owners_failed": 0, "stale": False},
+                               "owners_failed": 0, "stale": False, "inputs": None, "unrouted": []},
             "tz": {}, "fetch": {}, "eval": {}, "episodes": {}, "closed": []}
 
 
@@ -3181,6 +3181,14 @@ def iday_log_line(status):
 
 # ── orchestration ───────────────────────────────────────────────────────────────────────────────
 
+def _routes_key(tokens):
+    """D33: what a stream list is made from besides time — the GA4 logins and a partner build's property list
+    (GA4_PROPERTY_ALLOW), hashed (the private state only): another one → the list is made again at once."""
+    allow = os.environ.get("GA4_PROPERTY_ALLOW")
+    raw = json.dumps([sorted(rt for _, rt in tokens), None if allow is None else sorted(set(filter(None, allow.split(","))))])
+    return hashlib.sha256(raw.encode()).hexdigest()[:16]
+
+
 def _discover(cfg, tokens, state, apps, access, now):
     """Re-list every owner's Android streams → state["routes"] + timezones of the properties we use.
     Keeps the old routes when every owner fails. Returns False on total failure."""
@@ -3206,7 +3214,8 @@ def _discover(cfg, tokens, state, apps, access, now):
             by_pkg[pkg] = r                             # its property wasn't listed THIS time (its list or its
                                                         # owner's token failed) — keep the old route, don't lose it
     routes.update(fetched_at=_now_iso(now), by_package=by_pkg, stream_errors=len(errors),
-                  owners_failed=sum(1 for o in owners if not o["ok"]), stale=False)
+                  owners_failed=sum(1 for o in owners if not o["ok"]), stale=False, inputs=_routes_key(tokens),
+                  unrouted=sorted({a["package"] for a in apps if a.get("package") and a["package"] not in by_pkg}))
     wanted = {by_pkg[a["package"]]["property_id"] for a in apps if a.get("package") in by_pkg}
     for pid in sorted(wanted):
         if pid not in token_of:
@@ -3336,10 +3345,13 @@ def refresh_all(cfg, data_dir, apps, now=None, clock=time.monotonic):
         routes = state["routes"]
         age = _hours_since(routes.get("fetched_at"), now)
         tried = _hours_since(routes.get("tried_at"), now)
-        missing = any(a.get("package") and a["package"] not in routes["by_package"] for a in apps)
+        missing = {a["package"] for a in apps if a.get("package") and a["package"] not in routes["by_package"]}
         due = (age >= cfg["streams_ttl_hours"] or (routes.get("stale") and age >= cfg["retry_hours"])
-               or (missing and age >= cfg["min_hours"]))
-        if tokens and due and tried >= cfg["retry_hours"]:
+               or (missing and age >= cfg["min_hours"])
+               or bool(missing - set(routes.get("unrouted") or [])))     # D33: a new app the last list never looked for
+        changed = routes.get("inputs") != _routes_key(tokens)            # D33: a new GA4 login / partner property list
+        ok_last = routes.get("tried_at") == routes.get("fetched_at")     # the last try made a list (or none yet)
+        if tokens and ((changed and ok_last) or ((due or changed) and tried >= cfg["retry_hours"])):
             with _sc.stage("ga4_discovery"):            # ⏱ measure only (stage_clock)
                 out["discovery"] = "ok" if _discover(cfg, tokens, state, apps, access, now) else "failed"
 

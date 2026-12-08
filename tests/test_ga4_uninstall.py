@@ -368,6 +368,54 @@ def test_discovery_keeps_a_route_whose_stream_list_failed_this_time(world, tmp_p
     assert gu.load_state(str(tmp_path))["routes"]["stream_errors"] == 1
 
 
+S6, PKG6, PKG7 = "5550006666", "com.secret.six", "com.secret.seven"
+A6, A7 = "ca-app-pub-1111111111111111~6", "ca-app-pub-1111111111111111~7"
+
+
+@pytest.mark.check("C-U21")
+def test_a_new_login_or_app_lists_the_streams_again_without_waiting_20h(world, tmp_path):
+    out = world.run(tmp_path, cfg={"refresh_tokens": json.dumps({EMAIL_A: RT_A})})    # owner B not joined yet
+    assert out["discovery"] == "ok" and out["no_ga4"][A2] == "no_stream"
+    out = world.run(tmp_path, now=NOW + timedelta(hours=4))        # (a) B's login joins: listed at once, A2's GA4 comes
+    assert out["discovery"] == "ok" and out["apps"][A2] == "fetched" and A2 not in out["no_ga4"]
+    out = world.run(tmp_path, now=NOW + timedelta(hours=8))        # (c) nothing new (A4: no stream, known) → no list
+    assert out["discovery"] is None and out["no_ga4"][A4] == "no_stream"
+    world.admin.streams[PID].append((S6, PKG6))                    # (b) a new app, its stream in a known property
+    world.truths[(PID, S6)] = Truth(END - timedelta(days=29), END, 100)
+    apps = APPS + [{"app_id": A6, "app_name": "Six", "package": PKG6}]
+    out = world.run(tmp_path, now=NOW + timedelta(hours=12), apps=apps)
+    assert out["discovery"] == "ok" and out["apps"][A6] == "fetched" and A6 not in out["no_ga4"]
+    apps = apps + [{"app_id": A7, "app_name": "Seven", "package": PKG7}]     # another one 1 h after a list: waits 3 h
+    out = world.run(tmp_path, now=NOW + timedelta(hours=13), apps=apps)
+    assert out["discovery"] is None and out["no_ga4"][A7] == "no_stream"
+    assert world.run(tmp_path, now=NOW + timedelta(hours=15), apps=apps)["discovery"] == "ok"
+    assert world.run(tmp_path, now=NOW + timedelta(hours=19), apps=apps)["discovery"] is None   # A7 has none: known
+
+
+@pytest.mark.check("C-U21")
+def test_an_old_state_or_a_new_property_list_lists_once_and_a_failed_list_waits(world, tmp_path, monkeypatch):
+    world.run(tmp_path)
+    st = gu.load_state(str(tmp_path))
+    for k in ("inputs", "unrouted"):
+        del st["routes"][k]
+    gu.save_state(str(tmp_path), st)                               # a state from before D33
+    assert world.run(tmp_path, now=NOW + timedelta(hours=1))["discovery"] == "ok"     # listed once, at once
+    assert world.run(tmp_path, now=NOW + timedelta(hours=5))["discovery"] is None
+    monkeypatch.setenv("GA4_PROPERTY_ALLOW", PID)                  # a partner build: its property list …
+    out = world.run(tmp_path, now=NOW + timedelta(hours=6))
+    assert out["discovery"] == "ok" and out["no_ga4"][A2] == "no_stream"
+    monkeypatch.setenv("GA4_PROPERTY_ALLOW", ",".join((PID, PID_B)))   # … grows 1 h later: listed at once
+    out = world.run(tmp_path, now=NOW + timedelta(hours=7))
+    assert out["discovery"] == "ok" and A2 in out["apps"] and A2 not in out["no_ga4"]
+    world.bad_rt = {RT_A, RT_B}                                    # every login fails: a changed list is tried …
+    monkeypatch.setenv("GA4_PROPERTY_ALLOW", PID)
+    assert world.run(tmp_path, now=NOW + timedelta(hours=8))["discovery"] == "failed"
+    assert world.run(tmp_path, now=NOW + timedelta(hours=9))["discovery"] is None      # … not every run: 3 h apart
+    assert world.run(tmp_path, now=NOW + timedelta(hours=11))["discovery"] == "failed"
+    world.bad_rt = set()
+    assert world.run(tmp_path, now=NOW + timedelta(hours=14))["discovery"] == "ok"
+
+
 def test_files_are_deterministic_and_rewritten_only_on_change(world, tmp_path):
     t = world.truths[(PID, S1)]
     a = gu.fetch_full(_stub(t), END, 1300)
