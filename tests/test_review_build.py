@@ -26,6 +26,7 @@ from admob_iq.review import day as rday
 from admob_iq.review import store as rstore
 from admob_iq.review.apps import ReviewBuildError, file_key
 from admob_iq.review.const import EXPAND_TOP, NAYA_DAYS
+from admob_iq.review.rows import row_id
 from admob_iq.review.fmt import plain, rt, money
 from admob_iq.review.site import Site
 from tests import review_synth as rs
@@ -863,6 +864,54 @@ def test_an_ecpm_range_alert_is_money_never_a_rate_per_100(site):
     assert "%" not in plain(k8["q"]["kya"]) + plain(k8["q"]["kit"])           # an eCPM is money, never a rate
     usd = [s for s in (k5["q"]["kya"] if isinstance(k5["q"]["kya"], list) else []) if isinstance(s, dict)]
     assert [s["usd"] for s in usd] == [12.5, 40.74, 104.11] and all(s["p"] == 2 for s in usd)   # money follows ₹/$
+
+
+def _impact(i, label, worse, before, now, head=None, head_text=None, inst=None, text=None):
+    """A made-up update-impact alert (engine.impact's HALT, as uninstall.alert_obj writes it): before / now are the
+    numbers of its head row — the engine's headline, which need not be rows.worse[0]."""
+    R = DAY - timedelta(20)
+    a = {"app_id": rs.A[i], "family": "impact", "severity": "warning", "level": "halt", "dir": "up",
+         "release": {"key": f"ver:{label}@{iso_(R)}", "label": f"v{label}", "date": iso_(R)},
+         "rows": {"worse": worse, "better": []}, "before": before, "now": now, "rel": now / before - 1,
+         "users": 40000, "installs_from": iso_(R + timedelta(1)), "installs_to": iso_(R + timedelta(7)),
+         "base_from": iso_(R - timedelta(7)), "base_to": iso_(R - timedelta(1)), "opened": iso_(DAY - timedelta(10)),
+         "provisional": False, "estimate": False, "text": text or f"v{label} (11 Sep) ke baad {head_text} · 🛑 Stop update"}
+    if head:                                              # a snapshot kept before the alert named its head has none
+        a.update(head=head, head_text=head_text, inst=inst)
+    return a
+
+
+def iso_(d):
+    return d.isoformat()
+
+
+def test_an_update_impact_row_reads_the_row_its_numbers_belong_to(site):
+    """An update's before / now belong to the engine's headline row (alert "head"): old users per day are users, never
+    a same-day-uninstall % (the bug: '5000000% → 4500000%'); a cohort head that is not rows.worse[0] keeps its
+    % line and chart; the people line counts the installs behind the rate (alert "inst"), never the old users' DAU."""
+    _set_dash(site, lambda d: d["uninstall"]["alerts"].extend([
+        _impact(4, "2.0", ["returning_dau", "sessions"], 50000.0, 45000.0, "returning_dau",
+                "old users ka DAU 10% gira (expected 50,000 → 45,000/day)"),
+        _impact(3, "1.5", ["time", "uninstall_d0"], 0.2, 0.3, "uninstall_d0", "same day uninstall 20% → 30%", 1000),
+        _impact(1, "3.1", ["returning_dau"], 30000.0, 27000.0,
+                text="v3.1 (11 Sep) ke baad old users ka DAU 10% gira (expected 30,000 → 27,000/day) · 🛑 Stop update")]))
+    doc = build_day(Site(site), DAY, now=rs.NOW)
+    check_doc(doc)
+    f4, f3, f1 = _feat(doc, 4, "update"), _feat(doc, 3, "update"), _feat(doc, 1, "update")
+    assert f4["st"] == f3["st"] == f1["st"] == "red"
+    assert plain(f4["q"]["kya"]) == "v2.0 ke baad old users ka DAU 10% gira (expected 50,000 → 45,000/day)"
+    assert plain(f4["q"]["kit"]) == "Roz ~5,000 old users kam aaye (expected se)"
+    assert not (f4["detail"] or {}).get("chart")              # no same-day-uninstall chart for an old-users change
+    assert plain(f3["q"]["kya"]) == "v1.5 ke baad same day uninstall: 20% → 30%"
+    assert plain(f3["q"]["kit"]) == "1,000 naye users me se ~100 zyada ne app hataya"
+    ch = f3["detail"]["chart"]
+    assert ch["fmt"] == "p100" and ch["before"] == 20.0 and ch["cap"].startswith("Same day uninstall · %")
+    assert plain(f1["q"]["kya"]) == "v3.1 ke baad old users ka DAU 10% gira (expected 30,000 → 27,000/day)"
+    assert "naye users" not in plain(f1["q"]["kit"]) and not (f1["detail"] or {}).get("chart")
+    raw = json.dumps(doc, ensure_ascii=False)
+    assert re.search(r"\d{4,}%", raw) is None, re.search(r".{60}\d{4,}%.{20}", raw).group(0)   # no 1000%+ anywhere
+    ids = {row_id({"kind": "impact", "metric": m, "release": {"date": "2026-09-01"}}) for m in ("un_d0", "ret_dau", "time")}
+    assert len(ids) == 1                       # the head can move between days: the same update row (its first-seen day)
 
 
 def test_headers_forbid_framing_everywhere():

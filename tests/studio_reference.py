@@ -28,6 +28,14 @@ def num(v):
     return v is not None and isinstance(v, (int, float)) and not (isinstance(v, float) and math.isnan(v))
 
 
+def head_of(x):
+    """an update alert's head row: the row its before / now are from (engine.impact; rows.worse[0] need not be it); a
+    snapshot kept before alerts named it: its one row, else '' (no numbers rather than another row's)"""
+    rows = x.get('rows') or {}
+    ks = (rows.get('better') if x.get('level') == 'win' else rows.get('worse')) or []
+    return x.get('head') or (ks[0] if len(ks) == 1 else '')
+
+
 def r3(v):
     return None if not num(v) else round(v, 5)
 
@@ -337,15 +345,13 @@ def reference(site):
             dn = avg_den(ap, f, t) if f and t else None
             if dn:
                 return (now - bef) / 1000 * dn, 'gaye'
-        if fam in ('impact', 'impact_late'):
-            rows = (x.get('rows') or {})
-            m = (rows.get('worse') or rows.get('better') or [None])[0]
-            if m in ('uninstall_d0',) and num(now) and num(bef) and num(users) and x.get('installs_from'):
-                days = diff(x['installs_from'], x['installs_to']) + 1
-                return users * (now - bef) / max(1, days), 'gaye'
-            if m in ('new_d1', 'new_d7', 'new_d30') and num(now) and num(bef) and num(users) and x.get('installs_from'):
-                days = diff(x['installs_from'], x['installs_to']) + 1
-                return users * (now - bef) / max(1, days), 'wapas'
+        if fam in ('impact', 'impact_late'):   # n installs over d install days behind a cohort head's rate
+            m, n, d = head_of(x), x.get('inst'), x.get('inst_days')
+            ok = num(now) and num(bef) and num(n) and num(d) and d > 0
+            if m == 'uninstall_d0' and ok:
+                return n * (now - bef) / d, 'gaye'
+            if m in ('new_d1', 'new_d7', 'new_d30') and ok:
+                return n * (now - bef) / d, 'wapas'
             if m == 'returning_dau' and num(now) and num(bef):
                 return now - bef, 'wapas'
         return None, None
@@ -366,8 +372,7 @@ def reference(site):
         if fam == 'cohort':
             return 'D%d' % int(x.get('n') or 0)
         if fam in ('impact', 'impact_late'):
-            rows = (x.get('rows') or {})
-            return (rows.get('worse') or rows.get('better') or [''])[0]
+            return head_of(x)
         return fam
 
     def pack_alert(x, closed=False):

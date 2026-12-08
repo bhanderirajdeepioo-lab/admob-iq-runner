@@ -18,6 +18,11 @@ from .fmt import D, age_days, back_w, cap, days_back, fd, fr, gone_w, mon_lab, m
 from .series import avg, cross_start, day_series, late_days, month_run, ret_weeks, un_weeks, walk_back
 
 
+# an update's head row (engine.impact) that is a cohort rate → (the review's metric, its name); any other head is told in
+# the engine's own words, without an install-week chart
+IMPACT_RATE = {"uninstall_d0": ("un_d0", gone_w(0)), "new_d1": ("ret_d1", back_w(1)), "new_d7": ("ret_d7", back_w(7))}
+
+
 def _add(ctx, **r):
     r.setdefault("saath", None)
     r.setdefault("prov_on", None)
@@ -43,9 +48,11 @@ def new_row(ctx, aid, **kw):
 
 def row_id(r):
     """A row's identity across days (kind · metric · ad unit · network · release) — the same problem on the next
-    day's cards has the same id, whatever its numbers are."""
+    day's cards has the same id, whatever its numbers are. An update's row is its release whatever its head row (the
+    head can move between days): "un_d0", the id every update row had before alerts named their head."""
     rel = r.get("release") or {}
-    return "|".join(str(x or "") for x in (r.get("kind"), r.get("metric"), r.get("unit_id") or r.get("unit"),
+    m = "un_d0" if r.get("kind") == "impact" else r.get("metric")
+    return "|".join(str(x or "") for x in (r.get("kind"), m, r.get("unit_id") or r.get("unit"),
                                             r.get("net"), rel.get("date") or r.get("ver")))
 
 
@@ -164,17 +171,21 @@ def _uninstall_row(ctx, a):
              count_flat=flat, **cnt)
     elif fam == "impact":
         rel_ = a["release"]
-        rows_ = (a.get("rows") or {})
-        head = (rows_.get("worse") or rows_.get("better") or [None])[0]
+        head = a.get("head")                         # the row before / now are from — engine.impact's headline
         v = ver_of(rel_["label"])
-        what = {"new_d1": back_w(1), "new_d7": back_w(7)}.get(head, gone_w(0))
-        fact = f"{v} ke baad {what}: {p100(a['before'])}% → {p100(a['now'])}%"
+        m, what = IMPACT_RATE.get(head, (None, None))
+        if m:                                        # a cohort rate: a % of installs, its install-week chart
+            chg = f"{what}: {p100(a['before'])}% → {p100(a['now'])}%"
+        else:                                        # old users / day, a per-user row: the engine's own words and units
+            # shortcut: a snapshot kept before alerts named their head has no head_text — its text's head part; such
+            # an episode refreshes at its next true evaluation or closes within 3 days (CLOSE_EVALS)
+            chg = a.get("head_text") or a["text"].split(" ke baad ", 1)[-1].split(" · ", 1)[0]
         period = (f"Installs {fr(ctx, a['installs_from'], a['installs_to'])} · vs "
                   f"{fr(ctx, a['base_from'], a['base_to'])} (update se pehle)")
-        _add(ctx, **base, kind="impact", metric={"new_d1": "ret_d1", "new_d7": "ret_d7"}.get(head, "un_d0"),
-             head=head, topic="T1", level=a.get("level"), release=rel_, started=D(rel_["date"]), fact=fact,
-             period=period, vs_prev=True, inst=(a["installs_from"], a["installs_to"]), before=a["before"],
-             now=a["now"], rel=a.get("rel") or 0, users=a.get("users"))
+        _add(ctx, **base, kind="impact", metric=m or {"returning_dau": "ret_dau"}.get(head, head or "update"),
+             head=head, chg=chg, topic="T1", level=a.get("level"), release=rel_, started=D(rel_["date"]),
+             fact=f"{v} ke baad {chg}", period=period, vs_prev=True, inst=(a["installs_from"], a["installs_to"]),
+             before=a["before"], now=a["now"], rel=a.get("rel") or 0, users=a.get("inst") if m else None)
 
 
 def _active_rows(ctx):

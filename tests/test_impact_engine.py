@@ -193,12 +193,17 @@ def _rho(after_d1, a0=R0 + timedelta(days=1)):
 
 def test_fewer_new_users_back_next_day_is_worse():
     st, rv = one(rho=_rho(0.26))
-    b = blk(run(st, rv)[0], R0)
+    d = run(st, rv)[0]
+    b = blk(d, R0)
     r = b["rows"]["new_d1"]
     assert (r["before"], r["after"], r["change"], r["status"]) == (0.3, 0.26, -4.0, "worse") and r["z"] < -4
     assert r["extra"]["installs_before"] == r["extra"]["installs_after"] == 14000 and r["extra"]["phi"] == 1.0
     assert b["rows"]["new_d7"]["status"] == "same" and b["verdict"]["level"] == "halt"     # −4 points ≥ 2× 1.5
     assert "installs_swing" not in b["notes"]
+    a = next(a for a in d["alerts"] if a["family"] == "impact")      # its numbers are its head row's: a rate, its installs
+    assert (a["head"], a["before"], a["now"], a["inst"]) == ("new_d1", 0.3, 0.26, 14000)
+    assert a["inst_days"] == r["extra"]["cohorts_after"] == 7                     # people per day: ÷ the cohorts used
+    assert a["head_text"] == "back next day 30.0% → 26.0%"
 
 
 def test_new_users_back_is_over_the_install_days_ga4_new_users_never_the_cohort_total():
@@ -547,6 +552,7 @@ def test_the_headline_and_the_alert_carry_the_change_a_per_user_row_was_judged_o
         assert head["row"] == "arpdau" and head["change"] == pytest.approx(r["extra"]["imp_adj"], abs=1e-4)
         a = next(a for a in d["alerts"] if a["family"] == "impact")
         assert a["level"] == level and a["rel"] == pytest.approx(r["extra"]["imp_adj"], abs=0.0001)
+        assert a["head"] == "arpdau" and a["inst"] is a["inst_days"] is None and a["head_text"].startswith("ads per user ")
         assert a["text"].startswith("v1.1 (26 Aug) ke baad ads per user %s12%% (revenue per user $0.0" % (
             "−" if sg > 0 else "+")), a["text"]                          # the alert opens on what was judged
     # sessions per user on a normal +0.2 a week trend (under the cap) that stops at −15% net: the number still rose
@@ -644,9 +650,13 @@ def test_install_day_uninstalls_reuse_the_uninstall_rules_a_rise_may_be_provisio
     R = END - timedelta(days=9)                                     # after 11–17 Sep; uninstalls settled till 12 Sep
     st, rv = make_impact_store(125, end=END + timedelta(days=5), versions=rollout("1.0", [(R, "1.1", 0.3)]),
                                bump=lambda c: {0: 100} if c > R else None)
-    r = blk(run(st, rv)[0], R)["rows"]["uninstall_d0"]
+    d = run(st, rv)[0]
+    r = blk(d, R)["rows"]["uninstall_d0"]
     assert calls and set(calls) == {0}                              # _judge_est at day 0: sample, minimum, estimates
     assert (r["status"], r["before"], r["after"], r["change"]) == ("worse", 0.6, 0.7, 10.0)
+    a = next(a for a in d["alerts"] if a["family"] == "impact")     # the alert's people line: the after days' installs
+    assert (a["head"], a["before"], a["now"], a["inst"]) == ("uninstall_d0", 0.6, 0.7, 2000 * r["n_after"])
+    assert a["inst_days"] == r["n_after"]
     assert r["prov"] and r["extra"]["read"] == "newest"            # a rise already there: real (late data only adds)
     st, rv = make_impact_store(125, end=END + timedelta(days=5), versions=rollout("1.0", [(R, "1.1", 0.3)]),
                                bump=lambda c: {0: -100} if c > R else None)
@@ -906,6 +916,7 @@ def test_updates_older_than_5_weeks_never_alert_and_the_alert_texts_follow_the_t
     assert a["rows"]["worse"][:2] == ["returning_dau", "time"] and a["installs_from"] == "2026-08-27"
     assert (a["base_from"], a["base_to"], a["since"]) == ("2026-08-19", "2026-08-25", "2026-08-26")
     assert a["now"] < a["before"] and a["rel"] < -0.08 and a["delta_pp"] is None and a["users"] > 30000
+    assert a["head"] == "returning_dau" and a["inst"] is a["inst_days"] is None and a["head_text"].startswith("old users ka DAU ")
 
 
 def test_early_bad_news_says_d7_is_still_to_come():

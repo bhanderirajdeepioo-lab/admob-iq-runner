@@ -1900,11 +1900,14 @@ def alert_obj(ep, app, E, cd=None):
         out["sp"] = s["sp"]
     if ep["family"] == "impact":                      # an update's impact (engine.impact): which update, its level, its rows
         out.update(release=dict(s.get("release") or {}), level=s.get("level"),
-                   rows={k: list((s.get("rows") or {}).get(k) or []) for k in ("worse", "better")})
+                   rows={k: list((s.get("rows") or {}).get(k) or []) for k in ("worse", "better")},
+                   head=s.get("head"), head_text=s.get("head_text"), inst=s.get("inst"),
+                   inst_days=s.get("inst_days"))   # now / before = head's
     elif ep["family"] == "impact_late":               # a late effect (the 30-day window): + the window and the updates
         out.update(release=dict(s.get("release") or {}), level=s.get("level"),     # released inside it
                    rows={k: list((s.get("rows") or {}).get(k) or []) for k in ("worse", "told")},
-                   window=s.get("window"), mixed=list(s.get("mixed") or []))
+                   window=s.get("window"), mixed=list(s.get("mixed") or []), head=s.get("head"), inst=s.get("inst"),
+                   inst_days=s.get("inst_days"))
     st, cap = started_of(ep, cd)
     out.update(started=st, started_cap=bool(cap), seeded=bool(ep.get("seeded")), opened_at=ep.get("opened_at"),
                alert_at=alert_at(ep))

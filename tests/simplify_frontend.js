@@ -178,6 +178,18 @@ R.updline = JSON.parse(run(`(()=>{ const out=[]; const keep={show, render, _navS
 // impact / impact_late alerts stay in the Uninstall tab's "What changed?" (All apps and the app's own): their rows
 R.imp_rows = { all: rowsOf(out.uni_pf_open).filter(x => /Stop update|Wait and check|Update went well|After 30 days:/.test(x.t)).map(x => ({ chip: x.chip, clock: x.clock, ts: x.ts_clock })),
   want: (UF.dashboard_uninstall.alerts || []).filter(a => a.family === 'impact' || a.family === 'impact_late').length };
+// an update alert's before / now / inst are its HEAD row's (engine.impact; rows.worse[0] need not be it) — made-up alerts;
+// a snapshot kept before alerts named the head shows its one row's numbers, or none (never another row's unit)
+const IMP = o => `Object.assign({family:'impact',level:'halt',installs_from:'2026-09-15',installs_to:'2026-09-21',users:400000},${o})`;
+R.imp_head = JSON.parse(run(`(()=>{ const U=US._, one=o=>{ const x=${IMP('o')}, m=U.metOf(x);
+    return {fact:smpImpFact(x), met:m, ppl:U.pplOf(x,{}), vals:U.alertVals({fam:x.family,m,now:x.now,bef:x.before})}; };
+  return JSON.stringify({
+    d0: one({rows:{worse:['time','uninstall_d0'],better:[]},head:'uninstall_d0',before:0.2,now:0.25,inst:7000,inst_days:5}),
+    dau: one({rows:{worse:['uninstall_d0','returning_dau'],better:[]},head:'returning_dau',before:600000,now:450000,inst:null}),
+    win: one({level:'win',rows:{worse:[],better:['sessions','new_d7']},head:'new_d7',before:0.1,now:0.12,inst:5000,inst_days:4}),
+    late: one({family:'impact_late',rows:{worse:['sessions','arpdau'],told:[]},head:'arpdau',before:30,now:15,inst:null}),
+    old2: one({rows:{worse:['uninstall_d0','returning_dau'],better:[]},before:600000,now:450000}),
+    old1: one({family:'impact_late',rows:{worse:['new_d1'],better:[]},before:0.3,now:0.26}) }); })()`));
 
 // ── 5. the Alerts badges: ad units (critical + warning) + approved-range breaches — the GA4 tabs are not in it ──
 R.badge = { n: run('alertsBadgeN()'), ga4_warnings: run(`[DATA.uninstall,DATA.active,DATA.value].reduce((t,x)=>t+(((x||{}).alert_counts||{}).warning||0),0)`) };

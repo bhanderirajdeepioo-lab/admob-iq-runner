@@ -178,6 +178,22 @@ def test_update_impact_alert_rows_stay_in_uninstalls_what_changed_with_the_age_c
     assert all(AGE.match(x["chip"]) and x["clock"] and x["ts"] for x in I["all"]), I["all"]
 
 
+def test_an_update_alert_shows_its_head_rows_numbers(report):
+    """An update alert's before / now are its head row's (old users per day here), not rows.worse[0]'s: the made-up alerts
+    of tests/simplify_frontend.js. Before the fix the page read worse[0] and showed users per day as a same-day-uninstall %
+    and the people line multiplied the old users' DAU by a rate."""
+    H = report["imp_head"]
+    assert H["d0"] == {"fact": "🛑 Stop update — same day uninstall: 20% → 25%", "met": "uninstall_d0",
+                       "ppl": [pytest.approx(70.0), "gaye"], "vals": {"now": 0.25, "bef": 0.2, "dp": None}}   # 7,000 installs × +5 pt ÷ 5 install days
+    assert H["dau"]["fact"] == "🛑 Stop update — old users/day: ~6 lakh → ~4.5 lakh" and H["dau"]["met"] == "returning_dau"
+    assert H["dau"]["ppl"] == [-150000, "wapas"] and H["dau"]["vals"] == {"now": None, "bef": None}            # users, never a %
+    assert H["win"]["fact"] == "✅ Update went well — back after 7 days: 10% → 12%" and H["win"]["ppl"] == [pytest.approx(25.0), "wapas"]
+    assert H["late"] == {"fact": "After 30 days: 🛑 Stop update — revenue per user: $0.03 → $0.015", "met": "arpdau",
+                         "ppl": [None, None], "vals": {"now": None, "bef": None}}   # head not worse[0]; money per 1,000 users → per user
+    assert H["old2"] == {"fact": "🛑 Stop update", "met": "", "ppl": [None, None], "vals": {"now": None, "bef": None}}   # head unknown: no numbers
+    assert H["old1"]["fact"] == "After 30 days: 🛑 Stop update — back next day: 30% → 26%" and H["old1"]["ppl"] == [None, None]   # no installs kept
+
+
 def test_every_open_alert_is_listed_on_all_apps_visible_or_in_a_fold(report):
     """(Reviewer: the old "What changed? (n) = every open alert" checks became subsets once rows fold.) Every open alert of
     the three tabs is one row of its All-apps list — shown or in a fold, never dropped (an act_slow told inside its

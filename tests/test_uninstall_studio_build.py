@@ -97,6 +97,34 @@ def test_the_file_holds_exactly_the_demo_generators_numbers(site, capsys):
     assert got["_hist"] and _beyond_the_demo(got, ref) == ref
 
 
+def test_an_open_update_alert_reads_its_head_row(site):
+    """The Studio's open update alerts (pack_alert, the page shows them as they are): the metric and people per day are
+    the alert's head row's (engine.impact), never rows.worse[0]'s — made-up alerts; people = installs × the change ÷
+    their install days, never the old users' DAU ("users"); a snapshot kept before alerts named their head: its one
+    row, else no metric and no people."""
+    s, cfg, dash = site
+    aid = (dash["uninstall"].get("apps") or [{}])[0].get("app_id")
+    assert aid
+    def one(label, **k):                                       # (the file drops "id": each alert is its release)
+        return {**dict(app_id=aid, family="impact", level="halt", dir="up", severity="warning", users=400000, text="",
+                       installs_from="2026-09-01", installs_to="2026-09-07", release={"label": label, "date": "2026-08-31"}), **k}
+    dash["uninstall"]["alerts"] = [
+        one("v90.1", rows={"worse": ["time", "uninstall_d0"], "better": []}, head="uninstall_d0", before=0.2, now=0.25,
+            inst=7000, inst_days=5),
+        one("v90.2", rows={"worse": ["uninstall_d0", "returning_dau"], "better": []}, head="returning_dau",
+            before=600000.0, now=450000.0, inst=None, inst_days=None),
+        one("v90.3", level="win", dir="down", rows={"worse": [], "better": ["sessions", "new_d7"]}, head="new_d7",
+            before=0.1, now=0.12, inst=5000, inst_days=4),
+        one("v90.4", rows={"worse": ["uninstall_d0", "returning_dau"], "better": []}, before=600000.0, now=450000.0),
+        one("v90.5", rows={"worse": ["returning_dau"], "better": []}, before=600000.0, now=450000.0)]
+    got = usb.build_data(dash, _gz(os.path.join(s, "uninstall.json.gz")), lambda n: _gz(os.path.join(s, n)),
+                         json.load(open(os.path.join(cfg, "account_names.json"))),
+                         json.load(open(os.path.join(cfg, "app_names.json"))))
+    A = {x["rl"]: (x["m"], x["ppl"], x["kind"]) for x in got["alerts"] if str(x.get("rl")).startswith("v90.")}
+    assert A == {"v90.1": ("uninstall_d0", 70.0, "gaye"), "v90.2": ("returning_dau", -150000.0, "wapas"),
+                 "v90.3": ("new_d7", 25.0, "wapas"), "v90.4": ("", None, None), "v90.5": ("returning_dau", -150000.0, "wapas")}
+
+
 # ── no trim: the install-week grid = every week since the app's start (owner, 2 Oct) ──────────────────────────────
 
 def _monday(d):

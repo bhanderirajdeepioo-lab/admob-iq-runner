@@ -7,7 +7,7 @@ from datetime import timedelta
 
 from . import cpx
 from .const import MON, TIER_RANK, UPDATE_DAYS
-from .fmt import (D, age_days, back_w, cap, fd, fr, gone_w, mon_lab, money, p100, pct, pct1k, rate_txt, umar, umar_se,
+from .fmt import (D, age_days, cap, fd, fr, gone_w, mon_lab, money, p100, pct, pct1k, rate_txt, umar, umar_se,
                   unit_word, usd2, users, ver_of)
 from .rows import row_id, seen_first
 from .series import day_series, ecpm, rel_near, rel_update
@@ -80,12 +80,17 @@ def kitna(ctx, r):
         return (f"Roz {money(-r['lost'])} · par poori app ki kamai {'phir bhi ' if tr >= 0 else 'sirf '}{pct(tr)} "
                 f"({fr(ctx, w7[0], w7[-1])} vs {fr(ctx, p7[0], p7[-1])})")
     if k == "impact":
-        n_ = r.get('users') or 0
-        dd = n_ * abs(r['now'] - r['before'])
+        b, n = r["before"], r["now"]
+        if r["metric"] == "ret_dau":                   # before = the expected old users / day (engine.impact)
+            return f"Roz ~{users(abs(round(n) - round(b)))} old users {'kam' if n < b else 'zyada'} aaye (expected se)"
+        n_ = r.get("users")                            # the installs behind a cohort rate; None: no people line
+        if not n_:
+            return ""
+        dd = n_ * abs(n - b)
         if r["metric"].startswith("ret"):
-            verb = "kam wapas aaye" if r["now"] < r["before"] else "zyada wapas aaye"
+            verb = "kam wapas aaye" if n < b else "zyada wapas aaye"
         else:
-            verb = "zyada ne app hataya" if r["now"] > r["before"] else "kam ne app hataya"
+            verb = "zyada ne app hataya" if n > b else "kam ne app hataya"
         return f"{n_:,} naye users me se ~{dd:,.0f} {verb}"
     if k in ("cohort", "act_return"):
         extra = (r.get("users") or 0) * abs(r["now"] - r["before"])
@@ -233,9 +238,7 @@ def kya_karo(ctx, r, story):
 def good_text(ctx, r):
     k = r["kind"]
     if k == "impact":
-        v = ver_of(r["release"]["label"])
-        what = {"new_d1": back_w(1), "new_d7": back_w(7)}.get(r.get("head"), gone_w(0))
-        return f"✅ {v} update went well: {what} {p100(r['before'])}% → {p100(r['now'])}%"
+        return f"✅ {ver_of(r['release']['label'])} update went well: {r['chg']}"
     if k == "kamai_up":
         return f"revenue {pct(r['rel'])}"
     if k == "act_drift":

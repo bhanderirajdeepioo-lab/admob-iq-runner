@@ -71,6 +71,8 @@ def chart_for(ctx, r):
             wk = ret_weeks(ctx, aid, N, r["inst"][1])
             what = up1(back_w(N))
         else:
+            if r["metric"] not in ("un_d0", "ret_d1", "ret_d7"):   # old users / a per-user head: no install weeks
+                return None
             rd = D(r["release"]["date"])
             if r["metric"] == "un_d0":
                 lim, fn, what = ctx.ga4_till, (lambda e: un_weeks(ctx, aid, 0, e)), up1(gone_w(0))

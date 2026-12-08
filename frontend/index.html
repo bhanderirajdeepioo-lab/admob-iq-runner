@@ -16926,11 +16926,14 @@ function smpHead(name,parts){ const b=smpBuilt();
 function smpNaye(rows){ return rows.filter(smpIsNew).length; }   // new ALERTS (aaj / kal) — the legend's 🆕
 const SMP_PICKER='Yahan har section ki dates us section me likhi hain';
 // ---- Uninstall rows ----
+// an update alert's head row = the row its before / now are from (engine.impact; rows.worse[0] need not be); a snapshot
+// kept before alerts named it: its one row if it has one, else '' (no numbers rather than another row's)
+function impHead(x){ const R=x.rows||{}, ks=(x.level==='win'?R.better:R.worse)||[]; return x.head||(ks.length===1?ks[0]:''); }
 const SMP_IMPROW={returning_dau:['old users/day','n'],new_d1:['back next day','r'],new_d7:['back after 7 days','r'],new_d30:['back after 30 days','r'],
   sessions:['sessions per user','x'],time:['time per user','t'],arpdau:['revenue per user','m'],uninstall_d0:['same day uninstall','r'],ver_sessions:['sessions per user','x'],ver_time:['time per user','t']};
 function smpImpVal(k,v){ const f=(SMP_IMPROW[k]||[])[1]; if(v==null||!isFinite(+v)) return '—';
-  return f==='r'?smpPct(v):(f==='n'?'~'+smpCount(v):(f==='t'?uniDur(+v):(f==='m'?actMoney(+v):(+v).toFixed(Math.abs(+v)>=10?1:2)))); }
-function smpImpFact(x){ const R=x.rows||{}, k=(x.level==='win'?(R.better||[])[0]:(R.worse||[])[0])||(R.worse||[])[0]||(R.better||[])[0], lv=uniLvl(x.level), vd=UNI_VERD[lv]?UNI_VERD[lv][0]:'';
+  return f==='r'?smpPct(v):(f==='n'?'~'+smpCount(v):(f==='t'?uniDur(+v):(f==='m'?uniMoneyPU(+v):(+v).toFixed(Math.abs(+v)>=10?1:2)))); }   // 'm': engine money per 1,000 users
+function smpImpFact(x){ const k=impHead(x), lv=uniLvl(x.level), vd=UNI_VERD[lv]?UNI_VERD[lv][0]:'';
   const L=SMP_IMPROW[k], r=L&&L[1]==='r';
   const ch=L?`${L[0]}: ${smpImpVal(k,x.before)} → ${smpImpVal(k,x.now)}`:'';
   return (x.family==='impact_late'?'After 30 days: ':'')+vd+(ch?' — '+ch:''); }
@@ -18093,7 +18096,7 @@ function todo(x){ const up=x.dir==='up', f=x.fam, n=+x.n||0;
   return 'Last update aur crash report dekho'; }
 function alertVals(x){ // the shown "pehle → ab" in %, the dashboard's units made human
   if(x.unit==='per1k') return {now:x.now!=null?x.now/1000:null,bef:x.bef!=null?x.bef/1000:null,dp:2};
-  if(x.m==='returning_dau') return {now:null,bef:null};
+  if((x.fam==='impact'||x.fam==='impact_late')&&!/^(uninstall_d0|new_d\d+)$/.test(x.m)) return {now:null,bef:null};   // users / per-user / unknown head: no %
   return {now:x.now,bef:x.bef,dp:null}; }
 function pakkaOf(x){ if(!x.prov||x.closed) return null; if(x.fam==='cohort') return dAdd(x.it,(+x.n||0)+M.late+M.lag); return x.dt?dAdd(x.dt,M.late+M.lag):null; }
 function dataOf(x){ const b=(x.bf&&x.bt)?'before '+span(x.bf,x.bt):'previous normal';
@@ -18558,14 +18561,14 @@ function arpOf(a){ let rv=0,a1=0; for(let i=Math.max(0,N-28);i<N;i++){ if(a.rv[i
 function pplOf(x,a){ const f=x.family, nw=x.now, bf=x.before, u=x.users, perWk=()=>u*(nw-bf)/Math.max(1,dDiff(x.installs_from,x.installs_to)+1);
   if(f==='cohort'&&okN(nw)&&okN(bf)&&okN(u)&&x.installs_from&&x.installs_to) return [perWk(),'gaye'];
   if((f==='rate_drift'||f==='rate_spike')&&okN(nw)&&okN(bf)){ const fr=x.since||x.day, to=f==='rate_drift'?x.data_till:x.day, dn=fr&&to?avgDen(a,fr,to):null; if(dn) return [(nw-bf)/1000*dn,'gaye']; }
-  if(f==='impact'||f==='impact_late'){ const R=x.rows||{}, m=((R.worse&&R.worse.length?R.worse:R.better)||[])[0];
-    if(m==='uninstall_d0'&&okN(nw)&&okN(bf)&&okN(u)&&x.installs_from) return [perWk(),'gaye'];
-    if((m==='new_d1'||m==='new_d7'||m==='new_d30')&&okN(nw)&&okN(bf)&&okN(u)&&x.installs_from) return [perWk(),'wapas'];
+  if(f==='impact'||f==='impact_late'){ const m=impHead(x), n=x.inst, d=x.inst_days, ok=okN(nw)&&okN(bf)&&okN(n)&&okN(d)&&d>0;   // n installs over d install days behind a cohort head's rate
+    if(m==='uninstall_d0'&&ok) return [n*(nw-bf)/d,'gaye'];
+    if((m==='new_d1'||m==='new_d7'||m==='new_d30')&&ok) return [n*(nw-bf)/d,'wapas'];
     if(m==='returning_dau'&&okN(nw)&&okN(bf)) return [nw-bf,'wapas']; }
   return [null,null]; }
 function sevOf(x){ const f=x.family; if(f==='impact'||f==='impact_late'){ const l={halt:'bigda',hold:'dhyan',win:'behtar'}[x.level]; if(l) return l; } if(f==='rate_zero') return 'dhyan';
   const s=x.severity; return s==='warning'||s==='critical'?'bigda':(s==='good'?'behtar':(s==='watch'?'dhyan':'normal')); }
-function metOf(x){ const f=x.family; if(f==='cohort') return 'D'+(+x.n||0); if(f==='impact'||f==='impact_late'){ const R=x.rows||{}; return ((R.worse&&R.worse.length?R.worse:R.better)||[''])[0]||''; } return f; }
+function metOf(x){ const f=x.family; if(f==='cohort') return 'D'+(+x.n||0); if(f==='impact'||f==='impact_late') return impHead(x); return f; }
 function packH(x,a,hk){ const P=pplOf(x,a), arp=arpOf(a), rel=x.release||{}, cl=hk==='closed';
   return {a:a.i,k:-1,hk,fam:x.family,m:metOf(x),sev:sevOf(x),dir:x.dir,n:x.n,now:x.now,bef:x.before,unit:x.unit,users:x.users,if:x.installs_from,it:x.installs_to,
     bf:x.base_from,bt:x.base_to,since:x.since,day:x.day,at:x.opened_at||x.alert_at||null,oa:x.opened_at||null,seeded:!!x.seeded,opened:x.opened||null,prov:false,est:!!x.estimate,
@@ -19274,7 +19277,7 @@ function hide(){ if(ST.drawer>=0) closeDrawer(); else hideTip(); }
 return {ptr, ensure, retry, screen, appScreen, has, hide, closeDrawer, openDrawer,
   ready:()=>!!RAW&&!!ptr(), loading:()=>LOADING, failed:()=>ERR&&!RAW,
   // checks / tests (read-only views of the current state)
-  _:{A:()=>A, R:()=>R, W:()=>W, PT:()=>PT, PC:()=>PC, ST, ALERTS:()=>ALERTS, NOGA:()=>NOGA, M:()=>M, sums, cohR, cohW, pool, loss, ix, dOf, windows,
+  _:{A:()=>A, R:()=>R, W:()=>W, PT:()=>PT, PC:()=>PC, ST, ALERTS:()=>ALERTS, NOGA:()=>NOGA, M:()=>M, pplOf, metOf, alertVals, sums, cohR, cohW, pool, loss, ix, dOf, windows,
      story:storyHtml, kpis:kpisHtml, map:mapHtml, src:srcHtml, tl:tlHtml, chg:chgHtml, tbl:tblHtml, drawer:()=>ST.drawer>=0?drawerHtml():'', foot:footHtml,
      eng:()=>{ engCompute(); return engHtml(); }, upl:uplHtml, when:whenHtml,
      page:id=>{ const i=A.findIndex(a=>a.id===id); return i<0?'':pageHtml(i); }, view:()=>({VIEW,PAGE}), SPK:()=>SPK, labels, navPage,

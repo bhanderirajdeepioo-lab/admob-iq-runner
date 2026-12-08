@@ -747,8 +747,9 @@ CLOSED_KEYS = ("closed", "closed_at", "close_reason")                  # a close
 CLOSE_REASONS = ("recovered", "superseded", "window_end", "seed_cleanup", "rule_tuned")
 
 
-IMPACT_ALERT_KEYS = ("release", "level", "rows")
-LATE_ALERT_KEYS = ("release", "level", "rows", "window", "mixed")
+IMPACT_ALERT_KEYS = ("release", "level", "rows", "head", "head_text", "inst", "inst_days")
+LATE_ALERT_KEYS = ("release", "level", "rows", "window", "mixed", "head", "inst", "inst_days")
+COHORT_HEADS = ("uninstall_d0", "new_d1", "new_d7", "new_d30")   # rates over installs: an alert of one has "inst"
 LATE_TEXT = re.compile(r"^(v.+?|App update) \(\d{1,2} [A-Z][a-z]{2}( \d{4})?\) ke 30 din baad .+ · pehle 7 din me ye nahi "
                        r"dikha tha( · beech me \d+ aur updates? \(.+\) — asar mila-jula ho sakta hai)? · "
                        r"(🛑 Stop update — staged rollout rok do, hotfix bhejo|⚠️ Wait and check — agla rollout roko, "
@@ -757,6 +758,16 @@ IMPACT_TEXT = re.compile(r"^(v.+?|App update) \(\d{1,2} [A-Z][a-z]{2}( \d{4})?\)
                          r"(🛑 Stop update — staged rollout rok do, hotfix bhejo|⚠️ Wait and check — agla rollout roko, "
                          r"jaanch karo|✅ Update went well — isi disha me aage badho)"
                          r"( · shuruaati — 7 din ka result abhi baaki)?")
+
+
+def _head_ok(a, rows):
+    """An update alert's head = the row its before / now / rel are from (one of its rows); inst = the installs a cohort
+    head's rate is over (its people line), None for any other head. Both None: a snapshot kept before they existed."""
+    assert a["head"] is None or a["head"] in rows, (a["head"], rows)
+    assert a["inst"] is None or (type(a["inst"]) is int and a["inst"] > 0 and a["head"] in COHORT_HEADS), a["inst"]
+    assert a["head"] is None or (a["inst"] is not None) == (a["head"] in COHORT_HEADS), (a["head"], a["inst"])
+    assert (a["inst"] is None) == (a["inst_days"] is None) and (a["inst_days"] is None or (
+        type(a["inst_days"]) is int and a["inst_days"] > 0)), (a["inst"], a["inst_days"])   # (its install days)
 
 
 def check_alert(a, closed=False):
@@ -790,6 +801,8 @@ def check_alert(a, closed=False):
         assert a["rows"]["worse" if a["dir"] == "up" else "better"]
         assert _iso(a["installs_from"]) and _iso(a["installs_to"]) and _iso(a["base_from"]) and _iso(a["base_to"])
         assert IMPACT_TEXT.match(a["text"]), a["text"]
+        _head_ok(a, a["rows"]["worse" if a["dir"] == "up" else "better"])          # (None: a snapshot kept before it)
+        assert a["head_text"] is None or " ke baad %s" % a["head_text"] in a["text"], (a["head_text"], a["text"])
     elif late:                                                 # a late effect: the 30-day window, bad news only
         assert a["checkpoint"] is None and a["n"] is None and a["vs"] == [] and a["dir"] == "up"
         assert all(IMPACT_LABEL.match(x) for x in a["also"])    # (other updates flagged at once: one alert per app)
@@ -808,6 +821,7 @@ def check_alert(a, closed=False):
         assert (date.fromisoformat(a["installs_to"]) - date.fromisoformat(a["installs_from"])).days == 29
         assert (date.fromisoformat(a["base_to"]) - date.fromisoformat(a["base_from"])).days == 29
         assert LATE_TEXT.match(a["text"]), a["text"]
+        _head_ok(a, a["rows"]["worse"])
     else:
         assert a["checkpoint"] is None and a["n"] is None and a["delta_pp"] is None and a["also"] == []
     if a["family"] == "rate_drift":

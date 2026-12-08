@@ -2517,7 +2517,7 @@ def _late_cand(app_id, blk, wb, rows, vd, E):
             "vs": [], "prov": False, "est": bool(hk == "uninstall_d0" and r["est"]),
             "release": {"key": blk["key"], "label": blk["label"], "date": _iso(blk["R"])},
             "rows": {"worse": untold, "told": list(vd["told"])}, "mixed": [m["label"] for m in win["mixed"]],
-            "window": LATE_WINDOW, "seed": False, "R": _iso(blk["R"])}
+            "window": LATE_WINDOW, "seed": False, "R": _iso(blk["R"]), "head": hk, **_inst(hk, r)}
 
 
 def late_text(blk, level, rows, ks, win, final, E):
@@ -2637,7 +2637,19 @@ def _cond(app_id, blk, level, allr, keys, vd, seed, E, rows):
             "prov": bool(bad and hk == "uninstall_d0" and r["prov"]), "est": bool(hk == "uninstall_d0" and r["est"]),
             "release": {"key": blk["key"], "label": blk["label"], "date": _iso(blk["R"])},
             "rows": {"worse": list(vd["worse"]), "better": list(vd["better"])}, "seed": bool(seed),
-            "R": _iso(blk["R"])}
+            "R": _iso(blk["R"]), "head": hk, "head_text": head_phrase(hk, r, blk["_cx"]), **_inst(hk, r)}
+
+
+def _inst(hk, r):
+    """{inst, inst_days}: the installs a cohort head row's after-rate is over and their install days (an alert's people
+    line: installs × the change, per day ÷ inst_days — the alert's install window can run past the cohorts the rate
+    used); None for any other head — old users per day and the per-user rows count no installs (the alert's "users" is
+    the old users' DAU after, never this)."""
+    if hk == "uninstall_d0":                         # ("ur", installs before, days before, installs after, days after)
+        return {"inst": int(r["_spx"][3]), "inst_days": int(r["_spx"][4])}
+    if hk in ("new_d1", "new_d7", "new_d30"):
+        return {"inst": int(r["extra"]["installs_after"]), "inst_days": int(r["extra"]["cohorts_after"])}
+    return {"inst": None, "inst_days": None}
 
 
 def _ident(kind, vers, key):
