@@ -15182,7 +15182,12 @@ function tpPaint(){ const el=document.getElementById('tpick'); if(!el||!ME) retu
 // D22 (owner, 4 Dec: "Reload bilkul nahi"): a company picked here opens in this same page (the shell's window.__iqGo: no reload) on the same
 // view — the address keeps the tab (#home/<app>/<tab>: that app when the new company has it, else its All apps on the same tab), the saved
 // view goes with it (the period, a page outside Home). "All companies" while an app is open = All's own list (in All: as the top bar's ←).
-function tpPick(el){ const v=String((el&&el.value)||'/'), m=/^\/t\/([a-z0-9][a-z0-9_-]{0,31})\//.exec(v), to=m?m[1]:null, all=to==='all';
+// 📱 a phone / tablet: the picker lets go of its focus first and the switch waits a moment — iOS keeps its own option list on screen
+// while the picker is focused, and the switch below would hand the focus straight to the new page's picker (owner, 8 Dec 2026:
+// "Company switch pe dropdown ese hi rehta he / Chala jana chaiye"). A mouse / keyboard: at once, the picker keeps its focus.
+function tpPick(el){ let t=false; try{ t=matchMedia('(pointer:coarse)').matches; }catch(e){}
+  if(!t) return tpGo(el); try{ el.blur(); }catch(e){} setTimeout(()=>tpGo(el),120); }
+function tpGo(el){ const v=String((el&&el.value)||'/'), m=/^\/t\/([a-z0-9][a-z0-9_-]{0,31})\//.exec(v), to=m?m[1]:null, all=to==='all';
   if(isAll()&&all){ if(APP) hubExit(); return; }
   const r=hubParse(location.hash), h=r&&all&&r.key!=='all'?'#home/all/'+(r.tab||'overview'):String(location.hash||'');
   try{ if(HUB.boot) _navSave(); const n=JSON.parse(localStorage.getItem(navK())||'null');

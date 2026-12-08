@@ -62,12 +62,13 @@ const ctx = {
 Object.defineProperty(ctx, 'scrollY', { get: () => P.y });
 ctx.document.documentElement = { get scrollHeight() { return P.H; } };
 ctx.window = ctx;
+ctx.matchMedia = q => ({ matches: q === '(pointer:coarse)' && !!ctx.COARSE }); ctx.PICKS = [];   // (the company switch itself: recorded)
 vm.createContext(ctx);
 const run = code => vm.runInContext(code, ctx);
 try {
   run([lineOf('const NAV='), lineOf('const HUB_DRILL='), 'let APP="", DETAIL_OPEN=false, POPEN="";',
     'function hubScr(){ return SCR; }', 'function navVK(){ return APP+"|"+hubScr(); }', 'function navK(){ return "navstate"; }',
-    ...['navSub', 'navWire', 'navTo', 'navLand', 'navBack', 'navSib', 'navAnim', 'navPeek', 'navBoot', 'tapWire', 'hAttr', 'storeLnk', 'appNm', 'appChip', 'moreFill', 'moreGo'].map(fnSrc)].join('\n'));
+    ...['navSub', 'navWire', 'navTo', 'navLand', 'navBack', 'navSib', 'navAnim', 'navPeek', 'navBoot', 'tapWire', 'hAttr', 'storeLnk', 'appNm', 'appChip', 'moreFill', 'moreGo', 'tpPick'].map(fnSrc), 'function tpGo(el){ PICKS.push(el.value); }'].join('\n'));
   run('navWire()');
 } catch (e) { errors.push('SETUP ' + e.message); }
 const out = {};
@@ -197,5 +198,15 @@ step('more', () => {
   run('moreGo("settings"); moreGo("nope")');
   delete IDS['more-grid']; let quiet = true; try { run('moreFill()'); } catch (e) { quiet = false; }
   return { html, red, none, clicks, quiet };
+});
+// 10. the company picker: a phone lets go of the picker's focus, then switches 120 ms later (iOS keeps its option list on screen
+//     while the picker is focused); a mouse / keyboard switches at once and the picker keeps its focus
+step('pick', () => {
+  const blurs = [], mk = v => ({ value: v, blur() { blurs.push(v); } });
+  T.length = 0; ctx.COARSE = true; ctx.PK = mk('/t/all/'); run('tpPick(PK)');
+  const phone = { blurs: blurs.slice(), picks: ctx.PICKS.slice() };
+  advance(100); const at100 = ctx.PICKS.slice(); advance(40); const at140 = ctx.PICKS.slice();
+  blurs.length = 0; ctx.PICKS.length = 0; ctx.COARSE = false; ctx.PK = mk('/t/1/'); run('tpPick(PK)');
+  return { phone, at100, at140, desk: { blurs: blurs.slice(), picks: ctx.PICKS.slice() } };
 });
 console.log(JSON.stringify({ errors, out }));

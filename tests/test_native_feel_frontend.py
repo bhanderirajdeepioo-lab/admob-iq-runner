@@ -157,6 +157,15 @@ def test_more_page_tiles(report):
     assert m["clicks"] == ["settings"] and m["quiet"] is True
 
 
+@needs_node
+def test_phone_company_pick_lets_its_list_close(report):
+    k = report["pick"]
+    assert k["phone"] == {"blurs": ["/t/all/"], "picks": []}           # a phone: the picker lets go of its focus, no switch yet
+    assert k["at100"] == [] and k["at140"] == ["/t/all/"]               # the switch 120 ms later, once iOS has closed its list
+    assert k["desk"] == {"blurs": [], "picks": ["/t/1/"]}               # a mouse / keyboard: at once, the picker keeps its focus
+    assert '<select class="ctrl" id="tpick" style="display:none" aria-label="Partner" onchange="tpPick(this)"></select>' in _page()
+
+
 def test_more_page_wiring():
     page, js = _page(), _script()
     bot = page[page.index('<nav class="botbar"'):page.index("</nav>", page.index('<nav class="botbar"'))]
