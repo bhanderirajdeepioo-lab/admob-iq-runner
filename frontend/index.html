@@ -6780,6 +6780,7 @@ function ecIntraAll(){ const R=allL().map(i=>({i,x:allAt(i,()=>ecIntra(''))})).f
   return {since:R.map(r=>r.x.since).sort().pop(),m:Math.min(...R.map(r=>r.x.m)),now:add('now'),ec:ec(add('now')),ya,yEc:ec(ya),hrM:Math.min(...R.map(r=>r.x.hrM)),hEc:ec(th),yhEc:ec(yh),
     old:R.filter(r=>r.x.m<top-60).map(r=>CO[r.i].name)}; }
 function ecHm(m){ const h=Math.floor(m/60)%24; return ((h%12)||12)+':'+String(m%60).padStart(2,'0')+(h<12?' AM':' PM'); }   // 12-hour (owner: "12 hr format")
+const ecHmR=(a,b)=>{ const x=ecHm(a), y=ecHm(b); return x.slice(-2)===y.slice(-2)?x.slice(0,-3)+'–'+y:x+'–'+y; };   // "9:14–9:49 AM" · "11:30 AM–12:15 PM"
 // the Today tile's small chart (owner: "AdMob ka SS dekho, esa chhota chart KPI tile me"): today's eCPM so far through the
 // day vs yesterday's, on one 00:00–24:00 axis, from the robot's points. A point on a sliver of the day's impressions
 // (< 2% of that day's latest, or < EC_MIN_IMPR) is left out — its eCPM is noise. Hover / tap = that time's two numbers.
@@ -6850,9 +6851,9 @@ function ecKpis(dm,W,td){ const L=isAll()&&ALLN>1&&allCoI()==null&&dm===ecAgg().
   // vs yesterday AT THE SAME TIME (both days through the same AdMob delay → like with like: red / green); without
   // yesterday's points yet, vs yesterday's whole day, plain (a part of a day vs a whole one is only a first look)
   const ix=td&&td.T?ecIntra(td.app||''):null, sm=ix&&ix.yEc!=null&&td.ec!=null;
-  const tsub=!(td&&td.T)?'':(sm?`(<b class="${ecCls((td.ec-ix.yEc)/ix.yEc)}">${ecPct((td.ec-ix.yEc)/ix.yEc)}</b> vs kal isi samay <b>${cm(ix.yEc*kt)}</b>)`
+  const tsub=!(td&&td.T)?'':(sm?`(<b class="${ecCls((td.ec-ix.yEc)/ix.yEc)}">${ecPct((td.ec-ix.yEc)/ix.yEc)}</b> vs kal 12 AM–${ecHm(ix.m)} <b>${cm(ix.yEc*kt)}</b>)`
       :(td.ec!=null&&y.ec?`(<b>${ecPct((td.ec-y.ec)/y.ec)}</b> vs yesterday <b>${cm(y.ec*kt)}</b> · poora din)`:`<span class="faint">${td.i?'yesterday: —':'aaj ka data abhi nahi aaya'}</span>`))
-    +(ix&&ix.hEc!=null?`<span class="ec-w ec-hr">pichhle ${ix.hrM} min: <b>${cm(ix.hEc*kt)}</b>${ix.yhEc!=null?` · kal isi waqt <b>${cm(ix.yhEc*kt)}</b>`:''}</span>`:'')
+    +(ix&&ix.hEc!=null?`<span class="ec-w ec-hr">Aakhri ${ix.hrM} min (${ecHmR(ix.m-ix.hrM,ix.m)}): <b>${cm(ix.hEc*kt)}</b>${ix.yhEc!=null?` · kal yahi ${ix.hrM} min <b>${cm(ix.yhEc*kt)}</b>`:''}</span>`:'')
     +w(fmtDY(td.T)+(ix&&ix.m!=null&&!ix.none?' · '+ecHm(ix.m)+' tak':' · ab tak')+(ix&&ix.old&&ix.old.length?' · '+hAttr(ix.old.join(', '))+': point 60+ min purana':'')+(td.i?' · '+fmtN(td.i)+' impr':'')+(td.i&&td.i<EC_MIN_IMPR?' · low data':'')+' · not final'
       +(ix&&!sm&&ix.since?(ix.since>=td.T?` · kal-isi-samay tulna ${fmtDY(ecNextDay(td.T))} se`:' · kal isi samay ka point nahi'):''));
   const tt=td&&td.T?kpi('Today eCPM · live',ecCm(ecK(td.ec,kt)),tsub,'muted',ecTodaySpark(td.app||'',kt)):'';

@@ -645,8 +645,10 @@ def test_today_tile_same_time_yesterday(report):
     r = report["intra"]
     ix = r["ix"]
     assert ix["m"] == 600 and abs(ix["yEc"] - 3.0) < 1e-9 and ix["hrM"] == 60 and abs(ix["hEc"] - 4.0) < 1e-9 and abs(ix["yhEc"] - 3.0) < 1e-9
-    assert re.search(r'\(<b class="(up|down|)">[+−]?\d+\.\d%</b> vs kal isi samay <b>\$3\.00</b>\)', r["full"])   # like with like: coloured
-    assert "pichhle 60 min: <b>$4.00</b> · kal isi waqt <b>$3.00</b>" in r["full"] and " · 10:00 AM tak · " in r["full"]
+    # owner, 8 Dec ("kal isi samay" / "kal isi waqt" read the same): the morning so far and the last hour, each with its own times
+    assert re.search(r'\(<b class="(up|down|)">[+−]?\d+\.\d%</b> vs kal 12 AM–10:00 AM <b>\$3\.00</b>\)', r["full"])   # like with like: coloured
+    assert "Aakhri 60 min (9:00–10:00 AM): <b>$4.00</b> · kal yahi 60 min <b>$3.00</b>" in r["full"] and " · 10:00 AM tak · " in r["full"]
+    assert "kal isi waqt" not in r["full"] and "kal isi samay <b>" not in r["full"]
     assert r["gap"]["yEc"] is None and r["late"]["yEc"] is None and abs(r["near"]["yEc"] - 3.0) < 1e-9 and abs(r["gapNear"]["yEc"] - 3.0) < 1e-9
     assert "kal-isi-samay tulna " + r["next"] + " se" in r["first"] and " · poora din)" in r["first"]
     assert "kal isi samay ka point nahi" in r["missing"] and "kal-isi-samay tulna" not in r["missing"]
