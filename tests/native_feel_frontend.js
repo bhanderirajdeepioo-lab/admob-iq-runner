@@ -8,7 +8,7 @@
 //   * navWire's scroll memory (not while a restore is pending) and tapWire's press feel (touch / pen only, kept ≥ 90 ms, a move
 //     drops it, tall blocks / charts / form fields get none, one 8 ms tick on a real finger tap);
 //   * appNm / appChip: the name + a ↗ stuck to its last word (never a line of its own); no ↗ without a store link;
-//   * the More page (moreFill / moreGo): the side menu's entries as tiles — same order, hidden ones out, the bar's counts.
+//   * the More page (moreFill / moreGo): the side menu's entries as tiles — same order, the ones hidden for this user left out, the bar's counts.
 // Made-up names only. Prints ONE JSON report; tests/test_native_feel_frontend.py asserts on it.
 // usage: node native_feel_frontend.js <script.js>
 'use strict';
@@ -106,7 +106,13 @@ step('stop', () => {
   advance(2900); const t29 = run('!!NAV.want'); advance(300); const t32 = run('!!NAV.want'); on = false; T.length = 0;
   const moving = { t29, t32, y: P.y };
   reset(5000); run('navTo(0,navVK())'); const top = { calls: P.calls.slice(), pending: run('!!NAV.want') };
-  return { other, cap, moving, top };
+  // the file lands after 5 s (a slow line): the place still comes back, then the hold ends once calm
+  reset(1000); view('', 'overview'); run('navTo(4000,navVK())'); advance(5000); grow(5000); advance(1500);
+  const late = { y: P.y, pending: run('!!NAV.want'), saved: run('NAV.y["|overview"]') };
+  // the place fits, a re-render makes the page short (the browser pulls the reader up), it is tall again after 5 s: the place comes back
+  reset(5000); view('', 'overview'); run('navTo(4000,navVK())'); advance(200); grow(-4000); P.y = Math.min(P.y, P.H - 800); advance(4800); grow(4000); advance(1500);
+  const regrow = { y: P.y, pending: run('!!NAV.want'), saved: run('NAV.y["|overview"]') };
+  return { other, cap, moving, late, regrow, top };
 });
 // 4. scroll memory: saved per view; not while a restore is pending (its own moves would overwrite the place)
 step('memory', () => {
@@ -174,7 +180,7 @@ step('names', () => ({
 // 8b. the Revenue tab's card grid and an app's placement detail (drawn inside the same screen) keep separate places
 step('sub', () => ({ grid: run('navSub("placements")'), detail: run('DETAIL_OPEN=true; POPEN="Alpha Notes"; navSub("placements")'),
   closed: run('DETAIL_OPEN=false; navSub("placements")'), other: run('navSub("overview")') }));
-// 9. the More page: the side menu's buttons NOT in the bottom bar, as tiles (menu order, a hidden one left out, Review's count from
+// 9. the More page: the side menu's buttons NOT in the bottom bar, as tiles (menu order, an entry hidden for this user left out, Review's count from
 //    the bar's More), a tile = its button's tap
 step('more', () => {
   const clicks = [];

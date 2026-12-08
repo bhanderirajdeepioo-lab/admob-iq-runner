@@ -292,7 +292,7 @@ html.lockmode .topbar>div:first-of-type{flex:none}html.lockmode .tb-ctl{flex:1 1
   /* ---------- TABLET ---------- */
   @media(max-width:760px){
     .app{display:block}
-    aside{display:none}   /* 📱 no side drawer on a phone (owner, 8 Dec 2026: "side drawer nikal do"): the bottom bar's More opens the More page */
+    .app>aside{display:none}   /* 📱 no side drawer on a phone (owner, 8 Dec 2026: "side drawer nikal do"): the bottom bar's More opens the More page; only the page's sidebar — the Review / App view full cards are <aside> too */
     main{width:100%}
     .topbar{padding:9px 12px;gap:9px;flex-wrap:wrap}
     .topbar h1{font-size:15px}.topbar .sub{display:none}
@@ -5692,9 +5692,10 @@ function navWire(){ if(NAV.w) return; NAV.w=true; try{ history.scrollRestoration
 // a slow phone line): a file landing above it (the Overview's cards) would
 // otherwise push the reader's rows down, and the browser's scroll anchoring keep them there
 function navTo(y,k){ NAV.want=null; try{ window.scrollTo({top:y}); }catch(e){} if(!(y>0)) return;
-  const w=NAV.want={y,k,t:Date.now(),h:-1,calm:0};
+  const w=NAV.want={y,k,t:Date.now(),tt:0,h:-1,calm:0};
   const step=()=>{ if(NAV.want!==w) return; const h=+document.documentElement.scrollHeight, short=h-(+window.innerHeight||0)<w.y-1;
-    if(navVK()!==w.k||Date.now()-w.t>(short?10000:3000)){ NAV.want=null; return; }
+    w.tt=short?0:(w.tt||Date.now());                                    // (the 3 s count from the moment the place fits — again after a re-render shrank it)
+    if(navVK()!==w.k||(short?Date.now()-w.t>10000:Date.now()-w.tt>3000)){ NAV.want=null; return; }
     if(Math.abs((+window.scrollY||0)-w.y)>1) try{ window.scrollTo({top:w.y}); }catch(e){}
     if(h!==w.h){ w.h=h; w.calm=Date.now(); }
     if(!(h>0)||(!short&&Date.now()-w.calm>=600)){ NAV.want=null; NAV.y[w.k]=w.y; return; }

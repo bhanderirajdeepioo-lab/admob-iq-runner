@@ -303,7 +303,7 @@ def test_phone_css():
     tb = tb[:tb.index("\n  }\n")]
     assert "overflow-x:auto" in tb and "min-height:34px" in tb and ".topbar .sub,.topbar .spacer{display:none}" in tb
     ph = css[css.index("/* ---------- TABLET ---------- */"):]
-    assert "aside{display:none}" in ph[:ph.index("\n  }\n")]                      # no side drawer on a phone: More = the More page (8 Dec)
+    assert ".app>aside{display:none}" in ph[:ph.index("\n  }\n")]                      # no side drawer on a phone: More = the More page (8 Dec)
     assert re.search(r"input:not\(\[type=checkbox\]\)[^{]*,select,textarea\{font-size:16px!important\}", css)
     assert re.search(r"\.vs-dh\{padding-top:calc\(12px \+ env\(safe-area-inset-top,0px\)\)\}", css)
     assert re.search(r"\.vs-drawer\{padding-top:0\}", css)

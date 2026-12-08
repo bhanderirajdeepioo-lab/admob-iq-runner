@@ -559,6 +559,10 @@ def test_every_feature_of_mains_page_has_a_design_row():
         "unmatchedSpend": "N8: unmatched_spend_usd / _dated summed minus the deduped rows",
         "kI": "N5: money helper reads fxD()", "kRm": "N5: money helper reads fxD()", "bAm": "N5: money helper reads fxD()",
     }
+    GONE = {   # main-only function this page removed on purpose (no All row needed: no page has it after the push)
+        "hubYWire": "D34 (8 Dec): the hub's own scroll memory → the NAV block (navWire / navTo / navLand) for every view",
+        "openStore": "D34 (8 Dec): the app name opens the app's report; the Play Store only through storeLnk's ↗ link",
+    }
     def page(p):
         with open(p, encoding="utf-8") as f:
             js = max(re.findall(r"<script>(.*?)</script>", f.read(), re.S), key=len)
@@ -567,7 +571,8 @@ def test_every_feature_of_mains_page_has_a_design_row():
         return fns, files, js
     mf, mx, _ = page(os.path.join(os.environ["QA_SITE"], "index.html"))
     tf, _, tjs = page(os.path.join(ROOT, "frontend", "index.html"))
-    assert sorted(mf - tf - set(MERGE)) == [], "a feature of main with no All row: map it in the design §2 first"
+    assert sorted(mf - tf - set(MERGE) - set(GONE)) == [], "a feature of main with no All row: map it in the design §2 first"
+    assert not set(GONE) & tf, "a function listed as removed is back: take it out of GONE"
     assert sorted(f for f in mx if f not in tjs) == [], "a fixed-name file main fetches that this page (its router / joiners) does not know"
 
 

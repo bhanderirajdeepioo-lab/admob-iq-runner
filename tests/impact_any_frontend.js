@@ -43,12 +43,12 @@ async function fakeFetch(url, opt) {
   NET.log.push({ url: u, method: (opt && opt.method) || 'GET', body: (opt && opt.body) || null, headers: (opt && opt.headers) || {},
     credentials: opt && opt.credentials, redirect: opt && opt.redirect });
   await Promise.resolve();
-  if (u.startsWith('impact_any_index.json.gz?')) {
+  if (u.split('?')[0] === 'impact_any_index.json.gz') {   // (the page revalidates the file: no ?t= on the URL)
     if (NET.index === '404') return res(404, 'Not found');
     if (NET.index === 'net') throw new TypeError('Failed to fetch');
     return res(200, fs.readFileSync(path.join(dir, 'impact_any_index.json.gz')));
   }
-  const f = u.match(/^(impact_any_[0-9a-f]{12}\.json\.gz)\?/);
+  const f = u.match(/^(impact_any_[0-9a-f]{12}\.json\.gz)(?:\?|$)/);
   if (f) return fs.existsSync(path.join(dir, f[1])) ? res(200, fs.readFileSync(path.join(dir, f[1]))) : res(404, 'Not found');
   if (u.startsWith('/api/marks')) return api(u, opt);
   return new Promise(() => {});

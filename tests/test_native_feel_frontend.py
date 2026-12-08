@@ -13,7 +13,7 @@ while files land) on made-up names. Checked here:
     the bottom bar (Review inside More; More lit on its pages);
   * the More page (owner, 8 Dec: "more me icon greed kr do page me / side drawer nikal do", "ye home alert idea to already
     main page pe niche he hi to more me repeat kyu?"): the side menu's entries not in the bottom bar, as an icon grid (same
-    order and taps, hidden ones out, Review's count); no side drawer on a phone.
+    order and taps, the ones hidden for this user left out, Review's count); no side drawer on a phone.
 Skipped where node is not installed."""
 
 import json
@@ -78,6 +78,8 @@ def test_reader_wins_over_a_restore(report):
     assert st["other"] == {"stopped": True, "pending": False}          # another view opened meanwhile
     assert st["cap"] == {"at3": True, "at98": True, "stopped": True, "pending": False}   # too short for the place: up to 10 s
     assert st["moving"] == {"t29": True, "t32": False, "y": 9000}                     # tall but never calm: 3 s
+    assert st["late"] == {"y": 4000, "pending": False, "saved": 4000}                 # a file landing after 5 s: still its place
+    assert st["regrow"] == {"y": 4000, "pending": False, "saved": 4000}               # short again for a while, then tall: still its place
     assert st["top"] == {"calls": [0], "pending": False}               # a new page: one plain move to the top
 
 
@@ -165,7 +167,9 @@ def test_more_page_wiring():
     assert "if(hubScr()==='more') moreFill();" in _fn(js, "rvBadgeSet(")
     tab = page[page.index("/* ---------- TABLET ---------- */"):]
     tab = tab[:tab.index("\n  }\n")]
-    assert "aside{display:none}" in tab and "nav-open" not in tab and ".hamb{display:inline-flex}" not in page
+    assert ".app>aside{display:none}" in tab and "nav-open" not in tab and ".hamb{display:inline-flex}" not in page
+    # only the page's sidebar: the Review full card and the App view are <aside> drawers too, and must still open on a phone
+    assert not re.search(r"(?m)^\s*aside\s*[,{]", tab), "a bare aside rule hides the full-card drawers"
     assert ".more-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))" in page
 
 

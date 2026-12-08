@@ -98,7 +98,7 @@ def test_tab_title_and_nav(report, html):
     assert nav.index("roas") + 1 == nav.index("value")                                # directly below 💰 Marketing ROAS
     assert nav.index("active") + 1 == nav.index("uninstall")                          # the Active / Uninstall order is kept
     assert '<li><button data-screen="value"><span class="i">💸</span> Install value</button></li>' in html
-    assert "renderSettings(),renderValue());" in html                                 # rendered last: no other screen's chart ids move
+    assert "renderSettings(),renderValue(),renderMore());" in html                                 # rendered after Settings (More, no charts, last): no other screen's chart ids move
     assert "if(id==='value') valEnsure();" in html
 
 

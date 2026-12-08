@@ -181,11 +181,14 @@ def _kpis(h):
     return {l: TAG.sub("", v) for l, v in re.findall(r'<div class="card kpi"><div class="l">([^<]*)</div><div class="v[^"]*">(.*?)</div>', h)}
 
 
+STORE = re.compile(r'<a class="stlnk"[^>]*>↗</a>')   # the name's Play Store ↗ (its own link; the name opens the app's report)
+
+
 def _rows(h):
     """{app: [revenue, spend, roas, net]} of the app table (texts)."""
     out = {}
     for tr in re.findall(r'<tr class="clk"[^>]*>(.*?)</tr>', h, re.S):
-        tds = [TAG.sub("", t).strip() for t in re.findall(r"<td[^>]*>(.*?)</td>", tr, re.S)]
+        tds = [TAG.sub("", STORE.sub("", t)).strip() for t in re.findall(r"<td[^>]*>(.*?)</td>", tr, re.S)]
         nm = re.sub(r"\s*com\.example\.\S+$", "", tds[0]).strip()
         out[nm] = tds[1:5]
     return out

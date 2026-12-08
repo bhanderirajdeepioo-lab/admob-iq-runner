@@ -262,7 +262,7 @@ def test_no_ga4_data_says_so_and_loading_fetches_once(rep):
         assert cards(h)["rev"]["n"] in ("$360", "$483")
     L = rep["loading"]
     assert L["off"] == []                    # another screen on show: no fetch
-    assert L["ACTPFL"] is True and len(L["calls"]) == 1 and L["calls"][0].startswith("active_portfolio.json.gz?")
+    assert L["ACTPFL"] is True and L["calls"] == ["active_portfolio.json.gz"]   # (revalidated by fetchGzJson: no ?t= on the URL)
     for h in (L["h"], L["h2"]):
         c = cards(h)
         assert c["dau"]["none"] == c["d1"]["none"] == "⏳ GA4 data load ho raha hai…" and c["rev"]["n"] == "$360"
