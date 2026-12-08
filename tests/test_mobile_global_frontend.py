@@ -302,8 +302,8 @@ def test_phone_css():
     tb = css[css.index("@media(max-width:1000px){\n    .topbar{--tbx:24px"):]
     tb = tb[:tb.index("\n  }\n")]
     assert "overflow-x:auto" in tb and "min-height:34px" in tb and ".topbar .sub,.topbar .spacer{display:none}" in tb
-    assert re.search(r"aside\{height:auto;bottom:calc\(58px \+ env\(safe-area-inset-bottom,0px\)\)", css)
-    assert "body.nav-open{overflow:hidden}" in css
+    ph = css[css.index("/* ---------- TABLET ---------- */"):]
+    assert "aside{display:none}" in ph[:ph.index("\n  }\n")]                      # no side drawer on a phone: More = the More page (8 Dec)
     assert re.search(r"input:not\(\[type=checkbox\]\)[^{]*,select,textarea\{font-size:16px!important\}", css)
     assert re.search(r"\.vs-dh\{padding-top:calc\(12px \+ env\(safe-area-inset-top,0px\)\)\}", css)
     assert re.search(r"\.vs-drawer\{padding-top:0\}", css)

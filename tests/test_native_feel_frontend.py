@@ -4,12 +4,16 @@ aata he … proper native app jesa feel chahiye / click feel bhi add karo"; "abh
 Run for real by tests/native_feel_frontend.js (the page's own functions in a node vm, a fake clock, a page whose height grows
 while files land) on made-up names. Checked here:
   * a Back / ← / tab tap lands on the view's own place, a new page (an app, a drill page) on the top; the slide direction;
-  * the place is held until the page settles (the browser's clamp + scroll anchoring), and given up on a touch / view change / 3 s;
+  * the place is held until the page settles (the browser's clamp + scroll anchoring), and given up on a touch / view change /
+    3 s (10 s while the page is still too short for it);
   * a reload comes back to its place (same view, ≤ 12 h); the press feel (touch only, ≥ 90 ms, one 8 ms tick, none on a scroll,
     a tall card, a chart or a form field);
   * an app name opens the app's report; the Play Store only through the ↗, which sticks to the name's last word;
   * the wiring: every Back path counts as a Back, files revalidate (no ?t= busters), no splash on a same-tab reload,
-    the bottom bar (Review inside More; More lit on its pages).
+    the bottom bar (Review inside More; More lit on its pages);
+  * the More page (owner, 8 Dec: "more me icon greed kr do page me / side drawer nikal do", "ye home alert idea to already
+    main page pe niche he hi to more me repeat kyu?"): the side menu's entries not in the bottom bar, as an icon grid (same
+    order and taps, hidden ones out, Review's count); no side drawer on a phone.
 Skipped where node is not installed."""
 
 import json
@@ -72,7 +76,8 @@ def test_reader_wins_over_a_restore(report):
         assert c == {"stopped": True, "y": 700, "pending": False}, t
     st = report["stop"]
     assert st["other"] == {"stopped": True, "pending": False}          # another view opened meanwhile
-    assert st["cap"] == {"tried": True, "stopped": True, "pending": False}   # never more than 3 s
+    assert st["cap"] == {"at3": True, "at98": True, "stopped": True, "pending": False}   # too short for the place: up to 10 s
+    assert st["moving"] == {"t29": True, "t32": False, "y": 9000}                     # tall but never calm: 3 s
     assert st["top"] == {"calls": [0], "pending": False}               # a new page: one plain move to the top
 
 
@@ -99,6 +104,11 @@ def test_back_tab_and_new_page_land(report):
     ]
     assert land["counters"] == [0, 0] and land["after_throw"] == [0, 0] and land["threw"] is True
     assert land["gone"] is True                   # the slide classes leave after 400 ms
+
+
+@needs_node
+def test_placement_detail_has_its_own_place(report):
+    assert report["sub"] == {"grid": "", "detail": "Alpha Notes", "closed": "", "other": ""}
 
 
 @needs_node
@@ -131,6 +141,32 @@ def test_app_name_and_store_arrow(report):
     assert n["none"] == "Beta Clock" and n["empty"] == ""
     assert n["chip"] == '<span class="appchip"><i class="ico"></i><span>Alpha Notes</span>' + lnk.format(11, "Alpha Notes") + "</span>"
     assert n["chip_none"] == '<span class="appchip"><i class="ico"></i><span>Beta Clock</span></span>'
+
+
+@needs_node
+def test_more_page_tiles(report):
+    m = report["more"]
+    tile = lambda k, i, t, n="": (f'<button type="button" class="more-tile" data-more="{k}" onclick="moreGo(\'{k}\')"><span class="mt-i">{i}</span>'
+                                  f'<span class="mt-t">{t}</span>{n}</button>')
+    acc = tile("settings", "⚙️", "Accounts &amp; Apps")
+    assert m["html"] == tile("review", "✅", "Review", '<span class="mt-n rv-n">28</span>') + acc   # Home / Alerts / Ideas: in the bar, not here
+    assert m["red"] == tile("review", "✅", "Review", '<span class="mt-n">28</span>') + acc
+    assert m["none"] == tile("review", "✅", "Review")                                            # no count; a hidden entry left out
+    assert m["clicks"] == ["settings"] and m["quiet"] is True
+
+
+def test_more_page_wiring():
+    page, js = _page(), _script()
+    bot = page[page.index('<nav class="botbar"'):page.index("</nav>", page.index('<nav class="botbar"'))]
+    assert '<button class="tabbtn tb-more" onclick="hubNavPage(\'more\')">' in bot and "toggleNav()" not in bot
+    assert "const HUB_PAGE={review:1,reco:1,settings:1,more:1};" in js and 'more:["More","Menu"]};' in js
+    assert "renderSettings(),renderValue(),renderMore());" in _fn(js, "render(")
+    assert "if(id==='more') moreFill();" in _fn(js, "show(")
+    assert "if(hubScr()==='more') moreFill();" in _fn(js, "rvBadgeSet(")
+    tab = page[page.index("/* ---------- TABLET ---------- */"):]
+    tab = tab[:tab.index("\n  }\n")]
+    assert "aside{display:none}" in tab and "nav-open" not in tab and ".hamb{display:inline-flex}" not in page
+    assert ".more-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))" in page
 
 
 def test_every_back_path_counts_as_back():

@@ -289,7 +289,7 @@ def test_structure():
     assert "navTap('alerts')" in bot and 'data-hnav="home"' in bot and 'data-hnav="reco"' in bot
     # ✅ Review lives in More (owner, 8 Dec 2026: "review ko andr dal do more me"): not in the bar; its count rides on More
     assert "navTap('review')" not in bot and 'data-screen="review"' not in bot
-    assert re.search(r'<button class="tabbtn tb-more" onclick="toggleNav\(\)"><span class="ti">⋯</span>More<span class="tbadge" id="tab-review"></span></button>', bot)
+    assert re.search(r'''<button class="tabbtn tb-more" onclick="hubNavPage\('more'\)"><span class="ti">⋯</span>More<span class="tbadge" id="tab-review"></span></button>''', bot)
     assert bot.count('class="tabbtn hub-x"') == 2
     # the hooks: off = return early everywhere
     assert "if(HUB.on&&!HUB.hold){ id=hubPre(id); if(id==null) return; }" in js and "if(HUB.on&&!HUB.hold) hubPost(id);" in js

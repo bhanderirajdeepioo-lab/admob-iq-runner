@@ -1,12 +1,14 @@
 // 📱 Native feel on a phone (8 Dec 2026) — the page's own functions (frontend/index.html's largest <script>), cut out by name and
 // run for real in a node vm with only the stubs each needs, a fake clock and a page whose height can grow:
 //   * navTo: holds the reader's place until the page settles (a file landing above grows it; the browser clamps a scroll to the
-//     page's height and its scroll anchoring moves the rows), gives up on a touch / wheel / key, a view change or after 3 s;
+//     page's height and its scroll anchoring moves the rows), gives up on a touch / wheel / key, a view change or after 3 s
+//     (10 s while the page is still too short for the place);
 //   * navLand / navBack / navSib: a Back or a tab tap lands on the view's own place, a new page on the top; the slide direction;
 //   * navPeek / navBoot: a reload comes back to its place (the same view only, at most 12 h old);
 //   * navWire's scroll memory (not while a restore is pending) and tapWire's press feel (touch / pen only, kept ≥ 90 ms, a move
 //     drops it, tall blocks / charts / form fields get none, one 8 ms tick on a real finger tap);
-//   * appNm / appChip: the name + a ↗ stuck to its last word (never a line of its own); no ↗ without a store link.
+//   * appNm / appChip: the name + a ↗ stuck to its last word (never a line of its own); no ↗ without a store link;
+//   * the More page (moreFill / moreGo): the side menu's entries as tiles — same order, hidden ones out, the bar's counts.
 // Made-up names only. Prints ONE JSON report; tests/test_native_feel_frontend.py asserts on it.
 // usage: node native_feel_frontend.js <script.js>
 'use strict';
@@ -42,12 +44,15 @@ const el = (o = {}) => { const c = new Set(); return { h: 40, w: 60, input: fals
   getBoundingClientRect() { return { height: this.h, width: this.w }; }, matches(sel) { return this.input && /input/.test(sel); } }; };
 const tgt = (hit, chart) => ({ closest: s => (/svg/.test(s) ? chart || null : hit) });
 const SCREEN = el(), BODY = el(), VIB = [];
-const store = {};
+const store = {}, IDS = {}, QSA = {}, BAR = {};
 const ctx = {
   console, Math, JSON, Number, String, Object, Array, Set, Map, Error, Date: FakeDate, setTimeout: setT, clearTimeout: clearT,
   history: {}, navigator: { vibrate: ms => VIB.push(ms) }, scrollTo, innerHeight: 800,
   addEventListener: on(L.win),
-  document: { addEventListener: on(L.doc), documentElement: {}, body: BODY, querySelector: s => (s === '.screen.on' ? SCREEN : null) },
+  document: { addEventListener: on(L.doc), documentElement: {}, body: BODY, getElementById: id => IDS[id] || null, querySelectorAll: s => QSA[s] || [],
+    querySelector: s => { if (s === '.screen.on') return SCREEN; const m = /^#hub-nav button\[data-hnav="([^"]*)"\]$/.exec(s);
+      if (m) return (QSA['#hub-nav button[data-hnav]'] || []).find(b => b.dataset.hnav === m[1]) || null;
+      const k = /^\.botbar \[data-hnav="([^"]*)"\],\.botbar \[data-screen="\1"\]$/.exec(s); return k ? BAR[k[1]] || null : null; } },
   localStorage: { getItem: k => (k in store ? store[k] : null), setItem: (k, v) => { store[k] = String(v); } },
   // the view the reader is on: app + screen (the page's own navVK also carries the hub tab and the Studio's pick)
   SCR: 'overview',
@@ -60,9 +65,9 @@ ctx.window = ctx;
 vm.createContext(ctx);
 const run = code => vm.runInContext(code, ctx);
 try {
-  run([lineOf('const NAV='), lineOf('const HUB_DRILL='), 'let APP="";',
+  run([lineOf('const NAV='), lineOf('const HUB_DRILL='), 'let APP="", DETAIL_OPEN=false, POPEN="";',
     'function hubScr(){ return SCR; }', 'function navVK(){ return APP+"|"+hubScr(); }', 'function navK(){ return "navstate"; }',
-    ...['navWire', 'navTo', 'navLand', 'navBack', 'navSib', 'navAnim', 'navPeek', 'navBoot', 'tapWire', 'hAttr', 'storeLnk', 'appNm', 'appChip'].map(fnSrc)].join('\n'));
+    ...['navSub', 'navWire', 'navTo', 'navLand', 'navBack', 'navSib', 'navAnim', 'navPeek', 'navBoot', 'tapWire', 'hAttr', 'storeLnk', 'appNm', 'appChip', 'moreFill', 'moreGo'].map(fnSrc)].join('\n'));
   run('navWire()');
 } catch (e) { errors.push('SETUP ' + e.message); }
 const out = {};
@@ -92,10 +97,16 @@ step('cancel', () => {
 step('stop', () => {
   reset(1500); view('', 'overview'); run('navTo(2600,navVK())'); advance(200); view('Alpha', 'overview'); const n1 = P.calls.length; grow(3000); advance(500);
   const other = { stopped: P.calls.length === n1, pending: run('!!NAV.want') };
-  reset(1000); view('', 'overview'); run('navTo(9000,navVK())'); advance(2900); const n2 = P.calls.length; advance(300); const n3 = P.calls.length; advance(1000);
-  const cap = { tried: n2 > 3, stopped: P.calls.length === n3, pending: run('!!NAV.want') };
+  // a page still too short for the place (its files on a slow line): held up to 10 s
+  reset(1000); view('', 'overview'); run('navTo(9000,navVK())'); advance(3200); const at3 = run('!!NAV.want'); advance(6600); const at98 = run('!!NAV.want');
+  advance(400); const n3 = P.calls.length; advance(1000);
+  const cap = { at3, at98, stopped: P.calls.length === n3, pending: run('!!NAV.want') };
+  // a page tall enough that never stops moving: 3 s
+  reset(20000); view('', 'overview'); run('navTo(9000,navVK())'); let on = true; const jig = () => { if (on) { grow(3); setT(jig, 50); } }; jig();
+  advance(2900); const t29 = run('!!NAV.want'); advance(300); const t32 = run('!!NAV.want'); on = false; T.length = 0;
+  const moving = { t29, t32, y: P.y };
   reset(5000); run('navTo(0,navVK())'); const top = { calls: P.calls.slice(), pending: run('!!NAV.want') };
-  return { other, cap, top };
+  return { other, cap, moving, top };
 });
 // 4. scroll memory: saved per view; not while a restore is pending (its own moves would overwrite the place)
 step('memory', () => {
@@ -160,4 +171,25 @@ step('names', () => ({
   two: run('appNm("Alpha Notes")'), one: run('appNm("Solo")'), none: run('appNm("Beta Clock")'), empty: run('appNm("")'),
   chip: run('appChip("Alpha Notes",16,"x")'), chip_none: run('appChip("Beta Clock",16,"x")'),
 }));
+// 8b. the Revenue tab's card grid and an app's placement detail (drawn inside the same screen) keep separate places
+step('sub', () => ({ grid: run('navSub("placements")'), detail: run('DETAIL_OPEN=true; POPEN="Alpha Notes"; navSub("placements")'),
+  closed: run('DETAIL_OPEN=false; navSub("placements")'), other: run('navSub("overview")') }));
+// 9. the More page: the side menu's buttons NOT in the bottom bar, as tiles (menu order, a hidden one left out, Review's count from
+//    the bar's More), a tile = its button's tap
+step('more', () => {
+  const clicks = [];
+  const btn = (k, icon, label) => ({ dataset: { hnav: k }, li: { hidden: false }, closest(x) { return x === 'li' ? this.li : null; },
+    querySelector: x => (x === '.i' ? { textContent: icon } : null), childNodes: [{ nodeType: 1, textContent: icon }, { nodeType: 3, textContent: ' ' + label + ' ' },
+      { nodeType: 1, textContent: '9' }], click() { clicks.push(k); } });
+  const badge = (t, on, rvn) => ({ textContent: t, classList: { contains: c => (c === 'on' ? on : c === 'rv-n' ? rvn : false) } });
+  const NB = [btn('review', '✅', 'Review'), btn('home', '🏠', 'Home'), btn('alerts', '🔔', 'Alerts'), btn('reco', '💡', 'Recommendations'), btn('settings', '⚙️', 'Accounts & Apps')];
+  QSA['#hub-nav button[data-hnav]'] = NB; BAR.home = {}; BAR.alerts = {}; BAR.reco = {};         // what the bottom bar already has
+  const GRID = { innerHTML: '' }; IDS['more-grid'] = GRID; IDS['tab-review'] = badge('28', true, true);
+  run('moreFill()'); const html = GRID.innerHTML;
+  IDS['tab-review'] = badge('28', true, false); run('moreFill()'); const red = GRID.innerHTML;
+  IDS['tab-review'] = badge('', false, true); NB[4].li.hidden = true; run('moreFill()'); const none = GRID.innerHTML;
+  run('moreGo("settings"); moreGo("nope")');
+  delete IDS['more-grid']; let quiet = true; try { run('moreFill()'); } catch (e) { quiet = false; }
+  return { html, red, none, clicks, quiet };
+});
 console.log(JSON.stringify({ errors, out }));

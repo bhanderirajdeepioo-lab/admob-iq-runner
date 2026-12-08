@@ -292,11 +292,7 @@ html.lockmode .topbar>div:first-of-type{flex:none}html.lockmode .tb-ctl{flex:1 1
   /* ---------- TABLET ---------- */
   @media(max-width:760px){
     .app{display:block}
-    aside{position:fixed;top:0;left:0;z-index:60;width:248px;height:100vh;transform:translateX(-100%);transition:transform .22s ease;will-change:transform}
-    body.nav-open aside{transform:translateX(0);box-shadow:0 0 55px rgba(0,0,0,.6)}
-    .nav-scrim{display:block;position:fixed;inset:0;z-index:55;background:rgba(3,7,18,.6);opacity:0;pointer-events:none;transition:opacity .22s}
-    body.nav-open .nav-scrim{opacity:1;pointer-events:auto}
-    .hamb{display:inline-flex}
+    aside{display:none}   /* 📱 no side drawer on a phone (owner, 8 Dec 2026: "side drawer nikal do"): the bottom bar's More opens the More page */
     main{width:100%}
     .topbar{padding:9px 12px;gap:9px;flex-wrap:wrap}
     .topbar h1{font-size:15px}.topbar .sub{display:none}
@@ -738,7 +734,6 @@ html.lockmode .topbar>div:first-of-type{flex:none}html.lockmode .tb-ctl{flex:1 1
   @media(prefers-reduced-motion:reduce){ .screen.nav-in,.screen.nav-under{animation:none} .prs{transform:none!important} }
   svg{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}   /* a finger held on a chart scrubs it (SCRUB): no text pick, no iOS menu */
   @media(max-width:760px){
-    .hamb{display:none}                                     /* bottom-bar "More" opens the nav drawer now */
     .topbar{padding-top:calc(9px + env(safe-area-inset-top,0px))}   /* clear the notch/status bar in standalone */
     .content{-webkit-overflow-scrolling:touch}
     tr.clk:active td{background:var(--raise)}
@@ -778,16 +773,14 @@ html.lockmode .topbar>div:first-of-type{flex:none}html.lockmode .tb-ctl{flex:1 1
   }
   @media(max-width:760px){ .topbar{--tbx:10px;padding-top:calc(6px + env(safe-area-inset-top,0px))} }   /* a phone: narrower sides, clear of the notch */
   @media(max-width:430px){ #curtoggle:not(.cur-x) #fx-rate{display:none} }   /* the $→₹ rate only while numbers are converted with it */
-  /* ===== More menu on a phone (B-05 / B-36): it ends above the tab bar (its last entry, Accounts & Apps, was behind it) and
-     scrolls there; the page under it stays put ===== */
-  @media(max-width:760px){
-    aside{height:auto;bottom:calc(58px + env(safe-area-inset-bottom,0px));padding:calc(10px + env(safe-area-inset-top,0px)) 12px 14px;overscroll-behavior:contain}
-    aside .brand{padding:4px 8px 8px}
-    aside .nav-lbl{padding:10px 10px 4px}
-    aside .nav button{padding:7px 10px;min-height:34px}
-    aside .side-foot{display:none}
-    body.nav-open{overflow:hidden}
-  }
+  /* ===== 📱 More page (owner, 8 Dec 2026: "more me icon greed kr do page me / side drawer nikal do"): the side menu's entries that
+     are not in the bottom bar, as an icon grid; Review's count on its icon ===== */
+  .more-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;max-width:420px}
+  .more-tile{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;min-height:96px;padding:14px 6px 12px;
+    background:var(--panel);border:1px solid var(--line);border-radius:14px;color:var(--ink);font:inherit;font-size:12.5px;font-weight:700;line-height:1.25;text-align:center;cursor:pointer}
+  .more-tile .mt-i{font-size:26px;line-height:1}
+  .more-tile .mt-n{position:absolute;top:8px;right:8px;min-width:18px;height:18px;line-height:18px;padding:0 5px;border-radius:9px;background:var(--bad);color:#fff;font-size:10.5px;font-weight:800}
+  .more-tile .mt-n.rv-n{background:var(--line2);color:var(--ink)}
   /* ===== Form fields on a phone (A-14 / B-19): iPhone zooms the whole page when a field under 16px gets focus ===== */
   @media(max-width:760px){
     input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=button]):not([type=submit]):not([type=reset]):not([type=color]):not([type=file]),select,textarea{font-size:16px!important}
@@ -4838,7 +4831,7 @@ body.us-lock[data-screen="uninstall"]{overflow:hidden}
     <button class="tabbtn hub-x" data-screen="mediation" onclick="show('mediation')"><span class="ti">🔗</span>Mediation</button>
     <button class="tabbtn" data-screen="alerts" onclick="navTap('alerts')"><span class="ti">🔔</span>Alerts<span class="tbadge" id="tab-alert"></span></button>
     <button class="tabbtn" data-hnav="reco" onclick="hubNavPage('reco')"><span class="ti">💡</span>Ideas</button>
-    <button class="tabbtn tb-more" onclick="toggleNav()"><span class="ti">⋯</span>More<span class="tbadge" id="tab-review"></span></button>
+    <button class="tabbtn tb-more" onclick="hubNavPage('more')"><span class="ti">⋯</span>More<span class="tbadge" id="tab-review"></span></button>
   </nav>
 </div>
 
@@ -5140,7 +5133,7 @@ const TITLES={overview:["Portfolio Overview","Live · engine-computed"],placemen
   datewise:["Date-wise Report","Har din · spend · installs · revenue · P/L"],
   bidreq:["Ad units","AdMob · Meta revenue · mediation"],
   ecpm:["eCPM trend","Daily · monthly · har app · ad units"],
-  settings:["Accounts & Apps","Connect · auto-sync"]};
+  settings:["Accounts & Apps","Connect · auto-sync"],more:["More","Menu"]};
 
 // ---- small chart helpers (compute from data) ----
 function areaChart(values,w=620,h=140,color="#3dd0f0",grad="gA"){
@@ -5457,7 +5450,7 @@ function render(){
   rvSaveFocus();                 // Review tab: remember a focused field inside #rv-root (its node survives this rebuild)
   const root=document.getElementById('screens');root.innerHTML='';
   root.append(hubOv(renderOverview()),renderPlacements(),renderReport(),renderAppDetail(),renderMovers(),renderAlerts(),
-              renderDeductions(),renderCountries(),renderBaseline(),renderMediation(),renderRoas(),renderActive(),renderUninstall(),renderDateWise(),renderReco(),renderHealth(),renderSettings(),renderValue());
+              renderDeductions(),renderCountries(),renderBaseline(),renderMediation(),renderRoas(),renderActive(),renderUninstall(),renderDateWise(),renderReco(),renderHealth(),renderSettings(),renderValue(),renderMore());
   root.append(renderEcpm());     // 📈 eCPM trend (from the Overview "Avg eCPM" tile): an empty shell, filled by show('ecpm')
   root.append(renderBidReq());   // 📡 Ad units · mediation, app-wise (from the Overview's two revenue tiles)
   root.append(renderAudience()); // 👪 Audience: an empty shell, filled by show('audience') (its app / mode / day / open folds live in AU)
@@ -5689,20 +5682,22 @@ function hbAdUndo(){ const on=document.querySelector('.screen.on'), cur=on?on.da
 // page) opens at the top, as a new page does. A place the page can't reach yet (a file still on its way) is tried again as the page
 // grows, for 3 s or until the reader moves. The browser's own scroll restore is off: it raced these (a Back landed at the top).
 const NAV={y:{},back:0,tab:0,want:null,cur:null,w:false,at:0};
-function navSub(s){ try{ return s==='uninstall'?UNIAPP:s==='active'?ACTAPP:s==='value'?VALAPP:s==='appdetail'?ADAPP:s==='reportcard'?PPID:s==='ecpm'?EC.app:s==='baseline'?(BSEL||'')+'/'+(BUNIT||''):''; }catch(e){ return ''; } }
+function navSub(s){ try{ return s==='uninstall'?UNIAPP:s==='active'?ACTAPP:s==='value'?VALAPP:s==='appdetail'?ADAPP:s==='reportcard'?PPID:s==='placements'?(DETAIL_OPEN&&POPEN||''):s==='ecpm'?EC.app:s==='baseline'?(BSEL||'')+'/'+(BUNIT||''):''; }catch(e){ return ''; } }
 function navVK(){ const s=hubScr(); return [HUB.inHub?'h':'p',APP||'',HUB.inHub?HUB.tab:'',s,navSub(s)||''].join('|'); }
 function navWire(){ if(NAV.w) return; NAV.w=true; try{ history.scrollRestoration='manual'; }catch(e){}
   try{ window.addEventListener('scroll',()=>{ if(!NAV.want) NAV.y[navVK()]=+window.scrollY||0; },{passive:true});
     ['touchstart','wheel','keydown','pointerdown'].forEach(t=>window.addEventListener(t,()=>{ NAV.want=null; },{passive:true,capture:true})); }catch(e){}
   tapWire(); }
-// held until the page has settled (no height change for 0.6 s, at most 3 s): a file landing above it (the Overview's cards) would
+// held until the page has settled (no height change for 0.6 s; at most 3 s, or 10 s while the page is still too short for the place —
+// a slow phone line): a file landing above it (the Overview's cards) would
 // otherwise push the reader's rows down, and the browser's scroll anchoring keep them there
 function navTo(y,k){ NAV.want=null; try{ window.scrollTo({top:y}); }catch(e){} if(!(y>0)) return;
   const w=NAV.want={y,k,t:Date.now(),h:-1,calm:0};
-  const step=()=>{ if(NAV.want!==w) return; if(navVK()!==w.k||Date.now()-w.t>3000){ NAV.want=null; return; }
+  const step=()=>{ if(NAV.want!==w) return; const h=+document.documentElement.scrollHeight, short=h-(+window.innerHeight||0)<w.y-1;
+    if(navVK()!==w.k||Date.now()-w.t>(short?10000:3000)){ NAV.want=null; return; }
     if(Math.abs((+window.scrollY||0)-w.y)>1) try{ window.scrollTo({top:w.y}); }catch(e){}
-    const h=+document.documentElement.scrollHeight; if(h!==w.h){ w.h=h; w.calm=Date.now(); }
-    if(!(h>0)||(h-(+window.innerHeight||0)>=w.y-1&&Date.now()-w.calm>=600)){ NAV.want=null; NAV.y[w.k]=w.y; return; }
+    if(h!==w.h){ w.h=h; w.calm=Date.now(); }
+    if(!(h>0)||(!short&&Date.now()-w.calm>=600)){ NAV.want=null; NAV.y[w.k]=w.y; return; }
     setTimeout(step,100); };
   step(); }
 // show() / an App Report / setApp: the place this view lands on — its own (a Back, a tab or bottom-bar tap) or the top (a new page)
@@ -5753,6 +5748,7 @@ function show(id){
   if(id==='value') valEnsure();                      // the open app's value_<key>.json.gz (Install value tab)
   if(id==='value') VS.ensure(()=>valRerender());   // + the 💸 Value Studio's file (All apps)
   if(id==='review') rvEnsure();                      // Daily Review: lazy-load review/index.json + the open day (+ API)
+  if(id==='more') moreFill();                        // 📱 More: the side menu's entries + their counts, as they are now
   if(id==='placements'){const a=document.getElementById('pl-apps'),d=document.getElementById('pl-detail');if(a&&d){a.style.display='';d.style.display='none';}DETAIL_OPEN=false;}
   document.querySelectorAll('.screen').forEach(s=>s.classList.toggle('on',s.dataset.screen===id));
   document.querySelectorAll('.nav button').forEach(b=>b.classList.toggle('active',b.dataset.screen===id));
@@ -5826,7 +5822,7 @@ const HUB_T={overview:['Overview','📊','overview','overview'],revenue:['Revenu
   review:['Review history','✅','','hubrv']};
 const HUB_ALL=['overview','revenue','ecpm','active','uninstall','value','audience','firstopen','scr','mediation','roas','cpx','baseline','deductions','health','movers'];
 const HUB_APP=['overview','revenue','ecpm','active','uninstall','value','audience','firstopen','scr','baseline','alerts','review','mediation','roas','cpx','deductions','health','movers'];
-const HUB_PAGE={review:1,reco:1,settings:1};                                    // left-nav pages outside Home (Alerts: below)
+const HUB_PAGE={review:1,reco:1,settings:1,more:1};                                    // left-nav pages outside Home (Alerts: below)
 const HUB_DRILL={datewise:'overview',countries:'overview',reportcard:'revenue',bidreq:'overview'};   // drill pages: inside the tab they came from
 function hubScr(){ const o=document.querySelector('.screen.on'); return (o&&o.dataset&&o.dataset.screen)||''; }
 function hubBody(){ const b=document.body; if(!b||!b.classList) return; b.classList.toggle('hub-on',!!HUB.on); b.classList.toggle('hub-in',!!(HUB.on&&HUB.inHub));
@@ -5944,6 +5940,17 @@ function hubExit(){ if(!HUB.on||!APP) return; const f=HUB.from, T=hubTabs('');
   navBack(()=>hubRestore(to)); }   // ✨ at the spot the reader left it (the row that was tapped)
 function hubHome(){ navSib(()=>hubGo(APP,HUB.inHub?'overview':HUB.tab)); }
 function hubNavPage(p){ if(!HUB.on){ show(p); return; } HUB.nav=true; navSib(()=>show(p)); }
+// 📱 More (owner, 8 Dec 2026: "more me icon greed kr do page me / side drawer nikal do"; "ye home alert idea to already main page pe
+// niche he hi to more me repeat kyu?"): the bottom bar's More = this page — the side menu's entries that are NOT in the bar, as an icon
+// grid (the menu's order and tap — its own button's; hidden for a partner = hidden here too; Review's count on its icon)
+function renderMore(){ const s=screenDiv('more'); s.innerHTML='<div class="more-grid" id="more-grid"></div>'; return s; }
+function moreFill(){ const g=document.getElementById('more-grid'); if(!g) return;
+  const rv=document.getElementById('tab-review'), n=rv&&rv.classList.contains('on')&&rv.textContent?`<span class="mt-n${rv.classList.contains('rv-n')?' rv-n':''}">${hAttr(rv.textContent)}</span>`:'';
+  g.innerHTML=[...document.querySelectorAll('#hub-nav button[data-hnav]')].filter(b=>{ const k=b.dataset.hnav;
+      return !(b.closest('li')||b).hidden&&!document.querySelector('.botbar [data-hnav="'+k+'"],.botbar [data-screen="'+k+'"]'); })
+    .map(b=>{ const k=b.dataset.hnav, i=hAttr((b.querySelector('.i')||{}).textContent||''), t=[...b.childNodes].filter(x=>x.nodeType===3).map(x=>x.textContent).join('').trim();
+      return `<button type="button" class="more-tile" data-more="${hAttr(k)}" onclick="moreGo('${hAttr(k)}')"><span class="mt-i">${i}</span><span class="mt-t">${hAttr(t)}</span>${k==='review'?n:''}</button>`; }).join(''); }
+function moreGo(k){ const b=document.querySelector('#hub-nav button[data-hnav="'+k+'"]'); if(b) b.click(); }
 function navTap(p){ if(HUB.on) hubNavPage(p); else show(p); }   // the phone bar's Review / Alerts: the page (never an app's tab)
 // openAppDetail(name): from the All-apps Overview's app list = the app's own page (its Overview tab); from anywhere else = its
 // "Revenue & Ad units" tab (false = draw it here: the same report again — a view / period / metric change, a refresh)
@@ -27316,7 +27323,7 @@ function rvRenderHistDay(d,focus){ const box=rvQ("#rv-dayp"), doc=RV.hdocs[d], S
 // ---------------------------------------------------------------- badge (nav + bottom bar)
 function rvBadgeSet(n,red){ try{ [["nav-review",false],["nav-review-h",false],["tab-review",true]].forEach(([id,tb])=>{ const el=document.getElementById(id); if(!el) return;
     if(!n){ el.textContent=""; if(tb) el.classList.remove("on"); else el.hidden=true; return; }
-    el.textContent=n; el.classList.toggle("rv-n",!red); if(tb) el.classList.add("on"); else el.hidden=false; }); }catch(e){} }
+    el.textContent=n; el.classList.toggle("rv-n",!red); if(tb) el.classList.add("on"); else el.hidden=false; }); if(hubScr()==='more') moreFill(); }catch(e){} }
 function rvBadgeFromState(){ try{ if(!RV.doc||!RV.S||!RV.me) { if(!RV.doc) rvBadgeSet(null); return; }
     const L=rvLayout(RV.doc,RV.S), p=RV.doc.apps.filter(a=>rvStOf(RV.S,a.key)==="pend");
     rvBadgeSet(p.length, p.some(a=>L.top.indexOf(a.key)>=0)); }catch(e){} }
