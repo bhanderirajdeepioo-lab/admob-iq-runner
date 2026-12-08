@@ -274,7 +274,8 @@ def test_companies_on_different_days_one_label_and_only_the_others_days(rep):
     assert r["tie"] == ["9 Nov–8 Dec · 30d · Gamma: 8 Nov–7 Dec"] * 2                                  # 1–1: the first (Alpha)
     assert r["empty"] == ["Today · 8 Dec · live · Gamma: is range me data nahi", "8 Dec · live · Gamma: is range me data nahi"]
     # two companies without data in the range never make the label: the one with data does
-    assert r["most_empty"][0] == "Today · 8 Dec · live · Beta: is range me data nahi · Gamma: is range me data nahi"
+    assert r["most_empty"] == ["Today · 8 Dec · live · Beta: is range me data nahi · Gamma: is range me data nahi",
+                               "8 Dec · live · Beta: is range me data nahi · Gamma: is range me data nahi"]
     assert r["same"] == ["", ""]                                                                         # one company's label
 
 

@@ -204,6 +204,14 @@ const step = async (name, fn) => { try { out[name] = await fn(); } catch (e) { e
   await step('intra', () => { const T = run(`DATA.today_date`), tiles = () => run(`EC.app=''; ecPaint(); EC.el.innerHTML.split('class="card ec-cc"')[0]`);
     const X = { v: 1, today: T, yday: 'x', since: '2026-01-01', t: [[540, 2e6, 1000], [600, 6e6, 2000]], y: [[540, 3e6, 1000], [660, 6e6, 2000]], apps: {} };
     run(`DATA.ecpm_intraday=${JSON.stringify(X)}`); const full = tiles(), ix = J(`ecIntra('')`);
+    // All companies with a partner on another time zone: ecIntraAll's tz1 false → no clock times (each company's own clock)
+    run(`__ei=ecIntra; ecIntra=a=>Object.assign({},__ei(a),{tz1:false}); 1`); const mixed = tiles(); run(`ecIntra=__ei; 1`);
+    const tz = (z, ms) => J(`(()=>{ const co=CO, aa=allAt, ms=${JSON.stringify(ms || [])}; CO=${JSON.stringify(z)}.map((t,i)=>({name:'C'+i,D:{report_tz:t}}));
+      allAt=i=>({m:ms[i]==null?600:ms[i],hrM:60,since:'x',now:[1,1],ya:[1,1],th:[1,1],yh:[1,1]}); try{ const r=ecIntraAll(); return [r.tz1,r.old]; }finally{ CO=co; allAt=aa; } })()`);
+    const tz1 = [tz(['Asia/Calcutta', 'Asia/Calcutta']), tz(['Asia/Calcutta', 'America/Detroit']), tz(['Asia/Calcutta', ''])];
+    // "point 60+ min purana": only against the newest company in the same zone (minutes of two zones never compared)
+    const staleAll = [tz(['Asia/Calcutta', 'Asia/Calcutta', 'America/Detroit'], [600, 500, 1400]), tz(['Asia/Calcutta', 'Asia/Calcutta'], [600, 1400])];
+    const hmr = J(`[ecHmR(690,735), ecHmR(554,589), ecHmR(0,35)]`);
     run(`DATA.ecpm_intraday.y=[[480,3e6,1000],[900,9e6,3000]]`); const gap = J(`ecIntra('')`);           // 7 h apart, 2 h after the first: none
     run(`DATA.ecpm_intraday.y=[[540,3e6,1000],[900,9e6,3000]]`); const gapNear = J(`ecIntra('')`);       // 6 h apart, 1 h after the first: that point
     run(`DATA.ecpm_intraday.y=[[500,3e6,1000]]`); const late = J(`ecIntra('')`);                            // its last point 100 min before: none
@@ -215,7 +223,7 @@ const step = async (name, fn) => { try { out[name] = await fn(); } catch (e) { e
     run(`DATA.ecpm_intraday={v:1,today:DATA.today_date,since:'2026-01-01',apps:{},t:[[30,5e3,10],[540,2e6,1000],[600,6e6,2000]],y:[[540,3e6,1000],[660,6e6,2000],[1430,9e6,3000]]};`);
     const spk = run(`ecTodaySpark('')`), pts = J(`ecSpkPts(DATA.ecpm_intraday.t)`), val = J(`[ecSpkVal(DATA.ecpm_intraday.y,600), ecSpkVal(DATA.ecpm_intraday.y,1000), ecSpkVal(DATA.ecpm_intraday.y,10)]`);
     run(`DATA.ecpm_intraday.y=[]`); const spk1 = run(`ecTodaySpark('')`); const tileSpk = tiles().includes('class="ec-spk"'); const rowSpk = run(`EC.rows={a:ecRowsFor('a',ecWin())}; ecTableHtml('a')`); run(`delete DATA.ecpm_intraday`);
-    return { full, ix, gap, gapNear, late, near, first, spk, pts, val, spk1, tileSpk, rowSpk, missing, stale, none, next: run(`fmtD(ecNextDay(DATA.today_date))`) }; });
+    return { full, ix, gap, gapNear, late, near, first, spk, pts, val, spk1, tileSpk, rowSpk, missing, stale, none, mixed, tz1, stale_all: staleAll, hmr, next: run(`fmtD(ecNextDay(DATA.today_date))`) }; });
   // every tile's chart + the 12-hour clock
   await step('tilecharts', () => { const T = run(`DATA.today_date`);
     run(`DATA.ecpm_intraday={v:1,today:DATA.today_date,since:DATA.today_date,apps:{},t:[[540,2e6,1000],[600,6e6,2000]],y:[]};`);

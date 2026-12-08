@@ -649,6 +649,14 @@ def test_today_tile_same_time_yesterday(report):
     assert re.search(r'\(<b class="(up|down|)">[+−]?\d+\.\d%</b> vs kal 12 AM–10:00 AM <b>\$3\.00</b>\)', r["full"])   # like with like: coloured
     assert "Aakhri 60 min (9:00–10:00 AM): <b>$4.00</b> · kal yahi 60 min <b>$3.00</b>" in r["full"] and " · 10:00 AM tak · " in r["full"]
     assert "kal isi waqt" not in r["full"] and "kal isi samay <b>" not in r["full"]
+    assert r["hmr"] == ["11:30 AM–12:15 PM", "9:14–9:49 AM", "12:00–12:35 AM"]            # one AM / PM when both share it
+    # All companies with a partner on another time zone: each company's day runs on its own clock — no clock times
+    assert r["tz1"] == [[True, []], [False, []], [False, []]]                                  # (a company without a zone: not one clock)
+    assert re.search(r'</b> vs kal 12 AM se ab tak <b>\$3\.00</b>\)', r["mixed"])
+    assert "Aakhri 60 min: <b>$4.00</b> · kal yahi 60 min <b>$3.00</b>" in r["mixed"] and "10:00 AM)" not in r["mixed"]
+    assert " · ab tak" in r["mixed"] and "10:00 AM tak" not in r["mixed"]                       # the footer: no clock either
+    # a stale company is named only against the newest one in its own zone (a US-zone partner never makes IST ones "old")
+    assert r["stale_all"] == [[False, ["C1"]], [True, ["C0"]]]
     assert r["gap"]["yEc"] is None and r["late"]["yEc"] is None and abs(r["near"]["yEc"] - 3.0) < 1e-9 and abs(r["gapNear"]["yEc"] - 3.0) < 1e-9
     assert "kal-isi-samay tulna " + r["next"] + " se" in r["first"] and " · poora din)" in r["first"]
     assert "kal isi samay ka point nahi" in r["missing"] and "kal-isi-samay tulna" not in r["missing"]

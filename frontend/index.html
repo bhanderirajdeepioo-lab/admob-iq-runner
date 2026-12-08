@@ -6773,12 +6773,13 @@ function ecIntra(app){ if(!app&&isAll()&&ALLN>1&&allCoI()==null) return ecIntraA
   const ec=v=>v&&v[1]>0?v[0]/(v[1]*1000):null;
   return {since:X.since,m,now:[now[1],now[2]],ec:ec([now[1],now[2]]),ya,yEc:ec(ya),hrM:hr?m-hr[0]:0,hEc:ec(th),yhEc:ec(yh),th,yh}; }
 // N10: All apps: each company's own points (its zone, its build minutes) read like its page, then the like pairs added (a pair
-// only when every company has it); the time = the oldest company's, a company whose last point is 60+ min older is named
+// only when every company has it); the time = the oldest company's, a company whose last point is 60+ min older than the
+// newest in its own zone is named (minutes of two zones never compared)
 function ecIntraAll(){ const R=allL().map(i=>({i,x:allAt(i,()=>ecIntra(''))})).filter(r=>r.x&&!r.x.none); if(!R.length) return null;
   const add=k=>R.every(r=>r.x[k])?R.reduce((a,r)=>[a[0]+r.x[k][0],a[1]+r.x[k][1]],[0,0]):null, ec=v=>v&&v[1]>0?v[0]/(v[1]*1000):null;
-  const ya=add('ya'), th=add('th'), yh=add('yh'), top=Math.max(...R.map(r=>r.x.m));
+  const ya=add('ya'), th=add('th'), yh=add('yh'), zt=r=>(CO[r.i].D||{}).report_tz||'', top=z=>Math.max(...R.filter(q=>zt(q)===z).map(q=>q.x.m));
   return {since:R.map(r=>r.x.since).sort().pop(),m:Math.min(...R.map(r=>r.x.m)),now:add('now'),ec:ec(add('now')),ya,yEc:ec(ya),hrM:Math.min(...R.map(r=>r.x.hrM)),hEc:ec(th),yhEc:ec(yh),
-    old:R.filter(r=>r.x.m<top-60).map(r=>CO[r.i].name)}; }
+    old:R.filter(r=>r.x.m<top(zt(r))-60).map(r=>CO[r.i].name),tz1:new Set(R.map(zt)).size<2}; }   // tz1: one clock for every company
 function ecHm(m){ const h=Math.floor(m/60)%24; return ((h%12)||12)+':'+String(m%60).padStart(2,'0')+(h<12?' AM':' PM'); }   // 12-hour (owner: "12 hr format")
 const ecHmR=(a,b)=>{ const x=ecHm(a), y=ecHm(b); return x.slice(-2)===y.slice(-2)?x.slice(0,-3)+'–'+y:x+'–'+y; };   // "9:14–9:49 AM" · "11:30 AM–12:15 PM"
 // the Today tile's small chart (owner: "AdMob ka SS dekho, esa chhota chart KPI tile me"): today's eCPM so far through the
@@ -6848,13 +6849,14 @@ function ecKpis(dm,W,td){ const L=isAll()&&ALLN>1&&allCoI()==null&&dm===ecAgg().
   const cmp=(a,b,what)=>{ if(a.ec==null||b.ec==null) return `<span class="faint">${what}: —</span>`; const p=(a.ec-b.ec)/b.ec;
     return `(<b class="${ecCls(p)}">${ecPct(p)}</b> vs ${what} <b>${cm(b.ec*k)}</b>)`; };
   const w=t=>`<span class="ec-w">${t}</span>`;
-  // vs yesterday AT THE SAME TIME (both days through the same AdMob delay → like with like: red / green); without
+  // vs yesterday AT THE SAME TIME (both days through the same AdMob delay → like with like: red / green); All companies with a
+  // partner on another time zone (ix.tz1 false): each company's day on its own clock — no clock times ("12 AM se ab tak"); without
   // yesterday's points yet, vs yesterday's whole day, plain (a part of a day vs a whole one is only a first look)
   const ix=td&&td.T?ecIntra(td.app||''):null, sm=ix&&ix.yEc!=null&&td.ec!=null;
-  const tsub=!(td&&td.T)?'':(sm?`(<b class="${ecCls((td.ec-ix.yEc)/ix.yEc)}">${ecPct((td.ec-ix.yEc)/ix.yEc)}</b> vs kal 12 AM–${ecHm(ix.m)} <b>${cm(ix.yEc*kt)}</b>)`
+  const tsub=!(td&&td.T)?'':(sm?`(<b class="${ecCls((td.ec-ix.yEc)/ix.yEc)}">${ecPct((td.ec-ix.yEc)/ix.yEc)}</b> vs kal 12 AM${ix.tz1===false?' se ab tak':'–'+ecHm(ix.m)} <b>${cm(ix.yEc*kt)}</b>)`
       :(td.ec!=null&&y.ec?`(<b>${ecPct((td.ec-y.ec)/y.ec)}</b> vs yesterday <b>${cm(y.ec*kt)}</b> · poora din)`:`<span class="faint">${td.i?'yesterday: —':'aaj ka data abhi nahi aaya'}</span>`))
-    +(ix&&ix.hEc!=null?`<span class="ec-w ec-hr">Aakhri ${ix.hrM} min (${ecHmR(ix.m-ix.hrM,ix.m)}): <b>${cm(ix.hEc*kt)}</b>${ix.yhEc!=null?` · kal yahi ${ix.hrM} min <b>${cm(ix.yhEc*kt)}</b>`:''}</span>`:'')
-    +w(fmtDY(td.T)+(ix&&ix.m!=null&&!ix.none?' · '+ecHm(ix.m)+' tak':' · ab tak')+(ix&&ix.old&&ix.old.length?' · '+hAttr(ix.old.join(', '))+': point 60+ min purana':'')+(td.i?' · '+fmtN(td.i)+' impr':'')+(td.i&&td.i<EC_MIN_IMPR?' · low data':'')+' · not final'
+    +(ix&&ix.hEc!=null?`<span class="ec-w ec-hr">Aakhri ${ix.hrM} min${ix.tz1===false?'':` (${ecHmR(ix.m-ix.hrM,ix.m)})`}: <b>${cm(ix.hEc*kt)}</b>${ix.yhEc!=null?` · kal yahi ${ix.hrM} min <b>${cm(ix.yhEc*kt)}</b>`:''}</span>`:'')
+    +w(fmtDY(td.T)+(ix&&ix.m!=null&&!ix.none&&ix.tz1!==false?' · '+ecHm(ix.m)+' tak':' · ab tak')+(ix&&ix.old&&ix.old.length?' · '+hAttr(ix.old.join(', '))+': point 60+ min purana':'')+(td.i?' · '+fmtN(td.i)+' impr':'')+(td.i&&td.i<EC_MIN_IMPR?' · low data':'')+' · not final'
       +(ix&&!sm&&ix.since?(ix.since>=td.T?` · kal-isi-samay tulna ${fmtDY(ecNextDay(td.T))} se`:' · kal isi samay ka point nahi'):''));
   const tt=td&&td.T?kpi('Today eCPM · live',ecCm(ecK(td.ec,kt)),tsub,'muted',ecTodaySpark(td.app||'',kt)):'';
   const y8=W.comp.slice(-8);   // Yesterday's chart: the 8 days up to it, and the 7-day avg it is compared with
