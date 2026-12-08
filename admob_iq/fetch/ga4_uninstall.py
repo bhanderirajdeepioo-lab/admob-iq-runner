@@ -2114,8 +2114,9 @@ def repair_due(app_st, now):
     return _hours_since(app_st.get("repair_failed"), now) >= REPAIR_RETRY_HOURS
 
 
-def plan(app_st, store, end, now, cfg):
-    """None | "full" | "repair" | "incr" for one app this run. `store` = the store or its store_meta."""
+def plan(app_st, store, end, now, cfg, tz=None):
+    """None | "full" | "repair" | "incr" for one app this run. `store` = the store or its store_meta; tz = its
+    property's reporting time zone as last listed (None: not known)."""
     if app_st.get("fail") and _hours_since(app_st.get("last_try"), now) < cfg["retry_hours"]:
         return None                                     # a failed app waits retry_hours — even a moved one,
                                                         # so a stream we can't read isn't re-asked every hour
@@ -2131,6 +2132,10 @@ def plan(app_st, store, end, now, cfg):
         rejected = app_st.get("fail") == "rebuild_mismatch" and store.get("next_rebuild")
         return None if rejected and end < _d(store["next_rebuild"]) else "full"   # (never an incremental onto it) —
                                                         # a re-pull just rejected: again tomorrow, not every 3h
+    if tz and store.get("time_zone") and str(store["time_zone"]) != str(tz):
+        # D33: the property's time zone changed — its days re-read on the new calendar NOW, as every other GA4 read of
+        # it already uses the new one (else the Screens tab calls its users "another stream" until the next fetch)
+        return "full" if (end - incr_start(store, end, cfg["refetch_days"])).days + 1 > FULL_IF_GAP_DAYS else "incr"
     if _hours_since(app_st.get("last_ok"), now) < cfg["min_hours"]:
         return iday_due(app_st, cfg, now)               # at most once per ~20h (the install-value backfill: its own)
     if store.get("next_rebuild") and end >= _d(store["next_rebuild"]):
@@ -3374,7 +3379,7 @@ def refresh_all(cfg, data_dir, apps, now=None, clock=time.monotonic):
                 meta = st["meta"] = store_meta(load_store(store_path(data_dir, aid)))
             tz = state["tz"].get(r["property_id"]) or (meta or {}).get("time_zone") or "UTC"
             end = settled_end(tz, now)
-            kind = plan(st, meta, end, now, cfg)
+            kind = plan(st, meta, end, now, cfg, tz=tz)
             if kind is None:
                 out["apps"][aid] = "failed" if st.get("fail") else "fresh"
                 continue

@@ -416,6 +416,27 @@ def test_an_old_state_or_a_new_property_list_lists_once_and_a_failed_list_waits(
     assert world.run(tmp_path, now=NOW + timedelta(hours=14))["discovery"] == "ok"
 
 
+@pytest.mark.check("C-U21")
+def test_a_property_time_zone_change_re_reads_its_apps_in_the_same_run(world, tmp_path):
+    cfg = dict(CFG)
+    m = gu.store_meta({"v": gu.STORE_V, "history_start": "2026-01-01", "window_end": "2026-09-23",
+                       "next_rebuild": "2026-10-10", "covered": [["2026-01-01", "2026-09-23"]], "property_id": PID,
+                       "stream_id": S1, "time_zone": "Asia/Kolkata", "impact_v": gu.IMPACT_V, "ret_from": "2026-01-01"})
+    fresh = {"property_id": PID, "stream_id": S1, "last_ok": "2026-09-25T11:00:00Z", "last_try": "2026-09-25T11:00:00Z"}
+    assert gu.plan(fresh, m, END, NOW, cfg, tz="Asia/Kolkata") is None     # same zone: min_hours rules
+    assert gu.plan(fresh, m, END, NOW, cfg) is None                         # zone not known: as before
+    assert gu.plan(fresh, m, END, NOW, cfg, tz="Etc/GMT") == "incr"         # zone changed: re-read now
+    failed = dict(fresh, fail="http")
+    assert gu.plan(failed, m, END, NOW, cfg, tz="Etc/GMT") is None          # a failed app still waits retry_hours
+    world.run(tmp_path, cfg={"refresh_tokens": json.dumps({EMAIL_A: RT_A})})
+    world.admin.tz = "Etc/GMT"                                               # the owner moves the properties' zone;
+    out = world.run(tmp_path, now=NOW + timedelta(hours=4))                 # a new login lists them again (D33) …
+    assert out["discovery"] == "ok" and (out["apps"][A1], out["apps"][A5]) == ("fetched", "fetched")   # … read now
+    for aid in (A1, A2, A5):
+        assert gu.load_store(gu.store_path(str(tmp_path), aid))["time_zone"] == "Etc/GMT"
+    assert world.run(tmp_path, now=NOW + timedelta(hours=5))["apps"][A1] == "fresh"   # once, not every run
+
+
 def test_files_are_deterministic_and_rewritten_only_on_change(world, tmp_path):
     t = world.truths[(PID, S1)]
     a = gu.fetch_full(_stub(t), END, 1300)
