@@ -6321,8 +6321,11 @@ const TRIO_COV=0.8, TRIO_PREV='#8496b5';
 function trioN(){ const T=DATA.today_date, w=curWinArr().filter(d=>d!==T); return w.length>=2?uniDiff(w[0],w[w.length-1])+1:30; }   // (calendar days: a day no app has a row on still counts; today's part-day never — a Custom range up to today keeps its first day)
 const trioK=x=>{ const a=Math.abs(x); return a>=1e6?(Math.round(x/1e4)/100)+'M':a>=1e3?(Math.round(x/100)/10)+'k':String(Math.round(x)); };
 // N days ending on the Period's last day or the metric's own last day, whichever is earlier, and the N days before them
-function trioWins(N,last){ const w=curWinArr(), pe=w[w.length-1]||'', e=pe&&last&&pe<last?pe:last; if(!e) return null;
-  const cur=[], prev=[]; for(let k=N-1;k>=0;k--){ cur.push(uniAdd(e,-k)); prev.push(uniAdd(e,-k-N)); } return {cur,prev}; }
+// All time: from the metric's own first day (an app's life, not the whole account's) and no "before" to compare with
+function trioWins(N,last,has){ const w=curWinArr(), pe=w[w.length-1]||'', e=pe&&last&&pe<last?pe:last; if(!e) return null;
+  const cur=[], prev=[]; for(let k=N-1;k>=0;k--){ cur.push(uniAdd(e,-k)); prev.push(uniAdd(e,-k-N)); }
+  if(RANGE==='all'){ const i=has?cur.findIndex(has):-1; return {cur:i>0?cur.slice(i):cur,prev:null}; }
+  return {cur,prev}; }
 // the GA4 side: {last, dau(d), d1(d) → [came back, base], prov(d)} · null while the file is on its way · {none} without data
 function trioGa4(){ const F=ACTPF; if(!F||!Array.isArray(F.apps)) return null;
   if(APP){ const r=actCurRow(), a=r&&F.apps.find(x=>x&&x.app_id===r.app_id);
@@ -6350,14 +6353,14 @@ function trioCw(id,n){ const w=btcGuessW(), R=w+2*17;
   return Math.round(n===3&&R>=900?(R-2*14)/3-2*17:R>=640&&(n===2||n===3&&id!=='rev')?(R-14)/2-2*17:w); }
 // one card: its two windows' values (vals(day) → number|null) folded by fold() → headline, change, chart; xo: more chart options
 function trioCard(id,lab,sub,col,W,vals,fold,fmtH,fmtA,k,n,xo){   // (k: the chart's values × k — money in the shown currency, so its steps are round there)
-  const cv=W.cur.map(vals), pv=W.prev.map(vals), cov=a=>a.filter(v=>v!=null).length, sc=a=>a.map(v=>v==null?null:v*(k||1));
-  const h=fold(W.cur,cv), p=cov(pv)>=TRIO_COV*W.prev.length?fold(W.prev,pv):null, ch=h!=null&&p>0?h/p-1:null;
+  const P=W.prev, cv=W.cur.map(vals), pv=P?P.map(vals):[], cov=a=>a.filter(v=>v!=null).length, sc=a=>a.map(v=>v==null?null:v*(k||1));
+  const h=fold(W.cur,cv), p=P&&cov(pv)>=TRIO_COV*P.length?fold(P,pv):null, ch=h!=null&&p>0?h/p-1:null;
   const dr=(a)=>fmtRange(a[0],a[a.length-1]), xl=d=>bDay(d,d.slice(0,4)!==refYear());   // (the hover: both days, exact values)
   return `<div class="card trio-c" data-trio="${id}"><div class="trio-h"><b>${lab}</b><span class="faint">${sub}</span></div>`
     +`<div class="trio-v"><span class="trio-n">${h==null?'—':fmtH(h)}</span>${ch!=null?`<span class="trio-ch ${ecCls(ch)}" title="${hAttr('Pichhle '+W.prev.length+' din ('+dr(W.prev)+'): '+fmtH(p))}">${ecPct(ch)}</span>`:''}</div>`
-    +bTrendChart(W.cur,sc(cv),Object.assign({cw:trioCw(id,n),gaps:true,auto:true,color:col,fmt:fmtA,tfmt:x=>fmtH(x/(k||1)),xlab:xl,tl:i=>xl(W.cur[i])+' vs '+xl(W.prev[i]),
-      idp:'trio'+id,lines:[{v:sc(pv),color:TRIO_PREV,dash:'5 4',width:1.8}]},xo))
-    +`<div class="trio-f faint"><span><i class="trio-sw" style="border-top-color:${col}"></i>${dr(W.cur)}</span> <span><i class="trio-sw trio-dash"></i>${dr(W.prev)}</span></div></div>`; }
+    +bTrendChart(W.cur,sc(cv),Object.assign({cw:trioCw(id,n),gaps:true,auto:true,color:col,fmt:fmtA,tfmt:x=>fmtH(x/(k||1)),xlab:xl,tl:i=>xl(W.cur[i])+(P?' vs '+xl(P[i]):''),
+      idp:'trio'+id,lines:P?[{v:sc(pv),color:TRIO_PREV,dash:'5 4',width:1.8}]:[]},xo))
+    +`<div class="trio-f faint"><span><i class="trio-sw" style="border-top-color:${col}"></i>${dr(W.cur)}</span>${P?` <span><i class="trio-sw trio-dash"></i>${dr(P)}</span>`:''}</div></div>`; }
 function trioBox(id,lab,sub,t){ return `<div class="card trio-c" data-trio="${id}"><div class="trio-h"><b>${lab}</b><span class="faint">${sub}</span></div><div class="trio-none">${t}</div></div>`; }
 // GA4's not-final days hatched, from the first one in the window (their numbers can still grow)
 const trioNF=(W,f)=>{ const i=W.cur.findIndex(f); return i>=0?{shade:{from:i,label:'not final'}}:null; };
@@ -6369,17 +6372,17 @@ function trioRow(){ const N=trioN(), ga=!!actPfPtr()&&!TABS_OFF.has('active'), d
   if(ga&&!ACTPF&&!ACTPFERR) Promise.resolve().then(()=>{ if(bqScr()==='overview') loadACTPf(trioPaint); });   // the 📅 Daily file once the Overview is on screen (render() passes through here)
   const why=ACTPFERR?'⚠️ GA4 data load nahi hua. <span class="lnk" onclick="ACTPFERR=false;loadACTPf(trioPaint);trioPaint()">Try again</span>':!g?'⏳ GA4 data load ho raha hai…':'GA4 data nahi';
   const L=[];
-  if(ga&&g&&!g.none&&g.last){ const W=trioWins(N,g.last), hd=W&&[...W.cur].reverse().find(d=>g.dau(d)!=null);   // hd: the headline's day
+  if(ga&&g&&!g.none&&g.last){ const W=trioWins(N,g.last,d=>g.dau(d)!=null), hd=W&&[...W.cur].reverse().find(d=>g.dau(d)!=null);   // hd: the headline's day
     L.push(W?trioCard('dau','Daily active users',hd?`${fmtDY(hd)} · GA4${g.prov(hd)?' · not final':''}`:'GA4','#a78bfa',W,g.dau,
       (ds,v)=>{ for(let i=v.length-1;i>=0;i--) if(v[i]!=null) return v[i]; return null; },x=>Math.round(x).toLocaleString(),trioK,0,n,trioNF(W,g.prov)):trioBox('dau','Daily active users','GA4',why));
     let l1=g.last; for(let k=0;k<10&&l1&&!g.d1(l1);k++) l1=uniAdd(l1,-1);   // Day 1 needs the next day: its own last day
-    const W1=g.d1(l1)?trioWins(N,l1):null;
-    L.push(W1?trioCard('d1','Day 1 retention',`${N}-day avg · new users back next day`,'#34d99a',W1,d=>{ const q=g.d1(d); return q?100*q[0]/q[1]:null; },
+    const W1=g.d1(l1)?trioWins(N,l1,d=>!!g.d1(d)):null;
+    L.push(W1?trioCard('d1','Day 1 retention',`${W1.cur.length}-day avg · new users back next day`,'#34d99a',W1,d=>{ const q=g.d1(d); return q?100*q[0]/q[1]:null; },
       ds=>{ let c=0,dd=0; ds.forEach(d=>{ const q=g.d1(d); if(q){ c+=q[0]; dd+=q[1]; } }); return dd>0?100*c/dd:null; },x=>x.toFixed(1)+'%',x=>(Math.round(x*10)/10)+'%',0,n,
       trioNF(W1,d=>g.prov(uniAdd(d,1)))):trioBox('d1','Day 1 retention','GA4','Day 1 data nahi')); }   // (a day's Day 1 is final with its next day)
   else if(ga){ L.push(trioBox('dau','Daily active users','GA4',why)); L.push(trioBox('d1','Day 1 retention','GA4',why)); }
-  if(!dv){ const R=trioRev(), W=R.last?trioWins(N,R.last):null;
-    L.push(W?trioCard('rev','Revenue',`${N}-day total · AdMob`,'#3dd0f0',W,R.v,(ds,v)=>{ const k=v.filter(x=>x!=null); return k.length?k.reduce((a,b)=>a+b,0):null; },
+  if(!dv){ const R=trioRev(), W=R.last?trioWins(N,R.last,d=>R.v(d)!=null):null;
+    L.push(W?trioCard('rev','Revenue',`${W.cur.length}-day total · AdMob`,'#3dd0f0',W,R.v,(ds,v)=>{ const k=v.filter(x=>x!=null); return k.length?k.reduce((a,b)=>a+b,0):null; },
       x=>money(x),x=>Math.abs(x)<10?csym()+x.toFixed(2):csym()+trioK(x),cfx(),n):trioBox('rev','Revenue','AdMob','Revenue data nahi')); }
   return `<div class="ov-trio" id="ov-trio"><div class="trio-r trio-${n}">${L.join('')}</div></div>`; }
 function trioPaint(){ const el=document.getElementById('ov-trio'); if(el) el.outerHTML=trioHtml(); }   // (the file landed: the row in place)
@@ -13946,7 +13949,8 @@ function bTrendChart(months, values, opts){
     const tx=bx[3]==='middle'?x:bx[2], an=bx[3];
     xl+=`<line x1="${x}" y1="${mT+ph}" x2="${x}" y2="${mT+ph+4}" stroke="#3a4a66" stroke-width="1"/>`
       + `<text x="${tx}" y="${H-(nar?7:9)}" text-anchor="${an}" font-size="${F.x}" fill="#8496b5">${xlab(months[i])}</text>`; }
-  const dots=vals.map((v,i)=>(G&&v==null)?'':`<circle cx="${xi(i).toFixed(1)}" cy="${yv(v).toFixed(1)}" r="${n>28?2.2:3}" fill="${col}"${dim[i]?' fill-opacity=".35"':''}><title>${xlab(months[i])} · ${fmt(v)}</title></circle>`).join('');
+  const thin=n>1&&pw/(n-1)<6;   // days under 6 units apart (a phone's 50+ days): no dot a day — the line, the end dot and the hover carry the values; a faded day (👥 test installs before launch) keeps its dot, its only mark
+  const dots=vals.map((v,i)=>(G&&v==null)||(thin&&!dim[i])?'':`<circle cx="${xi(i).toFixed(1)}" cy="${yv(v).toFixed(1)}" r="${n>28?2.2:3}" fill="${col}"${dim[i]?' fill-opacity=".35"':''}><title>${xlab(months[i])} · ${fmt(v)}</title></circle>`).join('');
   let li=n-1; if(G){ while(li>0&&vals[li]==null) li--; }
   const lx=xi(li), ly=yv(vals[li]);
   let ptl='', ptX=-1e9;                              // ptLabels: skip a label that would sit on the previous one or on the end callout
@@ -13975,7 +13979,7 @@ function bTrendChart(months, values, opts){
   let spEl='';
   if(sp.length){ const scol=opts.spendColor||'#e6b84e';
     const sline=sp.map((v,i)=>`${xi(i).toFixed(1)} ${yv(v).toFixed(1)}`).join(' L');
-    const sdots=sp.map((v,i)=>`<circle cx="${xi(i).toFixed(1)}" cy="${yv(v).toFixed(1)}" r="${n>28?1.8:2.4}" fill="${scol}"/>`).join('');
+    const sdots=thin?'':sp.map((v,i)=>`<circle cx="${xi(i).toFixed(1)}" cy="${yv(v).toFixed(1)}" r="${n>28?1.8:2.4}" fill="${scol}"/>`).join('');
     const _sl=n-1;
     spEl=`<path d="M${sline}" fill="none" stroke="${scol}" stroke-width="2" stroke-dasharray="5 3"/>${sdots}<circle cx="${xi(_sl).toFixed(1)}" cy="${yv(sp[_sl]).toFixed(1)}" r="4" fill="${scol}"/>`; }
   XL.forEach(l=>{ runs(i=>l.v[i]!=null).forEach(sg=>{ if(sg.length<2) return;

@@ -153,7 +153,7 @@ def cards(h):
 
 
 def test_n_is_the_periods_days_and_30_for_a_one_day_period(rep):
-    assert rep["n"] == {"today": 30, "yesterday": 30, "7d": 7, "30d": 30, "lastmonth": 28}
+    assert rep["n"] == {"today": 30, "yesterday": 30, "7d": 7, "30d": 30, "lastmonth": 28, "all": 68}   # All time: 1 Jan … 9 Mar
     assert rep["k"] == ["1.44M", "2.5M", "456.6k", "16k", "950"]      # the axis' short form: 3 digits past a million
 
 
@@ -418,3 +418,39 @@ def test_not_final_days_are_hatched_and_no_area_under_a_hugging_scale(rep):
 
 def test_the_chart_title_has_no_trailing_portfolio(rep):
     assert _one(r'<div class="ov-chart card"><div class="ct"><h3>(.*?)</h3>', rep["ov"]["all_y"]) == "Revenue trend"
+
+
+def test_all_time_starts_on_each_metrics_first_day_and_compares_with_nothing(rep):
+    # the account's All time is 1 Jan … 9 Mar (68 days); each card from its own first day, no "before" window, no %
+    c = cards(rep["html"]["app_all"])            # Demo: GA4 1 Jan … 8 Mar, Day 1 to 7 Mar, AdMob 1 Jan … 9 Mar
+    assert (c["dau"]["n"], c["dau"]["ch"], c["dau"]["foot"]) == ("1,660", None, "1 Jan–8 Mar")
+    # Day 1: 36 days at 40/200 (1 Jan … 5 Feb) + 30 at 50/200 (6 Feb … 7 Mar) = 2,940 / 13,200 = 22.3%
+    assert (c["d1"]["n"], c["d1"]["sub"], c["d1"]["foot"]) == ("22.3%", "66-day avg · new users back next day", "1 Jan–7 Mar")
+    # Revenue: 38 × $10 (1 Jan … 7 Feb) + 30 × $12 (8 Feb … 9 Mar) = $740
+    assert (c["rev"]["n"], c["rev"]["sub"], c["rev"]["foot"]) == ("$740", "68-day total · AdMob", "1 Jan–9 Mar")
+    s = cards(rep["html"]["short_all"])          # a newer app: its own days, never the account's 68
+    assert (s["dau"]["n"], s["dau"]["foot"]) == ("300", "1 Feb–8 Mar")
+    assert (s["d1"]["n"], s["d1"]["sub"], s["d1"]["foot"]) == ("10.0%", "35-day avg · new users back next day", "1 Feb–7 Mar")   # 5 / 50
+    assert (s["rev"]["n"], s["rev"]["sub"], s["rev"]["foot"]) == ("$49", "49-day total · AdMob", "20 Jan–9 Mar")   # 49 × $1
+    a = cards(rep["html"]["all_all"])            # All apps: from the first day any app has
+    assert (a["dau"]["n"], a["dau"]["foot"]) == ("2,460", "1 Jan–8 Mar")                                   # 1,660 + 500 + 300
+    assert (a["rev"]["n"], a["rev"]["sub"], a["rev"]["foot"]) == ("$996", "68-day total · AdMob", "1 Jan–9 Mar")   # 740+136+68+49+3
+    for k in ("app_all", "short_all", "all_all"):
+        for i, x in cards(rep["html"][k]).items():
+            if i == "_row":
+                continue
+            pts = json.loads(H.unescape(re.search(r"data-pts='([^']*)'", x["svg"]).group(1)))
+            assert x["ch"] is None and 'stroke-dasharray="5 4"' not in x["svg"] and " | " not in x["foot"], (k, i)
+            assert not any(" vs " in p["l"] or p.get("s") for p in pts), (k, i)            # the hover: its own day alone
+    # a dot a day only while days sit 6+ units apart: at 293px Short App's 36 days of DAU are 7.1 apart, its 49 of revenue 5.2
+    dots = {k: {i: x["svg"].count("</circle>") for i, x in cards(rep["html"][k]).items() if i != "_row"} for k in ("app_all", "short_all", "all_all")}
+    assert dots == {"app_all": {"dau": 0, "d1": 0, "rev": 0}, "short_all": {"dau": 36, "d1": 35, "rev": 0}, "all_all": {"dau": 0, "d1": 0, "rev": 0}}
+    y = cards(rep["html"]["app_y"])["dau"]       # a 30-day Period keeps its dashed "before" line and a dot a day
+    assert 'stroke-dasharray="5 4"' in y["svg"] and y["svg"].count("</circle>") == 30
+
+
+def test_dense_charts_draw_no_per_day_dots(rep):
+    # a 390px chart: [the line's day dots, its end dot, the ad spend's day dots, faded day dots] — 30 days keep a dot a day,
+    # 60 days sit under 6 units apart: the end dot and the 3 faded days alone (a faded dot is the 👥 tab's only mark of a
+    # test install before launch)
+    assert rep["dots"] == {"1": [1, 1, 1, 1], "30": [30, 1, 30, 3], "60": [3, 1, 0, 3]}

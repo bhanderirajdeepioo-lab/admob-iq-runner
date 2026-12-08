@@ -76,9 +76,11 @@ const CASES = {
   off: { app: 'Demo Gallery', off: ['active'] }, noptr: { noPtr: true }, dev_off: { app: 'Demo Gallery', dev: true, off: ['active'] },
   // All apps, a big app one day behind (its GA4 ends 7 Mar): 8 Mar holds the small apps alone, 7 Mar their Day 1 only
   lag: { pfk: 'pf_lag' }, bad_till: { app: 'Demo Gallery', pfk: 'pf_bad' },
+  // All time: each card from its metric's own first day (Short App: GA4 from 1 Feb, AdMob from 20 Jan), nothing "before"
+  app_all: { app: 'Demo Gallery', range: 'all' }, short_all: { app: 'Short App', range: 'all' }, all_all: { range: 'all' },
 };
 (async () => {
-  await step('n', () => Object.fromEntries(['today', 'yesterday', '7d', '30d', 'lastmonth'].map(r => { set({ range: r }); return [r, J('trioN()')]; })));
+  await step('n', () => Object.fromEntries(['today', 'yesterday', '7d', '30d', 'lastmonth', 'all'].map(r => { set({ range: r }); return [r, J('trioN()')]; })));
   await step('k', () => J('[1442792, 2500000, 456586, 16012, 950].map(trioK)'));
   await step('wins', () => { set({}); const y = J(`trioWins(30,'2026-03-08')`); set({ range: 'lastmonth' }); return { y, lm: J(`trioWins(28,'2026-03-08')`) }; });
   await step('html', () => Object.fromEntries(Object.entries(CASES).map(([k, o]) => { set(o); return [k, run('trioHtml()')]; })));
@@ -125,5 +127,12 @@ const CASES = {
       dev: dws({ app: 'Demo Gallery', dev: true }) };
     ctx.innerWidth = 1000; r.w1000 = dws({ app: 'Demo Gallery' }); ctx.innerWidth = 430; r.w430 = dws({ app: 'Demo Gallery' }); ctx.innerWidth = 1280;
     return r; });
+  // the per-day dots (the line's and the ad spend's) on a phone-width chart (390px): kept while days sit 6+ units apart
+  // (30 days), none past that (60 days) but a faded day's (its first 3 here: the 👥 tab's test installs before launch); the
+  // end dot stays either way
+  await step('dots', () => Object.fromEntries([1, 30, 60].map(n => [n, J(`(()=>{ const m=[]; for(let i=0;i<${n};i++) m.push(uniAdd('2026-01-01',i));
+    const s=bTrendChart(m,m.map((x,i)=>i%7+1),{cw:390,xlab:d=>d,spend:m.map(()=>1),dim:m.map((x,i)=>i<3)});
+    return [s.split('</circle>').length-1,(s.match(/<circle [^>]*r="4.5"/g)||[]).length,(s.match(/<circle [^>]*r="(1.8|2.4)"/g)||[]).length,
+      (s.match(/fill-opacity=".35"><title>/g)||[]).length]; })()`)])));
   process.stdout.write(JSON.stringify({ errors, rep }));
 })().catch(e => { errors.push('MAIN ' + (e.stack || e.message)); process.stdout.write(JSON.stringify({ errors, rep })); });
