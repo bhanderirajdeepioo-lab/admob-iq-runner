@@ -273,7 +273,7 @@ def test_structure():
     page, js = _page(), _script()
     # no switch any more (always on since 3 Dec 2026): nothing of it left in the page
     assert "hub-beta" not in page and "Try new layout" not in page and "hubToggle" not in js and "iq_layout" not in js
-    assert "HUB.on=true; hubBody(); hubYWire(); }" in js
+    assert "HUB.on=true; hubBody(); navWire(); }" in js
     aside = page[page.index("<aside>"):page.index("</aside>")]
     assert '<div class="nav-classic">' in aside
     assert aside.index('class="brand"') < aside.index('class="hub-nav"') < aside.index('class="nav-classic"')
@@ -286,7 +286,10 @@ def test_structure():
                      r'<span class="hbk-a" aria-hidden="true">←</span><span class="hbk-t">All apps</span></button>', top)
     assert top.index('id="hub-back"') < top.index('id="tb-title"')                                   # the ← sits before the app's name
     bot = page[page.index('<nav class="botbar"'):page.index("</nav>", page.index('<nav class="botbar"'))]
-    assert "navTap('review')" in bot and "navTap('alerts')" in bot and 'data-hnav="home"' in bot and 'data-hnav="reco"' in bot
+    assert "navTap('alerts')" in bot and 'data-hnav="home"' in bot and 'data-hnav="reco"' in bot
+    # ✅ Review lives in More (owner, 8 Dec 2026: "review ko andr dal do more me"): not in the bar; its count rides on More
+    assert "navTap('review')" not in bot and 'data-screen="review"' not in bot
+    assert re.search(r'<button class="tabbtn tb-more" onclick="toggleNav\(\)"><span class="ti">⋯</span>More<span class="tbadge" id="tab-review"></span></button>', bot)
     assert bot.count('class="tabbtn hub-x"') == 2
     # the hooks: off = return early everywhere
     assert "if(HUB.on&&!HUB.hold){ id=hubPre(id); if(id==null) return; }" in js and "if(HUB.on&&!HUB.hold) hubPost(id);" in js

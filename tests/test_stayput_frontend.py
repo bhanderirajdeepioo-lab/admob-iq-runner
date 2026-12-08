@@ -185,10 +185,11 @@ def test_page_wiring():
     rr = js[js.index("function rerender(){"):js.index("function applyRangeCustom(){")]
     assert "SP.keep++" in rr and "SP.keep--" in rr and "SP.keepY(y)" in rr and "const y=window.scrollY||0" in rr
     sh = js[js.index("function show(id){"):js.index("function _navSave(){")]
-    assert "if(!_rvKeep&&!REFRESH_SILENT&&!SP.keep) window.scrollTo({top:0});" in sh
-    assert js.count("if(!REFRESH_SILENT&&!SP.keep) window.scrollTo({top:0});") == 2   # openApp / openAppDetail
-    # real navigation still scrolls through the (wrapped) window.scrollTo: a new app, a drill-down, Back
-    assert "render(); show(cur==='reportcard'?'placements':cur); if(!REFRESH_SILENT) window.scrollTo({top:0});" in js   # setApp
+    assert "if(!_rvKeep&&!REFRESH_SILENT&&!SP.keep&&!HUB.hold) navLand();" in sh
+    assert js.count("if(!REFRESH_SILENT&&!SP.keep) navLand();") == 2   # openApp / openAppDetail
+    # real navigation still scrolls through the (wrapped) window.scrollTo: a new app, a drill-down (the top), Back / a tab (navTo: its place)
+    assert "render(); show(cur==='reportcard'?'placements':cur); if(!REFRESH_SILENT) navLand();" in js   # setApp
+    assert "function navTo(y,k){ NAV.want=null; try{ window.scrollTo({top:y}); }catch(e){}" in js
     for f in ("function bDrill(app){", "function ecApp(name){", "function allApps(){ hideTip(); if(APP){ setApp(''); return; } paint(); window.scrollTo({top:0}); }"):
         i = js.index(f)
         assert "window.scrollTo({top:0})" in js[i:js.index("\n", i)], f

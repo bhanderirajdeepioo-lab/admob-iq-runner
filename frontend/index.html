@@ -143,8 +143,6 @@ html.lockmode .topbar>div:first-of-type{flex:none}html.lockmode .tb-ctl{flex:1 1
   .geochip{font-size:10.5px;font-weight:700;padding:1px 8px;border-radius:100px;background:#15294a;color:#8fd4ff;margin-left:6px}.geochip.loc{background:var(--watch-b);color:var(--watch)}
   .verdict{display:flex;align-items:center;gap:14px;padding:16px 18px;border-radius:12px;margin-bottom:14px}.verdict .big{font-size:19px;font-weight:800}
   .backlnk{display:inline-flex;align-items:center;gap:6px;color:var(--cyan);cursor:pointer;font-size:12.5px;font-weight:600;margin-bottom:14px}
-  .applink{cursor:pointer;text-decoration:underline;text-decoration-color:var(--line2);text-underline-offset:2px;text-decoration-thickness:1px}
-  .applink:hover{color:var(--cyan);text-decoration-color:var(--cyan)}
   .appchip{display:inline-flex;align-items:center;gap:6px;vertical-align:middle}
   /* app icon (appIcon / appIconId): the store logo, else a coloured letter (drawn by CSS from data-l — no text node) */
   .aicon{display:inline-flex;align-items:center;justify-content:center;vertical-align:middle;flex:none;overflow:hidden;box-shadow:0 0 0 1px rgba(255,255,255,.06);line-height:1}
@@ -357,6 +355,7 @@ html.lockmode .topbar>div:first-of-type{flex:none}html.lockmode .tb-ctl{flex:1 1
     .botbar .tabbtn{flex:1;display:flex;flex-direction:column;align-items:center;gap:3px;background:none;border:none;color:var(--faint);font-size:10.5px;font-weight:700;font-family:inherit;padding:4px 2px;cursor:pointer;position:relative}
     .botbar .tabbtn .ti{font-size:20px;line-height:1}
     .botbar .tabbtn.active{color:var(--cyan)}
+    .botbar:not(:has(.tabbtn.active)) .tb-more{color:var(--cyan)}   /* on a page that lives in More (Review, Accounts) */
     .botbar .tbadge{position:absolute;top:-3px;left:calc(50% + 5px);min-width:15px;height:15px;line-height:15px;text-align:center;background:var(--bad);color:#fff;border-radius:8px;font-size:9.5px;font-weight:800;padding:0 4px;display:none}
     .botbar .tbadge.on{display:block}
     .only-desk{display:none}
@@ -717,6 +716,26 @@ html.lockmode .topbar>div:first-of-type{flex:none}html.lockmode .tb-ctl{flex:1 1
   .uni-st{container-type:inline-size}
   /* ===== Phase 3: touch polish + iOS/Android standalone (add-to-home-screen) ===== */
   body{-webkit-tap-highlight-color:transparent;-webkit-text-size-adjust:100%}
+  /* ✨ native feel (owner, 8 Dec 2026: "proper native app jesa feel chahiye / click feel bhi add karo"): no double-tap zoom; the
+     pressed look while a finger is on a control (tapWire: a row tints, a button / tab / chip dips); a page that opens slides in from
+     the right and Back slides the page under it back in (phones, navAnim; never with reduced motion); a reload in the same tab (the
+     phone dropped it, a pull to refresh) shows no splash again */
+  html{touch-action:manipulation}
+  html.nosp #splash{display:none!important}
+  .prs{opacity:.72}
+  tr.prs,.mrow.prs{opacity:1}
+  tr.prs>td,.mrow.prs{background:var(--raise)}
+  button.prs,summary.prs,.hub-tab.prs,[role="button"].prs,a.stlnk.prs{transform:scale(.96)}
+  .botbar .tabbtn.prs{opacity:1;color:var(--cyan)}
+  .botbar .tabbtn.prs .ti{transform:scale(.86)}
+  @keyframes navIn{from{transform:translateX(100%)}to{transform:none}}
+  @keyframes navUnder{from{transform:translateX(-22%);opacity:.6}to{transform:none;opacity:1}}
+  @media(max-width:760px){
+    body.navanim main{overflow-x:clip}
+    .screen.nav-in{animation:navIn .28s cubic-bezier(.2,.8,.2,1)}
+    .screen.nav-under{animation:navUnder .28s cubic-bezier(.2,.8,.2,1)}
+  }
+  @media(prefers-reduced-motion:reduce){ .screen.nav-in,.screen.nav-under{animation:none} .prs{transform:none!important} }
   svg{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}   /* a finger held on a chart scrubs it (SCRUB): no text pick, no iOS menu */
   @media(max-width:760px){
     .hamb{display:none}                                     /* bottom-bar "More" opens the nav drawer now */
@@ -791,6 +810,7 @@ html.lockmode .topbar>div:first-of-type{flex:none}html.lockmode .tb-ctl{flex:1 1
   .stlnk{display:inline-flex;align-items:center;justify-content:center;width:32px;height:32px;margin:-8px -6px -8px 0;vertical-align:middle;border-radius:8px;
     color:var(--muted);text-decoration:none;font-size:13px;font-weight:700}
   .stlnk:hover,.stlnk:focus-visible{color:var(--cyan);background:var(--raise)}
+  .nwl{white-space:nowrap}
   /* ===== Alerts (B-12): rule / channel status is plain text, not a switch — nothing on this page turns them on or off ===== */
   .rule .rst{flex:none;min-width:34px;font-size:11.5px;font-weight:800;color:var(--muted);white-space:nowrap}
   .rule .rst.on{color:var(--good)}
@@ -863,7 +883,7 @@ html.lockmode .topbar>div:first-of-type{flex:none}html.lockmode .tb-ctl{flex:1 1
   .uni-chg .sv{grid-area:sv}.uni-chg .ap{grid-area:ap;min-width:0;font-weight:650;color:#fff;font-size:13px}
   /* a long app name: cut with "…" (its full name in the row's tooltip) — the name, not the icon */
   .uni-chg .ap .appchip{display:flex;max-width:100%;min-width:0}
-  .uni-chg .ap .appchip>span:last-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+  .uni-chg .ap .appchip>span:last-of-type{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
   .uni-chg .tx{grid-area:tx;font-size:13px;font-weight:600;line-height:1.45;color:var(--ink2);min-width:0}
   .uni-chg .mt{grid-area:mt;display:flex;align-items:center;gap:5px 6px;flex-wrap:wrap;justify-content:flex-start;min-width:0}
   .uni-chg .dt{font-size:11.5px;color:var(--muted);white-space:nowrap;font-variant-numeric:tabular-nums}
@@ -990,7 +1010,7 @@ html.lockmode .topbar>div:first-of-type{flex:none}html.lockmode .tb-ctl{flex:1 1
   @media(max-width:1180px){      /* All apps rows (with the app's name) stack earlier: their line keeps room to read */
     .uni-chg.wa{grid-template-columns:auto minmax(0,1fr) auto;grid-template-areas:"ap ap ac" "sv mt mt" "tx tx tx"}
     .uni-chg.wa .mt>.dt:first-child{min-width:0}
-    .uni-chg.wa .ap .appchip>span:last-child{white-space:normal;overflow:visible}   /* its own line: the full name */
+    .uni-chg.wa .ap .appchip>span:last-of-type{white-space:normal;overflow:visible}   /* its own line: the full name */
   }
   @media(max-width:1000px){      /* narrower: each "What changed?" row on 2–3 lines — app + Open, severity + dates, the line */
     .uni-chg.na{grid-template-columns:auto minmax(0,1fr) auto;grid-template-areas:"sv mt ac" "tx tx tx"}
@@ -4728,6 +4748,7 @@ body.us-lock[data-screen="uninstall"]{overflow:hidden}
 #uni-old>summary .uo-h,#uni-old-app>summary .uo-h{font-weight:500;font-size:12px;color:var(--faint)}
 #uni-old>.uo-in,#uni-old-app>.uo-in{padding:4px 12px 12px}
 </style>
+<script>try{if(sessionStorage.getItem('iq-sp'))document.documentElement.classList.add('nosp');else sessionStorage.setItem('iq-sp','1')}catch(e){}</script>
 </head>
 <body>
 <div id="splash" aria-hidden="true"><div class="sp-in"><div class="sp-mk"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" aria-hidden="true"><polygon points="50.00,7.00 87.24,28.50 87.24,71.50 50.00,93.00 12.76,71.50 12.76,28.50" fill="#019EC9" stroke="#019EC9" stroke-width="9" stroke-linejoin="round"/><polygon points="50.00,13.50 81.61,31.75 81.61,68.25 50.00,86.50 18.39,68.25 18.39,31.75" fill="#1C5787" stroke="#1C5787" stroke-width="6" stroke-linejoin="round"/><path d="M37 27 C31 27 31.5 30 31.5 36 L31.5 43 C31.5 47.5 29.5 49.5 25.5 50 C29.5 50.5 31.5 52.5 31.5 57 L31.5 64 C31.5 70 31 73 37 73" fill="none" stroke="#FFFFFF" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M37 27 C31 27 31.5 30 31.5 36 L31.5 43 C31.5 47.5 29.5 49.5 25.5 50 C29.5 50.5 31.5 52.5 31.5 57 L31.5 64 C31.5 70 31 73 37 73" fill="none" stroke="#FFFFFF" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" transform="translate(100,0) scale(-1,1)"/><rect x="39.5" y="56" width="5.6" height="12" rx="1.4" fill="#019EC9"/><rect x="47.2" y="47" width="5.6" height="21" rx="1.4" fill="#7FD3EA"/><rect x="54.9" y="36" width="5.6" height="32" rx="1.4" fill="#F5B82E"/></svg></div><div class="sp-nm">HELSY <span>Reports</span></div><div class="sp-bar"><i></i></div></div></div>
@@ -4812,13 +4833,12 @@ body.us-lock[data-screen="uninstall"]{overflow:hidden}
     </div></div></div>
   </main>
   <nav class="botbar" aria-label="Primary">
-    <button class="tabbtn" data-screen="review" onclick="navTap('review')"><span class="ti">✅</span>Review<span class="tbadge" id="tab-review"></span></button>
     <button class="tabbtn" data-hnav="home" onclick="hubHome()"><span class="ti">🏠</span>Home</button>
     <button class="tabbtn hub-x" data-screen="overview" onclick="show('overview')"><span class="ti">📊</span>Overview</button>
     <button class="tabbtn hub-x" data-screen="mediation" onclick="show('mediation')"><span class="ti">🔗</span>Mediation</button>
     <button class="tabbtn" data-screen="alerts" onclick="navTap('alerts')"><span class="ti">🔔</span>Alerts<span class="tbadge" id="tab-alert"></span></button>
     <button class="tabbtn" data-hnav="reco" onclick="hubNavPage('reco')"><span class="ti">💡</span>Ideas</button>
-    <button class="tabbtn" onclick="toggleNav()"><span class="ti">⋯</span>More</button>
+    <button class="tabbtn tb-more" onclick="toggleNav()"><span class="ti">⋯</span>More<span class="tbadge" id="tab-review"></span></button>
   </nav>
 </div>
 
@@ -5076,21 +5096,17 @@ function _appStoreUrl(name){
   if(ba[name]){ const u=_playUrl(ba[name].store_id); if(u) return u; }
   return null;
 }
-// Open the app's Play Store page in a new tab; stopPropagation so it does NOT also trigger the row's
-// "open app detail" click — name → Play Store, rest of the row → in-app detail screen (both work).
-function openStore(ev,name){ try{ev.stopPropagation();}catch(e){} const u=_appStoreUrl(name); if(u) window.open(u,'_blank','noopener'); }
-// Render an app NAME as a Play-Store link when we have its package, else plain text (works anywhere).
-// App icon + name as one chip. Click → the app's Play Store page (stopPropagation, so a row's own
-// click — e.g. "open placement" — still works everywhere else on the row). Plain chip if no package.
+// An app NAME is plain text, with a small ↗ beside it = its Play Store page (storeLnk). A tap on the name is its row's own tap
+// (the in-app report) — owner, 8 Dec 2026: the name opened the Play Store, and coming back the dashboard had started again.
+// App icon + name (+ ↗) as one chip.
 function appChip(name,size,id){ if(!name) return '';
-  const inner=`${appIconId(id,name,size||16)}<span>${name}</span>`;
-  if(!_appStoreUrl(name)) return `<span class="appchip">${inner}</span>`;
-  return `<span class="appchip applink" title="Open in Play Store ↗" onclick="openStore(event,'${(name+'').replace(/\\/g,'\\\\').replace(/'/g,"\\'")}')">${inner}</span>`; }
+  return `<span class="appchip">${appIconId(id,name,size||16)}<span>${name}</span>${storeLnk(name)}</span>`; }
 // a small ↗ beside an app name = its Play Store page (own 32px tap target; the name itself opens the in-app report)
 function storeLnk(name){ const u=name?_appStoreUrl(name):null; if(!u) return '';
   return `<a class="stlnk" href="${hAttr(u)}" target="_blank" rel="noopener" onclick="event.stopPropagation()" title="Play Store pe kholo ↗" aria-label="Open ${hAttr(name)} in Play Store">↗</a>`; }
-function appNm(name){ if(!name) return name||''; if(!_appStoreUrl(name)) return name;
-  return `<span class="applink" title="Open in Play Store ↗" onclick="openStore(event,'${(name+'').replace(/\\/g,'\\\\').replace(/'/g,"\\'")}')">${name}</span>`; }
+// the ↗ sticks to the name's last word, so it never wraps onto a line of its own
+function appNm(name){ if(!name) return name||''; const l=storeLnk(name); if(!l) return name;
+  const i=name.lastIndexOf(' ')+1; return name.slice(0,i)+'<span class="nwl">'+name.slice(i)+l+'</span>'; }
 // Google Ads (adwords) account(s) that advertise this app — user's rule: 1 account = 1 app.
 function appAdAccounts(name){ const e=((typeof DATA!=='undefined'&&DATA&&DATA.roas&&DATA.roas.by_app)||{})[name];
   if(!e||!e.campaigns) return []; const m={}; e.campaigns.forEach(c=>{ const k=c.account||c.account_name; if(k)m[k]=c.account_name||c.account; }); return Object.values(m); }
@@ -5195,8 +5211,8 @@ function setApp(a,go){ const on=document.querySelector('.screen.on'); const cur=
   if(UNIAPP&&uniName(UNIAPP)!==a) UNIAPP='';   // the header left the app whose Uninstall detail was open: close it (never one app under "All apps")
   if(ACTAPP&&actName(ACTAPP)!==a) ACTAPP='';   // … and the Active users tab's
   if(VALAPP&&valName(VALAPP)!==a) VALAPP='';   // … and the Install value tab's
-  if(HUB.on&&HUB.inHub){ render(); show(cur==='bidreq'&&!go?'bidreq':hubHost(hubTabs(a).indexOf(HUB.tab)>=0?HUB.tab:'overview',a)); if(!REFRESH_SILENT) window.scrollTo({top:0}); return; }   // ✨ hub: the same tab, the new scope (📡 Bid requests stays: its ad units follow the app — not for go, a hub step that set its own tab: hubGo / hubBoot, e.g. the ←, lands on that tab)
-  render(); show(cur==='reportcard'?'placements':cur); if(!REFRESH_SILENT) window.scrollTo({top:0});
+  if(HUB.on&&HUB.inHub){ render(); show(cur==='bidreq'&&!go?'bidreq':hubHost(hubTabs(a).indexOf(HUB.tab)>=0?HUB.tab:'overview',a)); if(!REFRESH_SILENT) navLand(); return; }   // ✨ hub: the same tab, the new scope (📡 Bid requests stays: its ad units follow the app — not for go, a hub step that set its own tab: hubGo / hubBoot, e.g. the ←, lands on that tab)
+  render(); show(cur==='reportcard'?'placements':cur); if(!REFRESH_SILENT) navLand();
   if(HUB.on) return;   // ✨ hub (a page outside Home): the hub's own Back step covers the app change
   if(!was&&a) hbPush('app',hbAppUndo); else if(was&&!a) hbDrop('app'); }   // phone Back = "← All apps"
 // ---- the header's App picker (#apk) — owner: "isme icon nahi aaya abhi tak". A native <select> can't show images, so the
@@ -5655,8 +5671,8 @@ function hbPop(e){ const d=hbD(e&&e.state);
   const nd=d!=null?d:Math.max(0,HB.depth-1), n=HB.depth-nd;
   if((n<0||d==null)&&typeof HUB!=='undefined'&&HUB.on&&hubPop(d,nd)) return;   // ✨ hub: Forward onto a tab / a typed #home…
   HB.depth=nd;   // the reader's Back (a step without our mark = one)
-  if(n>0){ const gone=HB.st.splice(Math.max(0,HB.st.length-n)).reverse(); HB.mute++;
-    try{ gone.forEach(x=>{ try{ if(x.undo) x.undo(); }catch(err){} }); }finally{ HB.mute--; } }
+  if(n>0){ const gone=HB.st.splice(Math.max(0,HB.st.length-n)).reverse(); HB.mute++; NAV.back++;
+    try{ gone.forEach(x=>{ try{ if(x.undo) x.undo(); }catch(err){} }); }finally{ HB.mute--; NAV.back--; } }
   hbFixHash(); hbLater(); }
 try{ if(typeof window!=='undefined'&&window&&window.addEventListener) window.addEventListener('popstate',hbPop); }catch(e){}
 // Back on an app picked in the header: a Studio tab's own "← All apps" (it resets its app page), else the header to All apps
@@ -5665,6 +5681,60 @@ function hbAppUndo(){ if(!APP) return; const on=document.querySelector('.screen.
 // Back on the App Report: the screen it was opened from (as its "← Back")
 function hbAdUndo(){ const on=document.querySelector('.screen.on'), cur=on?on.dataset.screen:'';
   if(cur==='appdetail') adBack(); else if(cur!==(AD_ORIGIN||'overview')) show(AD_ORIGIN||'overview'); }
+// ✨ NATIVE FEEL (owner, 8 Dec 2026, on his phone: "app link pe app open krte he fir vaps aate he to reload hota he ya starting se
+// aata he" → "proper native app jesa feel chahiye / click feel bhi add karo"). Every view keeps its own place. A view = the hub route
+// (Home or a page, the app, the tab, the screen) + what a tab opened inside it (an app's detail in Uninstall / Active users / Install
+// value / eCPM at All apps, the App Report's app, a report card, Baseline's app / unit). Back (the phone's, the top bar's ←, a tab's
+// "← All apps"), a tab or bottom-bar tap and a reload land where the reader left that view; anything else (another app, a drill
+// page) opens at the top, as a new page does. A place the page can't reach yet (a file still on its way) is tried again as the page
+// grows, for 3 s or until the reader moves. The browser's own scroll restore is off: it raced these (a Back landed at the top).
+const NAV={y:{},back:0,tab:0,want:null,cur:null,w:false,at:0};
+function navSub(s){ try{ return s==='uninstall'?UNIAPP:s==='active'?ACTAPP:s==='value'?VALAPP:s==='appdetail'?ADAPP:s==='reportcard'?PPID:s==='ecpm'?EC.app:s==='baseline'?(BSEL||'')+'/'+(BUNIT||''):''; }catch(e){ return ''; } }
+function navVK(){ const s=hubScr(); return [HUB.inHub?'h':'p',APP||'',HUB.inHub?HUB.tab:'',s,navSub(s)||''].join('|'); }
+function navWire(){ if(NAV.w) return; NAV.w=true; try{ history.scrollRestoration='manual'; }catch(e){}
+  try{ window.addEventListener('scroll',()=>{ if(!NAV.want) NAV.y[navVK()]=+window.scrollY||0; },{passive:true});
+    ['touchstart','wheel','keydown','pointerdown'].forEach(t=>window.addEventListener(t,()=>{ NAV.want=null; },{passive:true,capture:true})); }catch(e){}
+  tapWire(); }
+// held until the page has settled (no height change for 0.6 s, at most 3 s): a file landing above it (the Overview's cards) would
+// otherwise push the reader's rows down, and the browser's scroll anchoring keep them there
+function navTo(y,k){ NAV.want=null; try{ window.scrollTo({top:y}); }catch(e){} if(!(y>0)) return;
+  const w=NAV.want={y,k,t:Date.now(),h:-1,calm:0};
+  const step=()=>{ if(NAV.want!==w) return; if(navVK()!==w.k||Date.now()-w.t>3000){ NAV.want=null; return; }
+    if(Math.abs((+window.scrollY||0)-w.y)>1) try{ window.scrollTo({top:w.y}); }catch(e){}
+    const h=+document.documentElement.scrollHeight; if(h!==w.h){ w.h=h; w.calm=Date.now(); }
+    if(!(h>0)||(h-(+window.innerHeight||0)>=w.y-1&&Date.now()-w.calm>=600)){ NAV.want=null; NAV.y[w.k]=w.y; return; }
+    setTimeout(step,100); };
+  step(); }
+// show() / an App Report / setApp: the place this view lands on — its own (a Back, a tab or bottom-bar tap) or the top (a new page)
+function navLand(){ const s=hubScr(), k=navVK(), p=NAV.cur, back=NAV.back>0, keep=back||NAV.tab>0, dr=x=>!!HUB_DRILL[x];
+  NAV.cur={a:APP||'',s};
+  navTo(keep?(+NAV.y[k]||0):0,k);
+  if(p) navAnim(back?((p.a&&!APP)||(dr(p.s)&&!dr(s))?'under':''):!keep&&((!p.a&&APP)||(dr(s)&&p.s!==s))?'in':''); }   // (the first view: no slide)
+function navBack(f){ NAV.back++; try{ if(f) f(); navLand(); }finally{ NAV.back--; } }   // a "← All apps" / Back: the view under it, at its place
+function navSib(f){ NAV.tab++; try{ f(); }finally{ NAV.tab--; } }                       // a tab / bottom-bar / menu tap: that view at its place
+function navAnim(c){ if(!c) return; const el=document.querySelector('.screen.on'), b=document.body; if(!el||!el.classList||!b) return;
+  el.classList.remove('nav-in','nav-under'); el.classList.add('nav-'+c); b.classList.add('navanim'); clearTimeout(NAV.at);
+  NAV.at=setTimeout(()=>{ el.classList.remove('nav-'+c); b.classList.remove('navanim'); },400); }
+// a reload / a tab the phone dropped: the place saved with the view (read before the restored view saves itself again)
+function navPeek(){ try{ const n=JSON.parse(localStorage.getItem(navK())||'null');
+  return n&&n.y>0&&n.vk&&(!n.t||Date.now()-n.t<12*3600*1000)?{y:+n.y,vk:String(n.vk)}:null; }catch(e){ return null; } }
+function navBoot(v){ if(v&&v.vk===navVK()) navTo(v.y,v.vk); }
+// tap feel: what the finger is on answers at once (.prs, held ≥ 90 ms so a quick tap shows too); a finger that moves (a scroll) drops
+// it; a light tick on a real tap (Android; iPhone Safari has none). A whole card / section that only passes a click down, a chart
+// (its hold scrubs) and a form field get nothing.
+function tapWire(){ const TAP='button,a[href],summary,[role="tab"],[role="button"],[onclick],tr.clk,tr.sc-clk,.mrow';
+  let cur=null,t0=0,sx=0,sy=0;
+  const drop=()=>{ if(cur){ cur.classList.remove('prs'); cur=null; } };
+  const off=()=>{ if(!cur) return; const c=cur; cur=null; setTimeout(()=>c.classList.remove('prs'),Math.max(0,90-(Date.now()-t0))); };
+  try{
+    document.addEventListener('pointerdown',e=>{ drop(); if(e.pointerType==='mouse'||e.isPrimary===false) return;
+      let el=null, sv=null; try{ el=e.target.closest(TAP); sv=e.target.closest('svg,canvas'); }catch(err){} if(!el||el.disabled||el.matches('select,input,textarea')) return;
+      if(sv&&sv.getBoundingClientRect().width>60) return; if(el.getBoundingClientRect().height>160) return;
+      cur=el; t0=Date.now(); sx=e.clientX; sy=e.clientY; el.classList.add('prs'); },{passive:true,capture:true});
+    document.addEventListener('pointermove',e=>{ if(cur&&Math.hypot(e.clientX-sx,e.clientY-sy)>8) drop(); },{passive:true,capture:true});
+    document.addEventListener('pointerup',e=>{ if(cur&&e.pointerType==='touch') try{ if(navigator.vibrate) navigator.vibrate(8); }catch(err){} off(); },{passive:true,capture:true});
+    document.addEventListener('pointercancel',drop,{passive:true,capture:true}); window.addEventListener('scroll',drop,{passive:true});
+    document.addEventListener('visibilitychange',drop); }catch(e){} }
 const OVOPEN={};   // Overview's mobile accordion cards (Top movers / Needs attention) — which ones the reader opened; state-backed so a re-render (auto-refresh) doesn't silently re-collapse them
 function ovToggle(ct){ const card=ct.closest('.card'); card.classList.toggle('open');
   const k=card.classList.contains('ov-movers')?'movers':card.classList.contains('ov-attn')?'attn':''; if(k) OVOPEN[k]=card.classList.contains('open'); }
@@ -5696,7 +5766,7 @@ function show(id){
   if(id==='cpx') CPX.show(); else CPX.left();      // 📉 CPI vs eCPM: the same
   const _rvKeep=rvKeepScroll(id);           // Review re-shown by the 5-min refresh / ₹⇄$: stay where the reader was
   rvOnShow(id);                             // body[data-screen] (hides App / Period on Review) + the #review hash
-  if(!_rvKeep&&!REFRESH_SILENT&&!SP.keep) window.scrollTo({top:0});   // a silent background refresh / a same-view rebuild (rerender) never jumps the page
+  if(!_rvKeep&&!REFRESH_SILENT&&!SP.keep&&!HUB.hold) navLand();   // ✨ its own place or the top; a silent background refresh / a same-view rebuild (rerender) / render()'s held step never moves the page
   _navSave();                               // remember where we are (restored on reload / tab return)
   if(HUB.on&&!HUB.hold) hubPost(id);        // ✨ hub: the tab bar, the nav, the title, #home/… in the URL
 }
@@ -5708,7 +5778,7 @@ function _navSave(){
     localStorage.setItem(navK(), JSON.stringify({screen, app:APP, range:RANGE,
       adapp:(typeof ADAPP!=='undefined'?ADAPP:''), ppid:(typeof PPID!=='undefined'?PPID:''),
       uniapp:(typeof UNIAPP!=='undefined'?UNIAPP:''), actapp:(typeof ACTAPP!=='undefined'?ACTAPP:''), valapp:(typeof VALAPP!=='undefined'?VALAPP:''), t:Date.now(),
-      hub:(typeof HUB!=='undefined'&&HUB.on)?{in:HUB.inHub,tab:HUB.tab}:undefined}));
+      hub:(typeof HUB!=='undefined'&&HUB.on)?{in:HUB.inHub,tab:HUB.tab}:undefined, y:NAV.want?NAV.want.y:(+window.scrollY||0), vk:navVK()}));
   }catch(e){}
 }
 let RVLAND=false, RVLANDOK=false;   // review/index.json lists a day → Review is the landing screen · no recent saved view (deep links / the hash still win)
@@ -5777,7 +5847,7 @@ function hubAppIds(name){ const D=(typeof DATA!=='undefined'&&DATA)||{}, s=new S
   return [...s].sort(); }
 // boot: always on (hubBoot then reads a bookmark's #home/…)
 function hubInit(){ try{ HUB.hash0=String(location.hash||''); }catch(e){}   // the URL's own hash (a bookmark), before the hub writes one
-  HUB.on=true; hubBody(); hubYWire(); }
+  HUB.on=true; hubBody(); navWire(); }
 // ---- app key ⇄ name. The key = sha1(app_id)[:12] (the app's highest-revenue AdMob id, as its icon; else a GA4 tab's id) ----
 function hubSha1(str){ const u=unescape(encodeURIComponent(String(str))), l=u.length, W=[];
   for(let i=0;i<l;i++) W[i>>2]=(W[i>>2]||0)|(u.charCodeAt(i)<<(24-8*(i&3)));
@@ -5866,18 +5936,14 @@ function hubGo(app,tab,o){ app=app||''; if(!HUB_T[tab]||hubTabs(app).indexOf(tab
   if(HUB.inHub&&app===APP&&tab===HUB.tab&&hubScr()===hubHost(tab,app)){ if(!REFRESH_SILENT) closeNav(); return; }   // already there
   HUB.inHub=true; HUB.tab=tab;
   if(app!==APP) setApp(app,1); else show(hubHost(tab,app)); }
-function hubTab(t){ hubGo(APP,t); }
+function hubTab(t){ navSib(()=>hubGo(APP,t)); }
 // ← in the top bar (inside an app; owner: "app me andar gaye, fir bahar kaise nikle"): out to All apps — the view the app was
 // opened from, at the spot the reader left it; else (opened by a link / bookmark) All apps on the same tab, or its Overview
 function hubExit(){ if(!HUB.on||!APP) return; const f=HUB.from, T=hubTabs('');
   const to=f&&!f.a?(f.h?{h:1,a:'',t:T.indexOf(f.t)>=0?f.t:'overview'}:f):{h:1,a:'',t:T.indexOf(HUB.tab)>=0?HUB.tab:'overview'};
-  const y=to.h&&f&&f.h&&to.t===f.t?(+HUBY[to.t]||0):0;
-  hubRestore(to); if(y>0) try{ window.scrollTo({top:y}); }catch(e){} }
-const HUBY={};   // All apps: how far down each tab was (kept while scrolling there) — the ← lands back on the row that was tapped
-function hubYWire(){ if(HUB.yw) return; HUB.yw=true;
-  try{ window.addEventListener('scroll',()=>{ if(HUB.on&&HUB.inHub&&!APP) HUBY[HUB.tab]=+window.scrollY||0; },{passive:true}); }catch(e){} }
-function hubHome(){ hubGo(APP,HUB.inHub?'overview':HUB.tab); }
-function hubNavPage(p){ if(!HUB.on){ show(p); return; } HUB.nav=true; show(p); }
+  navBack(()=>hubRestore(to)); }   // ✨ at the spot the reader left it (the row that was tapped)
+function hubHome(){ navSib(()=>hubGo(APP,HUB.inHub?'overview':HUB.tab)); }
+function hubNavPage(p){ if(!HUB.on){ show(p); return; } HUB.nav=true; navSib(()=>show(p)); }
 function navTap(p){ if(HUB.on) hubNavPage(p); else show(p); }   // the phone bar's Review / Alerts: the page (never an app's tab)
 // openAppDetail(name): from the All-apps Overview's app list = the app's own page (its Overview tab); from anywhere else = its
 // "Revenue & Ad units" tab (false = draw it here: the same report again — a view / period / metric change, a refresh)
@@ -6709,12 +6775,12 @@ function ecSave(){ try{ localStorage.setItem('ecpmview',JSON.stringify({app:EC.a
 function ecOpen(){ EC.hdr=APP; EC.app=APP||''; EC.r='30'; EC.g='day'; EC.pin=false; EC.booted=true;
   if(!HUB.on) hbOv('ecpm',true,ecUndo); show('ecpm'); }
 function ecUndo(){ if(ecOn()) show('overview'); }                        // phone Back on the view → Overview
-function ecAppUndo(){ if(ecOn()&&!APP){ EC.app=''; ecPaint(); window.scrollTo({top:0}); } }   // phone Back on an app → All apps
+function ecAppUndo(){ if(ecOn()&&!APP){ EC.app=''; ecPaint(); navBack(); } }   // phone Back on an app → All apps
 function ecClose(){ hbDrop('ecpm-app'); hbDrop('ecpm'); show('overview'); }
 function ecLeft(){ EC.pin=false; if(!HB.st.some(x=>x.tag==='ecpm'||x.tag==='ecpm-app')) return;
   Promise.resolve().then(()=>{ if(ecOn()) return; hbDrop('ecpm-app'); hbDrop('ecpm'); }); }   // left by the menu / a link: no Back step stays behind
 function ecApp(name){ if(!name) return; if(APP){ setApp(name); return; } EC.app=name; hbOv('ecpm-app',true,ecAppUndo); ecPaint(); window.scrollTo({top:0}); }
-function ecAllApps(){ if(APP){ setApp(''); window.scrollTo({top:0}); return; } hbDrop('ecpm-app'); EC.app=''; ecPaint(); window.scrollTo({top:0}); }
+function ecAllApps(){ if(APP){ navBack(()=>setApp('')); return; } hbDrop('ecpm-app'); EC.app=''; ecPaint(); navBack(); }
 function ecSetR(r){ EC.r=r; EC.pin=false; ecPaintChart(); ecSave(); }
 function ecSetCus(f,t){ if(!/^\d{4}-\d\d-\d\d$/.test(f||'')||!/^\d{4}-\d\d-\d\d$/.test(t||'')) return; EC.cf=f; EC.ct=t; ecSetR('custom'); }
 function ecSetG(g){ EC.g=g; EC.pin=false; ecPaintChart(); ecSave(); }
@@ -13633,7 +13699,7 @@ function openApp(name,_in){
     <p class="faint" style="font-size:12px;margin-top:10px">${ps.length} placements · ${winLbl} · row → Report Card. ${RANGE==='today'?'Aaj ka din abhi chal raha hai (live/partial).':RANGE==='custom'?'Custom range (literal dates).':'Poore complete din.'}</p>`;
   document.querySelector('.screen[data-screen=placements]').classList.add('on');
   document.querySelectorAll('.nav button').forEach(b=>b.classList.toggle('active',b.dataset.screen==='placements'));
-  if(!REFRESH_SILENT&&!SP.keep) window.scrollTo({top:0});   // not inside a same-view rebuild (rerender keeps the reader's place)
+  if(!REFRESH_SILENT&&!SP.keep) navLand();   // not inside a same-view rebuild (rerender keeps the reader's place)
 }
 
 // ---------- REPORT CARD (empty shell; filled by goPlacement) ----------
@@ -13787,7 +13853,7 @@ function openAppDetail(name){
   document.querySelectorAll('.nav button').forEach(b=>b.classList.remove('active'));
   const tt=document.getElementById('tb-title'), ts=document.getElementById('tb-sub');
   if(tt)tt.innerHTML=`<span class="ain">${appIcon(name,22)}<span class="ain-t">${hAttr(name)}</span></span>`; if(ts)ts.textContent='Ad-unit & country wise · '+pRangeLabel(RANGE);
-  if(!REFRESH_SILENT&&!SP.keep) window.scrollTo({top:0});   // not inside a same-view rebuild (rerender keeps the reader's place)
+  if(!REFRESH_SILENT&&!SP.keep) navLand();   // not inside a same-view rebuild (rerender keeps the reader's place)
   if(HUB.on) hubPost('appdetail');
   verEnsure(name,()=>verRepaint(name));   // 🔢 the app's version files (nothing to load: no call back)
 }
@@ -14322,7 +14388,7 @@ function renderAlerts(){
 let DED=null, DEDLOADING=false;              // per-unit estimate decay — lazy from deductions_daily.json
 let DEDDATE=null, DEDAPP=null, DEDUNIT=null; // drill state: date → app → ad-unit
 function loadDED(cb){ if(DED){cb&&cb();return;} if(DEDLOADING)return; DEDLOADING=true;
-  dfetch('deductions_daily.json?t='+Date.now()).then(r=>r.ok?r.json():null).then(j=>{DED=j||{dates:[],units:{},data:{}};DEDLOADING=false;cb&&cb();}).catch(()=>{DEDLOADING=false;}); }
+  dfetch('deductions_daily.json').then(r=>r.ok?r.json():null).then(j=>{DED=j||{dates:[],units:{},data:{}};DEDLOADING=false;cb&&cb();}).catch(()=>{DEDLOADING=false;}); }
 function dedRerender(){ const old=document.querySelector('.screen[data-screen=deductions]'); if(old){const f=renderDeductions(); if(old.classList.contains('on'))f.classList.add('on'); old.replaceWith(f);} }
 function dedOpenDate(d){ DEDDATE=d; DEDAPP=null; DEDUNIT=null; dedRerender(); }
 function dedOpenApp(a){ DEDAPP=a; DEDUNIT=null; dedRerender(); }
@@ -14531,7 +14597,7 @@ let MEDB=null, MEDERR=false, MEDCB=[];
 function medBuild(){ return (typeof DATA!=='undefined'&&DATA&&(DATA.all_key||DATA.generated_at))||''; }
 function loadMED(cb){ const b=medBuild(); if(MED&&MEDB===b){cb&&cb();return;} if(cb&&MEDCB.indexOf(cb)<0) MEDCB.push(cb); if(MEDLOADING)return; MEDLOADING=true;
   const fire=()=>{ MEDCB.splice(0).forEach(f=>{ try{ f(); }catch(e){} }); };
-  dfetch('mediation_daily.json?t='+Date.now()).then(r=>r.ok?r.json():null).then(j=>{MED=j||{dates:[],names:{},by_app:{}};MEDB=b;MEDERR=false;MEDLOADING=false;
+  dfetch('mediation_daily.json').then(r=>r.ok?r.json():null).then(j=>{MED=j||{dates:[],names:{},by_app:{}};MEDB=b;MEDERR=false;MEDLOADING=false;
     if(medBuild()!==b){ MEDCB.splice(0).forEach(f=>loadMED(f)); return; } fire();}).catch(()=>{MEDLOADING=false;MEDERR=true;fire();}); }
 function medRerender(){ const old=document.querySelector('.screen[data-screen=mediation]'); if(old){const f=renderMediation(); if(old.classList.contains('on'))f.classList.add('on'); old.replaceWith(f);} }
 // ---------- 🔢 APP VERSION filter (owner, 28 Nov 2026: "app version ka uppar filter ho, drop down me list aaye") ----------
@@ -15055,7 +15121,7 @@ function geoDecode(a){ const o={country:a[0],months_n:a[1],rev_total:a[2],rev_in
 // Content-Encoding) we parse directly — so it's robust either way.
 async function fetchGzJson(url,mode){
   if(isAll()&&!/^\//.test(url)) return allGet(url,fetchGzJson);   // All companies: from the file's own company tree, never /t/all/
-  const r=await fetch(url,{cache:mode||'no-store'}); if(!r.ok) throw new Error('http '+r.status);
+  const r=await fetch(url,{cache:mode||'no-cache'}); if(!r.ok) throw new Error('http '+r.status);   // revalidated (ETag → 304), always fresh
   return gzJson(new Uint8Array(await r.arrayBuffer()));
 }
 async function gzJson(b){
@@ -15112,14 +15178,14 @@ function tpPick(el){ const v=String((el&&el.value)||'/'), m=/^\/t\/([a-z0-9][a-z
   if(isAll()&&all){ if(APP) hubExit(); return; }
   const r=hubParse(location.hash), h=r&&all&&r.key!=='all'?'#home/all/'+(r.tab||'overview'):String(location.hash||'');
   try{ if(HUB.boot) _navSave(); const n=JSON.parse(localStorage.getItem(navK())||'null');
-    if(n){ if(all) Object.assign(n,{app:'',adapp:'',uniapp:'',actapp:'',valapp:''}); n.t=Date.now(); localStorage.setItem(navK(to||''),JSON.stringify(n)); } }catch(e){}
+    if(n){ if(all) Object.assign(n,{app:'',adapp:'',uniapp:'',actapp:'',valapp:''}); n.t=Date.now(); n.y=0; localStorage.setItem(navK(to||''),JSON.stringify(n)); } }catch(e){}
   if(typeof window.__iqGo==='function') window.__iqGo(v+h); else location.href=v+h; }
 // Partner path: sec/_core.json.gz + every sec/<id>.json.gz in ME.sec; each file is tried twice. A section that still fails is left
 // out and named in a banner (SEC_FAILED); the core failing, or a locked partner, throws. Never a /dashboard or dashboard.json* fallback.
 let SEC_FAILED=[];
 async function loadPartnerData(me){
   if(me.locked){ const e=new Error('locked'); e.locked=true; throw e; }
-  const get=u=>fetchGzJson(u+'?t='+Date.now()).catch(()=>fetchGzJson(u+'?t='+Date.now())), failed=[];
+  const get=u=>fetchGzJson(u).catch(()=>fetchGzJson(u)), failed=[];
   const [base,...parts]=await Promise.all([get('sec/_core.json.gz')].concat((me.sec||[]).map(id=>get('sec/'+id+'.json.gz').catch(()=>{ failed.push(id); return null; }))));
   if(failed.length&&DATA) throw new Error('sec '+failed.join());   // a refresh: keep the last good data rather than drop a section's keys
   SEC_FAILED=failed;
@@ -15575,7 +15641,7 @@ function allFix(i,j){ const c=CO[i]; if(c&&c.drop) j=allDrop(j,c.drop); if(c&&c.
 const ALL_OPT=new Set(['deductions_daily.json','cpi.json.gz','active_studio_old.json.gz','uninstall_studio_old.json.gz','baseline_daily_old.json.gz']);
 async function allGet(url,get){   // get(absolute url) → parsed JSON
   const nm=String(url).split('?')[0], k=/(?:^|_)([0-9a-f]{12})(?=[_.])/.exec(nm), L=CO.map((c,i)=>c.D?i:-1).filter(i=>i>=0);
-  const one=i=>get(allAbs(i)+url).then(j=>allFix(i,j)), oneN=(i,n)=>get(allAbs(i)+n+'?t='+Date.now()).then(j=>allFix(i,j));
+  const one=i=>get(allAbs(i)+url).then(j=>allFix(i,j)), oneN=(i,n)=>get(allAbs(i)+n).then(j=>allFix(i,j));
   if(ALL_UNIT_F.test(nm)) return one(allUco(UCO));
   if(/^review\//.test(nm)) return allRv(nm,url,L,get);
   if(k){ if(KEY2CO[k[1]]!=null) return one(KEY2CO[k[1]]);
@@ -15689,7 +15755,7 @@ async function rvApiAll(method,path,body){ const one=(i,p,b)=>rvApi(method,p,b,a
   if(!CO[i]) return {ok:false,err:'bad_request',status:400,msg:'Ye card kis company ka hai, pata nahi chala'};
   const y=await one(i,path,b); return rvOut(i,y.x); }
 // a plain data-file fetch: outside All the browser's own; in All through the router, answered like a Response
-function dfetch(url,opt){ if(!isAll()||/^\//.test(url)) return fetch(url,opt);
+function dfetch(url,opt){ opt=opt||{cache:'no-cache'}; if(!isAll()||/^\//.test(url)) return fetch(url,opt);
   return allGet(url,u=>fetch(u,opt).then(r=>{ if(!r.ok) throw Object.assign(new Error('http '+r.status),{status:r.status}); return r.json(); }))
     .then(j=>({ok:true,status:200,json:async()=>j}),e=>{ if(!(e&&(e.status||/^http \d+$/.test(e.message)))) throw e;   // a network / format failure rejects, as fetch does (the callers' .catch: MEDERR …)
       return {ok:false,status:e.status||+e.message.slice(5),json:async()=>null}; }); }
@@ -15703,27 +15769,27 @@ function ucAt(co,f){ if(co===UCO){ f(); return; } UCS[UCO]=ucGet(); ucPut(UCS[co
 // every caller waits for the ONE load (an Approve clicked while the ad-unit page loads it must still save); All: the load and its
 // waiting callbacks belong to the company that asked (UCO then), even when the view moved on
 function loadBaselineGeo(cb){ if(BGEO){cb&&cb();return;} if(cb)BGWAIT.push(cb); if(BGLOADING)return; BGLOADING=true; const co=UCO;
-  fetchGzJson('baseline_geo.json.gz?t='+Date.now()).then(j=>{ let w=[]; ucAt(co,()=>{ BGEO=j||{}; BGLOADING=false; w=BGWAIT; BGWAIT=[]; }); w.forEach(f=>{ try{ f(); }catch(e){ bToast('❌ Save nahi hua — dobara try karo'); } }); },
+  fetchGzJson('baseline_geo.json.gz').then(j=>{ let w=[]; ucAt(co,()=>{ BGEO=j||{}; BGLOADING=false; w=BGWAIT; BGWAIT=[]; }); w.forEach(f=>{ try{ f(); }catch(e){ bToast('❌ Save nahi hua — dobara try karo'); } }); },
     ()=>{ ucAt(co,()=>{ BGLOADING=false; BGWAIT=[]; }); bToast('❌ Countries load nahi hue — kuch save nahi hua, dobara try karo'); }); }
 
 // ===== PLACEMENT DAILY CHART (lazy baseline_daily.json — day-by-day per metric) =====
 // From the reports already fetched hourly (revenue: mediation, every source; requests / matched: the ad unit's own
 // totals from the mediation report without ad source) → NO extra AdMob calls.
 function loadBaselineDaily(cb){ if(BDAILY){cb&&cb();return;} if(BDLOADING)return; BDLOADING=true; const co=UCO, get=n=>isAll()?allUnitGet(co,n):fetchGzJson(n);
-  get('baseline_daily.json.gz?t='+Date.now()).catch(()=>get('baseline_daily.json?t='+Date.now())).then(j=>{ucAt(co,()=>{BDAILY=(j&&j.units)||{};BDOLDPTR=(j&&j.old)||null;BDLOADING=false;});cb&&cb();}).catch(()=>{ucAt(co,()=>{BDLOADING=false;});}); }
+  get('baseline_daily.json.gz').catch(()=>get('baseline_daily.json')).then(j=>{ucAt(co,()=>{BDAILY=(j&&j.units)||{};BDOLDPTR=(j&&j.old)||null;BDLOADING=false;});cb&&cb();}).catch(()=>{ucAt(co,()=>{BDLOADING=false;});}); }
 // Pre-span days (baseline_daily_old.json — the owner, 2 Oct: "no trim"): the placement-page chart's
 // "All time" / Custom reach every stored day, so a placement older than the first-load span lazy-fetches
 // this ONE extra file (every unit's older days, fetched once) and merges each unit's days in FRONT of
 // its already-loaded span — same series, cell for cell, no gap and nothing dropped.
 function loadBaselineDailyOld(cb){ if(!BDOLDPTR||BDOLD||BDOLDLOADING){cb&&cb();return;} BDOLDLOADING=true; const co=UCO;
-  fetchGzJson(BDOLDPTR+'?t='+Date.now()).then(j=>{ const u=(j&&j.units)||{}; ucAt(co,()=>{   // (into the BDAILY of the company that asked)
+  fetchGzJson(BDOLDPTR).then(j=>{ const u=(j&&j.units)||{}; ucAt(co,()=>{   // (into the BDAILY of the company that asked)
     Object.keys(u).forEach(uid=>{ const o=u[uid], r=BDAILY&&BDAILY[uid]; if(!r)return;
       ['d','rev','req','ctr','match','show','ecpm'].forEach(k=>{ r[k]=(o[k]||[]).concat(r[k]||[]); }); });
     BDOLD=true; BDOLDPTR=null; BDOLDLOADING=false; }); cb&&cb(); }).catch(()=>{ucAt(co,()=>{BDOLDLOADING=false;});cb&&cb();}); }
 // ad-unit×country DAILY (current month) — lazy-loaded once, so the per-placement country table can
 // window to the SELECTED period. Already-fetched data (from baseline) — no extra AdMob call.
 function loadACD(cb){ if(ACD){cb&&cb();return;} if(ACDLOADING)return; ACDLOADING=true; const co=UCO;
-  fetchGzJson('adunit_country_daily.json.gz?t='+Date.now()).then(j=>{ucAt(co,()=>{ACD=j||{dates:[],data:{}};ACDLOADING=false;});cb&&cb();}).catch(()=>{ucAt(co,()=>{ACDLOADING=false;});}); }
+  fetchGzJson('adunit_country_daily.json.gz').then(j=>{ucAt(co,()=>{ACD=j||{dates:[],data:{}};ACDLOADING=false;});cb&&cb();}).catch(()=>{ucAt(co,()=>{ACDLOADING=false;});}); }
 // Per-placement country breakdown: windowed to the selected period from acd when that period is
 // inside acd's coverage (the current month), else the lifetime by_country mix. {rows, windowed}.
 function placementGeo(p){ if(allIn(p.id)) return allAt(p.id,()=>placementGeo(p)); allUnit(p.id);
@@ -15825,7 +15891,7 @@ function bDailyPanel(u){ allUnit(u.id);
 let APPR={placements:{}};                // working copy of approved_ranges.json (edited locally, committed to git)
 const GH_PATH='config/approved_ranges.json';
 let APPROK=false;                        // approved_ranges.json loaded: only then can an Approve save (an empty copy would re-snapshot every country)
-function loadApprovals(){ dfetch('approved_ranges.json?t='+Date.now()).then(r=>r.ok?r.json():null).then(j=>{APPROK=!!(j&&j.placements); APPR=APPROK?j:{placements:{}}; bRerender&&bRerender();}).catch(()=>{}); }
+function loadApprovals(){ dfetch('approved_ranges.json').then(r=>r.ok?r.json():null).then(j=>{APPROK=!!(j&&j.placements); APPR=APPROK?j:{placements:{}}; bRerender&&bRerender();}).catch(()=>{}); }
 // ===== APP SELECTION (which apps to keep) — working copy of selected_apps.json =====
 let APPSEL={accounts:{}};
 // ── Friendly account names (config/account_names.json) ────────────────────────
@@ -15834,7 +15900,7 @@ let APPSEL={accounts:{}};
 // accounts here turns that into "Gallery · Main Studio". Edited on the Accounts & Apps screen and
 // committed to the private repo — the robot applies it on its next run.
 let ACCNAMES={};
-function loadAccNames(){ dfetch('account_names.json?t='+Date.now()).then(r=>r.ok?r.json():{})
+function loadAccNames(){ dfetch('account_names.json').then(r=>r.ok?r.json():{})
   .then(j=>{ ACCNAMES=(j&&typeof j==='object')?j:{}; rerenderSettings(); SMPAPPS=null;
     try{ const on=document.querySelector('.screen.on'), cur=on?on.dataset.screen:'';   // app names carry their account (SPEC_SIMPLIFY §1.6)
       if(['uninstall','active','value','alerts'].includes(cur)) rerender(); }catch(e){} }).catch(()=>{}); }
@@ -15852,7 +15918,7 @@ async function accNameSave(){ const ks=Object.keys(ACCDIRTY); if(!ks.length){ bT
 // renaming inside AdMob, which starts a fresh app and splits the history in two. Saved to the
 // private repo; the robot applies it on its next run, everywhere at once.
 let APPNAMES={};
-function loadAppNames(){ dfetch('app_names.json?t='+Date.now()).then(r=>r.ok?r.json():{})
+function loadAppNames(){ dfetch('app_names.json').then(r=>r.ok?r.json():{})
   .then(j=>{ APPNAMES=(j&&typeof j==='object')?j:{}; }).catch(()=>{}); }
 // Names are made unique at build time, so one match is the norm. If two apps somehow still share a
 // name we return nothing rather than rename whichever one happened to be first in the list.
@@ -15887,7 +15953,7 @@ const selOff=(a,v)=>((typeof DATA!=='undefined'&&DATA&&DATA.apps_catalog)||[]).f
 function appSelStore(){ try{ const m={}, off={}; for(const a in APPSELMINE) if(APPSEL.accounts[a]){ m[a]=APPSEL.accounts[a]; if(APPSELOFF[a]) off[a]=APPSELOFF[a]; }
   localStorage.setItem(selK(), JSON.stringify({accounts:m, dirty:Object.keys(APPSELDIRTY), off})); localStorage.setItem(selK()+'_v', String(APPSEL_VER)); }catch(e){} }
 function appSelLocal(){ try{ if(localStorage.getItem(selK()+'_v')!==String(APPSEL_VER)){ localStorage.removeItem(selK()); return null; } const s=localStorage.getItem(selK()); const o=s?JSON.parse(s):null; return (o&&o.accounts)?o:null; }catch(e){ return null; } }
-function loadAppSel(){ APPSELOK=false; dfetch('selected_apps.json?t='+Date.now()).then(r=>r.ok?r.json():null).then(j=>{
+function loadAppSel(){ APPSELOK=false; dfetch('selected_apps.json').then(r=>r.ok?r.json():null).then(j=>{
     APPSELOK=!!(j&&j.accounts); const served=APPSELOK?j:{accounts:{}}; const local=appSelLocal();
     const acc={...(served.accounts||{})}; const pending={};
     const key=o=>selDec(o)?JSON.stringify([...o.selected].sort()):JSON.stringify(o||null);
@@ -16376,7 +16442,7 @@ function baseFilter(){
 }
 function loadBaseline(){
   if(BASELINE||BLOADING) return; BLOADING=true; loadApprovals();
-  dfetch('baseline.json?t='+Date.now()).then(r=>r.ok?r.json():null).then(j=>{
+  dfetch('baseline.json').then(r=>r.ok?r.json():null).then(j=>{
     BLOADING=false; if(!j) return; BASELINE=j;
     const old=document.querySelector('.screen[data-screen=baseline]');
     if(old){ const fresh=renderBaseline(); if(old.classList.contains('on'))fresh.classList.add('on'); old.replaceWith(fresh); }
@@ -16384,11 +16450,11 @@ function loadBaseline(){
 }
 function bRerender(){ const old=document.querySelector('.screen[data-screen=baseline]'); if(old){const f=renderBaseline(); if(old.classList.contains('on'))f.classList.add('on'); old.replaceWith(f);} }
 function bDrill(app){ BUNIT=null; BSEL=app; bRerender(); window.scrollTo({top:0}); }
-function bBack(){ BUNIT=null; BSEL=null; if(APP){ setApp(''); } else { bRerender(); window.scrollTo({top:0}); } }
+function bBack(){ BUNIT=null; BSEL=null; if(APP){ navBack(()=>setApp('')); } else { bRerender(); navBack(); } }
 function bOpenUnit(uid){ BUNIT=uid; const u=(BASELINE||DATA.baseline).units.find(x=>x.id===uid); if(u)BSEL=u.app; bRerender(); window.scrollTo({top:0}); }
 // open a placement page from ANY tab (e.g. an alert click): switch to Baseline, load it if needed, then open the unit
 function bGotoUnit(uid){ BUNIT=uid; if(typeof APP!=='undefined'){ APP=''; appSelSync(); } show('baseline'); const u=((BASELINE&&BASELINE.units)||[]).find(x=>x.id===uid); if(u)BSEL=u.app; if(BASELINE)bRerender(); window.scrollTo({top:0}); }
-function bBackToApp(){ BUNIT=null; bRerender(); window.scrollTo({top:0}); }
+function bBackToApp(){ BUNIT=null; bRerender(); navBack(); }
 function bSetView(v){ BVIEW=v; bRerender(); }
 function bSeg(v,txt){ const on=BVIEW===v; return `<button onclick="bSetView('${v}')" style="border:1px solid ${on?'var(--cyan)':'var(--line2)'};background:${on?'rgba(61,208,240,.14)':'var(--panel)'};color:${on?'#fff':'var(--ink2)'};font:inherit;font-weight:650;font-size:13px;padding:7px 14px;border-radius:9px;cursor:pointer">${txt}</button>`; }
 // ===== TIME-PERIOD SELECTOR (client recompute from the shipped monthly series) =====
@@ -17092,10 +17158,10 @@ let UNIIMPOPEN='', UNIIMPALL=false, UNIIMPHOW=false, UNIUPF='', UNIUPALL=false, 
 let UNIIMPWIN, UNIIMPWK={};
 let UNICOH={}, UNICOHL={}, UNICOHERR={};
 function loadUNI(cb){ const U=DATA&&DATA.uninstall; if(!U||!U.asset||UNI){cb&&cb();return;} if(UNILOADING)return; UNILOADING=true; UNIERR=false;
-  fetchGzJson(U.asset+'?t='+Date.now()).then(j=>{UNI=(j&&typeof j==='object')?j:{apps:[],no_ga4:[]};UNIVER=U.asset_v;UNILOADING=false;cb&&cb();})
+  fetchGzJson(U.asset).then(j=>{UNI=(j&&typeof j==='object')?j:{apps:[],no_ga4:[]};UNIVER=U.asset_v;UNILOADING=false;cb&&cb();})
     .catch(()=>{UNIERR=true;UNILOADING=false;cb&&cb();}); }     // an error still calls back → "Phir try karo", never "loading" forever
 function loadUNICOH(key,cb){ if(UNICOH[key]){cb&&cb();return;} if(UNICOHL[key])return; UNICOHL[key]=true; UNICOHERR[key]=false;
-  fetchGzJson('uninstall_c_'+key+'.json.gz?t='+Date.now()).then(j=>{UNICOH[key]=uniCohPrep(j);UNICOHL[key]=false;cb&&cb();})
+  fetchGzJson('uninstall_c_'+key+'.json.gz').then(j=>{UNICOH[key]=uniCohPrep(j);UNICOHL[key]=false;cb&&cb();})
     .catch(()=>{UNICOHERR[key]=true;UNICOHL[key]=false;cb&&cb();}); }
 function uniRerender(){ const old=document.querySelector('.screen[data-screen=uninstall]'); if(old){const f=renderUninstall(); if(old.classList.contains('on'))f.classList.add('on'); old.replaceWith(f);}
   if(UNIIMPJUMP) uniImpJumpNow(); }   // a 📦 tap waiting for its block (the detail was still loading)
@@ -17107,7 +17173,7 @@ function uniOpen(id,keepImp){ UNIAPP=id; UNITRIPAGE=0; UNITRIEXP=false; UNIOLDEX
   const nm=uniName(id); if(nm&&APP!==nm){ setApp(nm); return; }
   uniRerender(); if(!keepImp) window.scrollTo({top:0}); _navSave(); }   // an update's jump scrolls to its block instead
 function uniBack(){ UNIAPP=''; UNIOLDEXP=false; UNICLEXP=false; UNIPRE=false; UNIIMPOPEN=''; UNIIMPALL=false; UNIIMPJUMP=''; UNIIMPWK={};
-  if(APP){ setApp(''); return; } uniRerender(); window.scrollTo({top:0}); _navSave(); }
+  if(APP){ navBack(()=>setApp('')); return; } uniRerender(); navBack(); _navSave(); }
 function uniGo(id){ show('uninstall'); uniOpen(id); }   // from an Alerts-screen card
 function uniSort(k){ UNISORT=(UNISORT.k===k)?{k,d:-UNISORT.d}:{k,d:(k==='app'?1:-1)}; uniRerender(); }
 function uniDR(v){ UNIDRANGE=v; uniRerender(); }
@@ -17866,7 +17932,7 @@ function ptr(){ const U=(typeof DATA!=='undefined'&&DATA&&DATA.uninstall)||null,
 // the file: fetched when the Uninstall tab opens (and again only when the build wrote a new one — the older data stays
 // on screen meanwhile); cb when it arrives or fails
 function ensure(cb){ const p=ptr(); if(!p||LOADING||(RAW&&VER===p.v)||(ERR&&VER===p.v)) return; LOADING=true;
-  fetchGzJson(p.file+'?t='+Date.now()).then(j=>{ if(!j||j.v!==1||!j.meta||!Array.isArray(j.apps)) throw new Error('format');
+  fetchGzJson(p.file).then(j=>{ if(!j||j.v!==1||!j.meta||!Array.isArray(j.apps)) throw new Error('format');
       RAW=j; VER=p.v; ERR=false; SIG=null; LOADING=false; cb&&cb(); })
     .catch(()=>{ ERR=!RAW; VER=p.v; LOADING=false; cb&&cb(); }); }
 function retry(){ ERR=false; VER=null; ensure(()=>uniRerender()); uniRerender(); }
@@ -17879,7 +17945,7 @@ let HRAW=null, HLOAD=false, HERR=false, HFOR=null, WAITING=false;   // WAITING: 
 const histOk=()=>!!(HRAW&&RAW&&RAW.meta&&HRAW.gen===RAW.meta.gen&&HRAW.S===RAW.meta.H0);
 const H0=()=>(RAW&&RAW.meta&&RAW.meta.H0&&RAW.meta.hist)?RAW.meta.H0:M.S;   // the oldest day any app's history has
 function ensureHist(cb){ const m=RAW&&RAW.meta; if(!m||!m.hist||HLOAD||histOk()||(HERR&&HFOR===VER)) return; HLOAD=true; HFOR=VER;
-  fetchGzJson(m.hist+'?t='+Date.now()).then(j=>{ if(!j||j.v!==1||j.S!==m.H0||j.gen!==m.gen||!j.apps) throw new Error('format');
+  fetchGzJson(m.hist).then(j=>{ if(!j||j.v!==1||j.S!==m.H0||j.gen!==m.gen||!j.apps) throw new Error('format');
       HRAW=j; HERR=false; HLOAD=false; SIG=null; cb&&cb(); })
     .catch(()=>{ HERR=true; HLOAD=false; cb&&cb(); }); }
 // the first day the chosen range / compare reads, when it is before the loaded days and the older file is not in yet
@@ -20724,7 +20790,7 @@ function anyEntry(id){ const A=(UANY.idx&&Array.isArray(UANY.idx.apps))?UANY.idx
 function anyNoFile(ga4){ return ga4?ANY_TXT.pending:ANY_TXT.noga4; }
 function anyIdxP(){ if(UANY.idx) return Promise.resolve(UANY.idx); if(UANYP.idx) return UANYP.idx;
   UANY.idxErr='';
-  return UANYP.idx=fetchGzJson('impact_any_index.json.gz?t='+Date.now()).then(j=>{
+  return UANYP.idx=fetchGzJson('impact_any_index.json.gz').then(j=>{
       if(!j||typeof j!=='object'||j.v!==1||j.file_v!==1||!Array.isArray(j.apps)) throw new Error('format');
       UANY.idx=j; return j; })
     .catch(e=>{ const m=String((e&&e.message)||''); UANY.idxErr=(m==='http 404'||m==='format')?'missing':'net'; return null; })
@@ -21344,7 +21410,7 @@ function ptr(){ const X=(typeof DATA!=='undefined'&&DATA&&DATA.active)||null, p=
 // the file: fetched when the Active users tab opens (and again only when the build wrote a new one — the older data stays
 // on screen meanwhile); cb when it arrives or fails
 function ensure(cb){ const p=ptr(); if(!p||LOADING||(RAW&&VER===p.v)||(ERR&&VER===p.v)) return; LOADING=true;
-  fetchGzJson(p.file+'?t='+Date.now()).then(j=>{ if(!j||j.v!==1||!j.meta||!Array.isArray(j.apps)) throw new Error('format');
+  fetchGzJson(p.file).then(j=>{ if(!j||j.v!==1||!j.meta||!Array.isArray(j.apps)) throw new Error('format');
       RAW=j; VER=p.v; ERR=false; SIG=null; LOADING=false; cb&&cb(); })
     .catch(()=>{ ERR=!RAW; VER=p.v; LOADING=false; cb&&cb(); }); }
 function retry(){ ERR=false; VER=null; ensure(()=>actRerender()); actRerender(); }
@@ -21357,7 +21423,7 @@ let HRAW=null, HLOAD=false, HERR=false, HFOR=null, WAITING=false;   // WAITING: 
 const histOk=()=>!!(HRAW&&RAW&&RAW.meta&&HRAW.gen===RAW.meta.gen&&HRAW.S===RAW.meta.H0);
 const H0=()=>(RAW&&RAW.meta&&RAW.meta.H0&&RAW.meta.hist)?RAW.meta.H0:M.S;   // the oldest day any app's data has
 function ensureHist(cb){ const m=RAW&&RAW.meta; if(!m||!m.hist||HLOAD||histOk()||(HERR&&HFOR===VER)) return; HLOAD=true; HFOR=VER;
-  fetchGzJson(m.hist+'?t='+Date.now()).then(j=>{ if(!j||j.v!==1||j.S!==m.H0||j.gen!==m.gen||!j.apps) throw new Error('format');
+  fetchGzJson(m.hist).then(j=>{ if(!j||j.v!==1||j.S!==m.H0||j.gen!==m.gen||!j.apps) throw new Error('format');
       HRAW=j; HERR=false; HLOAD=false; SIG=null; cb&&cb(); })
     .catch(()=>{ HERR=true; HLOAD=false; cb&&cb(); }); }
 function needHist(){ if(!RAW||!RAW.meta||!RAW.meta.hist||histOk()) return null; const w=windows(), d=dAdd(w.cf<w.f?w.cf:w.f,-58);
@@ -22572,7 +22638,7 @@ function actName(id){ const r=actRows().find(x=>x.app_id===id); return r?r.app:'
 function actCurRow(){ if(!APP) return null; const L=actRows(); return L.find(x=>x.app_id===ACTAPP&&x.app===APP)||L.find(x=>x.app===APP)||null; }
 function actCurDet(){ const r=actCurRow(); return (r&&r.key&&ACTD[r.key])||null; }
 function loadACTApp(key,cb){ const r=actRows().find(x=>x.key===key); if(!r||!r.file||ACTD[key]){cb&&cb();return;} if(ACTL[key]) return; ACTL[key]=true; ACTERR[key]=false;
-  fetchGzJson(r.file+'?t='+Date.now()).then(j=>{ if(!j||typeof j!=='object') throw new Error('file'); ACTD[key]=j; ACTSIG[key]=r.sig; ACTL[key]=false; cb&&cb(); })
+  fetchGzJson(r.file).then(j=>{ if(!j||typeof j!=='object') throw new Error('file'); ACTD[key]=j; ACTSIG[key]=r.sig; ACTL[key]=false; cb&&cb(); })
     .catch(()=>{ ACTERR[key]=true; ACTL[key]=false; cb&&cb(); }); }   // an error still calls back → "Try again", never "loading" forever
 function actEnsure(){ const r=actCurRow(); if(r&&r.key&&r.file&&r.status!=='error'&&!ACTD[r.key]&&!ACTL[r.key]&&!ACTERR[r.key]) loadACTApp(r.key,()=>actRerender());
   if(!APP&&actPfPtr()&&!ACTPF&&!ACTPFERR) loadACTPf(actRerender); }   // All apps: the 📅 Daily file (already on its way: this tab waits for it too)
@@ -22584,7 +22650,7 @@ function actOpen(id,keepImp){ ACTAPP=id; ACTTRIEXP=false; ACTOLDEXP=false; ACTCL
   const nm=actName(id); if(nm&&APP!==nm){ setApp(nm); return; }
   actEnsure(); actRerender(); if(!keepImp&&!ACTJUMP) window.scrollTo({top:0}); _navSave(); }
 function actBack(){ ACTAPP=''; ACTOLDEXP=false; ACTCLEXP=false; ACTPRE=false; ACTTILEEXP=''; ACTIMPOPEN=''; ACTIMPALL=false; ACTIMPJUMP=''; ACTIMPWK={}; ACTJUMP='';
-  if(APP){ setApp(''); return; } actRerender(); window.scrollTo({top:0}); _navSave(); }
+  if(APP){ navBack(()=>setApp('')); return; } actRerender(); navBack(); _navSave(); }
 // from an Alerts-screen card: this tab, that app, its "What changed?" (once the app's file is on screen, ≤15 s)
 function actGo(id){ show('active'); ACTJUMP='act-chg'; ACTJT=Date.now(); actOpen(id); actJumpNow(); }
 function actJumpNow(){ const k=ACTJUMP; if(!k) return; if(Date.now()-ACTJT>15000){ ACTJUMP=''; return; }
@@ -23292,7 +23358,7 @@ function loadACTPf(cb){ const P=actPfPtr(); if(!P||ACTPF){cb&&cb();return;} if(c
   // (one view's throw never starves the other; the Overview's row always — it may have been drawn while another screen
   // started the file, and its own load skips a file already in hand)
   const done=()=>{ const q=ACTPFQ.includes(trioPaint)?ACTPFQ:ACTPFQ.concat(trioPaint); ACTPFQ=[]; q.forEach(f=>{ try{ f(); }catch(e){ console.error(e); } }); };
-  fetchGzJson(P.file+'?t='+Date.now()).then(j=>{ if(!j||typeof j!=='object'||!Array.isArray(j.apps)) throw new Error('file'); ACTPF=j; ACTPFSIG=P.sig||null; ACTPFC=null; ACTPFL=false; done(); })
+  fetchGzJson(P.file).then(j=>{ if(!j||typeof j!=='object'||!Array.isArray(j.apps)) throw new Error('file'); ACTPF=j; ACTPFSIG=P.sig||null; ACTPFC=null; ACTPFL=false; done(); })
     .catch(()=>{ ACTPFERR=true; ACTPFL=false; done(); }); }   // an error still calls back → "Try again", never "loading" forever
 function actPfR(v){ ACTPFR=v; actRerender(); }                          // chart window: the owner's standard picker + 6 months
 let ACTPFCUS={from:'',to:''};                                              // its Custom dates
@@ -23574,7 +23640,7 @@ function valName(id){ const r=valRows().find(x=>x.app_id===id); return r?r.app:'
 // the app on screen: the header's App (VALAPP only picks between same-named apps), else none (All apps)
 function valCurRow(){ if(!APP) return null; const L=valRows(); return L.find(x=>x.app_id===VALAPP&&x.app===APP)||L.find(x=>x.app===APP)||null; }
 function loadVALApp(key,cb){ const r=valRows().find(x=>x.key===key); if(!r||!r.file||VALD[key]){cb&&cb();return;} if(VALL[key]) return; VALL[key]=true; VALERR[key]=false;
-  fetchGzJson(r.file+'?t='+Date.now()).then(j=>{ if(!j||typeof j!=='object') throw new Error('file'); VALD[key]=j; VALSIG[key]=r.sig; VALL[key]=false; cb&&cb(); })
+  fetchGzJson(r.file).then(j=>{ if(!j||typeof j!=='object') throw new Error('file'); VALD[key]=j; VALSIG[key]=r.sig; VALL[key]=false; cb&&cb(); })
     .catch(()=>{ VALERR[key]=true; VALL[key]=false; cb&&cb(); }); }   // an error still calls back → "Try again", never "loading" forever
 function valEnsure(){ const r=valCurRow(); if(r&&r.key&&r.file&&r.status!=='error'&&!VALD[r.key]&&!VALL[r.key]&&!VALERR[r.key]) loadVALApp(r.key,()=>valRerender()); }
 function valRerender(){ const old=document.querySelector('.screen[data-screen=value]'); if(old){ const f=renderValue(); if(old.classList.contains('on')) f.classList.add('on'); old.replaceWith(f); }
@@ -23584,7 +23650,7 @@ function valOpen(id){ VALAPP=id; VALCTYEXP=''; VALOLDEXP=false; VALCLEXP=false; 
   const nm=valName(id); if(nm&&APP!==nm){ setApp(nm); return; }
   valEnsure(); valRerender(); if(!VALJUMP) window.scrollTo({top:0}); _navSave(); }
 function valBack(){ VALAPP=''; VALCTYEXP=''; VALOLDEXP=false; VALCLEXP=false; VALTILEEXP=''; VALCHKEXP=false; VALJUMP=''; VALVEROPEN=''; VALVEROLD=false; VALVERAPP=''; VALVERDATE='';
-  if(APP){ setApp(''); return; } valRerender(); window.scrollTo({top:0}); _navSave(); }
+  if(APP){ navBack(()=>setApp('')); return; } valRerender(); navBack(); _navSave(); }
 // from an Alerts-screen card: this tab, that app, its "What changed?" (once the app's file is on screen, ≤15 s)
 function valGo(id){ show('value'); VALJUMP='val-chg'; VALJT=Date.now(); valOpen(id); valJumpNow(); }
 function valJumpNow(){ const k=VALJUMP; if(!k) return; if(Date.now()-VALJT>15000){ VALJUMP=''; return; }
@@ -23756,7 +23822,7 @@ function ptr(){ const V=(typeof DATA!=='undefined'&&DATA&&DATA.value)||null, p=V
 // the file: fetched when the Install value tab opens (and again only when the build wrote a new one — the older data
 // stays on screen meanwhile); cb when it arrives or fails
 function ensure(cb){ const p=ptr(); if(!p||LOADING||(RAW&&VER===p.v)||(ERR&&VER===p.v)) return; LOADING=true;
-  fetchGzJson(p.file+'?t='+Date.now()).then(j=>{ if(!j||j.v!==1||!j.meta||!Array.isArray(j.apps)) throw new Error('format');
+  fetchGzJson(p.file).then(j=>{ if(!j||j.v!==1||!j.meta||!Array.isArray(j.apps)) throw new Error('format');
       RAW=j; VER=p.v; ERR=false; SIG=null; LOADING=false; cb&&cb(); })
     .catch(()=>{ ERR=!RAW; VER=p.v; LOADING=false; cb&&cb(); }); }
 function retry(){ ERR=false; VER=null; ensure(()=>valRerender()); valRerender(); }
@@ -26970,7 +27036,7 @@ async function rvApi(method,path,body,t){   // t: one store's ?t= ('' the root);
   catch(e){ return {ok:false,err:"net",status:0,msg:(e&&e.name==="AbortError")?"Server ne jawab nahi diya":"Server se jud nahi paaye"}; }
   finally{ if(tm) clearTimeout(tm); } }
 async function rvFetchIndex(){
-  try{ const r=await dfetch("review/index.json?t="+Date.now(),{cache:"no-store"}); if(!r.ok) return {ok:false,status:r.status};
+  try{ const r=await dfetch("review/index.json",{cache:"no-cache"}); if(!r.ok) return {ok:false,status:r.status};
     const j=await r.json(); return (j&&typeof j==="object")?{ok:true,idx:j}:{ok:false,status:0}; }
   catch(e){ return {ok:false,status:0}; } }
 function rvDayFile(idx,d){ const x=((idx&&idx.days)||[]).find(y=>y&&y.d===d); const f=(x&&x.file)||("review/days/"+d+".json.gz");
@@ -28544,6 +28610,7 @@ async function load(){
     kwLoad();                                // restore the shared KPI-window period + comparison choice
     curSyncUI();
     hubInit();                               // ✨ the App Hub layout: always on
+    const navY0=navPeek();                   // ✨ the place the reader left this view at (read before the restored view saves itself)
     _navRestore();                           // restore the LAST screen (app/period too) if recent, else Overview …
     hubBoot();                               // ✨ hub: a #home/… URL (bookmark / refresh) wins; else the restored screen as a tab
     // … SPEC_SIMPLIFY (owner-approved): ✅ Review is the landing screen once review/index.json lists a day (a recent saved
@@ -28553,6 +28620,7 @@ async function load(){
     rvBoot();                                // #review… deep links win over navstate; the Review badge (3 s later)
     cnBoot();                                // back from Google's Connect screen (?cn=ok / ?cn_err=…): Settings + the flash
     hubReady();                              // ✨ hub: from here on every tab / app change is a Back step
+    navBoot(navY0);                          // ✨ … and the restored view back at its place
     loadAppSel();                            // which apps the user kept (hides unselected)
     loadAccNames();                          // friendly names for the AdMob accounts
     loadAppNames();                          // the user's own names for apps (✏️ on App Report)

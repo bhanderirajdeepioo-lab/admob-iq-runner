@@ -358,9 +358,9 @@ def test_the_core_list_is_what_the_first_page_load_fetches():
     boot = page[page.index("async function load(){"):]
     for needle in ("loadDashboardData()", "rvFetchIndex()", "loadAppSel()", "loadAccNames()", "loadAppNames()"):
         assert needle in boot, needle
-    assert 'fetchGzJson("dashboard.json.gz"' in page and "fetch('selected_apps.json?t='" in page
-    assert "fetch('account_names.json?t='" in page and "fetch('app_names.json?t='" in page
-    assert 'fetch("review/index.json?t="' in page and 'rel="manifest" href="manifest.webmanifest"' in page
+    assert 'fetchGzJson("dashboard.json.gz"' in page and "fetch('selected_apps.json')" in page   # (no ?t= buster: revalidated, 8 Dec 2026)
+    assert "fetch('account_names.json')" in page and "fetch('app_names.json')" in page
+    assert 'fetch("review/index.json"' in page and 'rel="manifest" href="manifest.webmanifest"' in page
     assert 'rel="apple-touch-icon" href="icon-180.png"' in page
     for n in ("index.html", "dashboard.json.gz", "dashboard.json", "selected_apps.json", "account_names.json",
               "app_names.json", "review/index.json", "manifest.webmanifest", "icon-180.png", "icon-192.png", "icon-512.png"):

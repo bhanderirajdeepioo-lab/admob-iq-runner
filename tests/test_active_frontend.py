@@ -1018,7 +1018,7 @@ def test_pf_default_range_is_3_months_and_14_rows(html):
 
 def test_pf_lazy_file_loads_once_on_all_apps_only(report):
     L = report["pf"]["load"]
-    assert L and L["loading"] and len(L["calls"]) == 1 and L["calls"][0].startswith("active_portfolio.json.gz?t=")
+    assert L and L["loading"] and len(L["calls"]) == 1 and L["calls"][0] == "active_portfolio.json.gz"
     assert L["on_app"] == 0
 
 

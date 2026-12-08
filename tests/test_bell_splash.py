@@ -16,7 +16,8 @@ reduced motion (--force-prefers-reduced-motion). Checked:
   C-U15 — the splash is the body's first node, up before any code (an iframe without scripts shows it, and its own CSS ends it by
   2 s); on every page (owner root / a company / All, partner admin / viewer, the lock page, a failed load) it goes once the first
   screen (or the lock / error note) is in: never before ~1 s, never after ~2 s; late data → the old loader after it; never on a
-  company switch; then taps, scroll and focus reach the page; centred at 375 / 1000 / 1470, "HELSY Reports" in full; reduced motion:
+  company switch, nor on a reload in the same tab (8 Dec 2026, native feel: a fresh tab / a login only); then taps, scroll
+  and focus reach the page; centred at 375 / 1000 / 1470, "HELSY Reports" in full; reduced motion:
   no animation.
 Nothing leaves this Mac: Chrome resolves 127.0.0.1 only and runs on a throw-away profile. Skipped where Chrome is missing."""
 
@@ -360,9 +361,11 @@ def test_the_splash_goes_once_the_first_screen_is_in_never_before_1_s_never_afte
     for k in SHOWN + ("switch_1300",):   # the virtual clock: up at the first sight, then out of the page for good
         S = vt[k]["splash"]
         assert S["first"] == 0 and S["out"] is not None and not S["back"], (k, S)
-    S = rt["rt_own_375"]["splash2"]   # a reload is a page open: the splash again, on the same times
-    assert S["first"] == 0 and S["clock"] == "anim" and S["ready"] is not None, ("the splash again after a reload", S)
-    assert 950 <= S["fade"] <= max(min(S["ready"], 1600), 1000) + 250 and S["gone"] <= 2250 and S["out"] is not None and not S["back"], S
+    # a reload in the same tab (8 Dec 2026, owner's native-feel plan: "no splash on a return" — the phone dropped the tab, a pull to
+    # refresh): never drawn, out of the page on its usual time; a new tab / a login (a fresh session) has it as above
+    S = rt["rt_own_375"]["splash2"]
+    assert S["shown"] is False and S["out"] is not None and S["out"] <= 2300 and not S["back"], ("no splash on a reload in the same tab", S)
+    assert all(rt[k]["splash"]["shown"] for k in RT_SHOWN), "the first open in a tab: drawn"
     # "while loading" itself: a first screen in well before the CSS's own 1.6 s, and the fade at once (not the CSS's own)
     early = {k: (rt[k]["splash"]["ready"], rt[k]["splash"]["fade"]) for k in RT_SHOWN}
     assert any(r <= 1150 and f <= 1250 for r, f in early.values()), ("no first screen before ~1.15 s: the early fade was not seen", early)

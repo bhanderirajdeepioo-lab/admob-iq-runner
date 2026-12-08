@@ -640,7 +640,7 @@ def test_partners_and_users_panel_is_owner_only_lists_accounts_and_lock_and_has_
 def test_deploy_guard_needles_stay_in_the_page():
     page = _page()
     assert 'fetchGzJson("dashboard.json.gz"' in page and 'fetchGzJson("dashboard.json"' in page
-    assert "fetch('selected_apps.json?t='" in page and "async function load(){" in page
+    assert "fetch('selected_apps.json')" in page and "async function load(){" in page
 
 
 def test_the_owner_path_has_no_merge_and_the_page_has_no_owner_fallback_for_partners():

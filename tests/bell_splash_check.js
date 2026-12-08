@@ -32,14 +32,14 @@
   // fade = its opacity starts to drop · gone = unseen (hidden / transparent / taken out) · out = taken out of the page · ready = the
   // loader replaced (the first screen, the lock card or the error note) · back = up again after it went; geo: 300 ms after the first sight
   function watchSplash(f) {
-    const S = { first: null, fade: null, gone: null, out: null, ready: null, back: false, geo: null, boot: null };
+    const S = { first: null, fade: null, gone: null, out: null, ready: null, back: false, geo: null, boot: null, shown: false };   // shown: ever drawn
     let on = true, t0 = null;   // t0: on the iframe's own clock, the moment the splash's spOut animation started (else first seen)
     let A = null, anchored = false;
     (async () => { while (on) { await sleep(10); if (!on) break; try { const D = f.contentDocument, W = f.contentWindow, t = W.performance.now();
       if (D && W && D.URL && D.URL !== 'about:blank') {
         const sp = D.getElementById('splash');
         const gone = () => { const b = D.getElementById('bootload'); S.boot = !!b && b.checkVisibility({ visibilityProperty: true }); };
-        if (sp) { const cs = W.getComputedStyle(sp), op = +cs.opacity, up = cs.visibility !== 'hidden' && op > 0.01;
+        if (sp) { const cs = W.getComputedStyle(sp), op = +cs.opacity, up = cs.visibility !== 'hidden' && op > 0.01; if (up && cs.display !== 'none') S.shown = true;
           if (t0 == null && up && op > 0.99) { A = sp.getAnimations().find(x => x.animationName === 'spOut') || null; t0 = t; S.first = 0; S.clock = 'seen'; S.seenAt = Math.round(t); }
           if (t0 != null && !anchored && A && A.startTime != null && S.fade == null) { anchored = true; t0 = A.startTime; S.clock = 'anim'; S.anim0 = Math.round(A.startTime); }
           if (t0 != null) { const d = Math.round(t - t0);
@@ -175,7 +175,7 @@
     if (mode === 'full') await reloadFlow(f, F, R, sw);
   }
 
-  // a reload is a page open: the splash again (its times: the real clock); what was seen stays seen on this device
+  // a reload in the same tab (8 Dec 2026, native feel: "no splash on a return"): no splash again; what was seen stays seen on this device
   async function reloadFlow(f, F, R, sw) {
     sw.stop(); R.splash = sw.S;
     // two seen lines no longer shown, last there 31 and 29 days ago: the first goes at the next open, the second stays

@@ -371,7 +371,9 @@ def _parts():
 @pytest.mark.check("C-U5")
 def test_the_page_runs_as_one_app_instance_started_by_the_shell():
     s, m = _parts()
-    assert m and s.count("<script") == 2, "the app inside <template id=iqapp>, the shell right after it, last in <body>"
+    assert m and s.count("<script") == 3, "the app inside <template id=iqapp>, the shell right after it, last in <body>"
+    head = s[:s.index("</head>")]   # + one line in <head> (8 Dec 2026): a reload in the same tab skips the splash, nothing else
+    assert head.count("<script") == 1 and "<script>try{if(sessionStorage.getItem('iq-sp'))document.documentElement.classList.add('nosp');else sessionStorage.setItem('iq-sp','1')}catch(e){}</script>" in head
     for k in ("W.setTimeout=", "W.setInterval=", "W.requestAnimationFrame=", "W.fetch=", "['json','text','arrayBuffer','blob','formData']",
               "FontFaceSet", "Clipboard", "['MutationObserver','ResizeObserver','IntersectionObserver','PerformanceObserver']", "W.__iqGo=", "'popstate'"):
         assert k in m.group(2), k

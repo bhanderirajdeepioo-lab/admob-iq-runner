@@ -230,10 +230,10 @@ const fresh = async (opt) => { opt = opt || {};   // a new page load: history, U
   // the top bar's ← (inside an app): out to the All-apps view it was opened from, at the spot it was left; a bookmark: same tab
   await step('exit', async () => { const k = run(`hubKeyOf('Demo Gallery')`), last = () => SCROLLS[SCROLLS.length - 1];
     await fresh(); const home = S();
-    run(`HUBY.overview=1500`); run(`openAppDetail('Demo Gallery')`); await settle(); const inApp = S(); run(`hubTab('ecpm')`); await settle();
+    run(`NAV.y[navVK()]=1500`); run(`openAppDetail('Demo Gallery')`); await settle(); const inApp = S(); run(`hubTab('ecpm')`); await settle();
     SCROLLS.length = 0; run(`hubExit()`); await settle(); const out1 = { ...S(), hash: LOC.hash, y: last() };
     await userBack(); const back1 = { ...S(), hash: LOC.hash };
-    await fresh(); run(`hubTab('active')`); await settle(); run(`HUBY.active=800`);
+    await fresh(); run(`hubTab('active')`); await settle(); run(`NAV.y[navVK()]=800`);
     run(`hubGo('Demo Gallery','active')`); await settle(); run(`hubTab('alerts')`); await settle();
     SCROLLS.length = 0; run(`hubExit()`); await settle(); const out2 = { ...S(), y: last() };
     await fresh({ hash: `#home/${k}/ecpm` }); const bm = S(); SCROLLS.length = 0; run(`hubExit()`); await settle(); const out3 = { ...S(), y: last() };
