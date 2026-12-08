@@ -487,7 +487,7 @@ const tAll = () => FETCHED.filter(u => / \/t\/all\//.test(u));
         codes[k] = `(()=>{ ${pre} const o={}, oc={}; (DATA.placements||[]).forEach(p=>{ o[p.id]=sumDaily(p.daily,winOf(p.app)||curWin()).earn*cfx();`
           + ` oc[p.id]=allAt(p.app,()=>sumDaily(p.daily,curWin()).earn*cfx()); });`
           + ` const sp=spendByApp(curWin()), cv=convvalByApp(curWin()), tot=Object.values(o).reduce((a,b)=>a+b,0);`
-          + ` const dw=dateWiseRows(curWinArr(),undefined,curWinArr); return {units:o,uctx:oc,spend:sp,cv,tot,dw:dw.reduce((a,x)=>a+x.rev,0)*cfx(),dws:dw.reduce((a,x)=>a+x.spend,0),dwn:dw.reduce((a,x)=>a+x.newrev,0),lbl:curWinLabel()}; })()`;
+          + ` const dw=dateWiseRows(curWinArr(),undefined,curWinArr); return {units:o,uctx:oc,spend:sp,cv,tot,dw:dw.reduce((a,x)=>a+x.rev,0)*cfx(),dws:dw.reduce((a,x)=>a+x.spend,0),dwn:dw.reduce((a,x)=>a+x.newrev,0),lbl:curWinLabel(),win:(w=>[w[0],w[w.length-1]])(curWinArr())}; })()`;
       }
     }
     codes.fx_b = `(CURVIEW='INR', allAt('Weather',()=>[fxM('2026-10-10'),kR('2026-10-10'),cfx()]))`;
@@ -498,6 +498,27 @@ const tAll = () => FETCHED.filter(u => / \/t\/all\//.test(u));
     r.lines = lines().map(l => l.t); r.html = run('allLinesHtml()');
     r.end = run(`allDayEnd('2026-11-29','America/Los_Angeles')`);
     return r;
+  });
+
+  // ── C-U20 (D32): companies on different windows → the label most companies with data share (as on one company's page) +
+  //    only the others' "name: days"; a tie: the first; no data in the range: "is range me data nahi"; all the same: '' ──────
+  await step('cu20', async () => {
+    world(); await open('/t/all/'); run('window.__ax=null; WINM=null; APP=""; __CO=CO; __aa=allAt; __n=ALLN; 1');
+    const T = 'Today · 8 Dec · live', Y = 'Today · 7 Dec · live', N = 'is range me data nahi', d8 = ['2026-12-08'], d7 = ['2026-12-07'];
+    // each company: [name, its window (first … last day), its own label, its own dates label]
+    const at = cos => { run(`CO=${JSON.stringify(cos.map(c => ({ name: c[0], D: {} })))}; ALLN=${cos.length};
+      __W=${JSON.stringify(cos.map(c => c[1]))}; __L=${JSON.stringify(cos.map(c => c[2]))}; __D=${JSON.stringify(cos.map(c => c[3]))};
+      allAt=(i,f)=>f===curWinArr?__W[i]:f===curWinDates?__D[i]:__L[i]; 1`);
+      try { return [run('allWinLbl(curWinLabel)'), run('allWinLbl(curWinDates)')]; } finally { run('CO=__CO; allAt=__aa; ALLN=__n; 1'); } };
+    return {
+      two_one: at([['Alpha', d8, T, '8 Dec · live'], ['Beta', d8, T, '8 Dec · live'], ['Gamma', d7, Y, '7 Dec · live']]),
+      one_two: at([['Alpha', d8, T, '8 Dec · live'], ['Beta', d7, Y, '7 Dec · live'], ['Gamma', d7, Y, '7 Dec · live']]),
+      tie: at([['Alpha', ['2026-11-09', '2026-12-08'], '9 Nov–8 Dec · 30d', '9 Nov–8 Dec · 30d'],
+        ['Gamma', ['2026-11-08', '2026-12-07'], '8 Nov–7 Dec · 30d', '8 Nov–7 Dec · 30d']]),
+      empty: at([['Alpha', d8, T, '8 Dec · live'], ['Beta', d8, T, '8 Dec · live'], ['Gamma', [], N, N]]),
+      most_empty: at([['Alpha', d8, T, '8 Dec · live'], ['Beta', [], N, N], ['Gamma', [], N, N]]),
+      same: at([['Alpha', d8, T, '8 Dec · live'], ['Gamma', d8, T, '8 Dec · live']]),
+    };
   });
 
   // ── C-A20 (second half): an unmatched Google Ads app of one company that another company's app spends on (same store, same

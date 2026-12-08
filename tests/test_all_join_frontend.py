@@ -234,6 +234,12 @@ def test_root_and_its_rekeyed_copy_sums_double_rows_same_pooled_numbers_own(rep)
     assert not [x for x in r["lines"] if "jod tay nahi" in x], r["lines"]
 
 
+def _days(w):
+    """A window's first … last day as the page writes it: "28 Nov" / "22 Nov–28 Nov" (this world's year: no year)."""
+    md = lambda d: "%d %s" % (int(d[8:]), "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split()[int(d[5:7]) - 1])
+    return md(w[0]) if w[0] == w[1] else md(w[0]) + "–" + md(w[1])
+
+
 @pytest.mark.check("C-A14")
 def test_money_and_windows_per_company_utc8_partner_own_month_rate_non_inr_ads(rep):
     r = rep["ca14"]
@@ -250,11 +256,26 @@ def test_money_and_windows_per_company_utc8_partner_own_month_rate_non_inr_ads(r
         assert near(l["dws"], a["dws"] + b["dws"]) and near(l["dwn"], a["dwn"] + b["dwn"])
         if key.endswith("_USD"):
             assert all(near(l["units"][i], own("units", i)) for i in l["units"]), (key, "$ view: All apps rows = the company pages")
-        assert l["lbl"] == "Alpha Demo: " + a["lbl"] + " · Beta Demo: " + b["lbl"], (key, "the label shows both companies' dates")
+        # D32: a 1–1 tie → the first company's own label (Alpha's) + only Beta's days (the UTC-8 partner is a day behind)
+        assert a["win"] != b["win"] and l["lbl"] == a["lbl"] + " · Beta Demo: " + _days(b["win"]), (key, "the label: Alpha's + Beta's dates")
     assert L["fx_b"] == B["fx_page"] and L["fx_a"] == A["fx_page"], "a partner's own 💱 month: its app's ₹ = its page's"
     assert "Beta Demo: Oct 2026 ka ₹ rate alag — All apps ke ₹ total me Alpha Demo ka rate, app kholne pe uska apna" in r["lines"]
     assert "Beta Demo (America/Los_Angeles): 29 Nov abhi chal raha hai, 13:30 IST pe poora" in r["html"], "the open day: an amber line"
     assert r["end"] == "13:30 IST"
+
+
+@pytest.mark.check("C-U20")
+def test_companies_on_different_days_one_label_and_only_the_others_days(rep):
+    # D32 (owner, 8 Dec: "itna lamba lamba sab company ka likhna jaruri nhi"): the label most companies with data share, as on
+    # one company's page, + only the other companies' "name: days" — never every company's whole label
+    r = rep["cu20"]
+    assert r["two_one"] == ["Today · 8 Dec · live · Gamma: 7 Dec", "8 Dec · live · Gamma: 7 Dec"]
+    assert r["one_two"] == ["Today · 7 Dec · live · Alpha: 8 Dec", "7 Dec · live · Alpha: 8 Dec"]           # most companies: 7 Dec
+    assert r["tie"] == ["9 Nov–8 Dec · 30d · Gamma: 8 Nov–7 Dec"] * 2                                  # 1–1: the first (Alpha)
+    assert r["empty"] == ["Today · 8 Dec · live · Gamma: is range me data nahi", "8 Dec · live · Gamma: is range me data nahi"]
+    # two companies without data in the range never make the label: the one with data does
+    assert r["most_empty"][0] == "Today · 8 Dec · live · Beta: is range me data nahi · Gamma: is range me data nahi"
+    assert r["same"] == ["", ""]                                                                         # one company's label
 
 
 @pytest.mark.check("C-A20")

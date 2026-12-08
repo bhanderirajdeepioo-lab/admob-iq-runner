@@ -15416,9 +15416,12 @@ function winOf(x){ if(!isAll()||ALLN<2) return null; const k=DATA.all_key+'|'+RA
   if(!WINM||WINM.k!==k) WINM={k,m:new Map()}; if(!WINM.m.has(i)) WINM.m.set(i,allAt(i,curWin)); return WINM.m.get(i); }
 function allAxis(i){ const k=DATA.all_key; if(!AXM||AXM.k!==k) AXM={k,m:new Map()};   // a company page's calendar axis
   if(!AXM.m.has(i)) AXM.m.set(i,[...new Set(((CO[i]&&CO[i].D||{}).placements||[]).flatMap(p=>(p.daily||[]).map(r=>r[0])))].sort()); return AXM.m.get(i); }
-// All apps, companies on different windows (a zone a day behind): each company's own label ('' when every window is the same)
-function allWinLbl(f){ if(!isAll()||ALLN<2||allCoI()!=null) return ''; const L=allL(), w=L.map(i=>{ const a=allAt(i,curWinArr); return a[0]+'|'+a[a.length-1]; });
-  return w.every(x=>x===w[0])?'':L.map(i=>CO[i].name+': '+allAt(i,f)).join(' · '); }
+// All apps, companies on different windows (a zone a day behind): the label most companies with data share (as on one company's
+// page) + only the others' "name: days" (owner, 8 Dec: "itna lamba lamba sab company ka likhna jaruri nhi") · '' when every window is the same
+function allWinLbl(f){ if(!isAll()||ALLN<2||allCoI()!=null) return ''; const L=allL(), A=L.map(i=>allAt(i,curWinArr)), w=A.map(a=>a[0]+'|'+a[a.length-1]);
+  if(w.every(x=>x===w[0])) return '';
+  const k=x=>w.filter(y=>y===x).length, m=w.reduce((b,x,j)=>A[j].length&&(!A[b].length||k(x)>k(w[b]))?j:b,0);   // a tie: the first (the root)
+  return [allAt(L[m],f),...L.flatMap((i,j)=>w[j]===w[m]?[]:[CO[i].name+': '+(A[j].length?fmtRange(A[j][0],A[j][A[j].length-1]):'is range me data nahi')])].join(' · '); }
 // the moment day+1 00:00 in zone tz begins, as HH:MM IST
 function allDayEnd(day,tz){ const t=Date.parse(day+'T00:00:00Z')+864e5; if(!isFinite(t)) return '?';
   try{ const p={}; new Intl.DateTimeFormat('en-US',{timeZone:tz||'UTC',hourCycle:'h23',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit'})
