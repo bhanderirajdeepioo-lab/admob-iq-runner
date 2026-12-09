@@ -680,7 +680,7 @@ def test_build_static_runs_the_step_after_screens_and_before_health_and_alerts()
     body = src[src.index("def build("):]
     i_s, i_c = body.index("_screens_step(dashboard"), body.index("aud_paths = aud_paths + _cpi_step(dashboard")
     i_h, i_d = body.index("health.attach(dashboard)"), body.index('_shipgz(out_dir, "dashboard.json", dashboard)')
-    i_x, i_a = body.index("headers_text(uni_files"), body.index("send_alerts(dashboard, s)")
+    i_x, i_a = body.index("headers_text(uni_files"), body.index("send_alerts(dashboard, s, data_dir)")
     assert i_s < i_c < i_h < i_d < i_x < i_a and "+ aud_paths + any_paths" in body
     assert '@_sc.timed("cpi_tab")' in src and "cpi_tab" in __import__("admob_iq.stage_clock").stage_clock.STAGES
     # the last good spend fetch day: recorded on every build (not only with the Install value tab on)

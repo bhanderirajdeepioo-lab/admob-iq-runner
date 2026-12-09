@@ -12,13 +12,31 @@ def format_signal(sig, placement: str = "", country=None) -> str:
     return f"{icon} [{sig.severity.upper()}] {placement} — {sig.message} · {geo}"
 
 
-def send_telegram(text: str, token: str, chat_id: str, dry_run: bool = True) -> dict:
+def send_telegram(text: str, token: str, chat_id: str, dry_run: bool = True, silent: bool = False) -> dict:
+    """`silent`: no sound on the phone (the live revenue summary; alerts ring). A sent message's id comes back as
+    `message_id` (the live summary edits its message later)."""
     if dry_run or not token:
         return {"channel": "telegram", "dry_run": True, "text": text}
     import requests
-    r = requests.post(f"https://api.telegram.org/bot{token}/sendMessage",
-                      json={"chat_id": chat_id, "text": text}, timeout=10)
-    return {"channel": "telegram", "status": r.status_code}
+    body = {"chat_id": chat_id, "text": text}
+    if silent:
+        body["disable_notification"] = True
+    r = requests.post(f"https://api.telegram.org/bot{token}/sendMessage", json=body, timeout=10)
+    out = {"channel": "telegram", "status": r.status_code}
+    try:
+        out["message_id"] = int(r.json()["result"]["message_id"])
+    except Exception:
+        pass
+    return out
+
+
+def edit_telegram(text: str, message_id: int, token: str, chat_id: str) -> dict:
+    """Put new text into a message this bot sent (the live revenue summary). `same`: Telegram refused it only because the
+    text is unchanged (HTTP 400 "message is not modified") — the message already shows it."""
+    import requests
+    r = requests.post(f"https://api.telegram.org/bot{token}/editMessageText",
+                      json={"chat_id": chat_id, "message_id": message_id, "text": text}, timeout=10)
+    return {"channel": "telegram", "status": r.status_code, "same": r.status_code == 400 and "not modified" in r.text}
 
 
 def send_email(subject: str, body: str, cfg: dict, dry_run: bool = True) -> dict:

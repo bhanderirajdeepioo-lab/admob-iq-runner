@@ -343,18 +343,32 @@ def notify_status(s):
             "email": bool(live and smtp.get("host") and smtp.get("to"))}
 
 
-def send_alerts(dashboard, s):
-    """Telegram gets the urgent ones live; email gets the full daily digest.
-    dry_run (the default until creds are set) just formats — nothing leaks.
-    A GA4 uninstall alert is sent ONCE, so its results carry `uninstall_ids` (see uninstall_delivered);
-    its urgent lines go in their OWN Telegram message(s), so a long AdMob list can never sink them."""
-    lines = alert_lines(dashboard)
+def _admob_lines(dashboard):
+    """[(key, line)] of the AdMob cards, then the approved-range breaches. The key is the alert: a card's ad unit, a
+    breach's unit + metric + side — then its severity, last (_covered). A card's start date is NOT in it: it is shown
+    only and moves between builds (AdMob back-fills, the first metric of its severity changes)."""
+    items = dashboard.get("alerts", {}).get("items", [])
+    out = [("a|%s|%s" % (a.get("id") or a.get("place"), a.get("severity")), line)
+           for a, line in zip(items, alert_lines(dashboard))]
     # out-of-range (approved-range breach) alerts — separate list, folded into the digest
     for a in dashboard.get("range_alerts", []):
         icon = _ICON.get(a.get("severity"), "•")
         sev = str(a.get("severity", "")).upper()
         geo = a.get("country") or "all countries"
-        lines.append(f'{icon} [{sev}] {a.get("place", "?")} — {a.get("message", "")} · approved-range breach · {geo}')
+        out.append(("r|%s|%s|%s|%s" % (a.get("id"), a.get("metric"), a.get("dir"), a.get("severity")),
+                    f'{icon} [{sev}] {a.get("place", "?")} — {a.get("message", "")} · approved-range breach · {geo}'))
+    return out
+
+
+def send_alerts(dashboard, s, data_dir=None, now=None):
+    """Telegram gets the urgent ones live; email gets the full daily digest.
+    dry_run (the default until creds are set) just formats — nothing leaks.
+    A GA4 uninstall alert is sent ONCE, so its results carry `uninstall_ids` (see uninstall_delivered);
+    its urgent lines go in their OWN Telegram message(s), so a long AdMob list can never sink them.
+    With `data_dir`, an urgent AdMob / approved-range line goes to Telegram ONCE too (data/telegram_state.json, kept
+    by _telegram_step after): its results carry `admob_keys`."""
+    pairs = _admob_lines(dashboard)
+    lines = [line for _, line in pairs]
     # GA4 uninstall alerts: only the ones not sent yet — each episode goes out ONCE (mark_notified after)
     uni = []
     for a in (dashboard.get("uninstall") or {}).get("alerts", []):
@@ -390,15 +404,20 @@ def send_alerts(dashboard, s):
         return []
     dry = s["notify_dry_run"]
     results = []
-    urgent = [l for l in lines if _urgent(l)]
-    for text, _ in _tg_parts([((), l) for l in urgent]):
-        results.append(notifier.send_telegram(text, s["telegram_token"], s["telegram_chat"], dry))
+    sent = _tg_sent(_tg_state(data_dir), now or datetime.now(timezone.utc)) if data_dir else {}
+    urgent = [((k,), l) for k, l in pairs if _urgent(l) and not _covered(k, sent)]
+    for text, keys in _tg_parts(urgent):
+        try:
+            r = notifier.send_telegram(text, s["telegram_token"], s["telegram_chat"], dry)
+        except Exception as e:                     # network error: not sent → it goes again next run
+            r = {"channel": "telegram", "status": "error", "error": type(e).__name__}
+        results.append(dict(r, admob_keys=keys))
     u_urgent = [((i,), l) for i, l in uni if _urgent(l)]
     for text, ids in _tg_parts(u_urgent):
         try:
             r = notifier.send_telegram(text, s["telegram_token"], s["telegram_chat"], dry)
-        except Exception:                          # network error: not sent → it stays due for the next run
-            r = {"channel": "telegram", "status": "error"}
+        except Exception as e:                     # network error: not sent → it stays due for the next run
+            r = {"channel": "telegram", "status": "error", "error": type(e).__name__}
         results.append(dict(r, uninstall_ids=ids))
     r = notifier.send_email("AdMob IQ — daily alerts", "\n".join(lines + [l for _, l in uni]), s["smtp"], dry)
     # the digest is the channel of a watch — and of an urgent one while no Telegram bot is set up
@@ -423,6 +442,193 @@ def uninstall_delivered(results, s):
         if ok:
             got.update(ids)
     return got
+
+
+# ── Telegram: AdMob alerts once, the live revenue summary, a failed call on the next build's banner ────────────────
+TG_STATE = "telegram_state.json"   # private data/ only: sent AdMob alert keys, today's live message id, the last failure
+TG_FORGET_DAYS = 3                 # an AdMob / range alert gone this long is over: its return goes out again
+_CUR_SIGN = {"USD": "$", "INR": "₹", "EUR": "€", "GBP": "£"}
+
+
+def _tg_state(data_dir):
+    try:
+        with open(os.path.join(data_dir, TG_STATE), encoding="utf-8") as f:
+            st = json.load(f)
+        if isinstance(st, dict) and st.get("v") == 1:
+            return st
+    except (OSError, ValueError):
+        pass
+    return {"v": 1}
+
+
+def _tg_sent(st, now):
+    """The AdMob / range alert keys already sent and seen within TG_FORGET_DAYS ({key: last seen})."""
+    cut = (now - timedelta(days=TG_FORGET_DAYS)).isoformat(timespec="seconds")
+    return {k: v for k, v in (st.get("sent") or {}).items() if isinstance(v, str) and v >= cut}
+
+
+_SEV_RANK = {"critical": 0, "warning": 1}
+
+
+def _covered(k, sent):
+    """The sent key that already covers alert key `k`: itself, or the same alert at a WORSE severity (critical covers
+    warning: an easing alert is not news; worse is). None: not sent."""
+    if k in sent:
+        return k
+    head, _, sev = k.rpartition("|")
+    return next((f"{head}|{w}" for w, r in _SEV_RANK.items() if r < _SEV_RANK.get(sev, 9) and f"{head}|{w}" in sent),
+                None)
+
+
+def _tg_ok(r, s):
+    """A Telegram call that counts as delivered: 2xx, an edit of the text the message already shows, or a dry run
+    (counted as sent: switching NOTIFY_DRY_RUN off never dumps a backlog)."""
+    if r.get("dry_run"):
+        return bool(s["notify_dry_run"])
+    return bool(r.get("same")) or (isinstance(r.get("status"), int) and 200 <= r["status"] < 300)
+
+
+def _money(v, cur):
+    sign = _CUR_SIGN.get(cur)
+    return f"{sign}{v:,.2f}" if sign else f"{v:,.2f} {cur}"
+
+
+def _chg(now, base):
+    """"▲ 5.2%" / "▼ 3.1%": now vs base; "" without a base above 0."""
+    if not base or base <= 0:
+        return ""
+    d = (now - base) / base * 100
+    return f'{"▲" if d >= 0 else "▼"} {abs(d):.1f}%'
+
+
+def _intra_at(pts, mm):
+    """The eCPM Today tile's at() (frontend ecIntra): a day's [earnings micros, impressions] so far at minute `mm` of its
+    points [minute, earnings micros, impressions] — that point, between two points ≤ 3 h apart, or the last point up to
+    90 min before; None otherwise."""
+    a = b = None
+    for p in pts:
+        if p[0] <= mm:
+            a = p
+        else:
+            b = p
+            break
+    if a and a[0] == mm:
+        return a[1], a[2]
+    if a and b and b[0] - a[0] <= 180:
+        f = (mm - a[0]) / (b[0] - a[0])
+        return a[1] + (b[1] - a[1]) * f, a[2] + (b[2] - a[2]) * f
+    return (a[1], a[2]) if a and mm - a[0] <= 90 else None
+
+
+def live_text(dashboard, top=5):
+    """The Telegram live revenue summary (owner, 9 Dec 2026: "app live ye sab aa sake uspe" → "Live revenue summary"):
+    today so far vs yesterday at the same time, eCPM, yesterday's full day and the top apps — the eCPM Today tile's own
+    numbers (dashboard["ecpm_intraday"], read its way), in the report currency. None while today has no point."""
+    X = dashboard.get("ecpm_intraday") or {}
+    t = X.get("t") or []
+    if not t or X.get("today") != dashboard.get("today_date"):
+        return None
+    cur = dashboard.get("currency") or "USD"
+    m, e, i = t[-1][:3]
+    ya = _intra_at(X.get("y") or [], m)
+    lab = dashboard.get("report_tz_label") or ""
+    zone = lab[lab.rfind("(") + 1:-1] if lab.endswith(")") and "(" in lab else (dashboard.get("report_tz") or "")
+    h = (m // 60) % 24
+    day = datetime.strptime(X["today"], "%Y-%m-%d")
+    out = [f'📊 Live revenue · {day:%a} {day.day} {day:%b} · updated {(h % 12) or 12}:{m % 60:02d} '
+           f'{"AM" if h < 12 else "PM"} {zone}'.rstrip()]
+    c = _chg(e, ya[0]) if ya else ""
+    out.append(f"Today so far: {_money(e / 1e6, cur)}"
+               + (f" ({c} vs {_money(ya[0] / 1e6, cur)} at this time yesterday)" if c else ""))
+    if i:
+        yec = ya[0] / (ya[1] * 1000) if ya and ya[1] else None
+        out.append(f"eCPM: {_money(e / (i * 1000), cur)}"
+                   + (f" (yesterday at this time {_money(yec, cur)})" if yec is not None else ""))
+    yk = (dashboard.get("kpis_by_range") or {}).get("yesterday") or {}
+    if yk.get("to") == X.get("yday") and yk.get("revenue") is not None:
+        out.append(f'Yesterday full day: {_money(yk["revenue"], cur)}')
+    rows = []
+    for name, a in (X.get("apps") or {}).items():
+        p = next((p for p in a.get("t") or [] if p[0] == m), None)
+        if p and p[1] > 0:
+            rows.append((p[1], name, _intra_at(a.get("y") or [], m)))
+    rows.sort(key=lambda r: (-r[0], r[1]))
+    if rows:
+        out += ["", "Top apps today:"]
+        for n, (ea, name, yb) in enumerate(rows[:top], 1):
+            c = _chg(ea, yb[0]) if yb else ""
+            out.append(f"{n}. {name}: {_money(ea / 1e6, cur)}" + (f" ({c})" if c else ""))
+    return "\n".join(out)
+
+
+def _live_summary(dashboard, st, s):
+    """The live summary's Telegram call: today's message edited; a new silent one (its id kept in `st`) on a new day, or
+    when Telegram says the old one is gone. None: nothing to show yet."""
+    day, tok, chat = dashboard.get("today_date"), s["telegram_token"], s["telegram_chat"]
+    lv = st.get("live") or {}
+    try:
+        text = live_text(dashboard)                # (inside: a bad data shape is a kept failure, never lost marks)
+        if not text:
+            return None
+        if lv.get("day") == day and lv.get("mid"):
+            r = notifier.edit_telegram(text, lv["mid"], tok, chat)
+            if _tg_ok(r, s) or r.get("status") != 400:
+                return r                           # edited — or failed for now (5xx / 429): no second message
+        r = notifier.send_telegram(text, tok, chat, False, silent=True)
+        if r.get("message_id"):
+            st["live"] = {"day": day, "mid": r["message_id"]}
+        return r
+    except Exception as e:
+        return {"channel": "telegram", "status": "error", "error": type(e).__name__}
+
+
+def _telegram_step(dashboard, data_dir, s, results, now=None):
+    """After send_alerts, into the private data/telegram_state.json: (1) the urgent AdMob / range lines Telegram took
+    (a dry run: counted as sent) are not sent again while their alert stays — one gone TG_FORGET_DAYS is over; (2) the
+    live revenue summary (Telegram set up and NOTIFY_DRY_RUN off): one silent message a day, edited at every build;
+    (3) a failed Telegram call is kept for the NEXT build's health banner (this step runs after the page's is made).
+    Failure-isolated; the public log gets the error type only."""
+    try:
+        now = now or datetime.now(timezone.utc)
+        iso = now.isoformat(timespec="seconds")
+        st = _tg_state(data_dir)
+        sent = _tg_sent(st, now)
+        took = {k for r in results or [] if "admob_keys" in r and _tg_ok(r, s) for k in r["admob_keys"]}
+        for k, line in _admob_lines(dashboard):
+            if _urgent(line):
+                if k in took:
+                    sent[k] = iso
+                c = _covered(k, sent)
+                if c:
+                    sent[c] = iso                  # last seen while sent: the alert is still on
+        st["sent"] = sent
+        live = not s["notify_dry_run"] and s.get("telegram_token") and s.get("telegram_chat")
+        calls = [r for r in results or [] if r.get("channel") == "telegram" and not r.get("dry_run")]
+        if live:
+            r = _live_summary(dashboard, st, s)
+            calls += [r] if r else []
+        bad = [r for r in calls if not _tg_ok(r, s)]
+        if bad:
+            st["fail"] = {"at": iso, "err": bad[0].get("error") or "HTTP%s" % bad[0].get("status")}
+        elif calls or not live:
+            st.pop("fail", None)
+        os.makedirs(data_dir, exist_ok=True)
+        p = os.path.join(data_dir, TG_STATE)
+        with open(p + ".tmp", "w", encoding="utf-8") as f:
+            json.dump(st, f, separators=(",", ":"))
+        os.replace(p + ".tmp", p)
+    except Exception as e:
+        print(f"telegram skipped: {type(e).__name__}", file=sys.stderr)
+
+
+def _telegram_fault_line(data_dir, s):
+    """The last build's failed Telegram call → this build's health line (the Telegram step runs after the banner)."""
+    try:
+        f = None if s["notify_dry_run"] else _tg_state(data_dir).get("fail")
+        if f:
+            print(f"telegram skipped: {f.get('err') or 'error'}", file=sys.stderr)
+    except Exception:
+        pass
 
 
 def admob_revenue(rows, tz, currency, today, tz_by_account=None):
@@ -2378,6 +2584,7 @@ def build(out_dir="site", data_dir="data", today=None, mode=None):
     # page's red banner: a part of the dashboard that stops updating is never silent (the steps after this point: the
     # public log only)
     from . import health
+    _telegram_fault_line(data_dir, s)                   # the last build's failed Telegram call (sent after this point)
     health.attach(dashboard)
 
     _sc.step("dashboard_write")
@@ -2566,8 +2773,9 @@ def build(out_dir="site", data_dir="data", today=None, mode=None):
                              + aud_paths + any_paths + vstudio_paths + as_paths + studio_paths))
 
     _sc.step("alerts")
-    alerts = send_alerts(dashboard, s)
+    alerts = send_alerts(dashboard, s, data_dir)
     _uninstall_mark_sent(dashboard, data_dir, s, alerts)
+    _telegram_step(dashboard, data_dir, s, alerts)       # AdMob alerts once · the live revenue summary · failures kept
     # the site is final: Cloudflare must never be able to reject it (limits checked, _headers / oversize files fixed)
     _sc.step("deploy_guard")
     _deploy_guard_step(out_dir, guard_prev)
