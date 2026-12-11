@@ -41,6 +41,8 @@ class FakeGA:
                     elif "countryId" in dims:
                         rows.append(dict(base, countryId="XA", totalAdRevenue=rev * 0.6, eventCount=int(imps * 0.6)))
                         rows.append(dict(base, countryId="(not set)", totalAdRevenue=rev * 0.4, eventCount=int(imps * 0.4)))
+                    elif "totalAdRevenue" in [m["name"] for m in body["metrics"]]:
+                        rows.append(dict(base, totalAdRevenue=rev, eventCount=imps))   # (the whole "a" read)
                     else:
                         rows.append(dict(base, sessions=ses, activeUsers=us))
             d += timedelta(days=1)
@@ -380,7 +382,7 @@ def _lone(ga):
     return [r for r in _ranges(ga) if r[0] == r[1]]
 
 
-def test_a_day_the_guard_names_is_read_again_alone_at_most_rq_max_times_a_day_apart_and_rq_cap_a_run():
+def test_a_day_the_guard_names_is_read_again_alone_a_day_apart_as_long_as_named_and_rq_cap_a_run():
     hs = TODAY - timedelta(days=40)
     store = _settled(hs)
     d = [(TODAY - timedelta(days=i)).isoformat() for i in (8, 9, 10)]       # final (left the window)
@@ -400,11 +402,11 @@ def test_a_day_the_guard_names_is_read_again_alone_at_most_rq_max_times_a_day_ap
     ga = BumpGA()                                                           # under RQ_GAP_H since its last read: nothing
     gv.step_app(ga, store, TODAY, hs, t + timedelta(hours=23), d)           # (the window's own hourly read only)
     assert _lone(ga) == [] and ga.calls == 3
-    for k in range(2, gv.RQ_MAX + 2):                                       # a day apart: again, up to RQ_MAX times each
-        ga = BumpGA()
-        gv.step_app(ga, store, TODAY, hs, t + timedelta(days=k), d[:1])
-        assert _lone(ga) == ([(d[0], d[0])] if k <= gv.RQ_MAX else [])
-    assert store["rq"][d[0]] == [gv.RQ_MAX, gu._now_iso(t + timedelta(days=gv.RQ_MAX))]
+    for k in range(2, 9):                                                   # a day apart: again, as long as it is named
+        ga = BumpGA()                                                       # (no try cap — 8 Dec 2026: GA4 gave a day
+        gv.step_app(ga, store, TODAY, hs, t + timedelta(days=k), d[:1])     # whole only after our third re-read)
+        assert _lone(ga) == [(d[0], d[0])]
+    assert store["rq"][d[0]] == [8, gu._now_iso(t + timedelta(days=8))]
     ga = BumpGA()                                                           # nothing named: no re-read at all
     gv.step_app(ga, store, TODAY, hs, t + timedelta(days=9))
     assert _lone(ga) == []

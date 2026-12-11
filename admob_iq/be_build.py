@@ -123,10 +123,16 @@ breaks even (the page shows the days of its period).
                           made elsewhere), "anc" (the grid age it is shifted at; absent: not shifted)} (absent: nothing
                           covered), "chk" 1 (a GA4 hole date in its first week: "data check" — information only, still shifted;
                           with "ckw": the reasons, one letter each — "h" that hole, "f" the input guard put every
-                          user's eCPM_fs in (src "p"), "c" its day-0 cohort read broke (src "p"), "s" the sanity check:
+                          user's eCPM_fs in (src "p"), "c" its day-0 cohort read broke (src "p"), "p" every user's
+                          country eCPM_fs stands in while the Google Ads users' whole read sits outside ±FSB of every
+                          user's (src "p"), "s" the sanity check:
                           a country row far earlier than its benchmark's growth while its real ROAS sits at the
                           benchmark, "g" a forecast country row holding a pack-gap date, "u" one whose users per
-                          install sit off its benchmark's basis — absent: the hole alone), "cku" {cc: [users per
+                          install sit off its benchmark's basis — absent: the hole alone), "rrd" (src "p": the day is
+                          on the re-read list, read again daily — the page's "⏳ dobara padh rahe hain": 1 the Google
+                          Ads users' country copy is off their whole read, 2 their first-session read the guard
+                          replaced), "fsr" (src "p": every user's country eCPM_fs stands in that day —
+                          the whole read's eCPM_fs ÷ every user's, 3 places), "cku" {cc: [users per
                           install, B's(, 1: src "p" — Google Ads users)]} (only with a "u"), "unc": [[cc, share], …,
                           ["…", rest]], "cty":
                           [[cc, share, CPI, eCPM_fs, P30, P90, P180, median, low, high, lim, rk, bm(, rs)], …] (rs,
@@ -217,8 +223,19 @@ was. Each app has one SOURCE a build:
     day-0 share under FSQ × the first-session share, the paid day 0 expected ≥ FSQ_EA — coh_bad) the cohort read broke:
     nothing measured replaces cohort cells, the day is marked and counted. The day carries the page's "data check"
     ("chk" 1, "ckw" "f" / "c"); the days whose first-session read broke go to data/be_tab/fsq_p.json (save_fsq) and
-    fetch.ga4_nvr_paid reads each of them again alone, bounded (ga4_nvr's REREAD: RQ_MAX times, RQ_GAP_H apart, RQ_CAP
-    a run; its "rq" in the store) — a later whole read heals the day by itself. Counted in the counts line ("guard fs
+    fetch.ga4_nvr_paid reads each of them again alone, a day apart as long as the list names them (ga4_nvr's REREAD:
+    RQ_GAP_H apart, RQ_CAP a run, no try cap; its "rq" in the store) — a later whole read heals the day by itself.
+    ⚖️ THE WHOLE READ (owner, 8 Dec 2026: "jab tak data na aa jaye pura tab tak vo date final kyu hui ?"; GA4 gave
+    one such day whole only after our third and last re-read): where the paid store holds the Google Ads users' WHOLE
+    first-session read of a day ("a": no country, GA4 not sampled — _whole) it is the yardstick, never the cohort rule:
+    a country copy off it (ga4_nvr.copy_gap over CPY_TOL, whatever GA4's flag) → FQ_RD: on the re-read list until it
+    agrees ("rrd" 1 on the page: "⏳ dobara padh rahe hain"; FSQ_TRIES re-reads later the banner, as a broken day's —
+    only where GA4 did not flag the copy: a flagged one off it is GA4's own limit, read again all the same);
+    such a day and one whose copy GA4 flagged (FSC's sampled days) → FQ_STD: every user's country eCPM_fs stands in
+    (_cell_bad "w"; a flagged day only where every user's own cell is there), the app line is the whole read's own
+    eCPM_fs, "fsr" the whole read's eCPM_fs ÷ every user's — within ±FSB a quiet note on the page, outside it (or none)
+    FQ_BND: "data check" "p"; the cohort rule (coh_bad) judges the whole read's revenue there. Counted ("whole re-read
+    N, stand-in N (band out N)"). Counted in the counts line ("guard fs
     N (left N), cohort N (recent N)"); the health banner ("be guard", DataWarning — once a build, counts only) when a
     replaced day of the last FSQ_WIN days was read again FSQ_TRIES times and is still broken, or a broken day-0 read is
     there (the page's amber "Data check" line, never the red "not updating" one). Its own reads failing (an unreadable
@@ -466,12 +483,21 @@ REF_TOL = 1.05
 FSQ_WIN = 30                         # the health line: a broken day of the last 30 that the re-reads could not heal
 FSQ_FILE = "fsq_p.json"              # data/be_tab/: the broken first-session days per app key — the paid first-session
 #                                      store re-reads them (fetch.ga4_nvr's REREAD: bounded, ≥ 1 day apart)
-FSQ_TRIES = 3                        # (fetch.ga4_nvr.RQ_MAX — its attempts at one day: past them the day stays broken)
+FSQ_TRIES = 3                        # the banner: a replaced day the store read again 3 times and still broken (the
+#                                      re-reads go on daily while the list names it — fetch.ga4_nvr has no try cap)
 FSQ_ON = True                        # (the guard itself; False: the step exactly as before it — a back-test's baseline;
 #                                      the build's switch: BE_FSQ, settings "be_fsq" — both must be on)
-FSQ_V = 2                            # the guard's version: the Google Ads users' caches carry it ("fq") while it is on —
+FSQ_V = 3                            # the guard's version: the Google Ads users' caches carry it ("fq") while it is on —
 #                                      a cache made without it (or with another version) is made again at once
 FQ_ANY = 32                          # (a country row's mark: replaced by the any-day rule, FSC — never re-read nor the banner)
+FQ_RD, FQ_STD, FQ_BND = 64, 128, 256   # ⚖️ the WHOLE read (owner, 8 Dec 2026: "jab tak data na aa jaye pura tab tak vo
+#                                      date final kyu hui ?"): (the app row) its country copy is off its whole read — read
+#                                      again daily until it agrees · (a country / the app row) every user's eCPM_fs stands
+#                                      in for a country copy off its whole read or one GA4 flagged · (the app row) that
+#                                      stand-in day's whole read is outside FSB of every user's
+FSB = 0.10                           # the stand-in's band: the Google Ads users' WHOLE first-session eCPM (their store's
+#                                      "a" read) within ±10 % of every user's that day → every user's country eCPM_fs
+#                                      stands in for theirs quietly ("fsr", the page's note); outside: "data check" "p"
 FQ_FS, FQ_LEFT, FQ_COH, FQ_CC, FQ_YNG = 1, 2, 4, 8, 16   # a row's marks (_R.fq): its eCPM_fs is every user's (the app row: the
 #                                      whole day's first-session read broke) · still broken after the re-reads · the
 #                                      day-0 cohort read is the broken side (no fallback: its cells are what GA4 has) ·
@@ -553,7 +579,7 @@ class _R:
     (a final 30-day column / a checkpoint), "bn" "≤ that day" on a 30-day column not final yet, "s" "≤ its so-far age"
     (the so-far read paid back, no cell pins the day)."""
     __slots__ = ("day", "X", "n", "na", "sp", "cpi", "c", "e", "lo", "hi", "be", "obs", "oc", "cum", "jd", "fin", "sfa",
-                 "sfv", "rbe", "dd", "kc", "kf", "fq")
+                 "sfv", "rbe", "dd", "kc", "kf", "fq", "fsr")
 
 
 def _pts(r):
@@ -630,7 +656,8 @@ def _row(r, ecpm, full):
     elif x.sfv is not None and x.sfa is not None and x.sfv >= sp0:
         x.rbe = (x.sfa, "s")                   # its so-far read already paid back, no cell pins the day: "≤ that day"
     x.jd = sp >= MIN_SP and x.n >= MIN_N
-    x.fq = 0                                   # (⚖️ the input guard's marks: FQ_FS / FQ_COH / FQ_LEFT)
+    x.fq = 0                                   # (⚖️ the input guard's marks: FQ_FS / FQ_COH / FQ_LEFT …)
+    x.fsr = None                               # (⚖️ a stand-in day: its whole read's eCPM_fs ÷ every user's — the app row)
     return x
 
 
@@ -1007,6 +1034,23 @@ def _fqv():
     return FSQ_V if not FSC_ON else "%d+fsc%d" % (FSQ_V, FSC_V)
 
 
+def _whole(days, st):
+    """⚖️ The Google Ads users' WHOLE first-session read of each day (their store's "a" "n" rows — fetch.ga4_nvr_paid)
+    GA4 did not sample, with ≥ FSQ_MIN of revenue and some impressions → {day: [revenue, impressions]}."""
+    mp, out = (st or {}).get("mp") or {}, {}
+    for d, rv in days.items():
+        f = mp.get(d)
+        if isinstance(f, dict) and f.get("a") == "s":
+            continue
+        w = [0.0, 0]
+        for k, rev, im in (rv or {}).get("a") or []:
+            if k == "n":
+                w = [w[0] + rev, w[1] + im]
+        if w[0] >= FSQ_MIN and w[1] > 0:
+            out[d] = w
+    return out
+
+
 def _fs_sums(st):
     """A first-session store → ({day: [revenue, impressions]} of its "n" rows, {cc: {day: [revenue, impressions]}})."""
     app, cc_ = {}, {}
@@ -1069,7 +1113,15 @@ def _guard_in(data_dir, key, body, days, a_d0, a_pk, out_dir, rq, a_nw, a_ft, S_
     (a_d0r: all of them, final or not); a_nw / a_ft: every user's newest and pack edge (ordinals or None); S_a: every
     user's All rows' final daily revenue (the pack gaps); p_at: the paid store's last window read ("recent_at"); p_st:
     the paid store itself (FSC: its own sampled marks) → also "smp": the days whose Google Ads users' "c" read GA4
-    sampled while every user's was whole (FSC on), "ylim": the newest day FSC's subset rule judges, "c1": its counts."""
+    sampled while every user's was whole (FSC on), "ylim": the newest day FSC's subset rule judges, "c1": its counts.
+    ⚖️ THE WHOLE READ (owner, 8 Dec 2026: "jab tak data na aa jaye pura tab tak vo date final kyu hui ?"): on a day
+    the paid store holds their whole first-session read ("a", _whole: "W" {day: [revenue, impressions]}) that read is
+    the yardstick — never the cohort rule (fs_bad, the young rule): "off" the days whose country copy is off it
+    (fetch.ga4_nvr.copy_gap over CPY_TOL, whatever GA4's flag: read again daily until it agrees; "offs" those GA4
+    flagged: never the banner), "std" those and the days whose copy GA4 flagged (FSC's "smp": its country split is not
+    sure even where its total agrees) — every user's country eCPM_fs stands in, the app line is the whole read's —, "fsr" {day:
+    the whole read's eCPM_fs ÷ every user's} of them (None: no every-user read); the cohort rule (coh_bad) judges the
+    whole read's revenue there."""
     nw = _od(body.get("newest"))
     sta = gv.load_store(os.path.join(data_dir, gv.DIR, key + ".json.gz"))
     edge = None if nw is None or a_nw is None else min(nw, a_nw) - max(LAG, gv.FINAL_LAG)
@@ -1085,15 +1137,20 @@ def _guard_in(data_dir, key, body, days, a_d0, a_pk, out_dir, rq, a_nw, a_ft, S_
     sta = None
     fp, fpc = _fs_sums({"days": days})
     dbt = _fs_doubt(fpc, fc) if FSC_ON else set()   # (FSC: the days every user's whole-day read is in doubt)
+    W = _whole(days, p_st)                          # ⚖️ the whole read: the yardstick where the store holds it
+    off = {d for d in W if (gv.copy_gap(days[d]) or 0.0) > gv.CPY_TOL}    # (whatever its flag: read again daily)
+    offs = {d for d in off if _smp(p_st, d)}        # (… GA4 flagged: the banner never — GA4's own limit, not a break)
+    std = off | (smp & set(W))
+    fsr = {d: (_ecpm(W[d]) / _ecpm(fa[d]) if _ecpm(fa.get(d)) else None) for d in std}
     p_d0 = _final_d0(body.get("rows"))
     p_d0r = {r[0]: r[4][0] for r in body.get("rows") or [] if len(r) > 4 and r[4]}
     ylim = None if nw is None else _iso(nw - FSQ_YOUNG)
     bad, yng, coh, skip = set(), set(), set(), 0
     for day in days:
-        p, a = fp.get(day), fa.get(day)
+        p, a = W.get(day) or fp.get(day), fa.get(day)
         if lim is not None and day <= lim and day in p_d0 and day in a_d0:
             args = (p[0] if p else 0.0, a[0] if a else None, p_d0[day], a_d0[day])
-            if fs_bad(*args, FSQ_EA):
+            if day not in W and fs_bad(*args, FSQ_EA):
                 if ref_ok(*args, "fs"):
                     bad.add(day)
                 else:
@@ -1103,7 +1160,8 @@ def _guard_in(data_dir, key, body, days, a_d0, a_pk, out_dir, rq, a_nw, a_ft, S_
                     coh.add(day)
                 else:
                     skip += 1
-        elif ylim is not None and day <= ylim and (lim is None or day > lim or day not in p_d0 or day not in a_d0):
+        elif day not in W and ylim is not None and day <= ylim and \
+                (lim is None or day > lim or day not in p_d0 or day not in a_d0):
             args = (p[0] if p else 0.0, a[0] if a else None, p_d0r.get(day), (a_d0r or {}).get(day))
             if fs_bad(*args, FSQ_EA):         # (young: the whole day's first-session rule only)
                 if ref_ok(*args, "fs"):
@@ -1114,7 +1172,8 @@ def _guard_in(data_dir, key, body, days, a_d0, a_pk, out_dir, rq, a_nw, a_ft, S_
     gap = {_iso(D) for D in _gap_rule(S_a, S_c, a_nw, a_ft)} if limc and a_nw is not None else set()
     return {"app": bad | yng, "yng": yng, "coh": coh, "fa": fa, "fc": fc, "ad": ad, "lim": lim, "limc": limc,
             "gap": gap, "pd": frozenset(days), "rq": rq if isinstance(rq, dict) else {}, "cd": set(), "skip": skip,
-            "smp": smp, "ylim": ylim, "dbt": dbt, "c1": {"s": 0, "o": 0}}
+            "smp": smp, "ylim": ylim, "dbt": dbt, "c1": {"s": 0, "o": 0}, "W": W, "off": off, "offs": offs, "std": std,
+            "fsr": fsr}
 
 
 def _cell_bad(G, cc, r, v):
@@ -1127,10 +1186,19 @@ def _cell_bad(G, cc, r, v):
     folded into "(other)" on the bigger read has none: nothing to take, no decision): that day's
     read GA4-sampled (G["smp"]; no cell: counted "ref skip") or the cell more than every user's (fs_over, only on a day
     ≤ G["ylim"] = the paid file's newest − FSQ_YOUNG, and never on a day whose every-user whole-day read is in doubt,
-    G["dbt"]: counted "ref skip") → "a" (replaced like a country's own, but never re-read nor the banner)."""
+    G["dbt"]: counted "ref skip") → "a" (replaced like a country's own, but never re-read nor the banner).
+    ⚖️ Before those: a stand-in day of the whole read (G["std"]) → "w" — every user's own cell (a copy off its whole
+    read: every country, as a whole broken day; one GA4 flagged: where every user's own cell is there, else no
+    decision, counted "ref skip")."""
     day = r[0]
     if day in G["app"]:
         return True
+    if day in G["std"]:
+        a = (G["fc"].get(cc) or {}).get(day)
+        if day in G["off"] or (a and (a[0] or 0) > 0 and (a[1] or 0) > 0):
+            return "w"
+        G["skip"] += 1
+        return False
     fin = _cell_final(G, cc, r, v)           # (round 4's final rule first: its path for every final broken read)
     if fin is True:
         return True
@@ -1179,12 +1247,19 @@ def _cell_final(G, cc, r, v):
 def _guard_marks(G, app):
     """⚖️ The input guard's marks on the app rows: FQ_FS (the whole day's eCPM_fs is every user's), FQ_CC (a country's
     is), FQ_COH (the day-0 cohort read broke), FQ_LEFT (a replaced day the store already re-read FSQ_TRIES times),
-    FQ_YNG (a young day's whole first-session read broke: replaced and marked, never re-read nor the banner)."""
+    FQ_YNG (a young day's whole first-session read broke: replaced and marked, never re-read nor the banner) — ⚖️ and
+    the whole read's: FQ_RD (its country copy is off the whole read: read again), FQ_STD (every user's country eCPM_fs
+    stands in; r.fsr its whole read ÷ every user's), FQ_BND (that ratio outside ±FSB, or none)."""
     for r in app:
         f = (FQ_FS if r.day in G["app"] else 0) | (FQ_CC if r.day in G["cd"] else 0) | \
-            (FQ_COH if r.day in G["coh"] else 0) | (FQ_YNG if r.day in G["yng"] else 0)
+            (FQ_COH if r.day in G["coh"] else 0) | (FQ_YNG if r.day in G["yng"] else 0) | \
+            (FQ_RD if r.day in G["off"] else 0)
+        if r.day in G["std"]:
+            r.fsr = G["fsr"].get(r.day)
+            f |= FQ_STD | (FQ_BND if r.fsr is None or abs(r.fsr - 1.0) > FSB else 0)
         t = G["rq"].get(r.day)
-        if f & (FQ_FS | FQ_CC) and isinstance(t, list) and t and isinstance(t[0], int) and t[0] >= FSQ_TRIES:
+        if (f & (FQ_FS | FQ_CC) or f & FQ_RD and r.day not in G["offs"]) and isinstance(t, list) and t and \
+                isinstance(t[0], int) and t[0] >= FSQ_TRIES:
             f |= FQ_LEFT                          # (a young day's never counts: _run counts young days on their own)
         r.fq = f
 
@@ -1266,6 +1341,8 @@ def load(out_dir, data_dir, key, fn, want_adm=False, paid=None, org=False, gst=N
     if G is not None:
         for day in G["app"]:                     # (a broken day's eCPM_fs: every user's that day)
             nv_app[day] = _ecpm(G["fa"].get(day))
+        for day in G["std"]:                     # ⚖️ (a stand-in day's app line: the whole read's own eCPM_fs)
+            nv_app[day] = _ecpm(G["W"][day])
     app = [_row(r, nv_app.get(r[0]), True) for r in body.get("rows") or []
            if len(r) >= 14 and r[3] is not None and r[3] > 0]
     app.sort(key=lambda r: r.X)
@@ -1303,7 +1380,7 @@ def load(out_dir, data_dir, key, fn, want_adm=False, paid=None, org=False, gst=N
                 e = v[0] / v[1] * 1000 if v and v[1] > 0 else None
                 x = _row(r, e, r[3] >= MIN_SP and (r[1] or 0) >= MIN_N)
                 if bad:
-                    x.fq = FQ_FS | (FQ_ANY if bad == "a" else 0)
+                    x.fq = FQ_STD if bad == "w" else FQ_FS | (FQ_ANY if bad == "a" else 0)
                     if bad is True:              # (FSC's own: never on the re-read list, never the banner)
                         G["cd"].add(r[0])
                 cty.setdefault(cc, []).append(x)
@@ -2716,8 +2793,15 @@ def predict(key, fc, cal, pin, sk=None, stats=None):
                         stats["app"] = stats.get("app", 0) + 1    # (counted only: on the app line the rule did not
                         #                       tell a late day — the outcome back-test, 20 Nov 2026 — so no mark)
         fq = (r.fq or 0) | (FQ_CC if any((x.fq or 0) & FQ_FS for x in byday.get(r.day, {}).values()) else 0)
-        ck = ("f" if fq & (FQ_FS | FQ_CC) else "") + ("c" if fq & FQ_COH else "") + ("s" if sus else "") + \
-            ("g" if gpc else "") + ("u" if upc else "")
+        ck = ("f" if fq & (FQ_FS | FQ_CC) else "") + ("c" if fq & FQ_COH else "") + ("p" if fq & FQ_BND else "") + \
+            ("s" if sus else "") + ("g" if gpc else "") + ("u" if upc else "")
+        f0 = r.fq or 0                                # (the app row's own marks: the re-read list's — _run)
+        if f0 & FQ_RD:
+            out["rrd"] = 1                            # ⚖️ its country copy is read again daily (the page's "⏳ dobara …")
+        elif f0 & (FQ_FS | FQ_CC) and not f0 & FQ_YNG:
+            out["rrd"] = 2                            # ⚖️ … its first-session read the guard replaced: read again daily too
+        if r.fsr is not None:
+            out["fsr"] = round(r.fsr, 3)              # ⚖️ a stand-in day: the whole read's eCPM_fs ÷ every user's
         if chk or ck:
             out["chk"] = 1                            # a GA4 hole in its first week: "data check" on the page (still shifted)
         if ck:                                        # ⚖️ … or the input guard / the sanity check: why, for the page's
@@ -3344,7 +3428,8 @@ def _run(dashboard, data_dir, out_dir, s=None, now=None):
         n = {"refit": 0, "fail": 0, "ec": 0, "ec_fail": 0, "ec_stale": 0, "pfail": 0, "org_fail": 0,
              "fs": 0, "fsl": 0, "coh": 0, "cohw": 0, "sus": 0, "susw": 0, "rskip": 0, "gfail": 0, "sapp": 0,
              "young": 0, "c1s": 0, "c1o": 0, "gap": 0, "gapw": 0, "gapr": 0, "gapl": 0, "lfail": 0, "upi": 0,
-             "upiw": 0, "eco": 0, "ecow": 0, "lfb": 0, "lfbc": 0, "sml": 0, "smlw": 0, "wait": 0}   # (⚖️ round 5's counts:
+             "upiw": 0, "eco": 0, "ecow": 0, "lfb": 0, "lfbc": 0, "sml": 0, "smlw": 0, "wait": 0, "rd": 0, "std": 0,
+             "bnd": 0}   # (⚖️ round 5's counts:
         #                                         FSC, the pack gaps' marks / dates, UPI; the lived anchors that fell back
         #                                         to the final one; the small rows answered "data kam")
         fsq = {}                                  # ⚖️ the input guard's broken first-session days per src "p" app key
@@ -3401,12 +3486,15 @@ def _run(dashboard, data_dir, out_dir, s=None, now=None):
                 for r in pin[1]:                                # first-session days handed to their store's re-read
                     if (r.fq or 0) & FQ_YNG:                    # (a young day: replaced and marked, counted on its
                         n["young"] += 1                         # own — never re-read, never the banner)
-                    elif (r.fq or 0) & (FQ_FS | FQ_CC):
-                        fqd.append(r.day)
-                        n["fs"] += 1
+                    elif (r.fq or 0) & (FQ_FS | FQ_CC | FQ_RD):
+                        fqd.append(r.day)                       # (⚖️ a copy off its whole read too: read again
+                        n["rd" if r.fq & FQ_RD else "fs"] += 1  # daily until it agrees)
                         if bool(r.fq & FQ_LEFT) and win(r.X):
                             n["fsl"] += 1
                             dcd.setdefault(aid, set()).add(r.day)
+                    if (r.fq or 0) & FQ_STD:                    # ⚖️ the whole read's stand-in days (band out:
+                        n["std"] += 1                           # "data check" "p")
+                        n["bnd"] += bool(r.fq & FQ_BND)
                     if (r.fq or 0) & FQ_COH:
                         n["coh"] += 1
                         if win(r.X):
@@ -3707,7 +3795,7 @@ def _run(dashboard, data_dir, out_dir, s=None, now=None):
         _clean(out_dir, keep)
         if GAP_ON:                               # ⚖️ the ledger caches of apps this build no longer has
             _led_prune(data_dir, {k for _, k, _ in apps})
-        LINE = "be: apps %d, days %d, covered %d, uncovered %d, refit %s, calib %s%s%s%s%s%s%s%s%s%s%s%s" % (
+        LINE = "be: apps %d, days %d, covered %d, uncovered %d, refit %s, calib %s%s%s%s%s%s%s%s%s%s%s%s%s" % (
             len(ptr), nd, cov, unc, "yes" if n["refit"] else "no", "yes" if ran.get("a") else "no",
             (", calib wait %d" % n["wait"]) if n["wait"] else "",     # (D26c: a partner's apps with no calibration yet)
             (", failed %d" % n["fail"]) if n["fail"] else "",
@@ -3716,6 +3804,7 @@ def _run(dashboard, data_dir, out_dir, s=None, now=None):
             (", guard fs %d (left %d), cohort %d (recent %d)" % (n["fs"], n["fsl"], n["coh"], n["cohw"]))
             if n["fs"] or n["coh"] else "",
             (", young %d" % n["young"]) if n["young"] else "",
+            (", whole re-read %d, stand-in %d (band out %d)" % (n["rd"], n["std"], n["bnd"])) if n["std"] else "",
             (", ref skip %d" % n["rskip"]) if n["rskip"] else "",
             (", guard fail %d" % n["gfail"]) if n["gfail"] else "",
             _line5(n),

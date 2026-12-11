@@ -10420,10 +10420,17 @@ function beEcFn(C,pl){ const ap=C.ap?' · ≈ = GA4 ne us din kuch rows jod di /
 const BECHK='is install din ke pehle hafte me ek tareekh pe GA4 me app ki kamai lagbhag gayab thi jabki AdMob me normal thi (data me gap) — is din ke asli aur andaze wale number asal se kam dikh sakte hain';
 // the build's "ckw" beside chk (its input guard / sanity check; absent: the GA4 hole above): why, one text a letter
 const BECKW={h:BECHK,
-  f:'Google Ads users ka first-session data is din adhura aaya — sab users ka eCPM liya',
-  c:'Google Ads users ka install-din (day 0) data is din adhura aaya — is din ke number asal se kam dikh sakte hain',
+  f:'Google Ads users ka first-session data is din bharosemand nahi (GA4 ka apna flag, ya GA4 ke doosre read se mel nahi khata) — sab users ka eCPM liya',
+  c:'Google Ads users ka install-din (day 0) data unke first-session data se mel nahi khata — is din ke number asal se kam dikh sakte hain',
   s:'breakeven benchmark se bahut pehle dikh raha hai jabki ab tak ka asli ROAS benchmark jaisa hi hai — ye jaldi wala din sirf model ke andaze se hai, isse pakka na maanein',
-  g:'is install din ke baad ek tareekh pe GA4 ki country report adhoori aayi (kamai ka bada hissa "(other)" me gaya, app ka total poora hai) — is country ka ab tak ka ROAS aur breakeven ka andaza asal se kam / late dikh sakta hai'};
+  g:'is install din ke baad ek tareekh pe GA4 ki country report me kamai ka bada hissa "(other)" me gaya (app ka total poora hai) — is country ka ab tak ka ROAS aur breakeven ka andaza asal se kam / late dikh sakta hai'};
+// ⚖️ the Google Ads users' WHOLE first-session read (owner, 8 Dec 2026: "jab tak data na aa jaye pura tab tak vo date final kyu
+// hui ?"): "fsr" = that day's whole read eCPM ÷ every user's, where every user's country eCPM stands in ("rrd" 1: their country
+// copy is off the whole read — read again daily; else GA4 flagged it); "p" in ckw = that ratio outside the build's band
+const beFsr=x=>{ const v=num(x.fsr); return v!=null&&v>0?v:null; };
+const beFsrN=x=>{ const v=beFsr(x); return v==null?'':` (Google Ads users ka poora eCPM: sab users se ${fP(v-1)})`; };
+const beFsrP=x=>{ const v=beFsr(x); return v!=null?`Google Ads users ka poora (app) eCPM sab users ke eCPM se ${fP(v-1)} alag hai — desh ke liye sab users ka eCPM liya, isliye desh ke eCPM aur breakeven asal se thode alag ho sakte hain`
+  :'is din sab users ka first-session data nahi mila, isliye Google Ads users ka poora (app) eCPM unse milaya nahi ja saka — desh ke eCPM aur breakeven asal se alag ho sakte hain'; };
 // "u" (the build's "cku" {cc: [this day's users per install, B's(, 1 = Google Ads users: a src "p" file)]}): its words carry
 // both numbers — one text per country (no 1: every new user)
 const beCkuE=(x,cc)=>{ const u=x.cku&&typeof x.cku==='object'&&!Array.isArray(x.cku)?x.cku[cc]:null; return Array.isArray(u)?u:null; };
@@ -10436,9 +10443,15 @@ const beUt=(x,cc)=>{ const e=beCkuE(x,cc), w=e&&e[2]===1?'Google Ads users':'GA4
 // them is the day's own (the whole day's eCPM_fs, the hole, the day-0 read)
 const beCkc=x=>x.ckc&&typeof x.ckc==='object'&&!Array.isArray(x.ckc)?x.ckc:{};
 const beCkcOf=(x,k)=>Object.keys(beCkc(x)).filter(cc=>typeof beCkc(x)[cc]==='string'&&beCkc(x)[cc].includes(k)).sort();
+// a long list (over 8) is its count: "sab desh (N)" when every country the day names carries the letter, else "N desh" (the
+// table's own rows keep their tags)
+const beCcL=(x,cs)=>{ if(cs.length<=8) return cs.map(ctyName).join(', ');
+  const all=new Set([...(Array.isArray(x.cty)?x.cty:[]).map(c=>Array.isArray(c)?c[0]:null),...(Array.isArray(x.unc)?x.unc:[]).map(u=>Array.isArray(u)?u[0]:null),...Object.keys(beCkc(x))].filter(c=>typeof c==='string'&&c&&c!=='…'));
+  return cs.length>=all.size?`sab desh (${cs.length})`:`${cs.length} desh`; };
 const beChkT=x=>typeof x.ckw==='string'&&x.ckw?x.ckw.split('').map(k=>{ const cs=beCkcOf(x,k);
-    if(k==='u') return cs.map(cc=>ctyName(cc)+': '+beUt(x,cc)).join(' · ');   // (each country its own numbers)
-    return BECKW[k]?(cs.length?cs.map(ctyName).join(', ')+': ':'')+BECKW[k]:''; }).filter(Boolean).join(' · ')||BECHK:BECHK;
+    if(k==='u') return cs.length>8?beCcL(x,cs)+': '+(cs.some(cc=>(beCkuE(x,cc)||[])[2]===1)?'Google Ads users':'GA4 new users')+' per install benchmark (B) se bahut alag — har desh ke number uski row pe':cs.map(cc=>ctyName(cc)+': '+beUt(x,cc)).join(' · ');   // (each country its own numbers)
+    if(k==='p') return beFsrP(x);
+    return BECKW[k]?(cs.length?beCcL(x,cs)+': ':'')+BECKW[k]:''; }).filter(Boolean).join(' · ')||BECHK:BECHK;
 // one country row's own "data check" (its letters in "ckc"), beside its name in the opened day's table
 const beCkcTag=(x,cc)=>{ const w=beCkc(x)[cc], t=typeof w==='string'?w.split('').map(k=>k==='u'?beUt(x,cc):BECKW[k]).filter(Boolean):[];
   return t.length?` <small class="cpx-chk" title="${E(t.join(' · '))}">data check</small>`:''; };
@@ -10466,6 +10479,10 @@ const beIns=(h,s)=>{ const m=/<\/(?:b|span)>/.exec(h); if(!m) return h+s; const 
 // the open day: its covered countries, one "data kam" line for the rest (the names on tap), its ROAS card
 function beDet(x,k,pv){ const o=[], C=(Array.isArray(x.cty)?x.cty:[]).filter(c=>Array.isArray(c)&&typeof c[0]==='string'&&c[0]).sort((p,q)=>(num(q[1])||0)-(num(p[1])||0));
   if(x.chk===1) o.push(`<p class="cpx-fn"><b class="cpx-chk">data check</b> — ${E(beChkT(x))}.</p>`);
+  const fN=typeof x.ckw==='string'&&x.ckw.includes('p')?'':beFsrN(x);   // (the "data check" line already has the number)
+  if(x.rrd===1) o.push(`<p class="cpx-fn">⏳ <b>Dobara padh rahe hain</b> — GA4 se Google Ads users ka desh-wise first-session data is din unke poore (app) read se mel nahi khaya, isliye roz dobara padh rahe hain jab tak mel na khaye. Tab tak desh ke liye sab users ka eCPM liya${E(fN)}.</p>`);
+  else if(x.rrd===2) o.push('<p class="cpx-fn">⏳ <b>Dobara padh rahe hain</b> — Google Ads users ka is din ka first-session data GA4 se roz dobara padh rahe hain jab tak sahi na aaye.</p>');
+  else if(beFsr(x)!=null) o.push(`<p class="cpx-fn">ℹ️ GA4 ne Google Ads users ka desh-wise first-session data is din apne flag ke saath diya (poora data nahi padha) — kul jod GA4 ke poore read se mel khata hai, par desh-wise hissa pakka nahi, isliye desh ke liye sab users ka eCPM liya${E(fN)}.</p>`);
   if(pv) o.push('<p class="cpx-fn">⏳ <b>Abhi final nahi</b> — ye install din '+bePv()+' din se kam purana hai: GA4 ki country aur first-session report abhi badal sakti hai, aur Google Ads ke installs bhi 1–2 din me poore judte hain (CPI abhi thoda zyada dikh sakta hai) — andaza bhi badlega.</p>');
   if(C.length) o.push(`<h4 class="cpx-h4">Countries with a benchmark (${C.length})</h4><div class="cpx-x"><table class="cpx-t cpx-btc"><thead><tr><th>Country</th><th class="cpx-ben">Spend share</th><th class="cpx-ben" title="Google Ads spend ÷ installs. Saath me B = benchmark: is country ke purane install dino ka median CPI">CPI</th><th class="cpx-ben" title="is din ke users ka pehle session ka eCPM (upar chuni currency me), jo BE ke formula me lagta hai. Saath me B = benchmark: is country ke purane install dino ka median">eCPM</th><th class="cpx-ben" title="ab tak ki asli kamai ÷ spend; B = benchmark usi din par">ROAS so far</th><th title="is country ka breakeven: BE ho chuka to asli din, warna is din ke CPI / eCPM pe is country ke purane dino se bana andaza (80% range). Saath me B = benchmark: is country ke purane install dino ka median BE din">Breakeven</th></tr></thead><tbody>`
     +C.map(c=>{ const sh=num(c[1]), cp=num(c[2]), ec=num(c[3]), bm=beBm(c[12]), rk=num(c[11]), bd=num(c[7]);
@@ -10503,7 +10520,7 @@ function beRow(x,nm,G){ const on=BOPEN===x.d, A=x.app&&typeof x.app==='object'&&
     :A?beAppBe(A,G):beDash(why(0));
   const chk=x.chk===1?` <small class="cpx-chk" title="${E(beChkT(x))}">data check</small>`:'';
   return `<tr class="cpx-ber${on?' cpx-beon':''}" data-cpx-bed="${E(x.d)}"><td><button type="button" class="cpx-bedb" data-cpx-bed="${E(x.d)}" aria-expanded="${on}">${E(fd(x.d))}</button>`
-      +`${pv?` <span class="cpx-wat" title="abhi final nahi — ${bePv()} din se kam purana (GA4 country / first-session data aur Google Ads installs abhi badal sakte hain)">⏳</span>`:''}</td>`
+      +`${pv?` <span class="cpx-wat" title="abhi final nahi — ${bePv()} din se kam purana (GA4 country / first-session data aur Google Ads installs abhi badal sakte hain)">⏳</span>`:x.rrd===1?' <span class="cpx-wat" title="dobara padh rahe hain — Google Ads users ka desh-wise first-session data GA4 ke poore read se mel nahi khata; roz dobara padh rahe hain jab tak mel na khaye">⏳</span>':x.rrd===2?' <span class="cpx-wat" title="dobara padh rahe hain — Google Ads users ka first-session data GA4 se roz dobara padh rahe hain jab tak sahi na aaye">⏳</span>':''}</td>`
     +`<td>${beCell}${chk}</td><td>${beNow(x.now)}</td>`            // the answer first: in view on a phone too
     +[30,90,180].map(H=>`<td class="cpx-ben">${cell(H)}</td>`).join('')
     +`<td class="cpx-ben">${sp==null?beDash('spend nahi aaya'):beSp(sp,k)}</td><td class="cpx-ben">${num(x.inst)!=null?fN(x.inst):beDash('Google Ads installs nahi aaye')}</td></tr>`

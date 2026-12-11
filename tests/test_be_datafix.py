@@ -740,6 +740,9 @@ THREE_BEFORE = ["c8698c0c65b71f745efb16c830f345ee9a2422f08e013b55cb075257dfd04fc
 def test_all_four_off_every_output_byte_for_byte_as_before_them(tmp_path, monkeypatch):
     if be.LAG != be.LAG0:
         pytest.skip("the digests were worked out at the tests' GA4_FINAL_DAYS (3)")
+    monkeypatch.setattr(be, "FSQ_V", 2)     # (the guard's stamp in the caches when the digests were made: the whole
+    #                                         read's FSQ_V 3, 11 Dec 2026, changes only that stamp — three_world's paid
+    #                                         store has no whole read)
     off = three_digests(tmp_path / "off", monkeypatch, {"be_fsc": False, "be_gap": False, "be_upi": False, "be_rsf": False,
                                                         "be_small": False})
     assert off == THREE_BEFORE

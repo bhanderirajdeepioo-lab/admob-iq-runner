@@ -69,7 +69,7 @@ def test_every_window_derives_from_the_knob(final_days):
         assert ga4_final.FINAL_DAYS == f
         for m in (v, vp.MOD, vu, nu, src, sc):                       # pattern B: the day turning final read in it
             assert (m.FINAL_LAG, m.RECENT_DAYS) == (max(4, f), max(4, f) + 1), (f, m.__name__)
-        assert vp.MOD.PARTS == ("c",) and vu.gv is v                 # (the paid instance and nvr_uc on nvr's copy)
+        assert vp.MOD.PARTS == ("c", "a") and vu.gv is v             # (the paid instance and nvr_uc on nvr's copy)
         assert (fo.FINAL_LAG, fo.RECENT_DAYS) == (f, 15) and fo.RECENT_DAYS >= fo.FINAL_LAG + 1
         assert (cc.HOT_DAYS, cc.FINAL_LAG, cc.RECENT_DAYS) == (3, f, f) and cc.FINAL_LAG == fo.FINAL_LAG
         assert cc.mid_days(TODAY) == [ago(i) for i in range(3, f)]
@@ -93,7 +93,7 @@ class Ranges:
 
 MODS = {"ga4_nvr": gv, "ga4_newusers": gn, "ga4_source": gsrc, "ga4_nvr_uc": gvu, "ga4_source_cty": gsc}
 MONTHLY = ("ga4_nvr_uc", "ga4_source_cty")                  # (step_app on the month files: data_dir, app id)
-PER_RANGE = {"ga4_nvr": 3, "ga4_nvr_paid": 1, "ga4_newusers": 2, "ga4_source": 1, "ga4_nvr_uc": 1, "ga4_source_cty": 1}
+PER_RANGE = {"ga4_nvr": 3, "ga4_nvr_paid": 2, "ga4_newusers": 2, "ga4_source": 1, "ga4_nvr_uc": 1, "ga4_source_cty": 1}
 
 
 def _at7(final_days, name):

@@ -1386,9 +1386,10 @@ def test_breakeven_kitna_pakka_on_day_1_7_14_and_the_data_check_mark(out):
     assert "AdMob me normal thi" in c["titles"][0]                               # (a GA4 gap, never a real outage)
     k = out["be"]["ckw"]                                                         # the build's "ckw": why, in the SAME mark
     assert all(k[w]["cell"] == "day 61 data check" for w in k)
-    assert k["f"]["title"] == "Google Ads users ka first-session data is din adhura aaya — sab users ka eCPM liya"
+    assert k["f"]["title"] == "Google Ads users ka first-session data is din bharosemand nahi (GA4 ka apna flag, ya GA4 " \
+        "ke doosre read se mel nahi khata) — sab users ka eCPM liya"                # (never "adhura aaya" on a final day)
     assert k["f"]["det"] == "data check — " + k["f"]["title"] + "."
-    assert k["c"]["title"].startswith("Google Ads users ka install-din (day 0) data is din adhura aaya")
+    assert k["c"]["title"].startswith("Google Ads users ka install-din (day 0) data unke first-session data se mel nahi khata")
     assert k["s"]["title"].startswith("breakeven benchmark se bahut pehle dikh raha hai jabki ab tak ka asli ROAS")
     assert k["hf"]["title"] == c["titles"][0] + " · " + k["f"]["title"]          # (a hole and the guard: both, in order)
     assert k["junk"]["title"] == k["num"]["title"] == c["titles"][0]             # (an unknown / junk "ckw": the hole's text)
@@ -1399,9 +1400,8 @@ def test_breakeven_kitna_pakka_on_day_1_7_14_and_the_data_check_mark(out):
     assert q["tags"] == [[aa, F], [bb, F + " · " + S]]                            # (CC: no tag; a junk entry: nothing)
     assert q["whole_tags"] == 0                                                  # (the whole day's "f": no country tag)
     g = out["be"]["ckgu"]                                                         # round 5: "g" and "u" ("cku": numbers)
-    G = ('is install din ke baad ek tareekh pe GA4 ki country report adhoori aayi (kamai ka bada hissa "(other)" me '
-         'gaya, app ka total poora hai) — is country ka ab tak ka ROAS aur breakeven ka andaza asal se kam / late dikh '
-         'sakta hai')
+    G = ('is install din ke baad ek tareekh pe GA4 ki country report me kamai ka bada hissa "(other)" me gaya (app ka '
+         'total poora hai) — is country ka ab tak ka ROAS aur breakeven ka andaza asal se kam / late dikh sakta hai')
     UB = ("Google Ads users per install 1.64, B 1.12 — breakeven in extra users ki kamai par tika hai (ye users isi "
           "spend se aaye ya nahi, data se pata nahi chalta)")
     UC = ("Google Ads users per install 0.70, B 1.05 — is din har install pe kam users aaye — ROAS aur breakeven asal "
@@ -1413,6 +1413,34 @@ def test_breakeven_kitna_pakka_on_day_1_7_14_and_the_data_check_mark(out):
         "ka ROAS B jaise users pe nahi bana."                                    # (a malformed "cku": no number)
     assert g["every"] == "data check — " + na + ": GA4 new users per install 1.40, B 1.00 — breakeven in extra users " \
         "ki kamai par tika hai (ye users isi spend se aaye ya nahi, data se pata nahi chalta)."   # (no 1: every new user)
+    w = out["be"]["whole"]                                                        # ⚖️ 11 Dec 2026: the whole read
+    P = ("Google Ads users ka poora (app) eCPM sab users ke eCPM se +23% alag hai — desh ke liye sab users ka eCPM liya, "
+         "isliye desh ke eCPM aur breakeven asal se thode alag ho sakte hain")
+    INFO = ("ℹ️ GA4 ne Google Ads users ka desh-wise first-session data is din apne flag ke saath diya (poora data nahi "
+            "padha) — kul jod GA4 ke poore read se mel khata hai, par desh-wise hissa pakka nahi, isliye desh ke liye sab "
+            "users ka eCPM liya")
+    assert w["p1"]["cells"][1] == "day 61 data check" and w["p1"]["titles"][0] == P      # band out: "data check" "p"
+    assert w["p1d"] == ["data check — " + P + ".", INFO + "."]                   # (the number once: in the mark)
+    assert w["p0"]["titles"][0] == ("is din sab users ka first-session data nahi mila, isliye Google Ads users ka poora "
+                                    "(app) eCPM unse milaya nahi ja saka — desh ke eCPM aur breakeven asal se alag ho "
+                                    "sakte hain")                               # (no ratio: never a made-up number)
+    assert w["r1"]["cells"][1] == "day 61" and w["r1"]["wat"] == 1               # being read again: ⏳, no "data check"
+    assert w["r1"]["titles"][0].startswith("dobara padh rahe hain — Google Ads users ka desh-wise first-session data")
+    assert w["r1d"] == ["⏳ Dobara padh rahe hain — GA4 se Google Ads users ka desh-wise first-session data is din unke "
+                        "poore (app) read se mel nahi khaya, isliye roz dobara padh rahe hain jab tak mel na khaye. Tab "
+                        "tak desh ke liye sab users ka eCPM liya (Google Ads users ka poora eCPM: sab users se −3%)."]
+    assert w["n1"]["cells"][1] == "day 61" and w["n1"]["wat"] == 0               # in the band: a quiet note only
+    assert w["n1d"] == [INFO + " (Google Ads users ka poora eCPM: sab users se +4%)."]
+    F = k["f"]["title"]
+    assert w["r2"]["cells"][1] == "day 61 data check" and w["r2"]["wat"] == 1     # the guard's own re-read: ⏳ too
+    assert w["r2"]["titles"][0] == ("dobara padh rahe hain — Google Ads users ka first-session data GA4 se roz dobara "
+                                    "padh rahe hain jab tak sahi na aaye")
+    assert w["r2d"] == ["data check — " + F + ".", "⏳ Dobara padh rahe hain — Google Ads users ka is din ka "
+                        "first-session data GA4 se roz dobara padh rahe hain jab tak sahi na aaye."]
+    assert w["l1"] == "sab desh (10): " + F and w["l2"] == "9 desh: " + F       # a long list: its count
+    assert w["l8"].endswith(": " + F) and len(w["l8"][:-len(": " + F)].split(", ")) == 8   # (8 or fewer: each named)
+    assert w["u1"] == ("sab desh (10): Google Ads users per install benchmark (B) se bahut alag — har desh ke number uski "
+                       "row pe")
     p = _page()
     css = p[p.index("<style>"):p.index("</style>")]
     assert ".cpx-fn b.cpx-chk,.cpx-t td small.cpx-chk{color:var(--watch)" in css   # (amber in the row and the opened day:

@@ -901,7 +901,20 @@ const rowJ = r => ({ id: r.id, st: r.st, since: r.since, wait: r.wait, fam: r.fa
       const gtags = [...dz.matchAll(/<tr><td>([^<]*) <small class="cpx-chk" title="([^"]*)">data check<\/small><\/td>/g)].map(m => [m[1], dec(m[2])]);
       BO.ckgu = { title: rowsOf(hz)[0].titles[0], tags: gtags,
         junk: txt((jz.match(/<p class="cpx-fn"><b class="cpx-chk">([\s\S]*?)<\/p>/) || [])[1] || ''),
-        every: txt((ez.match(/<p class="cpx-fn"><b class="cpx-chk">([\s\S]*?)<\/p>/) || [])[1] || '') }; }
+        every: txt((ez.match(/<p class="cpx-fn"><b class="cpx-chk">([\s\S]*?)<\/p>/) || [])[1] || '') };
+      // ⚖️ 11 Dec 2026 (the whole read): "p" (the stand-in outside the band: its number / none), "rrd" (⏳ dobara padh rahe
+      // hain: the row's ⏳ and the opened day), "fsr" alone (a quiet note, no "data check"), a long list ("sab desh (N)" /
+      // "N desh") and "u" over 8 countries (the count; each country's numbers stay on its row) — SYNTHETIC codes QA…QJ
+      const M = 'ABCDEFGHIJ'.split('').map(c => 'Q' + c), ctyM = M.map(c => [c, 0.1, 1.0, 4.0, null, null, null, 50, 40, 80, 120, 0, null]);
+      const tag = (cs, l) => Object.fromEntries(cs.map(c => [c, l])), W = o => Object.assign({}, X, o);
+      const fns = x => { const d = _.beDet(x, 1, false); BER.push(d); return [...d.matchAll(/<p class="cpx-fn">([\s\S]*?)<\/p>/g)].map(m => txt(m[1])); };
+      const rw = x => { const h = _.beRow(x, 'Alpha', G); BER.push(h); return rowsOf(h)[0]; };
+      BO.whole = { p1: rw(W({ chk: 1, ckw: 'p', fsr: 1.234 })), p1d: fns(W({ chk: 1, ckw: 'p', fsr: 1.234 })), p0: rw(W({ chk: 1, ckw: 'p' })),
+        r1: rw(W({ rrd: 1, fsr: 0.97 })), r1d: fns(W({ rrd: 1, fsr: 0.97 })), n1: rw(W({ fsr: 1.04 })), n1d: fns(W({ fsr: 1.04 })),
+        r2: rw(W({ chk: 1, ckw: 'f', rrd: 2 })), r2d: fns(W({ chk: 1, ckw: 'f', rrd: 2 })),
+        l1: rw(W({ chk: 1, ckw: 'f', ckc: tag(M, 'f'), cty: ctyM })).titles[0], l2: rw(W({ chk: 1, ckw: 'f', ckc: tag(M.slice(0, 9), 'f'), cty: ctyM })).titles[0],
+        l8: rw(W({ chk: 1, ckw: 'f', ckc: tag(M.slice(0, 8), 'f'), cty: ctyM })).titles[0],
+        u1: rw(W({ chk: 1, ckw: 'u', ckc: tag(M, 'u'), cku: Object.fromEntries(M.map(c => [c, [1.6, 1.1, 1]])), cty: ctyM })).titles[0] }; }
     // ⚖️ 20 Nov 2026 ("haan ROAS ab tak dikhao"): the countries table's "ROAS so far" — c[13] = [so-far age, ROAS, B's ROAS at that
     // age] (all SYNTHETIC): its format, its % coloured up = good, "B —" (none / past B's watched ages), "(not final)" (the age within
     // the lag of the day's), a day not final yet (plain), an old row (no c[13]) and junk ("—", nothing raw)

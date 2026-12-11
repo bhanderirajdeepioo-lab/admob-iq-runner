@@ -113,7 +113,7 @@ def test_a_broken_first_session_day_answers_with_every_users_ecpm_and_says_why(t
     want = _all_ecpm(data, D)
     got = {c[0]: c[3] for c in day["cty"]}
     assert got and all(got[cc] == want[cc] for cc in got)            # every country: every user's eCPM_fs that day
-    assert day["chk"] == 1 and day["ckw"] == "f"                     # the page's "data check", its reason
+    assert day["chk"] == 1 and day["ckw"] == "f" and day["rrd"] == 2  # the page's "data check", its reason, ⏳
     w = {x["d"]: x for x in whole[0]["days"]}
     assert all(abs(c[3] - 1.2 * want[c[0]]) < 0.01 for c in w[D]["cty"])     # (unbroken: their own, 1.2 × every user's)
     other = [x for x in b["days"] if x["d"] != D]
@@ -155,6 +155,7 @@ def test_the_finality_gate_boundary_and_a_young_day(tmp_path, monkeypatch):
     days = {x["d"]: x for x in b["days"]}
     want = _all_ecpm(data, young)
     assert days[edge].get("ckw") == "f" and days[young].get("ckw") == "f" and "ckw" not in days[newest2]
+    assert days[edge]["rrd"] == 2 and "rrd" not in days[young]               # (⏳ only where it is read again)
     assert all(c[3] == want[c[0]] for c in days[young]["cty"])               # (young: the whole day replaced)
     assert ", guard fs 1 " in line and ", young 1" in line and err == ""
     assert _fsq_list(data) == {KA: [edge]}                                   # (the list: final days only)
@@ -592,3 +593,187 @@ def test_the_stamp_only_where_the_guard_ran_and_a_failed_state_is_tried_once_a_d
     monkeypatch.setattr(be, "_guard_in", real)                               # it works again: the fits at once
     _, line, _ = P._go(dash, data, site, {"be_paid": True}, T.NOW + timedelta(hours=2))
     assert "refit yes" in line and P._rd(fp)["fq"] == be._fqv()
+
+
+# ── ⚖️ the WHOLE read (owner, 8 Dec 2026: "jab tak data na aa jaye pura tab tak vo date final kyu hui ?") ─────────────
+def _whole_a(data, k=1.0, days=None):
+    """The paid store's whole first-session read "a" (fetch.ga4_nvr_paid, 11 Dec 2026): each day's (or `days`') "c"
+    rows summed by kind, the revenue × k (k 1: a copy that agrees with it)."""
+    p = os.path.join(data, "ga4_nvr_paid", KA + ".json.gz")
+    st = P._rd(p)
+    for d, rv in st["days"].items():
+        if days is None or d in days:
+            s = {}
+            for n, _, rev, im in rv["c"]:
+                e = s.setdefault(n, [0.0, 0])
+                e[0], e[1] = e[0] + rev, e[1] + im
+            rv["a"] = sorted([n, round(v[0] * k, 6), v[1]] for n, v in s.items())
+    P._wr(p, st)
+
+
+def _flag(data, day):
+    """GA4 sampled the paid "c" read of `day` (its own flag, as fetch.ga4_nvr keeps it); every user's stays whole."""
+    p = os.path.join(data, "ga4_nvr_paid", KA + ".json.gz")
+    st = P._rd(p)
+    st.setdefault("mp", {})[day] = {"c": "s"}
+    st.setdefault("mark", {})[day] = "s"
+    P._wr(p, st)
+
+
+def test_a_copy_off_its_whole_read_is_read_again_and_every_users_country_ecpm_stands_in(tmp_path, monkeypatch, whole):
+    """The broken case: GA4 sets no flag, the country copy is far off the whole read → every country's eCPM_fs is
+    every user's, the app line the whole read's, the day on the re-read list ("rrd": the page's ⏳) — never "f" (the
+    cohort rule does not judge a day the whole read covers); the world's paid eCPM_fs is 1.2 × every user's: out of
+    the band → "p"."""
+    def prep(site, data, scr):
+        _whole_a(data)
+        _scale_nvr(data, D, 0.2)
+    b, line, err, data = _run(tmp_path, monkeypatch, prep)
+    days = {x["d"]: x for x in b["days"]}
+    day, want = days[D], _all_ecpm(data, D)
+    assert {c[0]: c[3] for c in day["cty"]} == {c[0]: want[c[0]] for c in day["cty"]} and day["cty"]
+    assert day["rrd"] == 1 and abs(day["fsr"] - 1.2) < 0.01 and day["chk"] == 1 and day["ckw"] == "p"
+    w = {x["d"]: x for x in whole[0]["days"]}
+    for x in b["days"]:
+        if x["d"] != D:                                               # every other day: as without the whole read
+            assert not {"rrd", "fsr", "ckw"} & set(x) and [c[3] for c in x["cty"]] == [c[3] for c in w[x["d"]]["cty"]]
+    assert _fsq_list(data) == {KA: [D]} and err == ""
+    assert ", whole re-read 1, stand-in 1 (band out 1)" in line and "guard fs" not in line
+
+
+def test_the_app_line_of_a_stand_in_day_is_the_whole_reads_own(tmp_path, monkeypatch):
+    """The app row of a stand-in day carries the whole read's own eCPM_fs (its "n" revenue ÷ impressions) — never the
+    copy's, never every user's (the countries' stand-in)."""
+    got, real = [], be._row
+
+    def rec(r, ecpm, full):
+        if r[0] == D:
+            got.append(None if ecpm is None else round(ecpm, 6))
+        return real(r, ecpm, full)
+    monkeypatch.setattr(be, "_row", rec)
+
+    def prep(site, data, scr):
+        _whole_a(data)
+        _whole_a(data, 0.5, {D})
+        _scale_nvr(data, D, 0.2)
+    b, line, err, data = _run(tmp_path, monkeypatch, prep)
+    rv = P._rd(os.path.join(data, "ga4_nvr_paid", KA + ".json.gz"))["days"][D]
+    w = [sum(x[i] for x in rv["a"] if x[0] == "n") for i in (1, 2)]
+    c = [sum(x[i] for x in rv["c"] if x[0] == "n") for i in (2, 3)]
+    assert got[0] == round(w[0] / w[1] * 1000, 6)                    # the app row (built first): the whole read's
+    assert round(c[0] / c[1] * 1000, 6) not in got and abs(c[0] / c[1] / (w[0] / w[1]) - 0.4) < 0.01   # (not the copy's)
+
+
+@pytest.mark.parametrize("k,ckw", [(1.05, None), (1.3, "p")])
+def test_a_flagged_copy_answers_with_every_users_country_ecpm_and_the_band_decides_the_mark(tmp_path, monkeypatch, k,
+                                                                                             ckw):
+    """GA4 flagged the paid country read (every user's whole), its total agrees with the whole read: every user's
+    country eCPM_fs stands in (a flagged read's country split is not sure) — the whole read's eCPM_fs within ±FSB of
+    every user's a quiet note only (no "data check", not re-read), outside it "p" with its number."""
+    def prep(site, data, scr):
+        _scale_nvr(data, D, k / 1.2)                                  # (the world's paid eCPM_fs: 1.2 × every user's)
+        _whole_a(data)
+        _flag(data, D)
+    b, line, err, data = _run(tmp_path, monkeypatch, prep)
+    day, want = {x["d"]: x for x in b["days"]}[D], _all_ecpm(data, D)
+    assert {c[0]: c[3] for c in day["cty"]} == {c[0]: want[c[0]] for c in day["cty"]} and day["cty"]
+    assert abs(day["fsr"] - k) < 0.01 and "rrd" not in day and day.get("ckw") == ckw and day.get("chk") == (ckw and 1)
+    assert _fsq_list(data) == {} and ", whole re-read 0, stand-in 1 (band out %d)" % bool(ckw) in line and err == ""
+
+
+def test_a_flagged_copy_keeps_a_countrys_own_cell_where_every_user_has_none(tmp_path, monkeypatch):
+    """A flagged copy that agrees with the whole read: a country every user's read lacks that day (GA4 folded it into
+    "(other)" on the bigger read) keeps its own cell — nothing to stand in, no decision ("ref skip")."""
+    def prep(site, data, scr):
+        _scale_nvr(data, D, 1.05 / 1.2)
+        _whole_a(data)
+        _flag(data, D)
+        p = os.path.join(data, "ga4_nvr", KA + ".json.gz")
+        st = P._rd(p)
+        st["days"][D]["c"] = [r for r in st["days"][D]["c"] if r[1] != "AA"]
+        P._wr(p, st)
+    b, line, err, data = _run(tmp_path, monkeypatch, prep)
+    day, want = {x["d"]: x for x in b["days"]}[D], _all_ecpm(data, D)
+    rv = P._rd(os.path.join(data, "ga4_nvr_paid", KA + ".json.gz"))["days"][D]["c"]
+    own = [sum(r[i] for r in rv if r[0] == "n" and r[1] == "AA") for i in (2, 3)]
+    got = {c[0]: c[3] for c in day["cty"]}
+    assert "AA" not in want and got["AA"] == round(own[0] / own[1] * 1000, 3)
+    assert {cc: v for cc, v in got.items() if cc != "AA"} == {cc: want[cc] for cc in got if cc != "AA"}
+    assert ", ref skip 1" in line and err == ""
+
+
+def test_a_flagged_copy_without_the_whole_read_keeps_the_country_rule(tmp_path, monkeypatch):
+    """No whole read (an older store, before its fill): FSC as before — every country replaced and tagged "f"."""
+    b, line, err, data = _run(tmp_path, monkeypatch, lambda s, d, c: _flag(d, D))
+    day = {x["d"]: x for x in b["days"]}[D]
+    assert day["ckw"] == "f" and set(day["ckc"].values()) == {"f"} and "fsr" not in day and "stand-in" not in line
+
+
+def test_a_whole_read_day_is_never_judged_by_the_cohort_rule_final_or_young(tmp_path, monkeypatch):
+    """The copy AGREES with the whole read, both 80 % low against the cohort read: GA4's whole read is the app line's
+    yardstick — the whole-day cohort rule marks neither the final day nor the young one; each country's own rule still
+    judges its cells (the whole read has no country): the final day's countries replaced, "f", read again ("rrd" 2)."""
+    young = (T.TODAY - timedelta(days=max(be.LAG, be.gv.FINAL_LAG) - 1)).isoformat()
+
+    def prep(site, data, scr):
+        for d in (D, young):
+            _scale_nvr(data, d, 0.2)
+        _whole_a(data)
+    b, line, err, data = _run(tmp_path, monkeypatch, prep)
+    days = {x["d"]: x for x in b["days"]}
+    assert not {"ckw", "rrd", "fsr"} & set(days[young]) and "young" not in line and "stand-in" not in line
+    assert days[D]["ckw"] == "f" and set(days[D]["ckc"].values()) == {"f"} and days[D]["rrd"] == 2
+    assert "fsr" not in days[D] and _fsq_list(data) == {KA: [D]} and ", guard fs 1 " in line
+
+
+def test_the_guard_off_never_reads_the_whole_read(tmp_path, monkeypatch):
+    def prep(site, data, scr):
+        _whole_a(data)
+        _scale_nvr(data, D, 0.2)
+    b, line, err, data = _run(tmp_path, monkeypatch, prep, {"be_fsq": False})
+    assert not {"ckw", "rrd", "fsr"} & set({x["d"]: x for x in b["days"]}[D]) and "stand-in" not in line
+
+
+def test_a_copy_off_its_whole_read_read_again_fsq_tries_times_raises_the_banner(tmp_path, monkeypatch):
+    def prep(site, data, scr):
+        _whole_a(data)
+        _scale_nvr(data, D, 0.2)
+        p = os.path.join(data, "ga4_nvr_paid", KA + ".json.gz")
+        st = P._rd(p)
+        st["rq"] = {D: [be.FSQ_TRIES, "2031-06-01T00:00:00Z"]}
+        P._wr(p, st)
+    b, line, err, data = _run(tmp_path, monkeypatch, prep)
+    assert {x["d"]: x for x in b["days"]}[D]["rrd"] == 1 and _fsq_list(data) == {KA: [D]}   # (still read again)
+    assert "be guard skipped: DataWarning" in err
+
+
+def test_a_flagged_copy_off_its_whole_read_is_read_again_and_never_raises_the_banner(tmp_path, monkeypatch):
+    """GA4 flagged the copy AND it is off the whole read: read again daily like an unflagged one (⏳) — its re-reads
+    used up never raise the banner (GA4's own limit)."""
+    def prep(site, data, scr):
+        _whole_a(data)
+        _scale_nvr(data, D, 0.2)
+        _flag(data, D)
+        p = os.path.join(data, "ga4_nvr_paid", KA + ".json.gz")
+        st = P._rd(p)
+        st["rq"] = {D: [be.FSQ_TRIES, "2031-06-01T00:00:00Z"]}
+        P._wr(p, st)
+    b, line, err, data = _run(tmp_path, monkeypatch, prep)
+    day, want = {x["d"]: x for x in b["days"]}[D], _all_ecpm(data, D)
+    assert day["rrd"] == 1 and _fsq_list(data) == {KA: [D]} and "be guard" not in err
+    assert {c[0]: c[3] for c in day["cty"]} == {c[0]: want[c[0]] for c in day["cty"]} and day["cty"]
+
+
+def test_a_whole_read_ga4_flagged_is_no_yardstick(tmp_path, monkeypatch):
+    """The whole read itself GA4-flagged that day: not a yardstick — the day as without it (the cohort rule: "f", re-read)."""
+    def prep(site, data, scr):
+        _whole_a(data)
+        _scale_nvr(data, D, 0.2)
+        p = os.path.join(data, "ga4_nvr_paid", KA + ".json.gz")
+        st = P._rd(p)
+        st.setdefault("mp", {})[D] = {"a": "s"}
+        st.setdefault("mark", {})[D] = "s"
+        P._wr(p, st)
+    b, line, err, data = _run(tmp_path, monkeypatch, prep)
+    day = {x["d"]: x for x in b["days"]}[D]
+    assert day["ckw"] == "f" and day["rrd"] == 2 and "fsr" not in day and "stand-in" not in line
