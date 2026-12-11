@@ -712,7 +712,9 @@ async function route(request, env, ctx) {
     if ((lh === "/t" || dp.toLowerCase().startsWith("/t/")) && (site.mode === "legacy" || dp !== ap || head !== lh)) throw new ApiError(404, "not_found");
     // allow-list, never trust the asset server: an unlisted quirk (";" params, trailing dot/space trim) can't reach another tree; C-G1 checks real file names pass
     if (/[^A-Za-z0-9._\/-]|\.(\/|$)/.test(dp)) throw new ApiError(404, "not_found");
-    const res = await env.ASSETS.fetch(req);
+    let res = await env.ASSETS.fetch(req);
+    // the asset server fails now and then on large files: one retry hides a transient 5xx
+    if (res.status >= 500 && (req.method === "GET" || req.method === "HEAD")) { res.body?.cancel().catch(() => {}); console.warn("review-api: asset retry", res.status); res = await env.ASSETS.fetch(req); }
     return site.mode === "legacy" ? res : assetHeaders(res, site.mode === "partner" && (p === "/" || p === "/index.html"));   // legacy: untouched, as before
   }
   throw new ApiError(404, "not_found");
