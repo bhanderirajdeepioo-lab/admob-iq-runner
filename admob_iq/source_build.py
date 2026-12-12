@@ -69,6 +69,8 @@ PAID = ("Cross-network", "Paid Search", "Paid Social", "Paid Video", "Paid Shopp
 NOTIF = ("Mobile Push Notifications",)
 ORGANIC = ("Direct", "Organic Search", "Organic Social", "Organic Video", "Organic Shopping", "Referral", "Email", "SMS",
            "Affiliates", "AI Assistant")
+ADS = ga4_paid.PAID + ("Display",)      # the FIRST channels of the users Google Ads brought: the owner's grouping + Display
+#                                         (measured 12 Dec 2026 on the two apps that have it: google / cpc, all of it)
 DG_TOL = 0.01                           # a final day's Direct split may miss its Direct row by this share, or $1
 DG_DAYS = 2                             # … a day still off this long after it was first seen: a data check on the banner
 LINE = None
@@ -167,7 +169,7 @@ def direct_split(store, split, d0, n, till):
         row, part = rec.get(gsx.CHANNEL) or (0, 0, 0, 0), []
         for k in (0, 3):                                # sessions, total revenue
             tot, got = float(row[k] or 0), sum(float(r[k] or 0) for r in rows.values())
-            ads = sum(float(rows[c][k] or 0) for c in ga4_paid.PAID if c in rows)
+            ads = sum(float(rows[c][k] or 0) for c in ADS if c in rows)
             part.append(tot * ads / got if got else 0.0)
         if d <= till and abs(got - tot) > max(1.0, DG_TOL * tot):       # (k = 3: the revenue)
             off.append(d)
