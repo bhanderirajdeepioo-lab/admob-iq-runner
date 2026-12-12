@@ -1,15 +1,19 @@
-# One-off: the GA4 REVENUE BY SOURCE SPLIT probe — does GA4 split the revenue by the session channel crossed with the
-# country, the phone model and the install day, whole. See admob_iq/fetch/ga4_srcsplit_probe.py.
-# Read-only against GA4 and against the PRIVATE repo's data; the only write is ga4/srcsplit_probe.json in the PRIVATE repo.
+# One-off: the GA4 REVENUE BY SOURCE × AGE probe — how many days after the install each session channel's revenue comes.
+# See admob_iq/fetch/ga4_srcage_probe.py.
+# Read-only against GA4 and against the PRIVATE repo's data; the only write is ga4/srcage_probe.json in the PRIVATE repo.
 # This repo's Actions log is PUBLIC: progress counts and one counts-only line per read kind; stderr is hidden, and the
 # inputs are read by the probe from the event file only — never put into a step's env or script.
-name: ga4-srcsplit-probe
+name: ga4-srcage-probe
 
 on:
   workflow_dispatch:
     inputs:
       apps:
-        description: "only these apps: comma list of file keys (empty = all)"
+        description: "the apps to read: comma list of file keys"
+        required: false
+        default: ""
+      from:
+        description: "first activity day, YYYY-MM-DD (empty = 450 days back)"
         required: false
         default: ""
 
@@ -17,15 +21,15 @@ permissions:
   contents: read                 # this repo is never written to
 
 concurrency:
-  group: ga4-srcsplit-probe
+  group: ga4-srcage-probe
   cancel-in-progress: false
 
 jobs:
   probe:
     runs-on: ubuntu-latest
-    # the probe starts no GA4 call 20 min after IT starts, then writes what it has; before it: setup + the clone (capped
-    # at 8 min below); after: the last in-flight calls + the private write. 45 leaves room for all of it.
-    timeout-minutes: 45
+    # the probe starts no GA4 call 35 min after IT starts, then writes what it has; before it: setup + the clone (capped
+    # at 8 min below); after: the last in-flight calls + the private write. 60 leaves room for all of it.
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
         with:
@@ -63,4 +67,4 @@ jobs:
           DATA_REPO_TOKEN: ${{ secrets.DATA_REPO_TOKEN }}
           SRCSPLIT_DATA_DIR: _private
           PYTHONUNBUFFERED: "1"
-        run: python -m admob_iq.fetch.ga4_srcsplit_probe 2>/tmp/srcsplit.err || { echo "::error::srcsplit probe failed (details kept off the public log)"; exit 1; }
+        run: python -m admob_iq.fetch.ga4_srcage_probe 2>/tmp/srcage.err || { echo "::error::srcage probe failed (details kept off the public log)"; exit 1; }
