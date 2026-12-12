@@ -16,12 +16,18 @@ on:
         description: "first activity day, YYYY-MM-DD (empty = 450 days back)"
         required: false
         default: ""
+      what:
+        description: "srcage (the revenue by age) or attrset (the property's attribution settings)"
+        required: false
+        type: choice
+        options: [srcage, attrset]
+        default: srcage
 
 permissions:
   contents: read                 # this repo is never written to
 
 concurrency:
-  group: ga4-srcage-probe
+  group: ga4-srcage-probe-${{ inputs.what }}
   cancel-in-progress: false
 
 jobs:
@@ -67,4 +73,4 @@ jobs:
           DATA_REPO_TOKEN: ${{ secrets.DATA_REPO_TOKEN }}
           SRCSPLIT_DATA_DIR: _private
           PYTHONUNBUFFERED: "1"
-        run: python -m admob_iq.fetch.ga4_srcage_probe 2>/tmp/srcage.err || { echo "::error::srcage probe failed (details kept off the public log)"; exit 1; }
+        run: python -m admob_iq.fetch.ga4_${{ inputs.what == 'attrset' && 'attrset' || 'srcage' }}_probe 2>/tmp/srcage.err || { echo "::error::srcage probe failed (details kept off the public log)"; exit 1; }
