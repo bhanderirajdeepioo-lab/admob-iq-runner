@@ -236,7 +236,7 @@ export function partnerSite() {
   for (const d of Object.keys(DAY_APPS)) files[`/review/days/${d}.json.gz`] = gz({ ...makeDoc(d, DAY_APPS[d]), mk: MK("review") });
   const shared = Object.fromEntries(REG.shared.keys.map((k) => [k, "MK_SHARED"]));
   for (const f of REG.shared.files) if (!files["/" + f]) files["/" + f] = f.endsWith(".gz") ? gz(`"MK_SHARED"`) : "MK_SHARED";
-  files["/dashboard.json.gz"] = gz(partnerDashboard());
+  for (const n of ["dashboard", "dashboard_new", "dashboard_old_0123456789ab"]) files[`/${n}.json.gz`] = gz(partnerDashboard());
   files["/sec/_core.json.gz"] = gz(shared);
   files["/_accounts.json"] = JSON.stringify(ACCOUNTS);
   for (const s of REG.sections) {

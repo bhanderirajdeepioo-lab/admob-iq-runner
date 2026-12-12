@@ -82,6 +82,11 @@ def test_changed_build_rerenders_silently_and_keeps_scroll(report):
 
 
 @needs_node
+def test_the_tab_he_is_on_when_the_data_lands(report):
+    assert O(report, "tab_changed_while_loading") == ["movers", 2]
+
+
+@needs_node
 def test_scroll_restore_clamps_to_shorter_page(report):
     r = O(report, "scroll_restore_clamps_to_new_height")
     assert r["calls"], "the restore should still run even though the old Y is now out of range"

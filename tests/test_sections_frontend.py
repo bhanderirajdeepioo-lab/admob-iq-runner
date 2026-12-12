@@ -376,12 +376,20 @@ def test_owner_and_legacy_load_the_one_full_file_with_no_sec_file(report):
     for k in ("owner_full", "legacy_full"):
         r = O(report, k)
         assert r["same"] is True
-        assert [u.split("?")[0] for u in r["fetched"] if u != "GET /api/me"] == ["GET dashboard.json.gz"]
+        assert [u.split("?")[0] for u in r["fetched"] if u != "GET /api/me"] == ["GET /dashboard_new.json.gz", "GET dashboard.json.gz"]   # (no parts here)
     # the owner's page never depends on the Worker's health: no answer, 404, 5xx, a login-less 401 -> the full file, no sec
     assert all(v is True for v in O(report, "me_other_failures").values()), O(report, "me_other_failures")
     # D19: only the partner login's own 401 {login} reloads the page (Cloudflare Access asks for a new OTP); no /auth/login
     r = O(report, "me_401_goes_to_login")
     assert (r["href"], r["reloads"], r["got"], r["after_plain_401"]) == ("", 1, None, 1)
+    # 12 Dec: the app's page came from the phone and the sign-in is over → the server's address (its sign-in), no data asked; data on
+    # screen stays; a page of the server's own as ever
+    assert O(report, "phone_page_signed_out") == {"start": ["moved", ["/?in"], 0], "shown": [], "server": []}
+    # … and an /api/me that stands still on a bad line is asked again, three times at most
+    # (12 Dec) the phone's own copy first: "⟳" on the chip until the new data came, or its line failed; partners never ask for a root part
+    assert O(report, "phone_copy") == {"then": [True, False, True], "fails": [True, False, True], "partner": [], "company": []}
+    assert O(report, "me_stands_still") == {"twice": [[12000, 24000, 48000], True], "safari": [[12000, 24000], True],
+                                            "never": [[12000, 24000, 48000], False], "down": [[12000], False]}
 
 
 @needs_node

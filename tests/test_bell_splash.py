@@ -107,11 +107,11 @@ def serve(site_a, site_b, done):
             m = re.match(r"^/t/([a-z0-9-]+)(/.*)$", u.path)
             rel = (m.group(2) if m else u.path).lstrip("/") or "index.html"
             site = site_b if m and m.group(1) == B else site_a
-            if case.startswith("fail") and rel in ("dashboard.json.gz", "dashboard.json", "dashboard"):
+            if case.startswith("fail") and rel.startswith("dashboard"):
                 return self.send(500, b"server error", "text/plain")
             if case.startswith("lock") and rel.endswith((".json", ".json.gz")):
                 return self.send(403, {"ok": False, "error": "locked"})   # a locked partner's data: refused (the Worker's gate)
-            if case.startswith("rt_slow") and rel == "dashboard.json.gz":
+            if case.startswith("rt_slow") and rel in ("dashboard.json.gz", "dashboard_new.json.gz"):
                 time.sleep(3.5)                                          # late data: the splash must not wait for it
             f = os.path.normpath(os.path.join(site, rel))
             if not f.startswith(site + os.sep) or not os.path.isfile(f):

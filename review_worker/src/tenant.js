@@ -47,7 +47,7 @@ export function classify(pathname, reg = REG) {
   }
   const rel = p.slice(1);
   if (rel === "") return "shared";
-  if ((reg.owner_only.files || []).includes(rel)) return "owner";   // the full dashboard and the account list: never a partner's
+  if ((reg.owner_only.files || []).includes(rel) || (reg.owner_only.prefixes || []).some((x) => rel.startsWith(x))) return "owner";   // the full dashboard, its parts and the account list: never a partner's
   const m = SEC_RE.exec(rel);
   if (m) return reg.sections.some((s) => s.id === m[1]) ? m[1] : null;
   if (reg.shared.files.includes(rel)) return "shared";
@@ -739,6 +739,8 @@ export async function adminApi(request, env, url, rc) {
 /** A copy of an ASSETS response that is never indexed, framed or kept in a shared cache (revalidated every time). */
 export function assetHeaders(res, partnerPage) {
   const h = new Headers(res.headers);
+  // the page's own tag under a name of ours: Cloudflare adds its analytics script to the HTML and takes the ETag off (the installed app's update check reads it)
+  if (/^text\/html/i.test(h.get("Content-Type") || "") && h.get("ETag")) h.set("X-Page", h.get("ETag"));
   // marks the partner's page for itself: if /api/me fails there, the page must still never fall back to the owner files
   if (partnerPage) h.append("Set-Cookie", "pm=1; Path=/; Secure; SameSite=Lax");
   h.set("X-Robots-Tag", "noindex, nofollow, noarchive, nosnippet");

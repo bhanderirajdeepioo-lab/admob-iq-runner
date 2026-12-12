@@ -513,7 +513,7 @@ test("[C-L2] AM1: the owner's full dashboard.json.gz and the account list are ne
   const t = await setupPartner();
   const c = await partners(t);
   for (const cookie of [c.a, c.admin]) {
-    for (const p of ["/dashboard.json.gz", "/_accounts.json"]) assert.equal((await raw(t, A, p, cookie)).status, 404, p);
+    for (const p of ["/dashboard.json.gz", "/dashboard_new.json.gz", "/dashboard_old_0123456789ab.json.gz", "/_accounts.json"]) assert.equal((await raw(t, A, p, cookie)).status, 404, p);
   }
   const core = await raw(t, A, "/sec/_core.json.gz", c.a);
   assert.equal(core.status, 200);

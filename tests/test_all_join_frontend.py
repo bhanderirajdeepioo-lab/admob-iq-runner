@@ -65,8 +65,12 @@ def test_only_the_root_company_all_is_the_root_page_and_every_lazy_file_the_same
     assert r["lazy_same"], "per-app, portfolio, unit-only and plain files: the same answer as on the root page"
     assert r["lines"] == []
     paths = [u.split(" ")[1].split("?")[0] for u in r["fetched"]]
-    assert paths == ["/api/me", "/dashboard.json.gz", f"/value_{KEY_A1}.json.gz", "/cpi.json.gz", "/adunit_country_daily.json.gz",
+    assert paths == ["/api/me", "/dashboard_new.json.gz", "/dashboard.json.gz", f"/value_{KEY_A1}.json.gz", "/cpi.json.gz", "/adunit_country_daily.json.gz",
                      "/mediation_daily.json", "/selected_apps.json", "/review/index.json"], "the root's files by their absolute path"
+
+
+def test_the_root_in_parts_joins_the_same(rep):
+    assert rep["root_in_parts"] == {"same": True, "asked": ["/dashboard_new.json.gz", "/t/beta/dashboard.json.gz"]}
 
 
 def test_two_companies_join_by_class(rep):

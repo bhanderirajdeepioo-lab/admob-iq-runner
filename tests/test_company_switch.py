@@ -30,6 +30,7 @@ import re
 import shutil
 import subprocess
 import threading
+import time
 from datetime import date
 from urllib.parse import parse_qs, urlsplit
 
@@ -139,6 +140,9 @@ def serve(site_a, site_b, log, dash):
                 return self.send(200, {"ok": True})
             if u.path == "/__cu5.html":
                 return self.send(200, b'<!doctype html><meta charset="utf-8"><body><script src="/__dg.js"></script><script src="/__cu5.js"></script>', TYPES[".html"])
+            if u.path == "/__nap":
+                time.sleep(0.2)
+                return self.send(200, b"", "text/plain")
             if u.path == "/__cu5.js":
                 return self.send(200, check_js, TYPES[".js"])
             if u.path == "/__dg.js":
@@ -152,7 +156,7 @@ def serve(site_a, site_b, log, dash):
             m = re.match(r"^/t/([a-z0-9-]+)(/.*)$", u.path)
             rel = (m.group(2) if m else u.path).lstrip("/") or "index.html"
             site = site_b if m and m.group(1) == B else site_a
-            if case == "inflight" and rel == "dashboard.json.gz":
+            if case == "inflight" and rel == ("dashboard_new.json.gz" if site is site_a else "dashboard.json.gz"):   # (the root company comes in two parts)
                 if site is site_a and not got.is_set():   # A's data: held until B's screen is drawn (or 20 s, so a stuck page still ends)
                     log.append("a_req")
                     got.set()
@@ -163,7 +167,7 @@ def serve(site_a, site_b, log, dash):
             if not f.startswith(site + os.sep) or not os.path.isfile(f):
                 return self.send(404, b"not found", "text/plain")
             data = open(f, "rb").read()
-            if rel == "dashboard.json.gz":   # as the Worker serves it (ASSETS + tenant.js assetHeaders): private, no-cache + ETag, 304 when unchanged
+            if rel in ("dashboard.json.gz", "dashboard_new.json.gz"):   # as the Worker serves it (ASSETS + tenant.js assetHeaders): private, no-cache + ETag, 304 when unchanged
                 tag = '"%s"' % hashlib.md5(data).hexdigest()
                 hdr = {"ETag": tag, "Cache-Control": "private, no-cache"}
                 hit = self.headers.get("If-None-Match") == tag

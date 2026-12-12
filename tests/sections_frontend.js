@@ -146,7 +146,7 @@ const me = (json, status) => ({ status: status || 200, json });
 function fresh(sc) { SC = sc; SS.clear(); LS.clear(); ELS.tpick.style.display = 'none'; ELS.tpick.innerHTML = ''; document.cookie = sc.cookie || ''; FETCHED.length = 0; BODIES.length = 0; run('PU.t=null; PU.u=null; PU.tf={}; PU.uf={}; PU.ed={}; PU.lock=false; ME=null; TABS_OFF=new Set(); DATA=null; SEC_FAILED=[]; CNS.by={}; CNS.busy={}; CNS.flash=null; CNS.scanned=new Set(); CNS.off={}; CNS.rows={}; CNS.open=new Set();'); ELS.content.innerHTML = ''; ELS.banner.innerHTML = '';
   DOC_ROOT.classList.remove('ro'); BTNS.forEach(b => { (b.li || b).hidden = false; }); }
 const loaded = async () => canon(await run('loadDashboardData()'));
-const noOwnerFiles = () => FETCHED.filter(u => /dashboard\.json|\/dashboard($|\?)/.test(u));   // what a partner's page must never ask for
+const noOwnerFiles = () => FETCHED.filter(u => /dashboard(_\w+)?\.json|\/dashboard($|\?)/.test(u));   // what a partner's page must never ask for
 const rejects = async code => { try { await run(code); return false; } catch (e) { return e; } };
 const RENDER_STUBS = `['renderOverview','renderPlacements','renderReport','renderAppDetail','renderMovers','renderAlerts','renderDeductions','renderCountries',
   'renderBaseline','renderMediation','renderRoas','renderActive','renderUninstall','renderDateWise','renderReco','renderHealth',
@@ -184,6 +184,36 @@ const RENDER_STUBS = `['renderOverview','renderPlacements','renderReport','rende
       fresh({ me: me({ error: 'unauthorized', login: true }, 401), files: 'partner' }); r.got = await run('loadMe()'); r.href = ctx.location.href;
       fresh({ me: me({ error: 'unauthorized' }, 401), files: 'owner' }); await run('loadMe()'); r.after_plain_401 = r.reloads;
     } finally { ctx.location.reload = rl; }
+    return r; });
+  await step('phone_page_signed_out', async () => {      // the installed app started from the page on the phone and the sign-in is over: the server's own address asks for it (a page of the server's: as ever)
+    const rp = ctx.location.replace, to = [], r = {};
+    ctx.location.replace = u => { to.push(u); };
+    try {
+      run('window.__iqPage="t"'); fresh({ me: { redirect: true }, files: 'owner' });
+      const e = await rejects('loadDashboardData()'); r.start = [e && e.message, to.splice(0), FETCHED.filter(u => /dashboard/.test(u)).length];
+      fresh({ me: { redirect: true }, files: 'owner' }); run('DATA={}'); await run('loadMe()'); r.shown = to.splice(0); run('DATA=null');
+      run('delete window.__iqPage'); fresh({ me: { redirect: true }, files: 'owner' }); await run('loadMe()'); r.server = to.splice(0);
+    } finally { ctx.location.replace = rp; run('delete window.__iqPage'); }
+    return r; });
+  await step('phone_copy', async () => {      // (12 Dec) what this phone showed last comes first, marked "⟳" until the new data is there or the line failed; a partner's page or host never asks for the root's parts
+    const r = {}, F = ctx.fetch, own = me({ ...W.me.owner, email: 'o@example.test' }), at = new Date().toISOString();
+    const part = Buffer.from(JSON.stringify({ placements: [], countries_daily: {}, report_tz: 'Asia/Kolkata', today_date: new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Kolkata' }).format(new Date()), generated_at: at, __old__: { whole: [], n: 0, v: [] } }));
+    const mark = () => ELS['fresh-txt'].textContent.startsWith('⟳ '); let down = false;
+    ctx.fetch = async (u, o) => { if (String(u) !== '/dashboard_new.json.gz') return F(u, o); FETCHED.push('GET ' + u); if (o.cache !== 'only-if-cached' && down) throw Object.assign(new TypeError('network'), { net: 1 }); return resp(200, part); };
+    const start = async () => { run('DATA=null; LAST_BUILD=null'); ctx.__d = await run('loadDashboardData()'); run('DATA=__d; LAST_BUILD=DATA.generated_at; updateFreshness()'); const a = mark(); await run('refreshData()'); return [a, mark(), run('DATA.generated_at') === at]; };
+    try {
+      fresh({ me: own, files: 'owner' }); LS.set('iq2', 'o@example.test'); r.then = await start();
+      fresh({ me: own, files: 'none' }); LS.set('iq2', 'o@example.test'); down = true; r.fails = await start(); down = false;
+      fresh({ me: me(W.me.partner_all), files: 'partner', cookie: 'pm=1' }); LS.set('iq2', 'p@example.test'); await run('loadDashboardData()'); r.partner = noOwnerFiles();
+      fresh({ me: me(W.me.owner), files: 'none' }); LS.set('iq2', 'p@example.test'); ctx.location.pathname = '/t/beta/'; await rejects('loadDashboardData()'); r.company = FETCHED.filter(u => /dashboard_/.test(u));
+    } finally { ctx.fetch = F; ctx.location.pathname = '/'; delete ctx.__d; run('DATA=null; LATE=false; LAST_BUILD=null'); }
+    return r; });
+  await step('me_stands_still', async () => {      // (12 Dec) an /api/me without an answer is asked again after 12, then 24 s; the line down = no second try
+    const r = {}, F = ctx.fetch, S = ctx.AbortSignal; ctx.AbortSignal = { timeout: ms => ({ ms }) };
+    const go = async (bad, name) => { const ms = []; let n = 0; ctx.fetch = async (u, o) => { ms.push(o.signal.ms); if (n++ < bad) { const e = new Error('x'); e.name = name; throw e; } return F(u, o); };
+      fresh({ me: me(W.me.owner), files: 'owner' }); run('ME=null'); const m = await run('loadMe()'); return [ms, !!m]; };
+    try { r.twice = await go(2, 'TimeoutError'); r.safari = await go(1, 'AbortError'); r.never = await go(9, 'TimeoutError'); r.down = await go(9, 'TypeError'); }
+    finally { ctx.fetch = F; ctx.AbortSignal = S; }
     return r; });
   await step('partner_all', async () => {
     fresh({ me: me(W.me.partner_all), files: 'partner' });

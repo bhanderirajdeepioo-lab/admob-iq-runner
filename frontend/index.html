@@ -5556,7 +5556,7 @@ function relTime(iso){
 function updateFreshness(){
   const el=document.getElementById('fresh-txt'); if(!el) return;
   const r=relTime(DATA&&DATA.generated_at);
-  el.textContent = r ? r : "Live";
+  el.textContent = (LATE?"⟳ ":"")+(r ? r : "Live");
   if(isAll()){ const f=document.getElementById('freshness'); if(f) f.title=CO.filter(c=>c.D).map(c=>c.name+': '+(relTime(c.D.generated_at)||'?')).join('\n'); allPaint(); }   // the chip = the oldest company's; each one's age on hover
   const tz=document.getElementById('tzchip'), tzt=document.getElementById('tz-txt'), tza=document.getElementById('tz-ab');
   if(tz&&tzt&&DATA&&DATA.report_tz_label){ tzt.textContent=DATA.report_tz_label; tz.style.display='inline-flex';
@@ -5575,13 +5575,11 @@ function silentScrollRestore(y){                                           // ke
   });
 }
 async function refreshData(){
-  const active=document.querySelector('.screen.on');
-  const cur=active?active.dataset.screen:'overview';
   try{
     let NEW;
     try{ NEW=await loadDashboardData(); }                                 // gzipped primary (25MB-safe), plain fallback
     catch(e){ if(onPartner()||tBase()||e.message==='moved') throw e; const r=await fetch(API_BASE+"/dashboard",{cache:"no-store"}); NEW=await r.json(); }   // never on a partner's host
-    const build=NEW&&(NEW.all_key||NEW.generated_at);   // All companies: any company's new build
+    LATE=false; const build=NEW&&(NEW.all_key||NEW.generated_at);   // All companies: any company's new build
     if(LAST_BUILD!=null&&build!=null&&build===LAST_BUILD){                 // same build as last time: nothing actually
       DATA=NEW; updateFreshness(); return; }                               // changed — don't touch the DOM, don't blink
     if(build!=null) LAST_BUILD=build;
@@ -5595,6 +5593,7 @@ async function refreshData(){
     if(DATA.value&&DATA.value.asset_v!==VALVER){ const sg={}; valRows().forEach(r=>{ sg[r.key]=r.sig; });   // new Install value build → drop the apps whose file changed
       Object.keys(VALD).forEach(k=>{ if(sg[k]!==VALSIG[k]){ delete VALD[k]; delete VALSIG[k]; } }); VALVER=DATA.value.asset_v; }
     VALERR={};
+    const active=document.querySelector('.screen.on'), cur=active?active.dataset.screen:'overview';   // the tab he is on NOW (he may have tapped on while it loaded)
     const preY=window.scrollY;                                            // the data DID change: rebuild in place, but land back exactly where the reader was
     uiSaveFocus();                                                        // a field being typed in (Settings, a Studio search box, …) — restored once the real screen is back on screen
     HB.mute++; REFRESH_SILENT=true; try{   // the same view rebuilt: no new Back step, no top-jump, no entrance flash
@@ -5608,7 +5607,7 @@ async function refreshData(){
     silentScrollRestore(preY);
     uiRestoreFocus();                                                     // only now is the real screen visible (not display:none) and able to take focus
     }finally{ HB.mute--; REFRESH_SILENT=false; }
-  }catch(e){ updateFreshness(); }                                          // network blip: keep last good data
+  }catch(e){ LATE=false; updateFreshness(); }                              // network blip: keep last good data
 }
 // the top bar's month mover + the select's own option for a picked month ("Oct 2026"), kept in step with RANGE
 function syncRangeMon(){ const sel=document.getElementById('rangesel'), box=document.getElementById('rangemon');
@@ -15178,6 +15177,8 @@ async function loadDashboardData(){
   const bust="?t="+Date.now();
   const custom=window.__DATA_URL__;
   if(custom){ const r=await fetch(custom+bust,{cache:'no-store'}); if(!r.ok) throw new Error('http '+r.status); return r.json(); }
+  let two=DP, had=null; DP=null; try{ had=!tBase()&&!onPartner()&&localStorage.getItem('iq2'); }catch(e){}   // whose login read the parts here last
+  if(had&&!two){ two=dashParts(); two.catch(()=>{}); }   // asked together with /api/me, only where an earlier visit read them
   const me=await loadMe();
   if(me&&!me.admin&&Array.isArray(me.bases)&&me.bases.length&&!me.bases.some(x=>x.base==='')&&!tBase()){ location.replace(me.bases[0].base+'/'); throw new Error('moved'); }   // owner-host staff of partners only: their first partner
   if(me&&me.tenant) return loadPartnerData(me);   // a partner's page: the core + its allowed sections only
@@ -15186,16 +15187,40 @@ async function loadDashboardData(){
   // owner / legacy host: the one full file, no merge. No cache-buster: the browser asks the server every time (no-cache) and the
   // Worker answers 304 while the file is unchanged (its ETag; assetHeaders: private, no-cache), so picking a company again does not
   // download the same data again (a big company's file took seconds per switch before, 5 Dec 2026), and a new file still comes at once
+  if(!tBase()){
+    // the start: today's data as this device last showed it — to this same login — is on screen at once, the new data follows quietly (as every 5 minutes)
+    const L=had&&!DATA&&me&&me.email===had&&await dashParts('only-if-cached');
+    if(L&&L.today_date===new Intl.DateTimeFormat('sv-SE',{timeZone:L.report_tz||undefined}).format(new Date())){ DP=two; LATE=true; setTimeout(refreshData,0); return L; }
+    const D=await (two||dashParts()); if(D){ try{ localStorage.setItem('iq2',me&&me.email||'?'); }catch(e){} return D; } }
   try{ return await fetchGzJson("dashboard.json.gz",'no-cache'); }
   catch(_){ return await fetchGzJson("dashboard.json"+bust); }
 }
+// The root dashboard in parts (build: dash_split.py): the new part (~1 MB: everything, the newest days) at every load, the pieces of the
+// older days (~8 MB in all, a piece never changes) once — the shell keeps them on this device. Together = dashboard.json.gz exactly.
+// A part that is not there → null: that whole file is read, as before (owner, 12 Dec 2026: "mobile me hi nahi aa raha he data" — an
+// iPhone downloaded all 9 MB at every open, and on a bad route that download stood still half-way). A refresh the network stopped keeps
+// the data on screen (e.net, the shell's). mode 'only-if-cached': the parts this device already has, nothing from the network.
+let DP=null, LATE=false;   // the parts on their way at the start · this device's own copy is on screen while they come
+async function dashParts(mode){ try{
+    const D=await fetchGzJson('/dashboard_new.json.gz',mode), o=D.__old__, whole=new Set(o.whole), t0=Date.now(); let n=0;
+    const say=()=>{ const el=!mode&&n<o.v.length&&Date.now()-t0>1400&&document.querySelector('#bootload .lsub'); if(el) el.textContent='Purane din sirf pehli baar aate hain: '+n+' / '+o.v.length; };
+    setTimeout(say,1500);
+    const S=await Promise.all(o.v.map(async v=>{ const u='/dashboard_old_'+v+'.json.gz';
+      const x=await fetchGzJson(u,mode).catch(e=>{ if(mode) throw e; return fetchGzJson(u,'reload'); }); n++; say(); return x; }));   // (once more, past a damaged copy on this device)
+    const put=(at,k,x)=>{ if(!whole.has(x)) at[k]=S.flatMap(p=>p[x]||[]).concat(at[k]); };
+    D.placements.forEach(p=>['daily','hist'].forEach(f=>{ if(Array.isArray(p[f])) put(p,f,'p/'+p.id+'/'+f); }));
+    Object.keys(D.countries_daily).forEach(a=>{ const by=D.countries_daily[a]; Object.keys(by).forEach(c=>put(by,c,'c/'+a+'/'+c)); });
+    delete D.__old__; if(!mode&&window.__iqKeep) window.__iqKeep(o.v); return D;
+  }catch(e){ if(DATA&&e&&e.net) throw e; return null; } }
 // /api/me → ME (who is looking, which sections they may see). Anything but a clear answer leaves ME as it was (null on the
 // first load = the owner / legacy path). Only a 401 that the partner host itself sent (body.login) reloads the page: Cloudflare
 // Access then asks for a new OTP (D19), or the Worker's own login page shows (no script there, so no reload loop).
 // The partner-mode Worker sets the cookie pm=1 (no secret) with this page, so the page knows it is on a partner host even when /api/me fails.
 function onPartner(){ try{ return !!(ME&&ME.tenant)||/(?:^|;\s*)pm=1(?:;|$)/.test(document.cookie); }catch(e){ return false; } }
 async function loadMe(){ let r;
-  try{ r=await fetch('/api/me',{credentials:'same-origin',redirect:'manual',cache:'no-store'}); }catch(e){ return ME; }
+  for(let n=0;!r;n++) try{ r=await fetch('/api/me',{credentials:'same-origin',redirect:'manual',cache:'no-store',   // no answer in 12 s = asked again (then 24, 48 s), as the dashboard's parts
+      signal:window.AbortSignal&&AbortSignal.timeout?AbortSignal.timeout(12000*2**n):undefined}); }catch(e){ if(n>1||!/^(Timeout|Abort)Error$/.test(e&&e.name)) return ME; }
+  if(r.type==='opaqueredirect'&&window.__iqPage&&!DATA){ location.replace('/?in'); throw new Error('moved'); }   // the sign-in is over: this page came from the phone itself, the server's own address asks for it (/sw.js leaves it alone)
   if(r.status===401){ let j=null; try{ j=await r.json(); }catch(e){}
     if(j&&j.login){ location.reload(); return null; }
     return ME; }
@@ -15393,11 +15418,12 @@ async function loadAllData(me){
   if(!me||!me.admin) throw new Error('me');   // the owner's only (the Worker lists All for nobody else)
   const bs=(Array.isArray(me.bases)?me.bases:[]).filter(x=>x&&x.id!=='all'), co=[];
   ALL_LINES=[];
-  const got=await Promise.all(bs.map(b=>fetch((b.base||'')+'/dashboard.json.gz',{cache:'no-cache'})   // downloaded side by side (revalidated: 304 = the copy already here, as on a company page) …
-    .then(r=>r.ok?r.arrayBuffer().then(b=>({b:new Uint8Array(b)}),()=>({st:0})):{st:r.status},()=>({st:0}))));   // (a body cut off mid-way: that company's line, never the whole load)
+  const got=await Promise.all(bs.map(async b=>{ const D=b.base?null:await dashParts().catch(()=>null); return D?{D}:fetch((b.base||'')+'/dashboard.json.gz',{cache:'no-cache'})   // downloaded side by side (revalidated: 304 = the copy already here, as on a company page) …
+    .then(r=>r.ok?r.arrayBuffer().then(b=>({b:new Uint8Array(b)}),()=>({st:0})):{st:r.status},()=>({st:0})); }));   // (a body cut off mid-way: that company's line, never the whole load)
   for(let i=0;i<bs.length;i++){ const b=bs[i], g=got[i], c={id:b.id,name:String(b.name||b.id),base:b.base||'',D:null,st:'ok',moved:null,drop:null,ren:null};
     let e=g.st; got[i]=null;
-    if(g.b){ try{ c.D=await gzJson(g.b); }catch(x){ e='format'; } }   // … parsed one at a time: the peak is one company's text
+    if(g.D) c.D=g.D;
+    else if(g.b){ try{ c.D=await gzJson(g.b); }catch(x){ e='format'; } }   // … parsed one at a time: the peak is one company's text
     const p=CO.find(x=>x.id===c.id&&x.D);
     if(c.D&&c.D.currency&&c.D.currency!=='USD'){ allLine(1,c.name+': data '+c.D.currency+' me hai, USD me nahi — All ke jod me shamil nahi'); c.D=null; c.st='ccy'; }
     else if(!c.D&&p){ c.D=p.D; c.st='old'; allLine(1,c.name+': purana data ('+allIst(p.D.generated_at)+') — naya load nahi hua ('+(e||'network')+')'); }   // a refresh that failed: its last good copy
@@ -28715,7 +28741,31 @@ W.clearTimeout=function(id){ TM.delete(id); return oCT.call(W,id); };
 W.clearInterval=function(id){ TM.delete(id); return oCI.call(W,id); };
 if(oRAF){ W.requestAnimationFrame=function(f){ const g=G; let id=0; id=oRAF.call(W,function(t){ RF.delete(id); if(g===G) return f(t); }); RF.add(id); return id; };
   W.cancelAnimationFrame=function(id){ RF.delete(id); return oCAF.call(W,id); }; }
-if(oF) W.fetch=function(){ return gate(oF.apply(W,arguments)); };
+// the dashboard's parts (dashParts) are kept on this device: a piece of the older days never changes under its name, so it is downloaded
+// once; the new part is asked every time and its last copy is what the next start shows first. (An iPhone keeps none of this by itself.)
+// No store (a private window, a full disk) or no answer from it in 3 s = the network, as ever: the store never holds the dashboard up.
+// (3 s = ten short waits: a phone busy for seconds must not count as a store that does not answer.) The shell's own reads are never gated
+const DASH=/^\/dashboard_(new|old_([0-9a-f]{12}))\.json\.gz$/, store=async()=>W.caches.open('iq-dash'), {arrayBuffer:oAB,text:oTX}=Response.prototype;
+async function kept(u,mode){ const own=mode==='only-if-cached';
+  if(own||(mode!=='reload'&&!u.includes('_new'))){
+    const h=await Promise.race([store().then(c=>c.match(u)).then(async r=>r&&new Response(await oAB.call(r))).catch(()=>{}),
+      new Promise(ok=>(function wait(n){ if(n) oST.call(W,wait,300,n-1); else ok(); })(10))]); if(h) return h; }
+  if(own) return new Response(null,{status:504});
+  const r=await pull(u,mode==='reload'?mode:'no-cache',2);
+  if(r.ok){ const x=r.clone(); store().then(c=>c.put(u,x)).catch(()=>{}); }
+  return r; }
+// No new byte for 12 s = asked again, then after 24 s once more (12 Dec 2026: on a bad route a phone's download stood still for minutes).
+// A part without its first byte goes by the last byte of any part: on a slow line they come one after another, and it only waits its turn
+let ANY=0;
+async function pull(u,cache,left){ const ac=new AbortController(), lim=12000*2**(2-left), t0=Date.now(); let t=0, mine=0;
+  (function look(){ const ms=(mine||Math.max(t0,ANY))+lim-Date.now(); if(ms>0) t=oST.call(W,look,ms); else ac.abort(); })();
+  try{ const r=await oF.call(W,u,{cache,signal:ac.signal,redirect:'error'}); if(!r.ok) return r;   // (a redirect = the sign-in is over: never kept as data)
+    const a=[], rd=r.body.getReader(); for(let x;!(x=await rd.read()).done;){ a.push(x.value); mine=ANY=Date.now(); }
+    return new Response(new Blob(a)); }
+  catch(e){ if(left&&ac.signal.aborted) return pull(u,cache,left-1); e.net=1; throw e; }
+  finally{ oCT.call(W,t); } }
+W.__iqKeep=v=>{ try{ store().then(c=>c.keys().then(a=>a.forEach(q=>{ const m=DASH.exec(new URL(q.url).pathname); if(!m||(m[2]&&!v.includes(m[2]))) c.delete(q); }))).catch(()=>{}); }catch(e){} };   // pieces no longer in use
+if(oF) W.fetch=function(u,o){ return gate(typeof u==='string'&&DASH.test(u)?kept(u,o&&o.cache):oF.apply(W,arguments)); };
 try{ ['json','text','arrayBuffer','blob','formData'].forEach(k=>{ const o=Response.prototype[k]; if(o) Response.prototype[k]=function(){ return gate(o.apply(this,arguments)); }; }); }catch(e){}
 try{ const P=W.FontFaceSet&&FontFaceSet.prototype, d=P&&Object.getOwnPropertyDescriptor(P,'ready'); if(d&&d.get) Object.defineProperty(P,'ready',{configurable:true,enumerable:d.enumerable,get(){ return gate(d.get.call(this)); }}); }catch(e){}
 try{ const P=W.Clipboard&&Clipboard.prototype, o=P&&P.writeText; if(o) P.writeText=function(){ return gate(o.apply(this,arguments)); }; }catch(e){}
@@ -28841,22 +28891,38 @@ if(SP){ let A=null, mo=null; try{ A=SP.getAnimations().find(a=>a.animationName==
 // it. Never under a hand that is typing: a text field in focus, or a shown textarea holding unsaved text — the next coming back asks
 // again. A browser tab: as before (never reloaded under the user). No answer / no tag / a redirect (the sign-in): nothing happens.
 // (display: standalone in the manifest — an installed app on Android / a desktop does the same.)
+// The page itself is kept on the phone too (owner, 12 Dec 2026: "clear karke reopen karte to white blank screen bhi bahot lambi ati he"):
+// 1 MB that had to come before anything showed — 1 s on a good route, 4–70 s on a bad one. The Worker's small /sw.js (owner's host
+// only) answers the app's start from that copy, so the splash is there at once; the copy carries its own tag (__iqPage), and a newer page
+// on the server replaces it and loads by itself. The sign-in stays the server's: no data is drawn before /api/me answered.
+// (X-Page = the page's ETag, set by the Worker: Cloudflare takes the ETag itself off a page it adds its own script to.)
 const PV={tag:null,at:0};
 const pvApp=()=>{ try{ return W.navigator.standalone===true||W.matchMedia('(display-mode: standalone)').matches; }catch(e){ return false; } };
 const pvBusy=()=>{ const a=D.activeElement;
   if(a&&(a.isContentEditable||a.tagName==='TEXTAREA'||(a.tagName==='INPUT'&&!/^(checkbox|radio|button|submit|reset|range|color|file|hidden|image)$/i.test(a.type||'')))) return true;
   for(const x of D.querySelectorAll('textarea')) if(x.value&&x.value!==x.defaultValue&&x.offsetParent!==null) return true;
   return false; };
-async function pvCheck(){ if(!pvApp()) return;
+// the newest page on this phone → its tag, or null. Whole and the dashboard's own, else the copy there stays
+async function pvKeep(t){ try{ const N=W.navigator.serviceWorker; if(!N||!W.caches) return null;
+    await N.register('/sw.js');   // (a partner's host has none: nothing is kept there)
+    const c=await W.caches.open('iq-page'), h=await c.match('/'); if(h&&h.headers.get('x-page')===t) return t;
+    const r=await oF.call(W,'/',{cache:'no-store',credentials:'same-origin',redirect:'manual'}), g=r.ok&&r.headers.get('x-page'), x=g?await oTX.call(r):'';
+    if(!x.includes('id="iqshell"')||!/<\/html>\s*$/.test(x)) return null;
+    const own='window.__iqPage='+JSON.stringify(g)+';setTimeout(function(){if(!window.__iqUp)caches.delete("iq-page").then(function(){location.reload()})},20000)';   // (a copy that does not start takes itself off)
+    await c.put('/',new Response(x.replace('<head>',()=>'<head><'+'script>'+own+'<\/script>'),{headers:{'Content-Type':'text/html; charset=utf-8','X-Page':g,'Referrer-Policy':'no-referrer','Content-Security-Policy':"frame-ancestors 'none'"}}));   // (as the Worker sends it)
+    return g; }catch(e){ return null; } }
+async function pvCheck(){ if(!pvApp()&&!W.__iqPage) return;   // (a browser tab beside the installed app starts from the same copy)
   const now=Date.now(); if(now-PV.at<60000) return; PV.at=now; let t=null;
-  try{ const r=await oF.call(W,W.location.pathname,{method:'HEAD',cache:'no-store',credentials:'same-origin',redirect:'manual'}); if(r&&r.ok) t=r.headers.get('etag'); }catch(e){}
+  try{ const r=await oF.call(W,W.location.pathname,{method:'HEAD',cache:'no-store',credentials:'same-origin',redirect:'manual'}); if(r&&r.ok) t=r.headers.get('x-page')||r.headers.get('etag');
+    if(r&&r.ok&&!t&&W.__iqPage) await W.caches.delete('iq-page'); }catch(e){}   // (a server without the tag = this was taken back: the next start is its page)
   if(!t) return;
-  if(PV.tag==null){ PV.tag=t; return; }
-  if(t!==PV.tag&&!pvBusy()) W.location.reload(); }
+  if(PV.tag==null) PV.tag=W.__iqPage||t;
+  const g=await pvKeep(t), n=W.__iqPage?g:t;   // (a page from the phone: only a newer copy that is on the phone already, so a reload always moves on)
+  if(n&&n!==PV.tag&&!pvBusy()) W.location.reload(); }
 oAdd.call(D,'visibilitychange',()=>{ if(D.visibilityState==='visible') pvCheck(); });
 oAdd.call(W,'pageshow',e=>{ if(e&&e.persisted) pvCheck(); });
-pvCheck();
-run();
+(function first(n){ if(n&&D.getElementById('bootload')) oST.call(W,first,2000,n-1); else pvCheck(); })(15);   // after the first screen: the data comes first
+run(); W.__iqUp=1;
 })();
 </script>
 </body>

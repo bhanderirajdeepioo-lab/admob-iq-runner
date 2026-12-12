@@ -93,6 +93,7 @@
     const { W, q, ev, click, key } = F, dg = window.__DG(W, sleep), tick = () => sleep(150);
     // a background refresh's redraw; it puts the reader back in a frame callback, which the virtual clock may run seconds later: here at once
     const RF = 'const __y=window.scrollY; HB.mute++; REFRESH_SILENT=true; try{ render(); silentScrollRestore(__y); }finally{ HB.mute--; REFRESH_SILENT=false; } window.scrollTo(0,__y); 1';
+    await until(() => ev('!(ME&&ME.admin_api)||!!SEATS'), 40);   // (the login seats' line has its own request: the bell is read after its answer)
     R.start = F.bell(); R.page0 = F.page(); R.alerts0 = alerts(F); R.want0 = JSON.parse(F.want());
     await sleep(900); W.scrollTo(0, 260);   // the reader down the page
     if (mode !== 'light') {

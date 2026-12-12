@@ -199,6 +199,13 @@ const tAll = () => FETCHED.filter(u => / \/t\/all\//.test(u));
     };
   });
 
+  // ── (12 Dec) the root's dashboard in parts (dash_split.py): the same joined page, its whole file not asked for ────────────
+  await step('root_in_parts', async () => {
+    let w = world(); const whole = canon(await open('/t/all/'));
+    w = world(); FILES['/dashboard_new.json.gz'] = gz({ ...w.a, __old__: { whole: [], n: 0, v: [] } });
+    return { same: canon(await open('/t/all/')) === whole, asked: FETCHED.map(u => u.split(' ')[1]).filter(u => /dashboard/.test(u)).sort() };
+  });
+
   // ── C-A15: names: same name / look-alike → " · Beta Demo" in the later company; root's stay; gone once the clash is gone ─
   await step('names', async () => {
     const w = world();

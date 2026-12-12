@@ -132,7 +132,9 @@
     }
     if (name === 'gc') {   // after a switch nothing keeps the old company's data or code alive (Chrome runs with --js-flags=--expose-gc)
       if (typeof window.gc !== 'function') throw new Error('no gc(): Chrome needs --js-flags=--expose-gc');
-      const sweep = async () => { for (let i = 0; i < 3; i++) { await sleep(50); window.gc(); } };
+      // (real time between the looks: the clock here is virtual and does not wait for the device's own store, caches; async = in a task of its
+      // own: a plain gc() also takes what lies on the calling stack for a reference, and 1 run in 10 kept the old company that way)
+      const sweep = async () => { for (let i = 0; i < 25 && refs.some(r => r.deref() !== undefined); i++) { await fetch('/__nap'); await window.gc({ type: 'major', execution: 'async' }); } };
       let refs = [new WeakRef(ev('DATA')), new WeakRef(ev('hubParse'))];   // A's data and one of A's functions
       F.pick('/t/partner-b/'); if (!await F.ready('/t/partner-b/')) throw new Error('B never loaded'); await F.settle();
       await sweep(); R.aFreed = refs.map(r => r.deref() === undefined);

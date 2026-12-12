@@ -128,6 +128,16 @@ run('var __REAL_SHOW = show;');   // scenarios 1-3 stub out show() — scenario 
     };
   });
 
+  // ── 2b. he taps another tab while the new data is on its way: that one is rebuilt, not the one he left ─────────────
+  await step('tab_changed_while_loading', async () => {
+    run(`DATA = {generated_at: 'B1', v: 1}; LAST_BUILD = 'B1'; var __showId = null;
+         render = function () {}; show = function (id) { __showId = id; };
+         var __land; loadDashboardData = function () { return new Promise(ok => { __land = () => ok({generated_at: 'B2', v: 2}); }); };`);
+    SCREEN.id = 'uninstall'; const p = run('refreshData()'); await tick();
+    SCREEN.id = 'movers'; run('__land()'); await p; flushRAF();
+    return run('[__showId, DATA.v]');
+  });
+
   // ── 3. the restore clamps to the NEW page height — never scrolls past the bottom of a page that got shorter ──────
   await step('scroll_restore_clamps_to_new_height', async () => {
     run(`DATA = {generated_at: 'B2', v: 2};

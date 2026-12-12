@@ -35,6 +35,7 @@ import {
 import { _resetAccessForTests } from "./access.js";
 import { connectApi, _resetConnectForTests } from "./connect.js";
 import { runnerApi, _resetRunnerForTests } from "./runner.js";
+import { SW } from "./sw.js";
 
 export { ApiError };
 
@@ -692,6 +693,7 @@ async function route(request, env, ctx) {
     } catch (e) {
       throw e.status === 401 ? e : new ApiError(404, "not_found");
     }
+    if (p === "/sw.js") return assetHeaders(new Response(SW, { headers: { "Content-Type": "text/javascript; charset=utf-8" } }));
   }
   if (p.startsWith("/api/runner/")) return runnerApi(request, env, url, rc, ctx);
   if (p === "/api/me") return meApi(request, env, url, rc);
