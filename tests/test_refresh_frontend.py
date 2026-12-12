@@ -87,6 +87,11 @@ def test_the_tab_he_is_on_when_the_data_lands(report):
 
 
 @needs_node
+def test_an_error_answer_never_replaces_what_is_on_screen(report):
+    assert O(report, "an_error_answer_is_not_data") == [1, 0]
+
+
+@needs_node
 def test_scroll_restore_clamps_to_shorter_page(report):
     r = O(report, "scroll_restore_clamps_to_new_height")
     assert r["calls"], "the restore should still run even though the old Y is now out of range"

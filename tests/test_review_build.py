@@ -707,9 +707,10 @@ def _site_files(out):
         for n in fn:
             p = os.path.join(dp, n)
             rel = os.path.relpath(p, out)
-            if rel == "dashboard.json.gz" or rel.startswith("sec" + os.sep):    # sec/<id>: a gzip header carries its mtime
+            if rel.startswith("dashboard") and rel.endswith(".gz") or rel.startswith("sec" + os.sep):    # (whole, in parts, sec/<id>): a gzip header carries its mtime
                 d = load_gz(p)
                 d.pop("generated_at", None)
+                d.get("__old__", {}).pop("n", None)       # the new part's size, that clock included
                 # the intraday sample carries the build's IST minute: two builds a minute apart differ there by design
                 d.pop("ecpm_intraday", None)
                 got[rel] = json.dumps(d, sort_keys=True)

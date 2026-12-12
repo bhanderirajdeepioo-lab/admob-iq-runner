@@ -138,6 +138,15 @@ run('var __REAL_SHOW = show;');   // scenarios 1-3 stub out show() — scenario 
     return run('[__showId, DATA.v]');
   });
 
+  // ── 2c. the line fails and the last resort is answered with an error: what is on screen stays ──────────────────────
+  await step('an_error_answer_is_not_data', async () => {
+    const F = ctx.fetch; ctx.fetch = async () => ({ ok: false, status: 500, json: async () => ({ ok: false, error: 'x' }) });
+    run(`DATA = {generated_at: 'B1', v: 1}; LAST_BUILD = 'B1'; var __render = 0; render = function () { __render++; };
+         loadDashboardData = function () { return Promise.reject(new Error('net')); };`);
+    await run('refreshData()'); ctx.fetch = F;
+    return run('[DATA.v, __render]');
+  });
+
   // ── 3. the restore clamps to the NEW page height — never scrolls past the bottom of a page that got shorter ──────
   await step('scroll_restore_clamps_to_new_height', async () => {
     run(`DATA = {generated_at: 'B2', v: 2};

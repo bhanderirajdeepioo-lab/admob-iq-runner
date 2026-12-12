@@ -196,7 +196,8 @@ const RENDER_STUBS = `['renderOverview','renderPlacements','renderReport','rende
     } finally { ctx.location.replace = rp; run('delete window.__iqPage'); }
     return r; });
   await step('phone_copy', async () => {      // (12 Dec) what this phone showed last comes first, marked "⟳" until the new data is there or the line failed; a partner's page or host never asks for the root's parts
-    const r = {}, F = ctx.fetch, own = me({ ...W.me.owner, email: 'o@example.test' }), at = new Date().toISOString();
+    const r = {}, F = ctx.fetch, T = ctx.setTimeout, own = me({ ...W.me.owner, email: 'o@example.test' }), at = new Date().toISOString();
+    ctx.setTimeout = (f, ms) => { if (ms === 2000) setImmediate(f); return 0; };   // (the wait before a part is asked again)
     const part = Buffer.from(JSON.stringify({ placements: [], countries_daily: {}, report_tz: 'Asia/Kolkata', today_date: new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Kolkata' }).format(new Date()), generated_at: at, __old__: { whole: [], n: 0, v: [] } }));
     const mark = () => ELS['fresh-txt'].textContent.startsWith('⟳ '); let down = false;
     ctx.fetch = async (u, o) => { if (String(u) !== '/dashboard_new.json.gz') return F(u, o); FETCHED.push('GET ' + u); if (o.cache !== 'only-if-cached' && down) throw Object.assign(new TypeError('network'), { net: 1 }); return resp(200, part); };
@@ -206,7 +207,7 @@ const RENDER_STUBS = `['renderOverview','renderPlacements','renderReport','rende
       fresh({ me: own, files: 'none' }); LS.set('iq2', 'o@example.test'); down = true; r.fails = await start(); down = false;
       fresh({ me: me(W.me.partner_all), files: 'partner', cookie: 'pm=1' }); LS.set('iq2', 'p@example.test'); await run('loadDashboardData()'); r.partner = noOwnerFiles();
       fresh({ me: me(W.me.owner), files: 'none' }); LS.set('iq2', 'p@example.test'); ctx.location.pathname = '/t/beta/'; await rejects('loadDashboardData()'); r.company = FETCHED.filter(u => /dashboard_/.test(u));
-    } finally { ctx.fetch = F; ctx.location.pathname = '/'; delete ctx.__d; run('DATA=null; LATE=false; LAST_BUILD=null'); }
+    } finally { ctx.fetch = F; ctx.setTimeout = T; ctx.location.pathname = '/'; delete ctx.__d; run('DATA=null; LATE=false; LAST_BUILD=null'); }
     return r; });
   await step('me_stands_still', async () => {      // (12 Dec) an /api/me without an answer is asked again after 12, then 24 s; the line down = no second try
     const r = {}, F = ctx.fetch, S = ctx.AbortSignal; ctx.AbortSignal = { timeout: ms => ({ ms }) };

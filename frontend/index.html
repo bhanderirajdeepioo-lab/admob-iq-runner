@@ -5578,7 +5578,7 @@ async function refreshData(){
   try{
     let NEW;
     try{ NEW=await loadDashboardData(); }                                 // gzipped primary (25MB-safe), plain fallback
-    catch(e){ if(onPartner()||tBase()||e.message==='moved') throw e; const r=await fetch(API_BASE+"/dashboard",{cache:"no-store"}); NEW=await r.json(); }   // never on a partner's host
+    catch(e){ if(onPartner()||tBase()||e.message==='moved') throw e; const r=await fetch(API_BASE+"/dashboard",{cache:"no-store"}); if(!r.ok) throw e; NEW=await r.json(); }   // never on a partner's host
     LATE=false; const build=NEW&&(NEW.all_key||NEW.generated_at);   // All companies: any company's new build
     if(LAST_BUILD!=null&&build!=null&&build===LAST_BUILD){                 // same build as last time: nothing actually
       DATA=NEW; updateFreshness(); return; }                               // changed — don't touch the DOM, don't blink
@@ -15177,7 +15177,7 @@ async function loadDashboardData(){
   const bust="?t="+Date.now();
   const custom=window.__DATA_URL__;
   if(custom){ const r=await fetch(custom+bust,{cache:'no-store'}); if(!r.ok) throw new Error('http '+r.status); return r.json(); }
-  let two=DP, had=null; DP=null; try{ had=!tBase()&&!onPartner()&&localStorage.getItem('iq2'); }catch(e){}   // whose login read the parts here last
+  let two=DP, had=null; const t0=Date.now(); DP=null; try{ had=!tBase()&&!onPartner()&&localStorage.getItem('iq2'); }catch(e){}   // whose login read the parts here last
   if(had&&!two){ two=dashParts(); two.catch(()=>{}); }   // asked together with /api/me, only where an earlier visit read them
   const me=await loadMe();
   if(me&&!me.admin&&Array.isArray(me.bases)&&me.bases.length&&!me.bases.some(x=>x.base==='')&&!tBase()){ location.replace(me.bases[0].base+'/'); throw new Error('moved'); }   // owner-host staff of partners only: their first partner
@@ -15191,7 +15191,10 @@ async function loadDashboardData(){
     // the start: today's data as this device last showed it — to this same login — is on screen at once, the new data follows quietly (as every 5 minutes)
     const L=had&&!DATA&&me&&me.email===had&&await dashParts('only-if-cached');
     if(L&&L.today_date===new Intl.DateTimeFormat('sv-SE',{timeZone:L.report_tz||undefined}).format(new Date())){ DP=two; LATE=true; setTimeout(refreshData,0); return L; }
-    const D=await (two||dashParts()); if(D){ try{ localStorage.setItem('iq2',me&&me.email||'?'); }catch(e){} return D; } }
+    const D=await (two||dashParts()), m=me||await Promise.race([loadMe(),new Promise(ok=>setTimeout(ok,3000))]);   // (the line gave no answer about the login either: asked again, but data that is here waits 3 s for it at most)
+    if(D){ try{ localStorage.setItem('iq2',m&&m.email||'?'); }catch(e){}
+      if(Date.now()-t0>3e5){ LATE=true; setTimeout(refreshData,0); }   // over 5 minutes (a bad line, the app put away meanwhile): its newest days are asked again at once
+      return D; } }
   try{ return await fetchGzJson("dashboard.json.gz",'no-cache'); }
   catch(_){ return await fetchGzJson("dashboard.json"+bust); }
 }
@@ -15200,18 +15203,27 @@ async function loadDashboardData(){
 // A part that is not there → null: that whole file is read, as before (owner, 12 Dec 2026: "mobile me hi nahi aa raha he data" — an
 // iPhone downloaded all 9 MB at every open, and on a bad route that download stood still half-way). A refresh the network stopped keeps
 // the data on screen (e.net, the shell's). mode 'only-if-cached': the parts this device already has, nothing from the network.
+// dashPart: a part the network stopped is asked again — while nothing is on screen yet until it is here (the whole ones stay on this
+// device, so every try and every open gets further; owner, 13 Dec 2026: "Mobile me kyu nahi open ho raha he"), else three times.
+async function dashPart(u,mode){ for(let n=1;;n++) try{ return await fetchGzJson(u,mode); }catch(e){ if(!e.net||(DATA&&n>2)) throw e;
+    const el=!DATA&&document.querySelector('#bootload .lsub'); if(el) el.textContent='Internet atak raha hai, phir se maang rahe hain…';
+    await new Promise(ok=>setTimeout(ok,2000)); } }
 let DP=null, LATE=false;   // the parts on their way at the start · this device's own copy is on screen while they come
-async function dashParts(mode){ try{
-    const D=await fetchGzJson('/dashboard_new.json.gz',mode), o=D.__old__, whole=new Set(o.whole), t0=Date.now(); let n=0;
-    const say=()=>{ const el=!mode&&n<o.v.length&&Date.now()-t0>1400&&document.querySelector('#bootload .lsub'); if(el) el.textContent='Purane din sirf pehli baar aate hain: '+n+' / '+o.v.length; };
-    setTimeout(say,1500);
-    const S=await Promise.all(o.v.map(async v=>{ const u='/dashboard_old_'+v+'.json.gz';
-      const x=await fetchGzJson(u,mode).catch(e=>{ if(mode) throw e; return fetchGzJson(u,'reload'); }); n++; say(); return x; }));   // (once more, past a damaged copy on this device)
+async function dashParts(mode){ const P={}, here=new Set(); let L=[], t0=0;
+  const say=()=>{ const n=L.filter(v=>here.has(v)).length, el=!mode&&Date.now()-t0>1400&&document.querySelector('#bootload .lsub'); if(el) el.textContent='Purane din sirf pehli baar aate hain: '+n+' / '+L.length; };
+  const one=async v=>{ const u='/dashboard_old_'+v+'.json.gz';
+    const x=await dashPart(u,mode).catch(e=>{ if(mode||e.net) throw e; return dashPart(u,'reload'); }); here.add(v); say(); return x; };   // (once more, past a damaged copy on this device)
+  const get=l=>{ L=l; t0=Date.now(); setTimeout(()=>l.every(v=>here.has(v))||say(),1500); return Promise.all(l.map(v=>P[v]||(P[v]=one(v).catch(e=>{ delete P[v]; throw e; })))); };
+  try{ let left=null; try{ left=localStorage.getItem('iq2v'); }catch(e){}   // a visit that ended before all pieces were in: they come first now, then the new part, so every visit gets further
+    if(left) await get(left.split(',')).catch(()=>{});
+    const D=await dashPart('/dashboard_new.json.gz',mode), o=D.__old__, whole=new Set(o.whole);
+    if(!mode) try{ localStorage.setItem('iq2v',o.v.join()); }catch(e){}
+    const S=await get(o.v);
     const put=(at,k,x)=>{ if(!whole.has(x)) at[k]=S.flatMap(p=>p[x]||[]).concat(at[k]); };
     D.placements.forEach(p=>['daily','hist'].forEach(f=>{ if(Array.isArray(p[f])) put(p,f,'p/'+p.id+'/'+f); }));
     Object.keys(D.countries_daily).forEach(a=>{ const by=D.countries_daily[a]; Object.keys(by).forEach(c=>put(by,c,'c/'+a+'/'+c)); });
-    delete D.__old__; if(!mode&&window.__iqKeep) window.__iqKeep(o.v); return D;
-  }catch(e){ if(DATA&&e&&e.net) throw e; return null; } }
+    delete D.__old__; if(!mode){ try{ localStorage.removeItem('iq2v'); }catch(e){} if(window.__iqKeep) window.__iqKeep(o.v); } return D;
+  }catch(e){ if(DATA&&e&&e.net) throw e; if(!mode) try{ localStorage.removeItem('iq2v'); }catch(x){} return null; } }
 // /api/me → ME (who is looking, which sections they may see). Anything but a clear answer leaves ME as it was (null on the
 // first load = the owner / legacy path). Only a 401 that the partner host itself sent (body.login) reloads the page: Cloudflare
 // Access then asks for a new OTP (D19), or the Worker's own login page shows (no script there, so no reload loop).
@@ -28751,19 +28763,20 @@ async function kept(u,mode){ const own=mode==='only-if-cached';
     const h=await Promise.race([store().then(c=>c.match(u)).then(async r=>r&&new Response(await oAB.call(r))).catch(()=>{}),
       new Promise(ok=>(function wait(n){ if(n) oST.call(W,wait,300,n-1); else ok(); })(10))]); if(h) return h; }
   if(own) return new Response(null,{status:504});
-  const r=await pull(u,mode==='reload'?mode:'no-cache',2);
+  const r=await turn(()=>pull(u,mode==='reload'?mode:'no-cache',2));
   if(r.ok){ const x=r.clone(); store().then(c=>c.put(u,x)).catch(()=>{}); }
   return r; }
 // No new byte for 12 s = asked again, then after 24 s once more (12 Dec 2026: on a bad route a phone's download stood still for minutes).
-// A part without its first byte goes by the last byte of any part: on a slow line they come one after another, and it only waits its turn
-let ANY=0;
-async function pull(u,cache,left){ const ac=new AbortController(), lim=12000*2**(2-left), t0=Date.now(); let t=0, mine=0;
-  (function look(){ const ms=(mine||Math.max(t0,ANY))+lim-Date.now(); if(ms>0) t=oST.call(W,look,ms); else ac.abort(); })();
-  try{ const r=await oF.call(W,u,{cache,signal:ac.signal,redirect:'error'}); if(!r.ok) return r;   // (a redirect = the sign-in is over: never kept as data)
-    const a=[], rd=r.body.getReader(); for(let x;!(x=await rd.read()).done;){ a.push(x.value); mine=ANY=Date.now(); }
+async function pull(u,cache,left){ const ac=new AbortController(), lim=12000*2**(2-left); let t=0, at=Date.now();
+  (function look(){ const ms=at+lim-Date.now(); if(ms>0) t=oST.call(W,look,ms); else ac.abort(); })();
+  try{ const r=await oF.call(W,u,{cache,signal:ac.signal,redirect:'manual'}); if(!r.ok) return r;   // (a redirect = the sign-in is over: an answer, never kept as data)
+    const a=[], rd=r.body.getReader(); for(let x;!(x=await rd.read()).done;){ a.push(x.value); at=Date.now(); }
     return new Response(new Blob(a)); }
   catch(e){ if(left&&ac.signal.aborted) return pull(u,cache,left-1); e.net=1; throw e; }
   finally{ oCT.call(W,t); } }
+// One download at a time: on a bad route the line breaks every 2-6 MB, and parts that share it break together, none of them whole
+let LAST=Promise.resolve();
+const turn=f=>{ const p=LAST.then(f); LAST=p.catch(()=>{}); return p; };
 W.__iqKeep=v=>{ try{ store().then(c=>c.keys().then(a=>a.forEach(q=>{ const m=DASH.exec(new URL(q.url).pathname); if(!m||(m[2]&&!v.includes(m[2]))) c.delete(q); }))).catch(()=>{}); }catch(e){} };   // pieces no longer in use
 if(oF) W.fetch=function(u,o){ return gate(typeof u==='string'&&DASH.test(u)?kept(u,o&&o.cache):oF.apply(W,arguments)); };
 try{ ['json','text','arrayBuffer','blob','formData'].forEach(k=>{ const o=Response.prototype[k]; if(o) Response.prototype[k]=function(){ return gate(o.apply(this,arguments)); }; }); }catch(e){}
