@@ -18,14 +18,21 @@ DATA = "_private/data"
 S, F = "sessionDefaultChannelGroup", ga4_paid.CHANNEL
 
 
-def ask(ga, dims, extra=None):
-    rows = ga.report_all({"dateRanges": [{"startDate": "2daysAgo", "endDate": "today"}], "currencyCode": "USD",
+ADS = ("Cross-network", "Paid Search", "Display")
+DAYS = ("2daysAgo", "yesterday", "today")
+
+
+def ask(ga, day, dims, flt, mets=("sessions", "totalRevenue")):
+    """One report of one day → {"dim|dim": [metrics]}; "" = no dimension."""
+    rows = ga.report_all({"dateRanges": [{"startDate": day, "endDate": day}], "currencyCode": "USD",
                           "dimensions": [{"name": "date"}] + [{"name": d} for d in dims],
-                          "metrics": [{"name": "sessions"}, {"name": "totalRevenue"}]}, **({"extra": extra} if extra else {}))
+                          "metrics": [{"name": m} for m in mets]}, extra=list(flt))
     out = {}
     for r in rows:
-        out.setdefault(r["date"], {})["|".join(str(r.get(d)) for d in dims)] = [float(r["sessions"] or 0),
-                                                                               float(r["totalRevenue"] or 0)]
+        k = "|".join(str(r.get(d)) for d in dims)
+        cur = out.setdefault(k, [0.0] * len(mets))
+        for i, m in enumerate(mets):
+            cur[i] += float(r.get(m) or 0)
     return out
 
 
@@ -34,26 +41,32 @@ def main():
     refresh = dict(ga4_probe.owner_tokens({"GA4_REFRESH_TOKENS": env.get("GA4_REFRESH_TOKENS") or "",
                                            "GA4_REFRESH_TOKEN": env.get("GA4_REFRESH_TOKEN") or ""})[0])
     routes, toks = gu.load_state(DATA)["routes"]["by_package"], {}
+    inl = ga4._in_list
+    direct, ads = inl(S, ("Direct",)), inl(F, ADS)
+    WAYS = {"row": ([S], []), "split": ([F], [direct]), "split_rev": ([F], [direct], ("totalRevenue",)),
+            "split_ses": ([F], [direct], ("sessions",)), "split_adrev": ([F], [direct], ("totalAdRevenue",)),
+            "reverse": ([S], [ads]), "nodim": ([], [direct, ads]), "nodim_direct": ([], [direct]),
+            "medium": (["firstUserMedium"], [direct]), "srcmed": (["firstUserMedium"], [inl("sessionSourceMedium", ("(direct) / (none)",))]),
+            "adnet": (["firstUserGoogleAdsAdNetworkType"], [direct]),
+            "primary": (["firstUserPrimaryChannelGroup"], [direct]),
+            "adevent": ([F], [direct, inl("eventName", ("ad_impression",))], ("eventCount", "totalAdRevenue")),
+            "adevent_row": ([S], [inl("eventName", ("ad_impression",))], ("eventCount", "totalAdRevenue")),
+            "hour": (["hour", F], [direct]), "users": ([F], [direct], ("activeUsers",))}
     for nm in sorted(os.listdir(os.path.join(DATA, gs.DIR))):
         s = gs.load_store(os.path.join(DATA, gs.DIR, nm)) if nm.endswith(".json.gz") else None
         r = routes.get((s or {}).get("package"))
-        if not r:
+        if not r or nm[:4] not in ("0e5b", "25a2", "f890", "7b0e"):
             continue
         own = r["owner"]
         toks[own] = toks.get(own) or ga4.access_token(env["GA4_CLIENT_ID"], env["GA4_CLIENT_SECRET"], refresh[own])
-        ga = gf.App(toks[own], r["property_id"], r["stream_id"], {"quota": None, "stop": None}, max_calls=12)
-        only = [ga4._in_list(S, ("Direct",))]
-        try:
-            res[nm[:12]] = {"A": ask(ga, [S]), "B": ask(ga, [F], only), "C": ask(ga, [S, F]), "D": ask(ga, [F]),
-                            "B2": ask(ga, [F], only), "A2": ask(ga, [S])}
-        except Exception as e:
-            print("app: %s" % type(e).__name__, flush=True)
-    off = 0
-    for v in res.values():
-        for d, ch in v["A"].items():
-            row, got = (ch.get("Direct") or [0, 0])[1], sum(x[1] for x in (v["B"].get(d) or {}).values())
-            off += abs(row - got) > max(1.0, 0.1 * row)
-    print("apps %d, running days off %d" % (len(res), off), flush=True)
+        ga = gf.App(toks[own], r["property_id"], r["stream_id"], {"quota": None, "stop": None}, max_calls=90)
+        for day in DAYS:
+            for w, q in WAYS.items():
+                try:
+                    res.setdefault(nm[:4], {}).setdefault(day, {})[w] = ask(ga, day, *q)
+                except Exception as e:
+                    res.setdefault(nm[:4], {}).setdefault(day, {})[w] = "%s %s" % (type(e).__name__, str(e)[:160])
+    print("apps %d, reads %d" % (len(res), sum(len(d) for v in res.values() for d in v.values())), flush=True)
     if not pr.write_private("ga4/source_direct_probe.json", json.dumps(res, separators=(",", ":"), sort_keys=True),
                             "ga4 source direct probe"):
         sys.exit("private repo write failed")
