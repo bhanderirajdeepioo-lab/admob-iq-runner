@@ -14,14 +14,14 @@ folded a large part or lost most impressions. GA4 spreads a country a little dif
 
 Store, kept for good, one file a month (a month GA4 no longer changes is written once and then left alone):
     data/ga4_nvr_uc/<key>.json.gz          {"v", "app_id", "package", "property_id", "stream_id", "time_zone",
-                                            "recent_at", "upto", "folded", "backfill": {"oldest", "done"}, "months": […]}
+                                            "recent_at", "final", "folded", "backfill": {"oldest", "done"}, "months": […]}
     data/ga4_nvr_uc/<key>/<YYYY-MM>.json.gz {"v", "days": {YYYY-MM-DD: [[nvr, ad format, ad unit, country, revenue,
                                             impressions], …]}}   (nvr: "n" new · "r" returning · "x" not set; country: the
                                             ISO code, "--" for anything else — as fetch.ga4_nvr; [] = nothing that day)
 Per app and run (at most MAX_CALLS calls; the property's quota floors as the Audience fetch's; the run's budget):
   * every REFRESH_HOURS the last RECENT_DAYS days (today … FINAL_LAG days back: GA4 still adds to them; the day turning
-    FINAL_LAG old gets its final read here) — replaced whole; days a longer outage left between the last such read
-    ("upto") and them are read first, oldest first (never a hole);
+    FINAL_LAG old gets its final read here) — replaced whole; the days after the newest final one ("final") a longer
+    outage left before them are read first, oldest first (never a hole, never a day left unfinished);
   * the backfill: CHUNK_DAYS at a time, newest first, from the day before the recent window back to the app's history
     start (the Uninstall store's). Days older than RECENT_DAYS are final in GA4 (their last read was FINAL_LAG days on).
 GA4's folded "(other)" row comes with no real day and no country: it is left out (counted in "folded": reads that had
@@ -154,15 +154,15 @@ def step_app(ga, meta, data_dir, app_id, today, hs, now):
     recent = today - timedelta(days=RECENT_DAYS - 1)
     first = min(hs, recent) if hs else recent
     if gu._hours_since(meta.get("recent_at"), now) >= REFRESH_HOURS:
-        up = gu._d(meta["upto"]) if meta.get("upto") else None
-        a = max(first, up + one) if up else recent
-        while up and a < recent:                        # a longer outage: the days since the last recent read first
+        fin = gu._d(meta["final"]) if meta.get("final") else None
+        a = max(first, fin + one if fin else gu.refresh_from(meta, recent, RECENT_DAYS))
+        while a < recent:                               # a longer outage: the days it left unread or not final first
             b = min(recent - one, a + timedelta(days=CHUNK_DAYS - 1))
             save_days(data_dir, app_id, read_whole(ga, meta, a, b), meta)
-            meta["upto"] = b.isoformat()
+            meta["final"] = b.isoformat()
             a = b + one
         save_days(data_dir, app_id, read_whole(ga, meta, max(first, recent), today), meta)
-        meta.update(recent_at=now_iso, upto=today.isoformat())
+        meta.update(recent_at=now_iso, final=recent.isoformat())
         did = True
     bf = meta.setdefault("backfill", {})
     while not bf.get("done"):

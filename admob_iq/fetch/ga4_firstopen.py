@@ -12,7 +12,8 @@ data — so this store is the history: each app's days are kept here for good (d
 private repo, never trimmed). Per app and run (at most MAX_CALLS calls; a property under its quota floors waits):
   * the screens: first-session users by screen class over the last 28 days (screen_view, newVsReturning == new) →
     pick_steps (generic: no app names or classes are fixed), looked at again every STEPS_DAYS days;
-  * a one-time backfill of what GA4 still has (BACKFILL_DAYS back, 15-day chunks broken down by date, resumable);
+  * a one-time backfill of what GA4 still has (BACKFILL_DAYS back, 15-day chunks broken down by date, resumable), and
+    the same for the days a longer break (a login that died) left before the window, unread or not final;
   * every REFRESH_HOURS the last RECENT_DAYS (15) days again (a day younger than FINAL_LAG still changes in GA4; the
     window holds every such day and the one turning final, at any GA4_FINAL_DAYS).
 Switched by the repo variable GA4_FIRSTOPEN (off by default). Never raises; never prints (log_line: counts only).
@@ -327,15 +328,16 @@ def step_app(ga, store, today, hs, now):
     days = store.setdefault("days", {})
     recent = today - timedelta(days=RECENT_DAYS - 1)
     bf = store.setdefault("backfill", {})
-    if not bf.get("done"):
-        nxt = gu._d(bf["next"]) if bf.get("next") else max(hs, today - timedelta(days=BACKFILL_DAYS))
-        bf.setdefault("from", nxt.isoformat())
-        for a, b in _chunks(nxt, recent - timedelta(days=1)):
-            for d, rec in read_chunk(ga, steps, a, b).items():
-                days.setdefault(d, {}).update(rec)
-            bf["next"] = (b + timedelta(days=1)).isoformat()
-            did = True
-        bf["done"] = True
+    nxt = gu._d(bf.get("next") or bf.get("from") or max(hs, today - timedelta(days=BACKFILL_DAYS)))
+    bf.setdefault("from", nxt.isoformat())
+    if store.get("recent_at"):                          # the window was read once: only what a break left before it, from
+        nxt = max(nxt, hs, gu.refresh_from(store, recent, FINAL_LAG + 1))   # the first day not final then
+    for a, b in _chunks(nxt, recent - timedelta(days=1)):
+        for d, rec in read_chunk(ga, steps, a, b).items():
+            days[d] = rec
+        bf["next"] = (b + timedelta(days=1)).isoformat()
+        did = True
+    bf["done"] = True
     if gu._hours_since(store.get("recent_at"), now) >= REFRESH_HOURS:
         for d, rec in read_chunk(ga, steps, max(hs, recent), today).items():
             days[d] = rec                               # the newest read of a still-changing day wins

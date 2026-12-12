@@ -121,14 +121,15 @@ def test_country_folded_row_read_day_by_day_and_kept(tmp_path):
 
 
 def test_country_outage_days_read_before_the_recent_ones(tmp_path):
-    """A refresh that comes back after a long gap reads the days since its last recent read first: never a hole."""
+    """A refresh that comes back after a long gap reads first what its last recent read (20 Oct) left unread or not final
+    (from 17 Oct on, at the 4-day lag): never a hole."""
     data = str(tmp_path)
-    meta = {"v": gsc.STORE_V, "upto": "2026-10-20", "recent_at": "2026-10-20T06:00:00Z",
+    meta = {"v": gsc.STORE_V, "recent_at": "2026-10-20T06:00:00Z",
             "backfill": {"oldest": "2026-10-01", "done": True}}
     ga = FakeGA()
     assert gsc.step_app(ga, meta, data, AID, TODAY, date(2026, 10, 1), NOW) == "fetched"
     ranges = [(x["dateRanges"][0]["startDate"], x["dateRanges"][0]["endDate"]) for x in ga.asked]
-    assert ranges == [("2026-10-21", "2026-10-26"), ("2026-10-27", "2026-10-31")] and meta["upto"] == "2026-10-31"
+    assert ranges == [("2026-10-17", "2026-10-26"), ("2026-10-27", "2026-10-31")] and meta["final"] == "2026-10-27"
 
 
 def test_phone_windows_read_whole_and_again_when_they_move():

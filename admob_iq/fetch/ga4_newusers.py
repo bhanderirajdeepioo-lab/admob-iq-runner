@@ -94,7 +94,7 @@ def step_app(ga, store, today, hs, now):
     recent = today - timedelta(days=RECENT_DAYS - 1)
     first = min(hs, recent) if hs else recent
     if gu._hours_since(store.get("recent_at"), now) >= REFRESH_HOURS:
-        got, mk = read(ga, max(first, recent), today)
+        got, mk = read(ga, max(first, gu.refresh_from(store, recent, RECENT_DAYS)), today)
         for d, rec in got.items():
             days[d] = rec                               # the newest read of a still-changing day wins
             mark.pop(d, None)

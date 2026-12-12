@@ -219,6 +219,16 @@ def _d(s):
     return s if isinstance(s, date) else date.fromisoformat(str(s)[:10])
 
 
+def refresh_from(store, recent, days):
+    """The first day an hourly refresh of the last `days` days reads: `recent`, the window's own — or, after days without
+    a read (a login that died, a switch turned off), the first day the last one ("recent_at") did not leave final."""
+    last = _parse_iso(store.get("recent_at"))
+    if last is None:
+        return recent
+    from zoneinfo import ZoneInfo
+    return min(recent, last.astimezone(ZoneInfo(store.get("time_zone") or "UTC")).date() - timedelta(days=days - 2))
+
+
 def settled_end(tz_name, now):
     """The newest GA4 day to fetch now: today−2 in the property's timezone once it is SETTLE_HOUR there,
     else today−3 (see SETTLE_HOUR). UTC when the zone is unknown, as ga4.window_end_in."""

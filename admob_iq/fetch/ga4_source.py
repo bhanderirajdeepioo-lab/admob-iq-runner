@@ -119,10 +119,7 @@ def step_app(ga, store, today, hs, now, again=()):
     recent = today - timedelta(days=RECENT_DAYS - 1)
     first = min(hs, recent) if hs else recent
     if gu._hours_since(store.get("recent_at"), now) >= REFRESH_HOURS:
-        last = gu._parse_iso(store.get("recent_at"))    # the first day that read did not leave final: after a break of
-        tz = ZoneInfo(store.get("time_zone") or "UTC")  # days it lies before the window
-        open_ = last.astimezone(tz).date() - timedelta(days=RECENT_DAYS - 2) if last else recent
-        take(max(first, min(recent, open_)), today)
+        take(max(first, gu.refresh_from(store, recent, RECENT_DAYS)), today)
         store["recent_at"] = now_iso
         did = True
     late = sorted(d for d in again or () if d in days and d < recent.isoformat())

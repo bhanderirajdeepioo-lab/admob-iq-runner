@@ -239,8 +239,8 @@ def test_an_outage_is_caught_up_to_the_8_day_window(final_days, tmp_path, name):
     m.step_app(Ranges(), meta, root, "app-1", TODAY, hs, NOW)
     back, ga = TODAY + timedelta(days=10), Ranges()                 # ten days without a run
     m.step_app(ga, meta, root, "app-1", back, hs, NOW + timedelta(days=10))
-    assert ga.asked == [(_iso(TODAY + timedelta(days=1)), _iso(ago(8, back))), (_iso(ago(7, back)), _iso(back))]
-    assert meta["upto"] == _iso(back)
+    assert ga.asked == [(_iso(ago(6)), _iso(ago(8, back))), (_iso(ago(7, back)), _iso(back))]   # (6 days old then: not final)
+    assert meta["final"] == _iso(ago(7, back))
 
 
 # ── ga4_firstopen_cc: the newest 3 days every refresh, the older not-final ones once a UTC day ──────────────────────

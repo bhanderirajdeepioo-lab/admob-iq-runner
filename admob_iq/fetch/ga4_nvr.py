@@ -232,7 +232,7 @@ def step_app(ga, store, today, hs, now, ask=()):
     first = min(hs, recent) if hs else recent
     mp = store.setdefault("mp", {})                     # each read's own flag of a day ({} = whole)
     if gu._hours_since(store.get("recent_at"), now) >= REFRESH_HOURS:
-        got, mk, pm = read(ga, max(first, recent), today)
+        got, mk, pm = read(ga, max(first, gu.refresh_from(store, recent, RECENT_DAYS)), today)
         lone = store.get("rr")
         for d, rec in got.items():
             days[d] = rec                               # the newest read of a still-changing day wins
