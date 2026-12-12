@@ -161,15 +161,63 @@ def test_a_short_or_sampled_answer_never_replaces_a_final_day(tmp_path, monkeypa
     assert stores[0]["days"][OLD]["Direct"][3] == 105 and ", days off 0, kb " in line
 
 
-def test_again_three_days_a_run_never_one_the_window_refreshes():
-    class Days:
-        def __init__(self):
-            self.calls, self.asked, self.last_metas = 0, [], [{}]
+def test_a_day_ga4_made_smaller_is_taken_after_two_days_never_one_under_half(tmp_path, monkeypatch, capsys):
+    """GA4 took $5 off a final day after the table's read: a smaller answer could be a short one, so it waits two days —
+    then it is GA4's correction, and no banner stays."""
+    data, out = tmp_path / "data", tmp_path / "site"
+    data.mkdir()
+    _ga4(monkeypatch, {OLD: 50})
+    gs.refresh_all(CFG, str(data), APPS, NOW)
+    _ga4(monkeypatch)
+    gsx.refresh_all(CFG, str(data), APPS, NOW)
+    _build(data, out, NOW)
+    capsys.readouterr()
 
-        def report_all(self, body, event=None, events=None, extra=None, page_rows=None):
-            self.calls += 1
-            self.asked.append(tuple(body["dateRanges"][0].values()))
-            return []
+    def run(now, rows):
+        serve(monkeypatch, Server(rows))
+        _fetch(data, now)
+        line = _build(data, out, now)[1]
+        return gs.load_store(gs.store_path(str(data), AID))["days"][OLD]["Direct"][3], line, capsys.readouterr().err
+    usd, line, err = run(NOW + timedelta(days=1), _rows())
+    assert usd == 105 and ", days off 1, kb " in line and "skipped" not in err
+    short = [dict(r, **{k: r[k] * 0.4 for k in ("sessions", "activeUsers", "totalAdRevenue", "totalRevenue")}) for r in _rows()]
+    usd, line, err = run(NOW + timedelta(days=2), short)
+    assert usd == 105 and ", days off 1, kb " in line and "source direct split skipped: StuckDayError" in err
+    usd, line, err = run(NOW + timedelta(days=2, hours=1), _rows())
+    assert usd == 100 and ", days off 0, kb " in line and "skipped" not in err
+
+
+class Days:
+    """A GA4 client that only notes which days it is asked for."""
+    def __init__(self):
+        self.calls, self.asked, self.last_metas = 0, [], [{}]
+
+    def report_all(self, body, event=None, events=None, extra=None, page_rows=None):
+        self.calls += 1
+        self.asked.append(tuple(body["dateRanges"][0].values()))
+        return []
+
+
+def test_after_a_break_the_refresh_starts_at_the_first_day_left_not_final():
+    """A login dead for days: the days its last read saw young, and those nobody read, are read when it is back."""
+    back = lambda n: (TODAY - timedelta(days=n)).isoformat()
+
+    def asked(last, hs=59, tz="UTC"):
+        ga = Days()
+        gs.step_app(ga, {"v": gs.STORE_V, "recent_at": last and gu._now_iso(last), "time_zone": tz,
+                         "backfill": {"oldest": back(59), "done": True}}, TODAY, TODAY - timedelta(days=hs), NOW)
+        return ga.asked
+    n = gs.RECENT_DAYS
+    for last in (None, NOW - timedelta(hours=1), NOW - timedelta(days=1)):
+        assert asked(last) == [(back(n - 1), back(0))]
+    assert asked(NOW - timedelta(days=2)) == [(back(n), back(0))]
+    assert asked(NOW - timedelta(days=30)) == [(back(30 + n - 2), back(0))]        # (that day was n − 2 days old: not final)
+    assert asked(NOW - timedelta(days=30), hs=12) == [(back(12), back(0))]         # never before the app's history
+    late = datetime.combine(TODAY, datetime.min.time(), NOW.tzinfo) - timedelta(days=30, hours=2)  # 03:30 IST, a day later
+    assert asked(late, tz="Asia/Kolkata") == [(back(30 + n - 2), back(0))]
+
+
+def test_again_three_days_a_run_never_one_the_window_refreshes():
     back = lambda n: (TODAY - timedelta(days=n)).isoformat()
     store = {"v": gs.STORE_V, "days": {back(n): {} for n in range(60)}, "recent_at": gu._now_iso(NOW),
              "backfill": {"oldest": back(59), "done": True}}
@@ -216,7 +264,7 @@ def test_the_split_of_a_day():
                       D[5]: {"Display": r(50, 250.0), "Direct": r(50, 255.0)},              # $5 of $500: within 1 %
                       D[6]: {"Cross-network": r(60, 253.0), "Direct": r(60, 253.0)},        # $6: off
                       D[7]: {}, D[8]: {"Cross-network": r(10, 9.0)}}}
-    dg, off = sb.direct_split(store, split, date(2026, 10, 1), 9, D[7])
+    dg, off = sb.direct_split(store, split, date(2026, 10, 1), 9, D[7], D[8])
     assert dg == [[80, 45], [0, 0], [0, 0],             # … a read day without a Direct row: nothing in it
                   None,                                 # $50 in the row and no split of it: not read (and off)
                   [0, 0],                               # under $1: nothing worth a wait
@@ -225,9 +273,51 @@ def test_the_split_of_a_day():
                   None]                                 # a split hours behind ($9 of $50): not stretched over the row
     assert off == [D[3], D[6]]                          # D[8] is after `till`: both stores still refresh it
     near = {"days": {D[0]: {"Cross-network": r(80, 27.5), "Direct": r(20, 27.5)}}}                # $55 of $50: 10 %
-    assert sb.direct_split(store, near, date(2026, 10, 1), 1, D[7]) == ([[80, 25]], [D[0]])
+    assert sb.direct_split(store, near, date(2026, 10, 1), 1, D[7], D[8]) == ([[80, 25]], [D[0]])
     near["days"][D[0]]["Direct"][3] = 27.6
-    assert sb.direct_split(store, near, date(2026, 10, 1), 1, D[7]) == ([None], [D[0]])
+    assert sb.direct_split(store, near, date(2026, 10, 1), 1, D[7], D[8]) == ([None], [D[0]])
+
+
+def test_a_day_whose_first_channels_ga4_has_not_told_is_not_shown():
+    """The newest days: GA4 answers "Unassigned" / "(other)" / "(not set)" until it has worked out the first channel —
+    "0 % Google Ads" would be false. Over 10 % of the money or half of the sessions: null. On an older day "Unassigned" is
+    GA4's last word: other users."""
+    day, r = date(2026, 10, 1), lambda ses, rev: [ses, 0, 0, rev]
+
+    def one(row, new="2026-10-01", **split):
+        s = {"days": {day.isoformat(): {"Direct": row}}}
+        g = {"days": {day.isoformat(): {{"un": "Unassigned", "oth": "(other)", "ns": "(not set)", "ads": "Cross-network",
+                                         "dir": "Direct"}[k]: v for k, v in split.items()}}}
+        (got,), off = sb.direct_split(s, g, day, 1, "2026-09-01", new)
+        assert off == []
+        return got
+    assert one(r(100, 2.02), un=r(99, 2.0), dir=r(1, 0.02)) is None
+    assert one(r(100, 20.2), new="2026-10-02", un=r(70, 15.2), ads=r(30, 5.0)) == [30, 5]
+    assert one(r(100, 0.4)) is None and one(r(100, 0.4), new="2026-10-02") == [0, 0]
+    assert one(r(100, 50.0), ads=r(80, 45.0), oth=r(10, 3.0), ns=r(10, 2.0)) == [80, 45]        # $5 of $50
+    assert one(r(100, 50.0), ads=r(80, 44.9), oth=r(10, 3.0), ns=r(10, 2.1)) is None
+    assert one(r(100, 0.0), un=r(50, 0.0), ads=r(50, 0.0)) == [50, 0]                           # (no money yet)
+    assert one(r(100, 0.0), un=r(51, 0.0), ads=r(49, 0.0)) is None
+    assert one(r(100, 50.0), ads=r(49, 49.0), dir=r(0, 1.0)) is None                            # half the sessions missing
+    assert one(r(3, 0.01), ads=r(3, 0.02)) == [3, 0.01]                                         # a cent is not a gap
+
+
+def test_the_newest_three_days_of_the_last_read_wait_for_ga4(tmp_path, monkeypatch):
+    """GA4 names no first channel on any day: the three newest wait, the older ones are shown as other users — and in a
+    break the days their last read saw young go on waiting."""
+    data, out = tmp_path / "data", tmp_path / "site"
+    data.mkdir()
+    _ga4(monkeypatch)
+    _fetch(data, NOW)
+    path = gsx.MOD.store_path(str(data), AID)
+    s = gs.load_store(path)
+    s["days"] = {d: {"Unassigned": [sum(x) for x in zip(*r.values())]} for d, r in s["days"].items()}
+    gs.write_json_gz_stable(path, s)
+    for now in (NOW, NOW + timedelta(days=10)):
+        f, line = _build(data, out, now)
+        n = (TODAY - date.fromisoformat(f["d0"])).days
+        assert f["dg"][:n - 2] == [[0, 0]] * (n - 2) and f["dg"][n - 2:] == [None] * (len(f["dg"]) - n + 2)
+        assert ", days off 0, kb " in line
 
 
 def test_without_a_split_store_the_file_is_as_it_was(tmp_path, monkeypatch):

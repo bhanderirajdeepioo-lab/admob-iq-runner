@@ -15,10 +15,11 @@ Store, kept for good: data/ga4_source/<key>.json.gz (private repo)
      "backfill": {"oldest": the oldest day read, "done": reached the app's history start}}
 Per app and run (at most MAX_CALLS calls; the property's quota floors as the Audience fetch's; the run's budget):
   * every REFRESH_HOURS the last RECENT_DAYS days (today … FINAL_LAG days back: GA4 still adds to them; the day turning
-    FINAL_LAG old gets its final read here) — replaced whole;
+    FINAL_LAG old gets its final read here) — replaced whole; after days without a read (a login that died) from the
+    first day the last one did not leave final;
   * the backfill: CHUNK_DAYS at a time, newest first, from the day before the recent window back to the app's history
     start (the Uninstall store's), so the newest history comes first. Days older than RECENT_DAYS are final in GA4
-    (their last read was FINAL_LAG days on).
+    (their last read was FINAL_LAG days on); the few source_build finds off are read once more (AGAIN).
 Switched by GA4_SOURCE. Never raises; never prints (log_line: counts only).
 """
 import json
@@ -52,6 +53,8 @@ AGAIN = os.path.join("ga4_source", "again.json")    # {app id: {final day: first
 AGAIN_DAYS = 3                      # its Direct split (fetch.ga4_source_direct) disagree on them — GA4 changed a day after
 #                                     one of them read it, or a read was cut: both read them again, this many an app a run,
 #                                     drawn by lot (a day that never ties keeps no other waiting)
+AGAIN_WAIT = 2                      # days such a day keeps its record against any smaller answer (GA4 answers short for
+#                                     hours at times); then one of at least half of it counts as GA4's own correction
 BUDGET_SEC = 120
 RETRY_HOURS = 3.0
 PAGE_ROWS = 100000
@@ -104,10 +107,10 @@ def step_app(ga, store, today, hs, now, again=()):
     days = store.setdefault("days", {})
     mark = store.setdefault("mark", {})
 
-    def take(a, b, final=False):
+    def take(a, b, least=None):
         got, mk = read(ga, a, b)
         for d, rec in got.items():
-            if final and (_usd(rec) < 0.99 * _usd(days[d]) or (mk.get(d) and not mark.get(d))):
+            if least and (_usd(rec) < least * _usd(days[d]) or (mk.get(d) and not mark.get(d))):
                 mk.pop(d, None)                         # GA4 answered nothing, short or sampled: a final day keeps what
                 continue                                # the store holds (it stays listed: asked again next run)
             days[d] = rec                               # the newest read of a day wins
@@ -116,12 +119,15 @@ def step_app(ga, store, today, hs, now, again=()):
     recent = today - timedelta(days=RECENT_DAYS - 1)
     first = min(hs, recent) if hs else recent
     if gu._hours_since(store.get("recent_at"), now) >= REFRESH_HOURS:
-        take(max(first, recent), today)
+        last = gu._parse_iso(store.get("recent_at"))    # the first day that read did not leave final: after a break of
+        tz = ZoneInfo(store.get("time_zone") or "UTC")  # days it lies before the window
+        open_ = last.astimezone(tz).date() - timedelta(days=RECENT_DAYS - 2) if last else recent
+        take(max(first, min(recent, open_)), today)
         store["recent_at"] = now_iso
         did = True
     late = sorted(d for d in again or () if d in days and d < recent.isoformat())
     for d in random.sample(late, min(AGAIN_DAYS, len(late))):
-        take(gu._d(d), gu._d(d), final=True)
+        take(gu._d(d), gu._d(d), least=0.99 if (now.date() - gu._d(again[d])).days < AGAIN_WAIT else 0.5)
         did = True
     bf = store.setdefault("backfill", {})
     while not bf.get("done"):

@@ -14,8 +14,8 @@ the private stores of fetch.ga4_source, every day of every store, nothing trimme
   site/source_<key>.json.gz  {"v", "key", "app_id", "d0", "ch": [GA4 channel names], "days": [[[sessions, active users,
                         ad revenue, total revenue] | null for each channel] | null, …],   (the GA4 screen's own rows)
                         "dg": [[sessions, total revenue] | null, …]}   the part of the day's Direct row whose users
-                        Google Ads FIRST brought (fetch.ga4_source_direct; owner, 12 Dec 2026); null = not read yet;
-                        no "dg" without a store
+                        Google Ads FIRST brought (fetch.ga4_source_direct; owner, 12 Dec 2026); null = not read yet,
+                        or GA4 has not told it yet (DG_MISS); no "dg" without a store
 and the pointer dashboard["source"] = {"file", "v", "apps": {app id: {"file", "v"}}}.
 
 The 🌍 Countries / 📱 Devices tabs' 💰 Source view (owner, 3 Nov 2026), per app with a store of fetch.ga4_source_cty /
@@ -71,10 +71,13 @@ ORGANIC = ("Direct", "Organic Search", "Organic Social", "Organic Video", "Organ
            "Affiliates", "AI Assistant")
 ADS = ga4_paid.PAID + ("Display",)      # the FIRST channels of the users Google Ads brought: the owner's grouping + Display
 #                                         (measured 12 Dec 2026 on the two apps that have it: google / cpc, all of it)
-DG_TOL = 0.01                           # a final day's Direct split may miss its Direct row by this share, or $1 …
-DG_MAX = 0.10                           # … and any day's by this one: a split further off is not shown (null: the two
-#                                         reads are too far apart — a split hours behind on a day still running)
-DG_DAYS = 2                             # … a day both stores read again for this long and still off: the health banner
+DG_TOL = 0.01                           # a final day's Direct split may miss its Direct row by this share, or $1
+DG_NEW = 3                              # an app's newest days, on which GA4 is still working out the first channels: until
+UNTOLD = ("Unassigned", "(other)", "(not set)")     # then these stand for "not told yet" (later: the users' real group)
+DG_MISS = {0: 0.5, 3: 0.10}             # a day is shown when they, and what the split misses of its row, stay within this
+#                                         share of the sessions / of the money. Measured 12 Dec 2026 (27 apps): of the
+#                                         newest 1–2 days GA4 tells 0–66 % in most apps, whichever way it is asked; all
+#                                         13,074 older days were whole
 LINE = None
 
 
@@ -156,11 +159,12 @@ def build_app(store, aid, name, now):
     return entry, body
 
 
-def direct_split(store, split, d0, n, till):
+def direct_split(store, split, d0, n, till, new):
     """The Direct row by its users' FIRST channel (`split`: fetch.ga4_source_direct's store) on the app's n days from d0
     → ([[sessions, total revenue] of the users Google Ads brought | None, …], [days up to `till` (neither read refreshes
     them any more) whose split does not add up to the Direct row]). The split's SHARE of the row, so the part never
-    passes the row it stands in: the two reads are minutes apart, and GA4 can add to a day between them (DG_MAX)."""
+    passes the row it stands in: the two reads are minutes apart, and GA4 can add to a day between them. None: the day
+    is not read, the two reads are too far apart, or GA4 has not told enough of it (DG_MISS; the days from `new` on)."""
     out, off, days, by = [], [], store.get("days") or {}, split.get("days") or {}
     for i in range(n):
         d = (d0 + timedelta(days=i)).isoformat()
@@ -168,15 +172,18 @@ def direct_split(store, split, d0, n, till):
         if rec is None or rows is None:
             out.append(None)
             continue
-        row, part = rec.get(gsx.CHANNEL) or (0, 0, 0, 0), []
+        row, part, told = rec.get(gsx.CHANNEL) or (0, 0, 0, 0), [], True
         for k in (0, 3):                                # sessions, total revenue
             tot, got = float(row[k] or 0), sum(float(r[k] or 0) for r in rows.values())
             ads = sum(float(rows[c][k] or 0) for c in ADS if c in rows)
             part.append(tot * ads / got if got else 0.0)
-        gap = abs(got - tot)                            # (k = 3: the revenue)
+            gap = abs(got - tot)                        # (after the loop: the revenue's)
+            told &= gap + sum(float(rows[c][k] or 0) for c in UNTOLD if c in rows) <= max(0.05, DG_MISS[k] * tot)
         if d <= till and gap > max(1.0, DG_TOL * tot):
             off.append(d)
-        out.append([int(round(part[0])), _r2(part[1])] if gap <= max(1.0, DG_MAX * tot) else None)
+        if d < new:                                     # (hidden only when it is off: both stores read it again)
+            told = gap <= max(1.0, DG_MISS[3] * tot)
+        out.append([int(round(part[0])), _r2(part[1])] if told else None)
     return out, off
 
 
@@ -417,12 +424,15 @@ def run(dashboard, data_dir, out_dir, s=None, now=None):
             split = gsx.MOD.load_store(gsx.MOD.store_path(data_dir, aid))
             if split:
                 dg_n += 1
+                asked = _today(split, gu._parse_iso(split.get("recent_at")) or now)     # (its last read's day)
                 body["dg"], off = direct_split(st, split, gu._d(entry["d0"]), len(entry["rev"]),
-                                               (gu._d(entry["today"]) - timedelta(days=gs.RECENT_DAYS)).isoformat())
+                                               (gu._d(entry["today"]) - timedelta(days=gs.RECENT_DAYS)).isoformat(),
+                                               (asked - timedelta(days=DG_NEW - 1)).isoformat())
                 if off:                                 # both stores read these days again on the next run
                     again[aid] = {d: (was.get(aid) or {}).get(d) or now.date().isoformat() for d in off}
+                    # still off after AGAIN_WAIT days of it: the health banner
                     read = min(gu._d(x.get("recent_at") or "2000-01-01") for x in (st, split))
-                    stuck += any(read - gu._d(seen) >= timedelta(days=DG_DAYS) for seen in again[aid].values())
+                    stuck += any(read - gu._d(seen) >= timedelta(days=gs.AGAIN_WAIT) for seen in again[aid].values())
             raw, gz = _gz(body)
             if gz > MAX_GZ:
                 big += 1

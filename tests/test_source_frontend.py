@@ -68,18 +68,18 @@ def test_one_app(out):
 
 def test_direct_by_the_users_first_channel(out):
     """Under Direct: the users Google Ads first brought and the rest (the file's "dg"); they add up to the Direct row —
-    with the days not read yet on a line of their own —, their % are of the whole table as every row's, the share of
-    Direct beside them; no "dg" in the file: no lines, no note."""
+    with the days GA4 has not told yet on a line of their own, the share then being that of the other days —, their % are
+    of the whole table as every row's; no "dg" in the file: no lines, no note."""
     assert out["dg_none"] is False and out["dg_rows"] == 2
     note = "Google Ads users = jinhe sabse pehle Google Ads laya tha."
     s = out["dg"]                                          # 29 read days: Direct 1,160 sessions, $116
     assert "Direct Organic 1,160 20% $116 20% ↳ Google Ads users 75% of Direct 870 15% $87 15% " \
            "↳ Other users 25% of Direct 290 5.0% $29 5.0% (other) Other" in s and note in s
-    w = out["dg_wait"]                                     # two of them not read yet: 80 sessions, $8
-    assert "Direct Organic 1,160 20% $116 20% ↳ Google Ads users 75% of Direct 810 14% $81 14% " \
-           "↳ Other users 25% of Direct 270 4.7% $27 4.7% ↳ ⏳ 2 din baaki abhi aa raha hai 80 1.4% $8.0 1.4% (other)" in w
+    w = out["dg_wait"]                                     # two of them not told yet: 80 sessions, $8
+    assert "Direct Organic 1,160 20% $116 20% ↳ Google Ads users 75% of Direct (27 din) 810 14% $81 14% " \
+           "↳ Other users 25% of Direct (27 din) 270 4.7% $27 4.7% ↳ ⏳ 2 din baaki 1–2 din me aayega 80 1.4% $8.0 1.4% (other)" in w
     u = out["dg_unread"]
-    assert "$116 20% ↳ ⏳ 29 din baaki abhi aa raha hai 1,160 20% $116 20% (other)" in u and "Google Ads users 7" not in u
+    assert "$116 20% ↳ ⏳ 29 din baaki 1–2 din me aayega 1,160 20% $116 20% (other)" in u and "Google Ads users 7" not in u
     assert "↳ Google Ads users 100% of Direct 1,160 20% $116 20% ↳ Other users 0% of Direct 0 0% $0 0%" in out["dg_all_ads"]
     assert "Direct Organic 0 0% $4.0 0.9% ↳ Google Ads users 75% of Direct 0 0% $3.0 0.6% ↳ Other users 25% of Direct " \
            "0 0% $1.0 0.2%" in out["dg_no_session"]
