@@ -28,6 +28,7 @@ MAX_AGE = 1500                      # an older "install" is a wrong phone clock 
 MAX_CALLS = APP_CALLS = 1100
 BUDGET_SEC = 35 * 60
 OUT_PATH = "ga4/srcage_probe.json"
+QUOTA_FRAC = 0.2                    # stop with a fifth of a bucket left: twice the hourly build's own floor
 
 
 def day_list(u, now, frm=None):
@@ -74,7 +75,8 @@ def probe_app(run, u, token, now, opts):
     res = {"key": u["key"], "from": days[0].isoformat() if days else None, "till": days[-1].isoformat() if days else None}
     if not token:
         return dict(res, err={"type": "auth"}, complete=False)
-    ga = cp.App(token, u["property_id"], u["stream_id"], run, pr.new_prop(), cap=APP_CALLS)
+    prop = pr.new_prop()
+    ga = cp.App(token, u["property_id"], u["stream_id"], run, prop, cap=APP_CALLS)
     m, per = {}, {}
     try:
         for d in days:
@@ -88,6 +90,7 @@ def probe_app(run, u, token, now, opts):
                 e["err"] = rec.get("err")
     except Stop as e:
         res["stopped"] = str(e)
+    res["quota"] = prop.get("quota")
     res.update(m={k: {c: pack(x) for c, x in v.items()} for k, v in m.items()}, day=per, calls=ga.by_kind, tokens=ga.tok,
                sec=round(ga.sec, 1), complete="stopped" not in res and all(x["ok"] for x in per.values()))
     return res
@@ -114,6 +117,7 @@ def main(env=None, now=None, clock=time.monotonic):
     if not units:
         sys.exit("no app given, or none matched")
     run, rt, apps = ss.Run(BUDGET_SEC, clock, MAX_CALLS), dict(tokens), {}
+    pr.QUOTA_FRAC = QUOTA_FRAC
     now = now or datetime.now(timezone.utc)
     with sp.Beat(run, ss.TICK_SEC):
         for u in units:
