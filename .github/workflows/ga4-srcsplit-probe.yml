@@ -17,10 +17,10 @@ on:
         required: false
         default: ""
       what:
-        description: "srcage (the revenue by age) or attrset (the property's attribution settings)"
+        description: "srcage (the revenue by age) attrset (the property's attribution settings) or srcfirst (by first channel)"
         required: false
         type: choice
-        options: [srcage, attrset]
+        options: [srcage, attrset, srcfirst]
         default: srcage
 
 permissions:
@@ -73,4 +73,4 @@ jobs:
           DATA_REPO_TOKEN: ${{ secrets.DATA_REPO_TOKEN }}
           SRCSPLIT_DATA_DIR: _private
           PYTHONUNBUFFERED: "1"
-        run: python -m admob_iq.fetch.ga4_${{ inputs.what == 'attrset' && 'attrset' || 'srcage' }}_probe 2>/tmp/srcage.err || { echo "::error::srcage probe failed (details kept off the public log)"; exit 1; }
+        run: python -m admob_iq.fetch.ga4_${{ inputs.what == 'attrset' && 'attrset' || inputs.what == 'srcfirst' && 'srcfirst' || 'srcage' }}_probe 2>/tmp/srcage.err || { echo "::error::srcage probe failed (details kept off the public log)"; exit 1; }
