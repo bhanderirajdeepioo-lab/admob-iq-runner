@@ -1,35 +1,38 @@
-"""💰 Revenue by source — whose money sits in Direct (owner, 12 Dec 2026: "haan direct me google ads vala alag dikhao").
+"""💰 Revenue by source — whose money sits in the Direct row (owner, 12 Dec 2026: "haan direct me google ads vala alag
+dikhao").
 
-GA4 keeps a user's last known channel on their sessions for the property's lookback window (90 days by default); after it
-the same user's sessions are "Direct". So Direct holds the older users Google Ads brought, and only the user's FIRST
-channel (firstUserDefaultChannelGroup) tells them apart.
+GA4 gives a session without a channel of its own the user's last known one, for the property's lookback window (90 days
+by default); after it the same user's sessions are "Direct". So Direct holds the older users Google Ads brought, and only
+the user's FIRST channel (firstUserDefaultChannelGroup: ga4_paid.CHANNEL / PAID) tells them apart.
 
-ONE read shape: ga4_source's own (date × channel → sessions, activeUsers, totalAdRevenue, totalRevenue) with the channel
-being the FIRST-USER one and every read held to the sessions whose channel is Direct. The day's rows add up to ga4_source's
-own Direct row — source_build checks that before it shows the split.
+ONE read shape: ga4_source's own (date × channel → sessions, activeUsers, totalAdRevenue, totalRevenue) with the
+FIRST-USER channel, held to the sessions whose channel is Direct: a day's rows add up to ga4_source's Direct row.
+Measured on every app before this was built (27 apps, 13,652 app-days): no final day off by more than $1, but one date
+GA4 added to after ga4_source's last read of it (ga4_source.AGAIN reads such a day again).
 
 The SAME code as ga4_source: MOD is a second instance of it (ga4_paid.instance) with its own folder, dimension, client
-and label — its recent window, hourly refresh, history newest first and store format hold here:
+and label; its window, hourly refresh, history and store format hold here:
     data/ga4_source_direct/<key>.json.gz  … "days": {YYYY-MM-DD: {FIRST channel: [sessions, activeUsers, totalAdRevenue,
                                           totalRevenue]}}
-Quota: Screens' stricter floors (ga4_paid.App), run after Screens: it takes only what the live steps leave. A stuck app
-(ga4_paid.streak) is said on the health banner. Switched by GA4_SOURCE, as ga4_source. Never raises; never prints.
+Cost: ~5 tokens a call, one call an app an hour. A stuck app (ga4_paid.streak) is said on the health banner. Switched by
+GA4_SOURCE, as ga4_source. Never raises; never prints.
 """
 import time
 from datetime import datetime, timezone
 
 from . import ga4
+from . import ga4_firstopen as gf
 from . import ga4_paid
 from . import ga4_source
 
 CHANNEL = "Direct"
 
 
-class App(ga4_paid.App):
-    """ga4_paid.App (its quota floors) held to Direct sessions instead of Google Ads users."""
+class App(gf.App):
+    """ga4_firstopen.App whose every report is held to the Direct sessions."""
 
-    def only(self):
-        return ga4._in_list(ga4_source.DIM, (CHANNEL,))
+    def report(self, body, event=None, events=None, extra=None):
+        return super().report(body, event, events, list(extra or []) + [ga4._in_list(ga4_source.DIM, (CHANNEL,))])
 
 
 MOD = ga4_paid.instance(ga4_source, "admob_iq.fetch._ga4_source_direct_impl", DIR="ga4_source_direct",

@@ -284,6 +284,17 @@ def run_uninstall(dashboard, data_dir, out_dir, s, now=None, clock=None, revenue
                       file=sys.stderr)
         except Exception as e:
             print("ga4 source skipped: %s" % type(e).__name__, file=sys.stderr)
+        try:                                            # … and whose money its Direct row is: Direct by the users'
+            from .fetch import ga4_source_direct as gsx     # FIRST channel (the same switch, right after it: the two
+            with _sc.stage("ga4_source_direct"):        # tie day by day) — own store, a failure costs that step only
+                st_sx = gsx.refresh_all(cfg, data_dir, apps, now, clock or time.monotonic)
+                print(gsx.log_line(st_sx), file=sys.stderr)
+                if st_sx.get("error"):                  # its own bug: the health banner's line too
+                    print("ga4 source direct skipped: %s" % st_sx["error"], file=sys.stderr)
+                elif (st_sx.get("counts") or {}).get("stuck"):      # an app failing run after run: the banner too
+                    print("ga4 source direct skipped: StuckAppError", file=sys.stderr)
+        except Exception as e:
+            print("ga4 source direct skipped: %s" % type(e).__name__, file=sys.stderr)
     if s.get("ga4_source_cty"):                         # 💰 Revenue by source × country (GA4_SOURCE_CTY): the session
         try:                                            # channel per app per day per country — own store, a failure
             from .fetch import ga4_source_cty as gsc    # costs that step only
