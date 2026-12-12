@@ -2842,6 +2842,7 @@ body.as-lock[data-screen="active"]{overflow:hidden}
 .src-k{border-top:3px solid var(--c)}
 .src-dot{display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--c);margin-right:6px;vertical-align:baseline}
 .src-tot td{background:var(--panel2)}.src-tot td:first-child{background:var(--panel2)}
+.roi-t .src-sub td{color:var(--ink2)}.roi-t .src-sub td.roi-nm{padding-left:24px;font-weight:500;color:var(--ink2)}
 #src-root .src-cus{display:flex;flex-wrap:wrap;gap:8px 14px;margin:0 0 10px;font-size:12px;color:var(--muted)}#src-root .src-cus label{display:inline-flex;align-items:center;gap:6px}
 #src-root .src-cus input[type=date]{min-height:34px;padding:4px 8px;border-radius:9px;border:1px solid var(--line2);background:var(--panel2);color:var(--ink);font:inherit;font-size:13px;color-scheme:dark}
 @media (max-width:760px){#src-root .src-cus input[type=date]{font-size:16px}}
@@ -13305,17 +13306,25 @@ function appView(a){ const [i0,i1]=rng(a,PER), x=sum(a,i0,i1), cur=a.today.slice
   const more=ti+1>SHOWD?`<p class="roi-note"><button type="button" class="roi-lnk" data-src-more="1">Aur ${Math.min(60,ti+1-SHOWD)} din dikhao</button> · ${ti+1} din me se ${Math.min(SHOWD,ti+1)}</p>`:'';
   const days=`<div class="roi-card"><div class="roi-ct"><h3>Day by day</h3><span class="roi-note">Today / Yesterday upar · ${E(a.tz)}</span></div><div class="roi-tw"><table class="roi-t"><thead><tr><th>Day</th><th>Total</th>${G.map(g=>`<th>${g[0]}</th>`).join('')}</tr></thead><tbody>${rows.join('')}</tbody></table></div>${more}</div>`;
   return top+chCard(a,i0,i1)+months+days; }
-// the GA4 channels of the period, as the GA4 screen lists them
+// the GA4 channels of the period, as the GA4 screen lists them; under Direct (owner, 12 Dec 2026: "haan direct me google ads
+// vala alag dikhao") its users by their FIRST channel: those Google Ads brought (the file's "dg", per day) and the rest, the
+// days GA4 has not told it for yet (the newest 1–2) a row of their own — the rows add up to Direct. A file without "dg": no such rows
 function chCard(a,i0,i1){ const d=chOf(a), hd=`<div class="roi-ct"><h3>GA4 channels</h3><span class="roi-note">${PER==='all'?'poori history':perLabel(a,PER)} · GA4 Traffic acquisition jaisa</span></div>`;
   if(!d){ if(AERR[a.file]) return `<div class="roi-card">${hd}<p class="roi-note">⚠️ Channels load nahi hue. <button type="button" class="roi-lnk" data-src-retry="1">Try again</button></p></div>`;
     ensureCh(a,repaint); return `<div class="roi-card">${hd}<p class="roi-note">⏳ Channels load ho rahe hain…</p></div>`; }
-  const off=Math.round((t0(a.d0)-t0(d.d0))/DAY), ch=d.ch||[], S=ch.map(()=>[0,0]);
-  for(let i=i0;i<=i1;i++){ const r=d.days[i+off]; if(!r) continue; const k=kR(iso(t0(a.d0)+i*DAY)); r.forEach((v,c)=>{ if(v){ S[c][0]+=+v[0]||0; S[c][1]+=(+v[3]||0)*k; } }); }
+  const off=Math.round((t0(a.d0)-t0(d.d0))/DAY), ch=d.ch||[], S=ch.map(()=>[0,0]), di=d.dg?ch.indexOf('Direct'):-1, ads=[0,0,0], wt=[0,0,0];
+  for(let i=i0;i<=i1;i++){ const r=d.days[i+off]; if(!r) continue; const k=kR(iso(t0(a.d0)+i*DAY)); r.forEach((v,c)=>{ if(v){ S[c][0]+=+v[0]||0; S[c][1]+=(+v[3]||0)*k; } });
+    const v=r[di], g=v&&d.dg[i+off]; if(v){ const to=g?ads:wt; to[0]+=+(g||v)[0]||0; to[1]+=(+(g?g[1]:v[3])||0)*k; to[2]++; } }
   const ts=S.reduce((p,q)=>p+q[0],0), tr=S.reduce((p,q)=>p+q[1],0);
   const grp=c=>{ const gs=(ALL&&ALL.groups)||[]; for(let i=0;i<gs.length;i++) if((gs[i][2]||[]).includes(c)) return i; return 3; };
+  const nums=(s,v)=>`<td>${N(s)}<small> ${P(s,ts)}</small></td><td>${MV(v)}<small> ${P(v,tr)}</small></td>`;
+  const split=o=>{ if(di<0||o.c!=='Direct') return ''; const t=o.rev-wt[1], pc=v=>P(v,t)+' of Direct'+(wt[2]?` (${ads[2]} din)`:''), row=(l,s,v,q)=>`<tr class="src-sub"><td class="roi-nm">↳ ${l}</td><td style="text-align:left">${q}</td>${nums(s,v)}</tr>`;
+    return (ads[2]?row('Google Ads users',ads[0],ads[1],pc(ads[1]))+row('Other users',Math.max(0,o.ses-wt[0]-ads[0]),Math.max(0,t-ads[1]),pc(Math.max(0,t-ads[1]))):'')
+      +(wt[2]?row(`⏳ ${wt[2]} din baaki`,wt[0],wt[1],'1–2 din me aayega'):''); };
   const rows=ch.map((c,i)=>({c,ses:S[i][0],rev:S[i][1],g:grp(c)})).filter(o=>o.ses||o.rev).sort((p,q)=>q.rev-p.rev||q.ses-p.ses)
-    .map(o=>`<tr><td class="roi-nm">${E(o.c)}</td><td style="text-align:left"><span class="src-dot ${G[o.g][1]}"></span>${G[o.g][0]}</td><td>${N(o.ses)}<small> ${P(o.ses,ts)}</small></td><td>${MV(o.rev)}<small> ${P(o.rev,tr)}</small></td></tr>`).join('');
-  return `<div class="roi-card">${hd}<div class="roi-tw"><table class="roi-t"><thead><tr><th>Channel</th><th style="text-align:left">Group</th><th>Sessions</th><th>Total revenue</th></tr></thead><tbody><tr class="src-tot"><td class="roi-nm"><b>Total</b></td><td></td><td><b>${N(ts)}</b></td><td><b>${MV(tr)}</b></td></tr>${rows}</tbody></table></div></div>`; }
+    .map(o=>`<tr><td class="roi-nm">${E(o.c)}</td><td style="text-align:left"><span class="src-dot ${G[o.g][1]}"></span>${G[o.g][0]}</td>${nums(o.ses,o.rev)}</tr>${split(o)}`).join('');
+  return `<div class="roi-card">${hd}<div class="roi-tw"><table class="roi-t"><thead><tr><th>Channel</th><th style="text-align:left">Group</th><th>Sessions</th><th>Total revenue</th></tr></thead><tbody><tr class="src-tot"><td class="roi-nm"><b>Total</b></td><td></td><td><b>${N(ts)}</b></td><td><b>${MV(tr)}</b></td></tr>${rows}</tbody></table></div>`
+    +(rows.includes('src-sub')?`<p class="roi-note"><b>Google Ads users</b> = jinhe sabse pehle Google Ads laya tha. GA4 aam taur par 90 din baad unhe Direct me ginne lagta hai.</p>`:'')+`</div>`; }
 // ---- 💰 Source inside 🌍 Countries / 📱 Devices (the ROI tab's switch → xCty / xDev): one app's GA4 revenue per country
 // (source_cc_<key>: the period sums; source_ccd_<key>: the days, for Custom only) or per phone (source_dv_<key>: whole
 // windows — GA4 folds much of a short window's phones into "(other)") by the four groups; under #srcx-root

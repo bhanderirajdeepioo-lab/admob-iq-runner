@@ -300,7 +300,7 @@ def test_run_points_at_both_views_and_keeps_their_files(tmp_path):
         assert (out / fn).exists()
     assert not (out / "source_cc_0123456789ab.json.gz").exists()                 # a stale view file is removed
     line = sb.pop_line()
-    assert ", by country 1, by phone 1, kb " in line and AID not in line and "XA" not in line
+    assert ", by country 1, by phone 1, direct split 0, days off 0, kb " in line and AID not in line and "XA" not in line
 
 
 def test_log_lines_are_counts_only():

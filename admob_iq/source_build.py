@@ -12,7 +12,10 @@ the private stores of fetch.ga4_source, every day of every store, nothing trimme
                         "file": its channel file, "adm": [[month, AdMob revenue USD], …] the complete months of the
                         app's 📈 ROI file (its AdMob days), absent without one — the page's GA4 vs AdMob check}]}
   site/source_<key>.json.gz  {"v", "key", "app_id", "d0", "ch": [GA4 channel names], "days": [[[sessions, active users,
-                        ad revenue, total revenue] | null for each channel] | null, …]}   (the GA4 screen's own rows)
+                        ad revenue, total revenue] | null for each channel] | null, …],   (the GA4 screen's own rows)
+                        "dg": [[sessions, total revenue] | null, …]}   the part of the day's Direct row whose users
+                        Google Ads FIRST brought (fetch.ga4_source_direct; owner, 12 Dec 2026); null = not read yet,
+                        or GA4 has not told it yet (DG_MISS); no "dg" without a store
 and the pointer dashboard["source"] = {"file", "v", "apps": {app id: {"file", "v"}}}.
 
 The 🌍 Countries / 📱 Devices tabs' 💰 Source view (owner, 3 Nov 2026), per app with a store of fetch.ga4_source_cty /
@@ -47,7 +50,9 @@ from zoneinfo import ZoneInfo
 
 from . import ga4_final
 from .db import write_json_gz_stable
+from .fetch import ga4_paid
 from .fetch import ga4_source as gs
+from .fetch import ga4_source_direct as gsx
 from .fetch import ga4_uninstall as gu
 
 FILE = "source.json.gz"
@@ -64,6 +69,15 @@ PAID = ("Cross-network", "Paid Search", "Paid Social", "Paid Video", "Paid Shopp
 NOTIF = ("Mobile Push Notifications",)
 ORGANIC = ("Direct", "Organic Search", "Organic Social", "Organic Video", "Organic Shopping", "Referral", "Email", "SMS",
            "Affiliates", "AI Assistant")
+ADS = ga4_paid.PAID + ("Display",)      # the FIRST channels of the users Google Ads brought: the owner's grouping + Display
+#                                         (measured 12 Dec 2026 on the two apps that have it: google / cpc, all of it)
+DG_TOL = 0.01                           # a final day's Direct split may miss its Direct row by this share, or $1
+DG_NEW = 3                              # an app's newest days, on which GA4 is still working out the first channels: until
+UNTOLD = ("Unassigned", "(other)", "(not set)")     # then these stand for "not told yet" (later: the users' real group)
+DG_MISS = {0: 0.5, 3: 0.10}             # a day is shown when they, and what the split misses of its row, stay within this
+#                                         share of the sessions / of the money. Measured 12 Dec 2026 (27 apps): of the
+#                                         newest 1–2 days GA4 tells 0–66 % in most apps, whichever way it is asked; all
+#                                         13,074 older days were whole
 LINE = None
 
 
@@ -143,6 +157,34 @@ def build_app(store, aid, name, now):
         entry["final_till"] = (today - timedelta(days=gs.FINAL_LAG)).isoformat()
     body = {"v": V, "key": key, "app_id": aid, "d0": d0.isoformat(), "ch": chs, "days": per}
     return entry, body
+
+
+def direct_split(store, split, d0, n, till, new):
+    """The Direct row by its users' FIRST channel (`split`: fetch.ga4_source_direct's store) on the app's n days from d0
+    → ([[sessions, total revenue] of the users Google Ads brought | None, …], [days up to `till` (neither read refreshes
+    them any more) whose split does not add up to the Direct row]). The split's SHARE of the row, so the part never
+    passes the row it stands in: the two reads are minutes apart, and GA4 can add to a day between them. None: the day
+    is not read, the two reads are too far apart, or GA4 has not told enough of it (DG_MISS; the days from `new` on)."""
+    out, off, days, by = [], [], store.get("days") or {}, split.get("days") or {}
+    for i in range(n):
+        d = (d0 + timedelta(days=i)).isoformat()
+        rec, rows = days.get(d), by.get(d)
+        if rec is None or rows is None:
+            out.append(None)
+            continue
+        row, part, told = rec.get(gsx.CHANNEL) or (0, 0, 0, 0), [], True
+        for k in (0, 3):                                # sessions, total revenue
+            tot, got = float(row[k] or 0), sum(float(r[k] or 0) for r in rows.values())
+            ads = sum(float(rows[c][k] or 0) for c in ADS if c in rows)
+            part.append(tot * ads / got if got else 0.0)
+            gap = abs(got - tot)                        # (after the loop: the revenue's)
+            told &= gap + sum(float(rows[c][k] or 0) for c in UNTOLD if c in rows) <= max(0.05, DG_MISS[k] * tot)
+        if d <= till and gap > max(1.0, DG_TOL * tot):
+            off.append(d)
+        if d < new:                                     # (hidden only when it is off: both stores read it again)
+            told = gap <= max(1.0, DG_MISS[3] * tot)
+        out.append([int(round(part[0])), _r2(part[1])] if told else None)
+    return out, off
 
 
 def _admob_months(dashboard, out_dir, aid, now):
@@ -366,7 +408,8 @@ def run(dashboard, data_dir, out_dir, s=None, now=None):
     try:
         now = now or datetime.now(timezone.utc)
         names = _names(dashboard)
-        apps, ptr_apps, keep, big, days_n = [], {}, set(), 0, 0
+        apps, ptr_apps, keep, big, days_n, dg_n, stuck = [], {}, set(), 0, 0, 0, 0
+        was, again = gs.load_again(data_dir), {}
         from .value_build import fx_month_rate
         rate = fx_month_rate(dashboard.get("fx_month"))     # 💱 the country periods' ₹ (None: no table)
         for st in _stores(data_dir):
@@ -378,6 +421,18 @@ def run(dashboard, data_dir, out_dir, s=None, now=None):
             adm = _admob_months(dashboard, out_dir, aid, now)
             if adm:
                 entry["adm"] = adm
+            split = gsx.MOD.load_store(gsx.MOD.store_path(data_dir, aid))
+            if split:
+                dg_n += 1
+                asked = _today(split, gu._parse_iso(split.get("recent_at")) or now)     # (its last read's day)
+                body["dg"], off = direct_split(st, split, gu._d(entry["d0"]), len(entry["rev"]),
+                                               (gu._d(entry["today"]) - timedelta(days=gs.RECENT_DAYS)).isoformat(),
+                                               (asked - timedelta(days=DG_NEW - 1)).isoformat())
+                if off:                                 # both stores read these days again on the next run
+                    again[aid] = {d: (was.get(aid) or {}).get(d) or now.date().isoformat() for d in off}
+                    # still off after AGAIN_WAIT days of it: the health banner
+                    read = min(gu._d(x.get("recent_at") or "2000-01-01") for x in (st, split))
+                    stuck += any(read - gu._d(seen) >= timedelta(days=gs.AGAIN_WAIT) for seen in again[aid].values())
             raw, gz = _gz(body)
             if gz > MAX_GZ:
                 big += 1
@@ -398,6 +453,9 @@ def run(dashboard, data_dir, out_dir, s=None, now=None):
             ptr_apps[aid] = {"file": entry["file"], "v": hashlib.sha1(raw).hexdigest()[:12]}
             apps.append(entry)
             days_n += len(entry["rev"])
+        gs.save_again(data_dir, again)
+        if stuck:
+            print("source direct split skipped: StuckDayError", file=sys.stderr)
         if not apps:
             _remove(out_dir)
             LINE = "source: apps 0"
@@ -414,10 +472,12 @@ def run(dashboard, data_dir, out_dir, s=None, now=None):
         write_json_gz_stable(os.path.join(out_dir, FILE), body)
         _clean(out_dir, keep)
         dashboard["source"] = {"file": FILE, "v": hashlib.sha1(raw).hexdigest()[:12], "apps": ptr_apps}
-        LINE = "source: apps %d, days %d, history done %d, channels %d, admob %d, by country %d, by phone %d, kb %d%s" % (
-            len(apps), days_n, sum(1 for a in apps if a["bf"]), len(seen), sum(1 for a in apps if a.get("adm")),
-            sum(1 for a in apps if a.get("cc")), sum(1 for a in apps if a.get("dv")), gz // 1024,
-            (", too big %d" % big) if big else "")
+        LINE = ("source: apps %d, days %d, history done %d, channels %d, admob %d, by country %d, by phone %d, "
+                "direct split %d, days off %d, kb %d%s" % (
+                    len(apps), days_n, sum(1 for a in apps if a["bf"]), len(seen),
+                    sum(1 for a in apps if a.get("adm")), sum(1 for a in apps if a.get("cc")),
+                    sum(1 for a in apps if a.get("dv")), dg_n, sum(len(v) for v in again.values()), gz // 1024,
+                    (", too big %d" % big) if big else ""))
         return list(HEADER_PATHS)
     except Exception as e:
         dashboard.pop("source", None)
