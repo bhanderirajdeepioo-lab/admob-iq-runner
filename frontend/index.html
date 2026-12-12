@@ -3377,7 +3377,7 @@ h2.cpx-h{font-size:20px;margin:0 0 3px;font-weight:800}.cpx-d{margin:0;color:var
 @container cpx (max-width:1191px){.cpx-bed .cpx-t td .cpx-bi{display:block}}   /* ⚖️ the B line with its % under the value below the screen width where the one-line countries table fits with ~5 % to spare (20 Nov 2026, every app's every day in $ and ₹: widest one-line table 1,080 px × 1.05, the box = the screen − 58 px; a phone too, as at its 520 px step before) — wider screens keep the one-line look */
 @container cpx (min-width:521px) and (max-width:923px){.cpx-bed .cpx-btc th,.cpx-bed .cpx-btc td:first-child,.cpx-bed .cpx-btc td:last-child{white-space:normal}.cpx-bed .cpx-btc td:first-child small,.cpx-bed .cpx-btc td:last-child small{white-space:nowrap}.cpx-bed .cpx-btc th,.cpx-bed .cpx-btc td{padding-left:5px;padding-right:5px}}   /* ⚖️ a narrow laptop window (box under the widest two-line table, 825 px, × 1.05): the countries table's heads, country names and breakeven words wrap too and its cells sit closer — from a 1,000 px window it never scrolls sideways, with ~5 % to spare; a phone keeps its own scroll inside the box */
 .cpx-svg circle.cpx-dot.cpx-benf{fill:var(--panel2);stroke-width:1.8}   /* a card point not final yet: hollow */
-.cpx-fn b.cpx-chk,.cpx-t td small.cpx-chk{color:var(--watch);font-weight:600}   /* ⚖️ a GA4 hole in a day's first week: "data check" (an Organic day's two GA4 reads apart: "GA4 farak") */
+.cpx-fn b.cpx-chk,.cpx-t td small.cpx-chk{color:var(--watch);font-weight:600}   /* ⚖️ a GA4 hole in a day's first week: "data check" */
 .cpx-beu{overflow-wrap:anywhere}
 /* ⚖️ the users switch on top of the tab (Google Ads | Organic: the page's own .seg look, a 34 px tap target) — only a file with "src" has it */
 .cpx-besw{display:inline-flex;max-width:100%;margin:10px 0 0;background:var(--panel);border:1px solid var(--line2);border-radius:9px;overflow:hidden}
@@ -10402,7 +10402,7 @@ function beCard(cd,ec,cw,sa){ const ar=k=>cd&&typeof cd==='object'&&Array.isArra
   const why=bad.length?`<p class="cpx-note">${E(bad.map(dd).join(' / '))}: GA4 ka country data beech ke kisi din adhoora aaya (data check) — countries se jodi kamai abhi galat hoti, isliye ye point nahi dikhaye; GA4 ke dobara padhne ke baad aayenge.</p>`:'';
   const chart=rc.some(v=>v!=null)?`<div class="cpx-chw">${beSvg(rc,b,FN,CV,null)}</div>`:'';
   return hd+vs+why+(C?C.vs:'')+(chart||(C&&C.svg)?`<div class="cpx-becd">${chart}${C?C.svg:''}</div>`:'')+(C?C.tb:'')
-    +(chart?`<p class="cpx-fn">━ is din · ┄ benchmark = har country ka apna median ROAS (uske purane install din, usi din tak; bot ajeeb din hata deta hai), is din ke spend share se joda · dono line ek hi countries se (poore card me ek set; kisi country ka cell abhi nahi aaya to us din ka point nahi), baaki spend "data kam" · 100% = spend wapas (breakeven) · N days = install ke din se N din ki kul kamai ÷ spend (1 day = sirf install ka din; table ka "day N" = install ke N din baad) · data check wale point nahi dikhaye (beech ke kisi din GA4 ka country data adhoora aaya) · khokhla = abhi final nahi · verdict sirf final, saaf point pe.</p>`:'')
+    +(chart?`<p class="cpx-fn">━ is din · ┄ benchmark = har country ka apna median ROAS (uske purane install din, usi din tak; bot ajeeb din hata deta hai), is din ke spend share se joda · dono line ek hi countries se (poore card me ek set; kisi country ka cell abhi nahi aaya to us din ka point nahi), baaki spend "data kam" · 100% = spend wapas (breakeven) · N days = install ke din se N din ki kul kamai ÷ spend (1 day = sirf install ka din; table ka "day N" = install ke N din baad) · khokhla = abhi final nahi · verdict sirf final, saaf point pe.</p>`:'')
     +(C&&!C.none?beEcFn(C,ec&&ec.pl===1):''); }
 // the eCPM panel's footnote: a pooled card (every country together: its index IS the table's $ ÷ day 1's) its own words; else
 // the chain (16 Nov 2026) — 1 day = 100, each next day the previous one's index × the move on the countries counted both
@@ -10414,31 +10414,31 @@ function beEcFn(C,pl){ const ap=C.ap?' · ≈ = GA4 ne us din kuch rows jod di /
     +' · benchmark = har country ke apne purane install din ka median eCPM (30 din se purane), uski line bhi isi tarah judti hai'
     +(C.dr?' · ↓ = us column se kuch countries nahi gini: "1 day" column me saari gini countries hain, ↓ wala column kam countries ka hai — isliye uska $ achanak badal sakta hai jabki index nahi badalta':'')
     +` · khokhla point / not final = GA4 abhi bhar raha hai${ap}.</p>`; }
-// a day with a hole date in its first week (the build's _holes: GA4 lost that date's revenue on every older cohort while
-// AdMob's own revenue was normal — a gap in the data, never a real outage): its real ROAS, and the curve shifted to it,
-// are low by what GA4 lost
-const BECHK='is install din ke pehle hafte me ek tareekh pe GA4 me app ki kamai lagbhag gayab thi jabki AdMob me normal thi (data me gap) — is din ke asli aur andaze wale number asal se kam dikh sakte hain';
-// the build's "ckw" beside chk (its input guard / sanity check; absent: the GA4 hole above): why, one text a letter
+// a day with a LOST date in its first week that nothing could fill (the build's "lost": GA4 kept ≤ a third of that date's revenue
+// in every read while AdMob paid as ever — a gap in the data, never a real outage): its ROAS, and the curve shifted to it, are low
+const BECHK='GA4 ne is install din ke pehle hafte ki ek tareekh ki kamai kho di (AdMob me normal thi) aur use bhara nahi ja saka — is din ke number asal se kam dikh sakte hain';
+// the build's "ckw" beside chk (absent: the lost date above): why, one text a letter — the owner never sees the letter. "f" / "s":
+// an older file's (until its next build) — since 12 Dec 2026 both are put right and said quietly (beFix)
 const BECKW={h:BECHK,
-  f:'Google Ads users ka first-session data is din bharosemand nahi (GA4 ka apna flag, ya GA4 ke doosre read se mel nahi khata) — sab users ka eCPM liya',
-  c:'Google Ads users ka install-din (day 0) data unke first-session data se mel nahi khata — is din ke number asal se kam dikh sakte hain',
-  s:'breakeven benchmark se bahut pehle dikh raha hai jabki ab tak ka asli ROAS benchmark jaisa hi hai — ye jaldi wala din sirf model ke andaze se hai, isse pakka na maanein',
-  g:'is install din ke baad ek tareekh pe GA4 ki country report me kamai ka bada hissa "(other)" me gaya (app ka total poora hai) — is country ka ab tak ka ROAS aur breakeven ka andaza asal se kam / late dikh sakta hai'};
+  f:'Google Ads users ka pehle session ka data GA4 ne adhoora diya — isliye sab users ka eCPM liya',
+  c:'Google Ads users ke pehle din ki kamai GA4 ki dono reports me adhoori hai — is din ke number asal se kam dikh sakte hain',
+  s:'breakeven ka andaza bahut jaldi ka hai jabki ab tak ka asli ROAS benchmark jaisa hi hai — ise pakka na maanein',
+  g:'GA4 ki desh-wali report me ek tareekh ki kamai adhoori hai aur doosri report se bhi nahi bhari ja saki — is country ka ROAS asal se kam, breakeven late dikh sakta hai'};
 // ⚖️ the Google Ads users' WHOLE first-session read (owner, 8 Dec 2026: "jab tak data na aa jaye pura tab tak vo date final kyu
 // hui ?"): "fsr" = that day's whole read eCPM ÷ every user's, where every user's country eCPM stands in ("rrd" 1: their country
-// copy is off the whole read — read again daily; else GA4 flagged it); "p" in ckw = that ratio outside the build's band
+// copy is off the whole read — read again daily; else GA4 flagged it: beFix says both); "p" in ckw = that ratio outside the build's band
+const beAgain=x=>x.rrd===1||x.rrd===2?', roz dobara padh rahe hain':'';   // (GA4 is asked for that day again at every refresh)
 const beFsr=x=>{ const v=num(x.fsr); return v!=null&&v>0?v:null; };
-const beFsrN=x=>{ const v=beFsr(x); return v==null?'':` (Google Ads users ka poora eCPM: sab users se ${fP(v-1)})`; };
-const beFsrP=x=>{ const v=beFsr(x); return v!=null?`Google Ads users ka poora (app) eCPM sab users ke eCPM se ${fP(v-1)} alag hai — desh ke liye sab users ka eCPM liya, isliye desh ke eCPM aur breakeven asal se thode alag ho sakte hain`
-  :'is din sab users ka first-session data nahi mila, isliye Google Ads users ka poora (app) eCPM unse milaya nahi ja saka — desh ke eCPM aur breakeven asal se alag ho sakte hain'; };
+const beFsrP=x=>{ const v=beFsr(x); return (v!=null?`Google Ads users ka poora (app) eCPM sab users ke eCPM se ${fP(v-1)} alag hai — desh ke liye sab users ka eCPM liya, isliye desh ke eCPM aur breakeven asal se thode alag ho sakte hain`
+  :'is din sab users ka first-session data nahi mila, isliye Google Ads users ka poora (app) eCPM unse milaya nahi ja saka — desh ke eCPM aur breakeven asal se alag ho sakte hain')+beAgain(x); };
 // "u" (the build's "cku" {cc: [this day's users per install, B's(, 1 = Google Ads users: a src "p" file)]}): its words carry
 // both numbers — one text per country (no 1: every new user)
 const beCkuE=(x,cc)=>{ const u=x.cku&&typeof x.cku==='object'&&!Array.isArray(x.cku)?x.cku[cc]:null; return Array.isArray(u)?u:null; };
 const beCku=(x,cc)=>{ const u=beCkuE(x,cc);
   return u&&u.length>=2&&num(u[0])!=null&&num(u[1])!=null&&num(u[0])>=0&&num(u[1])>0?[num(u[0]),num(u[1])]:null; };
 const beUt=(x,cc)=>{ const e=beCkuE(x,cc), w=e&&e[2]===1?'Google Ads users':'GA4 new users', u=beCku(x,cc);
-  if(!u) return `${w} per install benchmark (B) se bahut alag — is din ka ROAS B jaise users pe nahi bana`;
-  return `${w} per install ${u[0].toFixed(2)}, B ${u[1].toFixed(2)} — `+(u[0]>u[1]?'breakeven in extra users ki kamai par tika hai (ye users isi spend se aaye ya nahi, data se pata nahi chalta)':'is din har install pe kam users aaye — ROAS aur breakeven asal se kam / late dikh sakte hain'); };
+  if(!u) return `is din har install par ${w} aam din se bahut alag gine gaye — ROAS aur breakeven asal se alag dikh sakte hain`;
+  return `is din har install par ${u[0].toFixed(2)} ${w} gine gaye, aam taur par ${u[1].toFixed(2)} — `+(u[0]>u[1]?'isliye ROAS asal se zyada, breakeven jaldi dikh sakta hai':'isliye ROAS asal se kam, breakeven late dikh sakta hai'); };
 // "ckc" {cc: letters}: the countries a letter comes from — named before its words ("US: …"); a letter with none of
 // them is the day's own (the whole day's eCPM_fs, the hole, the day-0 read)
 const beCkc=x=>x.ckc&&typeof x.ckc==='object'&&!Array.isArray(x.ckc)?x.ckc:{};
@@ -10449,9 +10449,20 @@ const beCcL=(x,cs)=>{ if(cs.length<=8) return cs.map(ctyName).join(', ');
   const all=new Set([...(Array.isArray(x.cty)?x.cty:[]).map(c=>Array.isArray(c)?c[0]:null),...(Array.isArray(x.unc)?x.unc:[]).map(u=>Array.isArray(u)?u[0]:null),...Object.keys(beCkc(x))].filter(c=>typeof c==='string'&&c&&c!=='…'));
   return cs.length>=all.size?`sab desh (${cs.length})`:`${cs.length} desh`; };
 const beChkT=x=>typeof x.ckw==='string'&&x.ckw?x.ckw.split('').map(k=>{ const cs=beCkcOf(x,k);
-    if(k==='u') return cs.length>8?beCcL(x,cs)+': '+(cs.some(cc=>(beCkuE(x,cc)||[])[2]===1)?'Google Ads users':'GA4 new users')+' per install benchmark (B) se bahut alag — har desh ke number uski row pe':cs.map(cc=>ctyName(cc)+': '+beUt(x,cc)).join(' · ');   // (each country its own numbers)
+    if(k==='u') return cs.length>8?beCcL(x,cs)+': '+(cs.some(cc=>(beCkuE(x,cc)||[])[2]===1)?'Google Ads users':'GA4 new users')+' har install par aam din se bahut alag gine gaye — har desh ke number uski row pe':cs.map(cc=>ctyName(cc)+': '+beUt(x,cc)).join(' · ');   // (each country its own numbers)
     if(k==='p') return beFsrP(x);
     return BECKW[k]?(cs.length?beCcL(x,cs)+': ':'')+BECKW[k]:''; }).filter(Boolean).join(' · ')||BECHK:BECHK;
+// "fix" (owner, 12 Dec 2026: "thik se proper permantant fix kro sab kuchh ye"): what the build put right that day — a quiet note in
+// the opened day (what was wrong → what stands in, a line each), never a "data check" nor an ⏳ in the list; the first session's part from
+// "rrd" / "fsr" too (with "p" the mark says it)
+const beFix=x=>{ const f=x.fix&&typeof x.fix==='object'&&!Array.isArray(x.fix)?x.fix:{};
+  const L=v=>Array.isArray(v)?v.filter(c=>typeof c==='string'&&c):[], n=f.n&&typeof f.n==='object'&&!Array.isArray(f.n)?Object.keys(f.n).sort():[], nm=cs=>(cs.includes('*')?['poori app']:[]).concat(cs.some(c=>c!=='*')?[beCcL(x,cs.filter(c=>c!=='*'))]:[]).join(', ');
+  const v=beFsr(x), fs=L(f.f), s1=typeof x.ckw==='string'&&x.ckw.includes('p')?'':v!=null||x.rrd===1?'pehle session ka desh-wise GA4 data adhoora tha → sab users ka eCPM liya'+(v!=null?` (farak ${fP(v-1)})`:'')
+    :fs.length||x.rrd===2?(fs.length?nm(fs)+': ':'')+'pehle session ka GA4 data adhoora tha → sab users ka eCPM liya':'';
+  const t=[n.length?nm(n)+': GA4 aur Google Ads me users ki ginti alag thi → Google Ads ki ginti li':'', s1&&s1+beAgain(x),
+    L(f.s).length?nm(L(f.s))+': breakeven ka andaza bahut jaldi ka aa raha tha → model aur benchmark ke beech ka din liya (purane dino par yahi sabse sahi nikla)':'',
+    f.l?'GA4 ne ek tareekh ki kamai kho di thi → AdMob ki asli kamai se bhari':'', f.d?'GA4 ki ek report me kuch din adhoore the → uski doosri, poori report se bhare':''].filter(Boolean);
+  return t.length?`<p class="cpx-fn">ℹ️ <b>Theek kar diya</b>${t.length>1?t.map(w=>'<br>• '+E(w)).join(''):' — '+E(t[0])}</p>`:''; };
 // one country row's own "data check" (its letters in "ckc"), beside its name in the opened day's table
 const beCkcTag=(x,cc)=>{ const w=beCkc(x)[cc], t=typeof w==='string'?w.split('').map(k=>k==='u'?beUt(x,cc):BECKW[k]).filter(Boolean):[];
   return t.length?` <small class="cpx-chk" title="${E(t.join(' · '))}">data check</small>`:''; };
@@ -10479,10 +10490,7 @@ const beIns=(h,s)=>{ const m=/<\/(?:b|span)>/.exec(h); if(!m) return h+s; const 
 // the open day: its covered countries, one "data kam" line for the rest (the names on tap), its ROAS card
 function beDet(x,k,pv){ const o=[], C=(Array.isArray(x.cty)?x.cty:[]).filter(c=>Array.isArray(c)&&typeof c[0]==='string'&&c[0]).sort((p,q)=>(num(q[1])||0)-(num(p[1])||0));
   if(x.chk===1) o.push(`<p class="cpx-fn"><b class="cpx-chk">data check</b> — ${E(beChkT(x))}.</p>`);
-  const fN=typeof x.ckw==='string'&&x.ckw.includes('p')?'':beFsrN(x);   // (the "data check" line already has the number)
-  if(x.rrd===1) o.push(`<p class="cpx-fn">⏳ <b>Dobara padh rahe hain</b> — GA4 se Google Ads users ka desh-wise first-session data is din unke poore (app) read se mel nahi khaya, isliye roz dobara padh rahe hain jab tak mel na khaye. Tab tak desh ke liye sab users ka eCPM liya${E(fN)}.</p>`);
-  else if(x.rrd===2) o.push('<p class="cpx-fn">⏳ <b>Dobara padh rahe hain</b> — Google Ads users ka is din ka first-session data GA4 se roz dobara padh rahe hain jab tak sahi na aaye.</p>');
-  else if(beFsr(x)!=null) o.push(`<p class="cpx-fn">ℹ️ GA4 ne Google Ads users ka desh-wise first-session data is din apne flag ke saath diya (poora data nahi padha) — kul jod GA4 ke poore read se mel khata hai, par desh-wise hissa pakka nahi, isliye desh ke liye sab users ka eCPM liya${E(fN)}.</p>`);
+  o.push(beFix(x));
   if(pv) o.push('<p class="cpx-fn">⏳ <b>Abhi final nahi</b> — ye install din '+bePv()+' din se kam purana hai: GA4 ki country aur first-session report abhi badal sakti hai, aur Google Ads ke installs bhi 1–2 din me poore judte hain (CPI abhi thoda zyada dikh sakta hai) — andaza bhi badlega.</p>');
   if(C.length) o.push(`<h4 class="cpx-h4">Countries with a benchmark (${C.length})</h4><div class="cpx-x"><table class="cpx-t cpx-btc"><thead><tr><th>Country</th><th class="cpx-ben">Spend share</th><th class="cpx-ben" title="Google Ads spend ÷ installs. Saath me B = benchmark: is country ke purane install dino ka median CPI">CPI</th><th class="cpx-ben" title="is din ke users ka pehle session ka eCPM (upar chuni currency me), jo BE ke formula me lagta hai. Saath me B = benchmark: is country ke purane install dino ka median">eCPM</th><th class="cpx-ben" title="ab tak ki asli kamai ÷ spend; B = benchmark usi din par">ROAS so far</th><th title="is country ka breakeven: BE ho chuka to asli din, warna is din ke CPI / eCPM pe is country ke purane dino se bana andaza (80% range). Saath me B = benchmark: is country ke purane install dino ka median BE din">Breakeven</th></tr></thead><tbody>`
     +C.map(c=>{ const sh=num(c[1]), cp=num(c[2]), ec=num(c[3]), bm=beBm(c[12]), rk=num(c[11]), bd=num(c[7]);
@@ -10520,7 +10528,7 @@ function beRow(x,nm,G){ const on=BOPEN===x.d, A=x.app&&typeof x.app==='object'&&
     :A?beAppBe(A,G):beDash(why(0));
   const chk=x.chk===1?` <small class="cpx-chk" title="${E(beChkT(x))}">data check</small>`:'';
   return `<tr class="cpx-ber${on?' cpx-beon':''}" data-cpx-bed="${E(x.d)}"><td><button type="button" class="cpx-bedb" data-cpx-bed="${E(x.d)}" aria-expanded="${on}">${E(fd(x.d))}</button>`
-      +`${pv?` <span class="cpx-wat" title="abhi final nahi — ${bePv()} din se kam purana (GA4 country / first-session data aur Google Ads installs abhi badal sakte hain)">⏳</span>`:x.rrd===1?' <span class="cpx-wat" title="dobara padh rahe hain — Google Ads users ka desh-wise first-session data GA4 ke poore read se mel nahi khata; roz dobara padh rahe hain jab tak mel na khaye">⏳</span>':x.rrd===2?' <span class="cpx-wat" title="dobara padh rahe hain — Google Ads users ka first-session data GA4 se roz dobara padh rahe hain jab tak sahi na aaye">⏳</span>':''}</td>`
+      +`${pv?` <span class="cpx-wat" title="abhi final nahi — ${bePv()} din se kam purana (GA4 country / first-session data aur Google Ads installs abhi badal sakte hain)">⏳</span>`:''}</td>`
     +`<td>${beCell}${chk}</td><td>${beNow(x.now)}</td>`            // the answer first: in view on a phone too
     +[30,90,180].map(H=>`<td class="cpx-ben">${cell(H)}</td>`).join('')
     +`<td class="cpx-ben">${sp==null?beDash('spend nahi aaya'):beSp(sp,k)}</td><td class="cpx-ben">${num(x.inst)!=null?fN(x.inst):beDash('Google Ads installs nahi aaye')}</td></tr>`
@@ -10536,13 +10544,13 @@ function beAds(r,F,P){ const G=Array.isArray(F.grid)&&F.grid.length&&F.grid.ever
   const seen=new Set(), D=F.days.filter(x=>x&&typeof x==='object'&&okD(x.d)&&!seen.has(x.d)&&!!seen.add(x.d)).sort((p,q)=>p.d<q.d?1:-1);   // every day, newest first
   if(!D.length) return beSure(F,P)+'<p class="cpx-note">Is app ka koi judge layak install din nahi (spend $5+ aur 30+ naye users) — Breakeven ka andaza nahi.</p>';
   const show=D.slice(0,DN);   // (30 at a time, as Day-wise: "Show 30 more")
-  const hd='<tr><th>Date</th><th title="spend wapas kis din — real: BE ho chuka (final data) · not final: BE ho gaya, number abhi badal sakta hai · ≤ day N: us din ya pehle · not by day N: utne din tak wapas nahi aaya · warna curve se ROAS 100% ka din (80% range) ya beyond data · data check: us din ke pehle hafte me GA4 data me gap — number asal se kam dikh sakte hain">Breakeven</th><th title="aaj tak ka hisaab (pichhle '+beLagT()+' din ka abhi badal sakta hai)">So far</th>'
+  const hd='<tr><th>Date</th><th title="spend wapas kis din — real: BE ho chuka (final data) · not final: BE ho gaya, number abhi badal sakta hai · ≤ day N: us din ya pehle · not by day N: utne din tak wapas nahi aaya · warna curve se ROAS 100% ka din (80% range) ya beyond data">Breakeven</th><th title="aaj tak ka hisaab (pichhle '+beLagT()+' din ka abhi badal sakta hai)">So far</th>'
     +[30,90,180].map(H=>`<th class="cpx-ben" title="${H} din tak kamai ÷ spend (100% = breakeven) — din guzar chuke to asli, warna andaza">ROAS ${H} days</th>`).join('')
     +'<th class="cpx-ben">Spend</th><th class="cpx-ben" title="Google Ads installs">Installs</th></tr>';
   return beSure(F,P)+`<div class="cpx-x cpx-bex" id="cpx-bex"><table class="cpx-t cpx-bet"><thead>${hd}</thead><tbody>${show.map(x=>beRow(x,r.name,G)).join('')}</tbody></table></div>`
     +(D.length>DN?`<button type="button" class="cpx-more" data-cpx-more="1">Show 30 more</button>`:'')
     +'<p class="cpx-fn">Upar ka date picker is tab pe lagu nahi — yahan saare spend wale install din.</p>'
-    +'<p class="cpx-fn"><b>ROAS 30 / 90 / 180 din</b> = utne din tak kamai ÷ spend — jo din guzar chuke (final) unka asli, aage ka andaza (✓ = 100% ya zyada = breakeven; ≥ = itna to ho chuka) · Breakeven: real = BE ho chuka (final), not final = BE ho gaya par number badal sakta hai, not by day N = utne din tak wapas nahi aaya, warna isi curve se · <b>App ka answer</b> = benchmark wali countries ke ROAS curves unke spend share se jod ke (countries ke BE din ka average nahi), phir din ke asli ROAS pe shift — uske pichhle pakke grid din pe (day 0 / 1 / 2 / 3 / 6 / 13 / 30 / 60 / 90 …), ab tak ka asli ROAS neeche ki had: jo din model se aage chal raha hai uska aage ka curve bhi upar, peeche wala neeche (har country ka bhi apne asli ROAS pe) · data check = us din ke pehle hafte me GA4 data me gap (AdMob me kamai normal thi) — uske number asal se kam dikh sakte hain · saare Google Ads spend wale install din, naya upar (30-30 karke; bina spend wale din yahan nahi) · spend $5 se kam / 30 se kam naye users wale din: sirf asli numbers, andaza nahi · ⏳ = abhi final nahi ('+bePv()+' din se kam purana) · day N = install ke N din baad (day 0 = install ka din). Din pe tap = countries + ROAS card.</p>'; }
+    +'<p class="cpx-fn"><b>ROAS 30 / 90 / 180 din</b> = utne din tak kamai ÷ spend — jo din guzar chuke (final) unka asli, aage ka andaza (✓ = 100% ya zyada = breakeven; ≥ = itna to ho chuka) · Breakeven: real = BE ho chuka (final), not final = BE ho gaya par number badal sakta hai, not by day N = utne din tak wapas nahi aaya, warna isi curve se · <b>App ka answer</b> = benchmark wali countries ke ROAS curves unke spend share se jod ke (countries ke BE din ka average nahi), phir din ke asli ROAS pe shift — uske pichhle pakke grid din pe (day 0 / 1 / 2 / 3 / 6 / 13 / 30 / 60 / 90 …), ab tak ka asli ROAS neeche ki had: jo din model se aage chal raha hai uska aage ka curve bhi upar, peeche wala neeche (har country ka bhi apne asli ROAS pe)'+(show.some(x=>x.chk===1)?' · data check = us din ka GA4 data adhoora hai aur bhara nahi ja saka — number asal se alag ho sakte hain (kyun: din kholein)':'')+' · saare Google Ads spend wale install din, naya upar (30-30 karke; bina spend wale din yahan nahi) · spend $5 se kam / 30 se kam naye users wale din: sirf asli numbers, andaza nahi · ⏳ = abhi final nahi ('+bePv()+' din se kam purana) · day N = install ke N din baad (day 0 = install ka din). Din pe tap = countries + ROAS card.</p>'; }
 // ---- the users switch (owner, 16 Nov 2026: "haan sirf google ads wale users se karo · google ads and organic dono ka alag alag
 // dekh saku esa kar do"): a file with "src" (the build's be_paid on) has it on top of the tab. "p": the Google Ads view is today's
 // tab built from Google Ads users only (GA4's first-user channel: the build's paid cube — never a split of totals); "a": this app's
@@ -10572,13 +10580,11 @@ function beOF(id){ const a=beA(id), n=beO(id), st=n&&FILES[n]; return st&&st.raw
 function ensureBeO(id){ const a=beA(id), n=beO(id); if(!n) return;
   loadF(n,a.v,j=>!!j&&j.v===1&&j.key===a.key&&Array.isArray(j.days)&&Array.isArray(j.ages)&&j.ages.length>0&&j.ages.every((g,i)=>Number.isInteger(g)&&(i?g>j.ages[i-1]:g===0)),()=>arrive(id)); }
 const BEON='<p class="cpx-fn">Organic = jo users Google Ads se nahi aaye (Play search, direct, baaki) — inka koi spend nahi, isliye ROAS / breakeven nahi; sirf ginti aur kamai, unke apne purane dino ke median se</p>';
-const BEODR='kuch din GA4 ke do reads me farak — un countries ko chhoda', BEOGF='GA4 farak';   // a drift day (the build's "dr": a Google Ads users cell above its all-users one — two reads made apart): its own word ("data check" is a GA4 hole on this tab)
 const beOnf=()=>'abhi final nahi — GA4 ka data '+beLagT()+' din me final hota hai', BEONB='benchmark nahi bana — inki countries ke purane din kam (30+ organic users wale 20 se kam din)';
 const beOL=g=>g<30?g+1:g;                                                    // a card age → its day (day k = age k − 1; the 30-day columns by their age, as the Google Ads table's)
 // what those days are (one footnote under the Organic table; a row says its own as "day N tak")
 const BEODAY='<p class="cpx-fn">Day 1, 2, 3, 4, 7, 14 = install ke din se utne din (Day 1 = sirf install ka din) · Day 30, 60, 90 … = install ke 30, 60, 90 din baad tak</p>';
 const beOA=(v,n)=>Array.isArray(v)&&v.length<=n?v.map(num).concat(Array(n-v.length).fill(null)):Array(n).fill(null);   // a per-age array of the file, one value per card age (trailing nulls may be trimmed; longer / not a list: unknown)
-const beODr=x=>Array.isArray(x.dr)&&x.dr.length===2&&num(x.dr[0])!=null&&num(x.dr[1])!=null&&(x.dr[0]>0||x.dr[1]>0)?x.dr:null;   // [days, users] left out
 // one day's reads, one value per card age, and the ages it has lived (a value past its age is never read; no age: what it has)
 function beOD(x,AG){ const L=AG.length, s=x.s&&typeof x.s==='object'&&!Array.isArray(x.s)?x.s:{}, ag=num(x.age), o={R:beOA(x.r,L), PU:beOA(x.pu,L), FN:beOA(x.fin,L), SP:beOA(s.pu,L), SB:beOA(s.b,L), CV:beOA(s.cv,L)};
   o.lv=i=>ag!=null&&ag>=0?AG[i]<=ag:[o.R,o.PU,o.SP,o.SB].some(A=>A[i]!=null); return o; }
@@ -10607,8 +10613,7 @@ function beOSvg(P,B,FN,CV,k,D){ const W=320, H=168, Lm=26, Rm=26, Tp=26, Bm=34, 
 // countries' per user against their benchmark in %, that per user ("x% users: data kam" beside it: the table, the % and the
 // chart from ONE country set), the benchmark per user, the day's whole revenue — then its days 1 … 14 drawn. The whole day's
 // per user is the row's (its "Revenue so far"); its users not final yet (n null): no benchmark weights either — "abhi final nahi"
-function beODet(x,k,AG){ const {R,FN,SP,SB,CV,lv}=beOD(x,AG), dr=beODr(x), o=[], nf=i=>FN[i]!==1, nu=x.n===null;
-  if(dr) o.push(`<p class="cpx-fn"><b class="cpx-chk">${BEOGF}</b> — ${E(BEODR)}.</p>`);
+function beODet(x,k,AG){ const {R,FN,SP,SB,CV,lv}=beOD(x,AG), o=[], nf=i=>FN[i]!==1, nu=x.n===null;
   const J=AG.map((g,i)=>i).filter(lv);                                       // the card days it has lived
   const nv=(v,i,f)=>v!=null?f(v)+(nf(i)?' <small>not final</small>':''):beDash(nf(i)?beOnf():'is din ka number nahi aaya');
   const nb=i=>SB[i]==null?(nu?beOnf():BEONB):nf(i)?beOnf():'benchmark wali countries ka per user nahi aaya';   // why no % / no per user of the set
@@ -10624,15 +10629,15 @@ function beODet(x,k,AG){ const {R,FN,SP,SB,CV,lv}=beOD(x,AG), dr=beODr(x), o=[],
   o.push('<p class="cpx-fn">Per user, % aur chart sirf benchmark wali countries ke users se, baaki users "data kam" (poore din ka per user upar row me) · benchmark per user = har country ka apna median (uske purane install din, usi din tak), is din ke organic users ke share se joda · khokhla = abhi final nahi.</p>');
   return `<div class="cpx-bed" id="cpx-bed">${o.join('')}</div>`; }
 // one Organic day's row (+ its details right under it when open), the answer first (in view on a phone too, as the Google Ads
-// table's): the newest FINAL card day with a benchmark — the benchmark countries' per user against it (a drift day's "GA4 farak"
-// beside it, as that table's "data check") — then its revenue so far (total · the whole day's per user: the newest card day with a
-// number, "day N tak") and its users (null while not final: "—" with why, never divided by)
-function beORow(x,nm,AG){ const on=BOPEN===x.d, n=num(x.n), k=VIN()?beK(nm,x.d):1, dr=beODr(x), {R,PU,FN,SP,SB,CV,lv}=beOD(x,AG), fin=FN.some((v,i)=>v===1&&lv(i));
+// table's): the newest FINAL card day with a benchmark — the benchmark countries' per user against it — then its revenue so far
+// (total · the whole day's per user: the newest card day with a number, "day N tak") and its users (null while not final: "—"
+// with why, never divided by)
+function beORow(x,nm,AG){ const on=BOPEN===x.d, n=num(x.n), k=VIN()?beK(nm,x.d):1, {R,PU,FN,SP,SB,CV,lv}=beOD(x,AG), fin=FN.some((v,i)=>v===1&&lv(i));
   const j=R.reduce((q,v,i)=>v!=null&&lv(i)?i:q,-1), jf=SB.reduce((q,v,i)=>lv(i)&&FN[i]===1&&v!=null&&v>0&&SP[i]!=null&&SP[i]>=0?i:q,-1), bf=SB.some((v,i)=>lv(i)&&FN[i]===1&&v!=null&&v>0);
   const sf=j<0?beDash(fin?'is din ki kamai ka number nahi aaya':beOnf()):`<b>${beSp(R[j],k)}</b> · ${PU[j]!=null?beCpi(PU[j],k)+'/user':beDash('per user nahi aaya')}<small>day ${beOL(AG[j])} tak${FN[j]!==1?' (not final)':''}</small>`;
   const vs=jf>=0?`${beOVs(SP[jf],SB[jf],false,k)} vs B on day ${beOL(AG[jf])}${beOUs(CV[jf])}`:beDash(!fin?beOnf():!bf?BEONB:'benchmark wali countries ka per user nahi aaya');
   return `<tr class="cpx-ber${on?' cpx-beon':''}" data-cpx-bed="${E(x.d)}"><td><button type="button" class="cpx-bedb" data-cpx-bed="${E(x.d)}" aria-expanded="${on}">${E(fd(x.d))}</button></td>`
-    +`<td>${vs}${dr?`<small class="cpx-chk" title="${E(BEODR)}">${BEOGF}</small>`:''}</td><td class="cpx-ben">${sf}</td>`
+    +`<td>${vs}</td><td class="cpx-ben">${sf}</td>`
     +`<td class="cpx-ben">${n!=null&&n>=0?fN(n):beDash(x.n===null?beOnf():'organic users ki ginti nahi aayi')}</td></tr>`
     +(on?`<tr class="cpx-bedr"><td class="cpx-bedc" colspan="4">${beODet(x,k,AG)}</td></tr>`:''); }
 // ---- 🌱 Organic (owner, 16 Nov 2026: "google ads and organic dono ka alag alag dekh saku"): every install day with organic users,
@@ -10651,7 +10656,6 @@ function beOrg(r,F,S){ const n=beO(r.id);
     +'<th class="cpx-ben" title="ab tak ki kul kamai · ek user ki kamai — sabse naye card din tak">Revenue so far</th><th class="cpx-ben" title="GA4 ke naye users jo Google Ads se nahi aaye (saari countries)">Organic users</th></tr>';
   return BEON+`<div class="cpx-x cpx-bex" id="cpx-beox"><table class="cpx-t cpx-bet"><thead>${hd}</thead><tbody>${show.map(x=>beORow(x,r.name,AG)).join('')}</tbody></table></div>`
     +(D.length>DN?'<button type="button" class="cpx-more" data-cpx-more="1">Show 30 more</button>':'')+BEODAY
-    +(show.some(x=>beODr(x))?`<p class="cpx-fn"><b class="cpx-chk">${BEOGF}</b> = ${E(BEODR)}.</p>`:'')
     +'<p class="cpx-fn">Upar ka date picker is tab pe lagu nahi — yahan saare organic install din, naya upar (30-30 karke). Din pe tap = har card din ki kamai vs benchmark.</p>'; }
 // ---- 🎯 Campaigns: status, bidding (the tROAS target on the period's last day, "not known" before the archive), spend, installs,
 // CPI and D0 ROAS vs normal, its own alarm line ----
@@ -11661,7 +11665,9 @@ function ccNote(d,cd,x){ const cc=x[0], g=cd.geo||{}, k=cd.kc||{}, lo=cd.loss||{
     p.push(cc==='--'?"Spend: Google Ads me aisa koi country nahi — '—'."
       :`Spend = Google Ads country-wise (Ads ka country ≠ GA4 ka country — dono apne tareeke se location lete hain)${g.from?`, ${E(fd(g.from))} se ${E(fd(g.till))} tak`:''}${g.unknown_days?`; ${N(g.unknown_days)} install din pe country-wise spend nahi pata ('—', ROAS '·')${g.untied_days?` — inme ${N(g.untied_days)} din Ads ka country-wise jod Ads ke kul kharche se nahi mila`:''}`:''}${ok(g.cov)?`; country split = kul Ads spend ka ${pc(g.cov)}`:''}${ok(g.xx_share)&&g.xx_share>0?`, usme ${pc(g.xx_share)} "Not split"`:''}${g.short_days?` (${N(g.short_days)} din Google Ads ne thode kharche ka country nahi diya — wo hissa "Not split" me, baaki countries ka apna)`:''}${tz}.`); }
   if(ok(k.tzh)&&k.tzh) p.push(`AdMob ka din GA4 ke din se ${Math.abs(k.tzh)} ghante ${k.tzh>0?'baad':'pehle'} shuru hota hai (time zone) — mahine ke milan me kinaare ke itne ghante idhar-udhar.`);
-  if(cc!=='XX'&&lo.days) p.push(`≈ = row ke kuch din GA4 ne revenue "(other)" me daala (${N(lo.days)} din, sabse zyada us din ki kamai ka ${pc(lo.max_share)}).`);
+  const fl=f=>(Array.isArray((cd.fill||{})[f])?cd.fill[f]:[]).reduce((n,r)=>n+(Array.isArray(r)?dDiff(r[0],r[1])+1:0),0), fc=fl('c'), fk=fl('l');   // (the build's whole days: runs)
+  if(cc!=='XX'&&lo.days) p.push(`≈ = row ke kuch din GA4 ne revenue "(other)" me daala (${N(lo.days)} din, sabse zyada us din ki kamai ka ${pc(lo.max_share)})${fc>0?` — inme bade ghaate wale ${N(fc)} din GA4 ki doosri, poori report se bhar diye`:''}.`);
+  if(cc!=='XX'&&fk>0) p.push(`${N(fk)} din GA4 ne kamai kho di thi — AdMob ki asli kamai se bhare.`);
   if(cc!=='XX'&&lo.flag_days) p.push(`≈ = ${N(lo.flag_days)} din GA4 report pe thresholding / sampling flag (naapne layak kuch nahi).`);
   if(cc!=='XX'&&x[5]) p.push(`Status sirf ≥ $5 spend aur ≥ 30 installs wale din: ${N(x[5])} din N/A.`);
   if(ok(df.rel)&&df.days) p.push(`Sab countries ka jod "All countries" se ${df.rel>=0?'+':MI}${pc(Math.abs(df.rel))} alag (D30, ${N(df.days)} install din: ${M(df.cty)} vs ${M(df.all)}). Wajah: All me app ka hafte wala k aur GA4 ka install-day read, countries me har country ka mahine wala k_c aur GA4 cube ka read${ok(k.unp_all)&&k.unp_all>0?`; bina country wala GA4 revenue (kul ${pc(k.unp_all)}) AdMob ke hisaab se countries ke k_c me hai`:''}${df.unk>0?`, aur "Unknown country" ka ${M(df.unk)} is jod me dobara gina gaya`:''}.`);

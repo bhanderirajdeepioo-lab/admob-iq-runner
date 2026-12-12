@@ -691,11 +691,12 @@ CRATE = {"AA": 100000, "BB": 1000, "CC": 20000, "--": 10000}   # GA4 micros a da
 
 
 def _cc_cube(root, holes=(), loss=None, flags=(), inst=None, rate=None, only=None, done=True, cube_mod=None,
-             hot_from=CHOT, stream="222"):
+             hot_from=CHOT, stream="222", cut=None):
     """A cube from CHS to CTODAY where every install day X of a country earns rate[cc] on every activity day D ≥ X
     (ages 0 … 30 in "e", later in "c" and "b"); inst[cc] installs on each install day (only: {cc: the install days
     it has}); every day folded before hot_from (CHOT), hot from it, except `holes`. cube_mod: the cube module whose
-    store it is (fetch.ga4_cube; ⚖️ fetch.ga4_cube_paid.MOD: the Google Ads users' store, its own folder)."""
+    store it is (fetch.ga4_cube; ⚖️ fetch.ga4_cube_paid.MOD: the Google Ads users' store, its own folder). cut: {D: (×
+    its revenue, × its installs)} — a day whose read came back short."""
     from admob_iq.fetch import ga4_cube
     cu = cube_mod or ga4_cube
     inst, rate, only = inst or CINST, rate or CRATE, only or {}
@@ -703,15 +704,16 @@ def _cc_cube(root, holes=(), loss=None, flags=(), inst=None, rate=None, only=Non
     D = CHS
     while D <= CTODAY:
         e, c, b, t = {}, {}, {}, 0
+        kr, kn = (cut or {}).get(D, (1, 1))
         for cc in inst:
             X = CHS
             while X <= D:
                 if cc in only and X not in only[cc]:
                     X += timedelta(days=1)
                     continue
-                L, v, k = (D - X).days, rate[cc], X.isoformat()
+                L, v, k = (D - X).days, int(rate[cc] * kr), X.isoformat()
                 if L <= 30:
-                    e.setdefault(cc, {})[k] = [inst[cc] if L == 0 else 0] + [0] * L + [v]
+                    e.setdefault(cc, {})[k] = [int(inst[cc] * kn) if L == 0 else 0] + [0] * L + [v]
                 else:
                     j = str(cu.bucket(L))
                     c.setdefault(cc, {}).setdefault(k, {})[j] = v

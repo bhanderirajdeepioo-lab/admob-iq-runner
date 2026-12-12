@@ -29,7 +29,7 @@
 //     the Google Ads view = today's tab + its one line, src "a" by the walk's state (busy: its progress; none / fail / off / cal:
 //     their own words — and the Organic view's note beside each), the Organic file fetched once Organic opens (⏳ / ⚠️ + Try again
 //     / refused / no pointer), its day table (the answer first), one day open at a time (per-age table + chart: one country set),
-//     the build's null users, its own words (GA4 farak, day N tak), keep(), hostile / developer / phone.
+//     the build's null users, its own words (no mark, day N tak), keep(), hostile / developer / phone.
 // Prints ONE JSON report; tests/test_cpx_frontend.py asserts on it.   usage: node cpx_frontend.js <index.html>
 'use strict';
 const fs = require('fs'), vm = require('vm'), path = require('path');
@@ -902,19 +902,30 @@ const rowJ = r => ({ id: r.id, st: r.st, since: r.since, wait: r.wait, fam: r.fa
       BO.ckgu = { title: rowsOf(hz)[0].titles[0], tags: gtags,
         junk: txt((jz.match(/<p class="cpx-fn"><b class="cpx-chk">([\s\S]*?)<\/p>/) || [])[1] || ''),
         every: txt((ez.match(/<p class="cpx-fn"><b class="cpx-chk">([\s\S]*?)<\/p>/) || [])[1] || '') };
-      // ⚖️ 11 Dec 2026 (the whole read): "p" (the stand-in outside the band: its number / none), "rrd" (⏳ dobara padh rahe
-      // hain: the row's ⏳ and the opened day), "fsr" alone (a quiet note, no "data check"), a long list ("sab desh (N)" /
+      // ⚖️ 11 Dec 2026 (the whole read): "p" (the stand-in outside the band: its number / none), "rrd" (read again daily) and
+      // "fsr" alone (in the day's one quiet line, no "data check", no ⏳ in the list), a long list ("sab desh (N)" /
       // "N desh") and "u" over 8 countries (the count; each country's numbers stay on its row) — SYNTHETIC codes QA…QJ
       const M = 'ABCDEFGHIJ'.split('').map(c => 'Q' + c), ctyM = M.map(c => [c, 0.1, 1.0, 4.0, null, null, null, 50, 40, 80, 120, 0, null]);
       const tag = (cs, l) => Object.fromEntries(cs.map(c => [c, l])), W = o => Object.assign({}, X, o);
       const fns = x => { const d = _.beDet(x, 1, false); BER.push(d); return [...d.matchAll(/<p class="cpx-fn">([\s\S]*?)<\/p>/g)].map(m => txt(m[1])); };
       const rw = x => { const h = _.beRow(x, 'Alpha', G); BER.push(h); return rowsOf(h)[0]; };
       BO.whole = { p1: rw(W({ chk: 1, ckw: 'p', fsr: 1.234 })), p1d: fns(W({ chk: 1, ckw: 'p', fsr: 1.234 })), p0: rw(W({ chk: 1, ckw: 'p' })),
-        r1: rw(W({ rrd: 1, fsr: 0.97 })), r1d: fns(W({ rrd: 1, fsr: 0.97 })), n1: rw(W({ fsr: 1.04 })), n1d: fns(W({ fsr: 1.04 })),
+        p2d: fns(W({ chk: 1, ckw: 'p', fsr: 1.234, rrd: 1 })), r1: rw(W({ rrd: 1, fsr: 0.97 })), r1d: fns(W({ rrd: 1, fsr: 0.97 })), n1: rw(W({ fsr: 1.04 })), n1d: fns(W({ fsr: 1.04 })),
         r2: rw(W({ chk: 1, ckw: 'f', rrd: 2 })), r2d: fns(W({ chk: 1, ckw: 'f', rrd: 2 })),
         l1: rw(W({ chk: 1, ckw: 'f', ckc: tag(M, 'f'), cty: ctyM })).titles[0], l2: rw(W({ chk: 1, ckw: 'f', ckc: tag(M.slice(0, 9), 'f'), cty: ctyM })).titles[0],
         l8: rw(W({ chk: 1, ckw: 'f', ckc: tag(M.slice(0, 8), 'f'), cty: ctyM })).titles[0],
-        u1: rw(W({ chk: 1, ckw: 'u', ckc: tag(M, 'u'), cku: Object.fromEntries(M.map(c => [c, [1.6, 1.1, 1]])), cty: ctyM })).titles[0] }; }
+        u1: rw(W({ chk: 1, ckw: 'u', ckc: tag(M, 'u'), cku: Object.fromEntries(M.map(c => [c, [1.6, 1.1, 1]])), cty: ctyM })).titles[0] };
+      // ⚖️ 12 Dec 2026 ("thik se proper permantant fix kro sab kuchh ye"): "fix" — what the build put right: one quiet line in the
+      // opened day, never a "data check"; junk: nothing
+      { const f = 'be_' + KEY.a + '.json.gz', FA = FX.FILES[f]; BO.legend = [];           // the mark's words: only with one in the list
+        for (const v of [0, 1]) { FX.FILES[f] = Object.assign({}, FA, { days: FA.days.map(x => Object.assign({}, x, { chk: v })) });
+          BO.legend.push((await beGo({ OPEN: ID.a })).includes('data check = us din ka GA4 data')); }
+        FX.FILES[f] = FA; }
+      const fx = (f, o) => { const x = W(Object.assign({ fix: f, cty }, o || {})); return { cell: rw(x).cells[1], fns: fns(x).filter(t => !t.startsWith('B = benchmark')) }; };   // (the table's own note)
+      BO.fix = { n: fx({ n: { BB: [0.5, 1, 2, 0], AA: [1.5, 1, 0.67, 0] } }), na: fx({ n: { '*': [0.5, 1, 2, 0] } }), f: fx({ f: ['AA'] }), fa: fx({ f: ['*'] }),
+        fr: fx({ f: ['*'], l: 1 }, { rrd: 2 }), s: fx({ s: ['CC'] }), l: fx({ l: 1 }), d: fx({ d: 1 }), all: fx({ d: 1, l: 1, s: ['AA'], f: ['*', 'BB'], n: { AA: [2, 1, 0.5, 1] } }),
+        many: fx({ f: M }, { cty: ctyM }), pv: _.beDet(W({ fix: { l: 1 }, cty }), 1, true).split('Theek kar diya').length - 1,
+        junk: [7, [], 'x', null, {}, { f: 7, s: {}, n: [1], l: 0, d: 0 }, { f: [7, ''], n: 'x' }].map(f => fx(f).fns.length) }; }
     // ⚖️ 20 Nov 2026 ("haan ROAS ab tak dikhao"): the countries table's "ROAS so far" — c[13] = [so-far age, ROAS, B's ROAS at that
     // age] (all SYNTHETIC): its format, its % coloured up = good, "B —" (none / past B's watched ages), "(not final)" (the age within
     // the lag of the day's), a day not final yet (plain), an old row (no c[13]) and junk ("—", nothing raw)
@@ -1101,7 +1112,12 @@ const rowJ = r => ({ id: r.id, st: r.st, since: r.since, wait: r.wait, fam: r.fa
       // have no c[13], so each of its cells is "—"; that column taken out, every render is the 16 Nov page's byte for byte
       const RSFH = '<th class="cpx-ben" title="ab tak ki asli kamai ÷ spend; B = benchmark usi din par">ROAS so far</th>',
         RSFD = '<td class="cpx-ben"><span class="cpx-nv" title="is country ka ab tak ka ROAS nahi aaya">—</span></td>';
-      BO.guard.strip = require('crypto').createHash('sha256').update(OR.map(h => h.split(RSFH).join('').split(RSFD).join('').split('<table class="cpx-t cpx-btc">').join('<table class="cpx-t">')).join('\u0000')).digest('hex');   // (+ the countries table's class: its width steps)
+      // … and 12 Dec 2026: "data check" explained only where a day carries it, never in the card's footnote or the head's title
+      const DCW = ' · data check = us din ka GA4 data adhoora hai aur bhara nahi ja saka — number asal se alag ho sakte hain (kyun: din kholein)', bk = h => h.split(DCW).join('')
+        .split('apne asli ROAS pe) · saare Google Ads').join('apne asli ROAS pe) · data check = us din ke pehle hafte me GA4 data me gap (AdMob me kamai normal thi) — uske number asal se kam dikh sakte hain · saare Google Ads')
+        .split('ya beyond data">Breakeven').join('ya beyond data · data check: us din ke pehle hafte me GA4 data me gap — number asal se kam dikh sakte hain">Breakeven')
+        .split('N din baad) · khokhla').join('N din baad) · data check wale point nahi dikhaye (beech ke kisi din GA4 ka country data adhoora aaya) · khokhla');
+      BO.guard.strip = require('crypto').createHash('sha256').update(OR.map(h => bk(h).split(RSFH).join('').split(RSFD).join('').split('<table class="cpx-t cpx-btc">').join('<table class="cpx-t">')).join('\u0000')).digest('hex');   // (+ the countries table's class: its width steps)
       BO.guard.rsf = OR.reduce((n, h) => n + h.split(RSFD).length - 1, 0); BO.guard.rsfh = OR.reduce((n, h) => n + h.split(RSFH).length - 1, 0); }
     // ── ⚖️ the users switch (owner, 16 Nov 2026: "google ads and organic dono ka alag alag dekh saku esa kar do"; cpx_fixture.js
     // paid(): the build's be_paid on) — Google Ads | Organic on top of the tab, the viewer's state, a tap never moves the page; the
@@ -1235,9 +1251,9 @@ const rowJ = r => ({ id: r.id, st: r.st, since: r.since, wait: r.wait, fam: r.fa
     PO.dup_ids = PR.map(h => [...h.matchAll(/\sid="([^"]*)"/g)].map(m => m[1])).filter(L => L.length !== new Set(L).size);
     PO.ids = [...new Set([...PH.matchAll(/\sid="([^"]*)"/g)].map(m => m[1]))];
     PO.bad_words = ['undefined', 'NaN', '[object Object]', 'Infinity', 'null'].filter(w => PR.some(h => txt(h).includes(w)));
-    // the Organic view's own words: never the Google Ads table's "data check" (a GA4 hole there), no users count of a drift, no
-    // "by day" (its days are "day N tak", defined once under its table)
-    PO.owords = { n: ORN.length, bad: ['data check', 'nahi gine', 'Day N ='].filter(w => ORN.some(h => txt(h).includes(w))).concat(ORN.some(h => /by day \d/.test(txt(h))) ? ['by day N'] : []),
+    // the Organic view's own words: never a mark ("data check", "GA4 farak"), no "by day" (its days are "day N tak", defined once
+    // under its table)
+    PO.owords = { n: ORN.length, bad: ['data check', 'farak', 'nahi gine', 'Day N ='].filter(w => ORN.some(h => txt(h).includes(w))).concat(ORN.some(h => /by day \d/.test(txt(h))) ? ['by day N'] : []),
       tak: ORN.filter(h => / day \d+ tak/.test(txt(h))).length, foot: ORN.filter(h => h.includes('id="cpx-beox"') && !h.includes('Day 1, 2, 3, 4, 7, 14 = install ke din se utne din')).length };
     _.set({ BSRC: 'p' });
     FX = build(); ctx.DATA = FX.DATA;

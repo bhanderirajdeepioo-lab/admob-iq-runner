@@ -100,10 +100,10 @@ breaks even (the page shows the days of its period).
   least LIVED days old, read as it is now (_anchor_at / _lived_cells) — the days the cohort has already lived count,
   never only its final cells (measured on every app's history: the answers of install days 7–12 err much less, from
   day 13 on the same anchor); the ranges stay those of that anchor age; a younger day keeps no anchor.
-  A DATA HOLE — a calendar date on which the app's older cohorts (7–30 days old) together earned under GAP × the median of the GAP_N dates before while AdMob's own revenue
-  was normal (_holes: GA4 lost it on every cohort at once — never one weak install day, never a real outage) — in a
-  day's first HOLE_W days marks it "chk": 1 (the page's "data check": its real ROAS and so its shifted curve are low by what
-  the data lost); the forecast stays the shift (measured against the recorded data, falling back cost accuracy).
+  A LOST DATE — one GA4 kept next to nothing of while AdMob paid as ever (roi_build._lost: its whole day against
+  AdMob's, so a campaign that stops is never one): roi_build fills it from AdMob's own revenue before any row is made
+  ("fill" "l"); one it could not fill (its "lost") in a day's first HOLE_W days marks it "chk": 1 (the page's "data
+  check": its real ROAS and so its shifted curve are low by what GA4 lost); the forecast stays the shift.
   skill (the page's "kitna pakka"), from the shift's back-test (what the tab would have said then, scored on what is
   known now): C on day 1 / 7 / 14 (SK_A) — the breakeven ranking over every true pair, each pair cut at the SHORTER
   of its two curves (_cpair: a curve that stops earlier is never compared past its end — the old score compared
@@ -121,14 +121,17 @@ breaks even (the page shows the days of its period).
                           within "lim"; a day that broke even: [its real day, null, null]), "lim", "roas" / "lo" /
                           "hi" (the curve and its band at the grid ages ≤ lim: real where final, bounded by what it
                           made elsewhere), "anc" (the grid age it is shifted at; absent: not shifted)} (absent: nothing
-                          covered), "chk" 1 (a GA4 hole date in its first week: "data check" — information only, still shifted;
-                          with "ckw": the reasons, one letter each — "h" that hole, "f" the input guard put every
-                          user's eCPM_fs in (src "p"), "c" its day-0 cohort read broke (src "p"), "p" every user's
-                          country eCPM_fs stands in while the Google Ads users' whole read sits outside ±FSB of every
-                          user's (src "p"), "s" the sanity check:
-                          a country row far earlier than its benchmark's growth while its real ROAS sits at the
-                          benchmark, "g" a forecast country row holding a pack-gap date, "u" one whose users per
-                          install sit off its benchmark's basis — absent: the hole alone), "rrd" (src "p": the day is
+                          covered), "chk" 1 ("data check": a read of its cells is in doubt and nothing whole stands in — information only,
+                          still shifted; with "ckw" the reasons, one letter each — "h" a lost date in its first week,
+                          "c" its day-0 cohort read broke (src "p"), "p" every user's country eCPM_fs stands in while
+                          the Google Ads users' whole read sits outside ±FSB of every user's (src "p"), "g" a forecast
+                          country row holding a pack-gap date, "u" one whose users per install sit off its benchmark's
+                          basis — absent: "h" alone; "ckc" {cc: letters} the countries "g" / "u" come from), "fix" (what
+                          was put right that day — a quiet line, never "data check"): "f" the countries whose
+                          first-session eCPM is every user's (["*"]: the whole day's), "s" those whose early answer moved
+                          to the middle of it and their benchmark's pace (_mid), "n" {cc | "*": [GA4 ÷ Google Ads users,
+                          usual]} weighted to Google Ads' own count, "d" 1 a date of its first HOLE_W days filled from
+                          GA4's other read, "l" 1 one GA4 lost filled from AdMob, "rrd" (src "p": the day is
                           on the re-read list, read again daily — the page's "⏳ dobara padh rahe hain": 1 the Google
                           Ads users' country copy is off their whole read, 2 their first-session read the guard
                           replaced), "fsr" (src "p": every user's country eCPM_fs stands in that day —
@@ -166,10 +169,8 @@ was. Each app has one SOURCE a build:
     with its history read (without it no country of theirs has an eCPM_fs: no model at all; with its backfill not done
     yet the models would train on its recent days only — "busy" until then): load reads the paid All rows and the paid
     packs from there (GA4's own reads of the users whose FIRST-USER channel is Cross-network / Paid Search, never a split
-    of totals), the first-session eCPM from fetch.ga4_nvr_paid's store (the same "c" "n" rows rule), AdMob's daily
-    revenue for _holes from the all-users ROI file's "life" (AdMob has no source split; a hole is a date GA4 lost on
-    every cohort while AdMob was normal — the same rule on these rows). Its "newest" (every final-cell gate: asof,
-    backtest's ages, the anchor, _holes, the pack gaps) is that of the read its All rows come from — with "cohort" their
+    of totals), the first-session eCPM from fetch.ga4_nvr_paid's store (the same "c" "n" rows rule). Its "newest" (every
+    final-cell gate: asof, backtest's ages, the anchor, the pack gaps) is that of the read its All rows come from — with "cohort" their
     D0 … D30 read's read_today, as every user's file has ga4_cohort's. PACK GAPS of src "p": with their All rows made
     from their own D0 … D30 read (the paid file's "all": "cohort" — roi_build with GA4_COHORTP, fetch.ga4_cohort_paid's
     2-D read) those rows are an independent read of the paid packs again, as every user's All rows are of theirs: src
@@ -212,7 +213,7 @@ was. Each app has one SOURCE a build:
     files' newest − max(LAG, the stores' own final lag), ≤ each store's own final edge — its last window read minus
     its lag —, both All rows' day-0 cells final; a country also ≤ both pack edges and the pack-gap rule's edge, both
     pack rows' day 0 final); on a YOUNG day (≤ the paid file's newest − FSQ_YOUNG, not final yet) only the app line's
-    whole-day first-session rule, on the day-0 cells as they are — a hit replaced and marked "f" like a final one,
+    whole-day first-session rule, on the day-0 cells as they are — a hit replaced and noted ("fix" "f") like a final one,
     counted "young N", never on the re-read list (GA4's 7-day rule re-reads it anyway) nor the banner; the countries,
     the cohort side, the re-reads and the banner stay final-only. Only where every user's own two reads of the cell agree (ref_ok: their day 0 vs
     their first session, no paid read above every user's; a country not on a pack-gap date of every user's packs —
@@ -221,10 +222,12 @@ was. Each app has one SOURCE a build:
     read broke: the day's eCPM_fs, the app's and EVERY country's, is every user's that day/country; one country's
     alone (its own share against its own cohort share, ≥ FSQ_EC) → only that country's. The other way round (the
     day-0 share under FSQ × the first-session share, the paid day 0 expected ≥ FSQ_EA — coh_bad) the cohort read broke:
-    nothing measured replaces cohort cells, the day is marked and counted. The day carries the page's "data check"
-    ("chk" 1, "ckw" "f" / "c"); the days whose first-session read broke go to data/be_tab/fsq_p.json (save_fsq) and
-    fetch.ga4_nvr_paid reads each of them again alone, a day apart as long as the list names them (ga4_nvr's REREAD:
-    RQ_GAP_H apart, RQ_CAP a run, no try cap; its "rq" in the store) — a later whole read heals the day by itself.
+    nothing measured replaces cohort cells, the day is marked ("data check": "ckw" "c") and counted; a replaced
+    first-session read is put right, not in doubt: a quiet note ("fix" "f"). roi_build's 🧮 weighting to Google Ads'
+    count ("adw") is taken back out of the day-0 cells held against every user's (_unw: both are GA4's own count). The
+    days whose first-session read broke go to data/be_tab/fsq_p.json (save_fsq) and fetch.ga4_nvr_paid reads each of them
+    again alone, a day apart as long as the list names them (ga4_nvr's REREAD: RQ_GAP_H apart, RQ_CAP a run, no try cap;
+    its "rq" in the store) — a later whole read heals the day by itself.
     ⚖️ THE WHOLE READ (owner, 8 Dec 2026: "jab tak data na aa jaye pura tab tak vo date final kyu hui ?"; GA4 gave
     one such day whole only after our third and last re-read): where the paid store holds the Google Ads users' WHOLE
     first-session read of a day ("a": no country, GA4 not sampled — _whole) it is the yardstick, never the cohort rule:
@@ -235,10 +238,10 @@ was. Each app has one SOURCE a build:
     (_cell_bad "w"; a flagged day only where every user's own cell is there), the app line is the whole read's own
     eCPM_fs, "fsr" the whole read's eCPM_fs ÷ every user's — within ±FSB a quiet note on the page, outside it (or none)
     FQ_BND: "data check" "p"; the cohort rule (coh_bad) judges the whole read's revenue there. Counted ("whole re-read
-    N, stand-in N (band out N)"). Counted in the counts line ("guard fs
-    N (left N), cohort N (recent N)"); the health banner ("be guard", DataWarning — once a build, counts only) when a
-    replaced day of the last FSQ_WIN days was read again FSQ_TRIES times and is still broken, or a broken day-0 read is
-    there (the page's amber "Data check" line, never the red "not updating" one). Its own reads failing (an unreadable
+    N, stand-in N (band out N)"). Counted in the counts line ("guard fs N (left N: read again FSQ_TRIES times, still
+    broken), cohort N (recent N)"); the health banner ("be guard", DataWarning — once a build, counts only) when a
+    broken day-0 read of the last FSQ_WIN days is there (the page's amber "Data check" line, never the red "not
+    updating" one) — never for a replaced day: every user's read stands in. Its own reads failing (an unreadable
     every-user pack or store): that app answered without the guard, exactly as before it, counted ("guard fail N"),
     its own red line ("be guard", the error's type). The Google Ads users' caches (fitsp_<key>, calib_p.json) carry
     "fq" (FSQ_V) while it is on: one made in another state is made again at once — training and predict read the same
@@ -253,13 +256,12 @@ was. Each app has one SOURCE a build:
     within them: their last age) while its real ROAS at the anchor is within ÷ / × SAN_C of the benchmark's there: an
     early answer from the model's growth alone, not from what the cohort made. Checked against outcomes on every app's
     history (20 Nov 2026: each day answered as of its anchor with the fits of that time): such country rows broke even
-    clearly later than their median far more often than the rows past the rule; the app line's did not — so a country
-    row marks its day's "data check" ("ckw" "s") and is counted ("check N (recent N)"), an app-line row is only counted
-    ("app check N", predict's own count: added once its file is made). The numbers are not changed, and the health
-    banner does not count them (they would hold it on most build days). The day's "ckc" {cc: letters} names the
-    countries a letter comes from (a country's own replaced eCPM_fs "f", the sanity check's "s"; the whole day's "f"
-    names none): the page says "US: …" and tags those rows. SAN_ON False or BE_SAN false: none of it — with the guard
-    off too, every file exactly as before both.
+    clearly later than their median far more often than the rows past the rule; the app line's did not. So a country
+    row answers with the day between the two, _mid (12 Dec 2026, "proper permanent fix": of every app's 589 such past
+    rows with a known breakeven the model's day was too early, the pace's too late, the middle neither), its high end
+    never before it, with a quiet note ("fix" "s") and counted ("check N (recent N)"); an app-line row is only counted
+    ("app check N", predict's own count: added once its file is made), its numbers as they are. SAN_ON False or BE_SAN
+    false: none of it — with the guard off too, every file exactly as before both.
   ROUND 5 (owner, 20 Nov 2026: "agar galat he to thik karte jao jab tak thik na ho jaye"; each check its own switch —
     BE_FSC / BE_GAP / BE_UPI, settings "be_fsc" / "be_gap" / "be_upi", FSC_ON / GAP_ON / UPI_ON — and the countries
     table's "ROAS so far" (owner, 20 Nov 2026: "haan ROAS ab tak dikhao"; BE_RSF, "be_rsf", RSF_ON); all off: every file
@@ -273,8 +275,7 @@ was. Each app has one SOURCE a build:
       reads are hot reads of different hours; never on a day whose every-user whole-day read is in doubt — _fs_doubt:
       the Google Ads users' first-session impressions ÷ every user's over that day's countries whose cells are not over
       ≥ FSO_DBT × its own median of the FSO_DN days before — no decision there, counted "ref skip") → every user's
-      eCPM_fs of that country and day, its row tagged ("ckc"
-      "f", the day's "ckw" "f"); never on the re-read list, never the banner (round 4's re-reads and banner stay
+      eCPM_fs of that country and day, a quiet note ("fix" "f"); never on the re-read list, never the banner (round 4's re-reads and banner stay
       final-only); counted ("guard cty N (sampled N, over N)"). Training reads the same rows: the Google Ads users'
       caches' stamp "fq" is _fqv() — FSQ_V, "FSQ_V+fscFSC_V" while FSC is on (a flip: made again at once). Its output
       check counts (never marks) the forecast country rows ≥ SAN_SHARE whose eCPM_fs lies outside the 1st … 99th
@@ -290,9 +291,10 @@ was. Each app has one SOURCE a build:
       The ledger's read failing costs only it ("gap fail N", its own health line "be gap skipped: <Type>").
     UPI: a FORECAST country row (≥ SAN_SHARE of its day's spend) whose GA4 new users ÷ Google Ads installs sit ≥ UPI_HI
       × or ≤ UPI_LO × the median of its benchmark's own training days (usable, settled by the origin — K3's set; ≥
-      UPI_MIN of them) AND outside their q10 … q90 → "data check" "u" (named in "ckc"), both numbers in "cku" {cc:
-      [the row's, B's]}; no number moves (users the spend bought or not: no store can tell); counted ("users/install
-      N (recent N)").
+      UPI_MIN of them), outside their q10 … q90 AND ≥ UPI_Z × what so few installs differ by on their own (φ: the
+      benchmark's own days' spread) → "data check" "u" (named in "ckc"), both numbers in "cku" {cc: [the row's, B's]};
+      counted ("users/install N (recent N)"). roi_build weights a day GA4 counted far off Google Ads' own count to it
+      first ("adw", a quiet note: "fix" "n"), so a mark is left only where no usual count is known.
     RSF: every covered country row gets its "ROAS so far" (the row's 14th element, _rsf): its so-far age, its real
       ROAS there (the same so-far read the app line's "ROAS … by day N" is of its own row) and B's median ROAS at that
       same age (_bench_at: the curve's rmed — the country's median past ROAS — at a curve age, linear between two, null
@@ -322,13 +324,21 @@ all-users cells − the Google Ads users' cells per country × install day, from
 the paid read + its complement = the whole read) — the all-users packs (out_dir, one at a time) and the paid packs
 (scratch: the Google Ads users' cells collected while load() reads their packs — each pack read ONCE a build — and
 held compactly, one array per country, until the app's src "p" file exists: the pass runs only for an app whose file
-was made, its Organic file written with it), one app at a time, through the install day both cubes read through. Users
+was made, its Organic file written with it), one app at a time, through the install day both cubes read through; the
+Google Ads side as GA4 itself counted it (its days weighted to Google Ads' count — "adw" — taken back: _OIn.add). Users
 n_o = n_a − n_p; revenue cum_o = cum_a − cum_p at the card ages (GRID) from FINAL cells only (both rows final there).
 USERS ARE FINAL ONLY on an install day whose day 0 BOTH cubes folded (X ≤ the older fthru): a younger day's two counts
-are two reads made at different times (each cube's own hot read) — "n" null there, no benchmark set (no "s" values),
-no users-drift test. A country-day whose Google Ads side is above the all-users one — its users (a final day), or a
-cell by more than the rounding (_otol) — is DRIFT (two reads made at different times): left out of every organic number
-and counted on its day ("dr"), never clamped to 0 (a difference inside the rounding is rounding: 0). The day's line:
+are two reads made at different times (each cube's own hot read) — "n" null there, no benchmark set (no "s" values).
+🧩 A country's difference is taken as it is, below 0 too (its Google Ads side above its all-users one: two reads
+made at different times); the day's revenue never below 0, never falling with age. GA4 answers that revenue TWICE: the
+countries' sum, and (through day 31) its two reads with no country — both files' All rows (_org_whole). Each is off at times
+by 1 … 3% of every user's money — the split of a big app's, the whole reads of another for two weeks — and that is 10
+… 100% of a small organic part. The day takes the one nearer to what the days beside it earned per user (± ONEAR days,
+the distances at every age added up): on days of a known answer given the real errors it was 4% off (half of them 0),
+the countries' sum alone 9%, the whole day alone 12%. When it is the whole day, the benchmark set takes its part of the
+gap by its part of every user's revenue, and past day 31 that day's gap stays. The users are the countries' counts: on
+717 days the two were > 5% apart theirs was nearer to the days beside it on 484 (GA4 estimates a large count, and this
+would be the difference of two). The day's line:
 users Σ every country ("--" / "ZZ" too; "XX" is Google Ads cost only), revenue Σ the named countries (null where a
 country of it is not final) + "--" / "ZZ" COUNTED ONCE: on an activity month whose named GA4 revenue is mostly on own
 / pooled k_c (roi_build's own verdict per month, every user's cd "ng" "m": "own") AdMob already booked those users under
@@ -347,10 +357,9 @@ file without "unk" as before).
   site/be_<key>_o.json.gz {"v", "key", "origin", "ages" (GRID through 30, then the 30-day columns the oldest day lived),
                            "days": [{"d", "age", "n" (organic users; null: not final yet), "r" (revenue USD at the ages,
                            AdMob-matched as the cells), "pu" (per user), "fin" (1 / 0), "s": {"pu" (the set's per user),
-                           "b" (its benchmark per user), "cv"}, "dr": [country-days left out, their organic users] (only
-                           when any)}]} (every install day with organic users or drift, oldest first; per-age lists
-                           trailing nulls trimmed) — written only with a day in it; a failure costs only it (counted,
-                           "be organic skipped: <Type>")
+                           "b" (its benchmark per user), "cv"}}]} (every install day with organic users, oldest first;
+                           per-age lists trailing nulls trimmed) — written only with a day in it; a failure costs only
+                           it (counted, "be organic skipped: <Type>")
   dashboard["be"]["apps"][id] gains "org" (that file) only when written; its "v" then covers both files (the page fetches
   the Organic file with the app file's version: one build writes both).
 
@@ -391,7 +400,7 @@ GRID = (0, 1, 2, 3, 6, 13, 30, 60, 90, 120, 180, 270, 360)
 CARD_J = (0, 1, 2, 3, 4, 5)          # GRID indexes of the card days 1, 2, 3, 4, 7, 14 (day k = age k − 1)
 T = (0, 1, 3, 7, 14, 30, 60, 90, 180, 365)     # a roi row's t checkpoints
 HS = (30, 90, 180)                   # "breaks even within H days?"
-MIN_SP, MIN_N = 5.0, 30              # a judged day (the dashboard's own rule)
+MIN_SP, MIN_N = 5.0, 30              # a judged day (the dashboard's own rule; users: those GA4 itself saw, _R.nr)
 SETTLE = 30                          # a day trains a model once install day + SETTLE ≤ O (Google Ads installs settle)
 LAG = gco.FINAL_LAG                  # no look-ahead: a cell of age a counts once install day + a + LAG ≤ O — the exact
 #                                      store's final lag (fetch.ga4_cohort: ga4_final.lag(3); the cube's the same)
@@ -411,10 +420,8 @@ ASOF = (0, 1, 2, 3, 6, 13, 30, 60, 90, 120, 180, 270)   # the "ROAS ab tak" back
 SK_A = (0, 6, 13)                    # the page's "kitna pakka": the breakeven ranking on day 1 / 7 / 14 …
 AUC_A = 6                            # … and "broke even within 30 / 90 / 180 days?" on day 7
 SIZE = (50, 100, 300)                # a country row's size (new users) for its range: < 50 · 50–99 · 100–299 · ≥ 300
-GAP, GAP_N = 0.35, 7                 # a hole date: the older cohorts' revenue under 0.35 × the 7 dates before (median)
-HOLE_MIN, HOLE_W = 10, 7             # … with ≥ 10 cohorts adding up; "data check" on a day with one in its first 7 days
-ADM_OK, ADM_N = 0.5, 14              # … while AdMob's own revenue that date was ≥ 0.5 × its 14 days before (else: real)
-HOLE_SHARE = 0.05                    # … and those cohorts usually carry ≥ 5 % of it (a smaller signal is noise, not a hole)
+GAP_N = 7                            # a pack gap's baseline: the 7 dates before that were no gap
+HOLE_W = 7                           # "data check" on a day with a LOST date (roi_build's "lost") in its first 7 days
 CALV = 4                             # calib.json content: 3 = with the shift's ranges + growth bound; 4 = a judged
                                      # country row past its range answered at the edge (_answers / _edge) (older: made again)
 SHIFT_CV = 3                         # … the first content with the shift's parts: a remake that fails keeps one this new
@@ -450,12 +457,7 @@ ORG_RE = re.compile(r"^be_[0-9a-f]{12}_o\.json\.gz$")              # the Organic
 CALIB_P = "calib_p.json"             # the Google Ads users' calibration (src "p": made from its own apps only)
 ORG_V = 1
 NOT_SPLIT = "XX"                     # Google Ads' cost with no country (roi_build.NOT_SPLIT): no user, no revenue
-OTOL_W = 1e-4                        # drift's rounding: the cells are written to 4 decimals (two values rounded once each
-#                                      cross by one unit there; a 30-day column — ages past 30 — is rounded twice, on
-#                                      top of its day-30 cell already written: two units) …
-OTOL_K = 2.0                         # … ½ micro a GA4 row on each of the cell's days + 1 (fetch.ga4_cube's own rule) × the
-#                                      AdMob scale the cells carry (≤ engine.value.K_CLAMP's 2) …
-OTOL_R = 1e-6                        # … + 1 ppm of the cell
+ONEAR = 14                           # 🧩 an Organic day's revenue: the days beside it that tell which of GA4's two answers
 OBENCH = 13                          # the Organic benchmark ahead of a day it has not lived: the card days 1 … 14
 K_APP = 16                           # a pack row's ≈ bit: a month of its revenue on the app's k (roi_build's k bits)
 NAN = float("nan")                   # (a cell not final, in the Organic pass's compact arrays)
@@ -487,7 +489,7 @@ FSQ_TRIES = 3                        # the banner: a replaced day the store read
 #                                      re-reads go on daily while the list names it — fetch.ga4_nvr has no try cap)
 FSQ_ON = True                        # (the guard itself; False: the step exactly as before it — a back-test's baseline;
 #                                      the build's switch: BE_FSQ, settings "be_fsq" — both must be on)
-FSQ_V = 3                            # the guard's version: the Google Ads users' caches carry it ("fq") while it is on —
+FSQ_V = 4                            # the guard's version: the Google Ads users' caches carry it ("fq") while it is on —
 #                                      a cache made without it (or with another version) is made again at once
 FQ_ANY = 32                          # (a country row's mark: replaced by the any-day rule, FSC — never re-read nor the banner)
 FQ_RD, FQ_STD, FQ_BND = 64, 128, 256   # ⚖️ the WHOLE read (owner, 8 Dec 2026: "jab tak data na aa jaye pura tab tak vo
@@ -541,6 +543,8 @@ UPI_ON = True                        # a FORECAST country row whose GA4 Google A
 #                                      with both numbers ("cku"), counted; no number moves (which side is right — users
 #                                      the spend bought or not — no store can tell)
 UPI_HI, UPI_LO = 1.25, 0.8
+UPI_Z = 4.0                          # … and this many times what so few installs differ by on their own (B's own days'
+#                                      spread, never under a plain count's: 30 installs are ± 18 % by chance alone)
 UPI_MIN = MIN_KEPT                   # … B needs ≥ 20 such days
 UPI_AGE = 2                          # … and a row only from 2 days old: Google Ads installs of a 0–1-day-old day are about
 #                                      0.91 of their final count (the module's own PROV measurement) — no flickering mark
@@ -578,8 +582,8 @@ class _R:
     row's own breakeven as (day, kind): "x" exact (a final daily cell), "nf" a daily cell not final yet, "b" "≤ that day"
     (a final 30-day column / a checkpoint), "bn" "≤ that day" on a 30-day column not final yet, "s" "≤ its so-far age"
     (the so-far read paid back, no cell pins the day)."""
-    __slots__ = ("day", "X", "n", "na", "sp", "cpi", "c", "e", "lo", "hi", "be", "obs", "oc", "cum", "jd", "fin", "sfa",
-                 "sfv", "rbe", "dd", "kc", "kf", "fq", "fsr")
+    __slots__ = ("day", "X", "n", "nr", "na", "sp", "cpi", "c", "e", "lo", "hi", "be", "obs", "oc", "cum", "jd", "fin",
+                 "sfa", "sfv", "rbe", "dd", "kc", "kf", "fq", "fsr", "aw", "fd")
 
 
 def _pts(r):
@@ -597,7 +601,8 @@ def _pts(r):
     return pts
 
 
-def _row(r, ecpm, full):
+def _row(r, ecpm, full, aw=None):
+    """A ROI row → _R (aw: its "adw" entry; full: its curve kept though it is not a judged day)."""
     sp0 = r[3]
     pts = _pts(r)
     lo = hi = clo = chi = None
@@ -610,7 +615,9 @@ def _row(r, ecpm, full):
     x = _R()
     x.day, x.X = r[0], date.fromisoformat(r[0]).toordinal()
     x.n, x.na = r[1] or 0, r[2]
+    x.nr = aw[4] if aw else x.n                # (the users GA4 itself saw: how sure a day is — never the weighted count)
     x.sp = sp = round(sp0, 4)
+    x.jd = sp >= MIN_SP and x.nr >= MIN_N
     x.cpi = sp / x.na if x.na else None
     x.c = math.log(x.cpi) if x.cpi and x.cpi > 0 else None
     e = None if ecpm is None else round(ecpm, 5)
@@ -620,7 +627,7 @@ def _row(r, ecpm, full):
                                     round(lo + (hi - lo) * (sp0 - clo) / (chi - clo), 2))
     x.obs = pts[-1][0] if pts else None
     x.oc = round(pts[-1][1], 4) if pts else None
-    if full:
+    if full or x.jd:
         at = dict(pts)
         x.cum = [None if at.get(a) is None else round(at[a], 4) for a in GRID]
         x.fin = _fin(r)
@@ -655,9 +662,10 @@ def _row(r, ecpm, full):
                  else "bn" if 0 <= k < len(mm) and k >= mf and mm[k] is not None and mm[k] >= sp0 else "b")
     elif x.sfv is not None and x.sfa is not None and x.sfv >= sp0:
         x.rbe = (x.sfa, "s")                   # its so-far read already paid back, no cell pins the day: "≤ that day"
-    x.jd = sp >= MIN_SP and x.n >= MIN_N
     x.fq = 0                                   # (⚖️ the input guard's marks: FQ_FS / FQ_COH / FQ_LEFT …)
     x.fsr = None                               # (⚖️ a stand-in day: its whole read's eCPM_fs ÷ every user's — the app row)
+    x.aw = _awn(aw)                            # (🧮 weighted to Google Ads' count by roi_build: its "adw" entry)
+    x.fd = 0                                   # (🧩 the app row: roi_build filled a date of its first HOLE_W days — load)
     return x
 
 
@@ -935,7 +943,7 @@ def pack_gaps_p(S_ref, S_cty, newest, fthru=None, ref_newest=None, ls=None, st=N
     share ρ[D] = S_cty[D] ÷ S_ref[D] on the dates D ≤
     newest − CLAG (≤ the packs' own final edge fthru, ≤ ref_newest − CLAG: both reads final there) with S_ref[D] ≥
     PACK_MIN. D is a gap when ρ[D] < PACK_GAP × the median ρ of the GAP_N dates before it that were not gaps (within 3 ×
-    GAP_N days, ≥ 3 of them — _holes' rule: a long gap never sets its own baseline) and the packs usually carry ≥
+    GAP_N days, ≥ 3 of them — a long gap never sets its own baseline) and the packs usually carry ≥
     PACK_MIN of that date (median ρ × S_ref[D]: a share of a few cents says nothing). The share is the app's own (Google
     Ads users are 5 % of one app's revenue and 90 % of another's): only a fall from its own level is a gap. ⚖️ GAP_ON:
     the fall at GAP_REL (not PACK_GAP) × that median, and the ledger's dates (_led_gaps); st: the dates they add."""
@@ -1087,6 +1095,20 @@ def _final_d0(rows):
     return {r[0]: r[4][0] for r in rows or [] if len(r) > 5 and r[4] and (r[5] or 0) >= 1}
 
 
+def _unw(aw, cc, day, v):
+    """🧮 A Google Ads users' cell as GA4 counted it: roi_build weights a day whose users are off Google Ads' own count
+    (their file's "adw" {cc, "*" the app: {day: [GA4 ÷ Google Ads, usual, ×, sampled, GA4's own users]}}) — every user's
+    cell it is held against here is GA4's own count."""
+    e = (aw.get(cc) or {}).get(day)
+    return v if e is None or v is None else v / e[2]
+
+
+def _awn(e):
+    """An "adw" entry worth the page's quiet note (≥ roi_build's ADS_OFF off its usual count), else None."""
+    from .roi_build import ADS_OFF
+    return e if e and abs(1 / e[2] - 1) >= ADS_OFF else None          # (× = usual ÷ that day's)
+
+
 def _store_edge(st_at):
     """The newest day a first-session store has surely read FINAL: the day of its last window read (its "recent_at",
     UTC; one day less for the property's zone) − its final lag (fetch.ga4_nvr.FINAL_LAG) → ordinal, or None: the store
@@ -1142,8 +1164,9 @@ def _guard_in(data_dir, key, body, days, a_d0, a_pk, out_dir, rq, a_nw, a_ft, S_
     offs = {d for d in off if _smp(p_st, d)}        # (… GA4 flagged: the banner never — GA4's own limit, not a break)
     std = off | (smp & set(W))
     fsr = {d: (_ecpm(W[d]) / _ecpm(fa[d]) if _ecpm(fa.get(d)) else None) for d in std}
-    p_d0 = _final_d0(body.get("rows"))
-    p_d0r = {r[0]: r[4][0] for r in body.get("rows") or [] if len(r) > 4 and r[4]}
+    aw = body.get("adw") or {}
+    p_d0 = {d: _unw(aw, "*", d, v) for d, v in _final_d0(body.get("rows")).items()}
+    p_d0r = {r[0]: _unw(aw, "*", r[0], r[4][0]) for r in body.get("rows") or [] if len(r) > 4 and r[4]}
     ylim = None if nw is None else _iso(nw - FSQ_YOUNG)
     bad, yng, coh, skip = set(), set(), set(), 0
     for day in days:
@@ -1173,7 +1196,7 @@ def _guard_in(data_dir, key, body, days, a_d0, a_pk, out_dir, rq, a_nw, a_ft, S_
     return {"app": bad | yng, "yng": yng, "coh": coh, "fa": fa, "fc": fc, "ad": ad, "lim": lim, "limc": limc,
             "gap": gap, "pd": frozenset(days), "rq": rq if isinstance(rq, dict) else {}, "cd": set(), "skip": skip,
             "smp": smp, "ylim": ylim, "dbt": dbt, "c1": {"s": 0, "o": 0}, "W": W, "off": off, "offs": offs, "std": std,
-            "fsr": fsr}
+            "fsr": fsr, "aw": aw}
 
 
 def _cell_bad(G, cc, r, v):
@@ -1235,7 +1258,7 @@ def _cell_final(G, cc, r, v):
     if ad is None:
         return False
     a = (G["fc"].get(cc) or {}).get(day)
-    args = (v[0] if v else 0.0, a[0] if a else None, r[4][0] if r[4] else None, ad)
+    args = (v[0] if v else 0.0, a[0] if a else None, _unw(G["aw"], cc, day, r[4][0]) if r[4] else None, ad)
     if not fs_bad(*args, FSQ_EC):
         return False
     if day in G["gap"] or not ref_ok(*args, "fs"):
@@ -1282,12 +1305,13 @@ def _d0s(folder, packs, pre):
     return out, S
 
 
-def load(out_dir, data_dir, key, fn, want_adm=False, paid=None, org=False, gst=None):
+def load(out_dir, data_dir, key, fn, want_lost=False, paid=None, org=False, gst=None):
     """One app → (newest, the All rows, {cc: rows}), spend > 0 only, by day — every day (the tab answers every judged
-    install day). want_adm: (newest, app, cty, adm, gaps) — AdMob's daily revenue and the pack-gap dates (pack_gaps).
+    install day). want_lost: (newest, app, cty, lost, gaps) — the dates GA4 lost and roi_build could not fill (its
+    "lost") and the pack-gap dates (pack_gaps), ordinals.
     paid: (folder, file) — ⚖️ src "p" (the module doc): the rows, packs, "newest" and final edge of roi_build's Google
-    Ads users' file there, the first-session eCPM of fetch.ga4_nvr_paid's store; from the all-users ROI file fn: AdMob's
-    daily revenue (AdMob has no source split) and its All rows — the pack gaps' independent read (pack_gaps_p) — unless
+    Ads users' file there, the first-session eCPM of fetch.ga4_nvr_paid's store; from the all-users ROI file fn: its All
+    rows — the pack gaps' independent read (pack_gaps_p) — unless
     the paid file's own All rows are one ("all": "cohort": their own D0 … D30 read — pack_gaps on them). org
     (with paid): one more value at the end — the Organic pass's inputs (_OIn: the Google Ads users' cells collected here
     while their packs are read — each read once a build; None: a side without packs or edges, no Organic file)."""
@@ -1298,9 +1322,8 @@ def load(out_dir, data_dir, key, fn, want_adm=False, paid=None, org=False, gst=N
     S_all, S_cty = {}, {}                                    # independent read of their packs again (pack_gaps)
     for r in (body if own else ab).get("rows") or []:
         _fday(S_all, r)                          # (src "p": every user's All rows — the gaps' independent read)
-    oi = _OIn.of(ab.get("cd") or {}, body) if paid is not None and org else None
+    oi = _OIn.of(ab, body) if paid is not None and org else None
     ref_nw = _od(ab.get("newest")) if paid is not None else None       # (every user's read: final through − CLAG)
-    life = ab.get("life") if want_adm else None
     fsg = paid is not None and FSQ_ON            # ⚖️ the input guard (src "p" only): every user's day-0 cells, packs
     ga = None
     if fsg:                                      # (its own reads: a failure here costs only the guard — gst)
@@ -1343,7 +1366,9 @@ def load(out_dir, data_dir, key, fn, want_adm=False, paid=None, org=False, gst=N
             nv_app[day] = _ecpm(G["fa"].get(day))
         for day in G["std"]:                     # ⚖️ (a stand-in day's app line: the whole read's own eCPM_fs)
             nv_app[day] = _ecpm(G["W"][day])
-    app = [_row(r, nv_app.get(r[0]), True) for r in body.get("rows") or []
+    aw = (body.get("adw") or {}) if paid is not None else {}
+    awa = aw.get("*") or {}
+    app = [_row(r, nv_app.get(r[0]), True, awa.get(r[0])) for r in body.get("rows") or []
            if len(r) >= 14 and r[3] is not None and r[3] > 0]
     app.sort(key=lambda r: r.X)
     nv_cc = {}
@@ -1355,7 +1380,7 @@ def load(out_dir, data_dir, key, fn, want_adm=False, paid=None, org=False, gst=N
                 e[1] += im
     del st, days
     cty = {}
-    cd = (body.get("cd") or {}) if paid is None else {"packs": body.get("packs"), "fthru": body.get("fthru")}
+    cd = (body.get("cd") or {}) if paid is None else {f: body.get(f) for f in ("packs", "fthru", "fill")}
     pre = PACK_RE if paid is None else PPACK_RE
     for pf, _ in (cd.get("packs") or []):
         if not isinstance(pf, str) or not pre.match(pf):
@@ -1363,12 +1388,12 @@ def load(out_dir, data_dir, key, fn, want_adm=False, paid=None, org=False, gst=N
         pk = _read(os.path.join(src_dir, pf))
         for cc, rows in pk["c"].items():
             if oi is not None:
-                oi.add(cc, rows)                 # ⚖️ the Organic pass's Google Ads users' cells (its own failure: only it)
+                oi.add(cc, rows, aw.get(cc))     # ⚖️ the Organic pass's Google Ads users' cells (its own failure: only it)
             if cc in SKIP_CC:
                 for r in rows:
                     _fday(S_cty, r)          # (no country, but the All row includes them)
                 continue
-            ncc = nv_cc.get(cc) or {}
+            ncc, awc = nv_cc.get(cc) or {}, aw.get(cc) or {}
             for r in rows:
                 _fday(S_cty, r)
                 if len(r) < 14 or r[3] is None or r[3] <= 0:
@@ -1378,7 +1403,7 @@ def load(out_dir, data_dir, key, fn, want_adm=False, paid=None, org=False, gst=N
                 if bad:                          # ⚖️ its first-session read broke: every user's eCPM_fs of the country
                     v = G["fc"].get(cc, {}).get(r[0])
                 e = v[0] / v[1] * 1000 if v and v[1] > 0 else None
-                x = _row(r, e, r[3] >= MIN_SP and (r[1] or 0) >= MIN_N)
+                x = _row(r, e, False, awc.get(r[0]))
                 if bad:
                     x.fq = FQ_STD if bad == "w" else FQ_FS | (FQ_ANY if bad == "a" else 0)
                     if bad is True:              # (FSC's own: never on the re-read list, never the banner)
@@ -1396,24 +1421,22 @@ def load(out_dir, data_dir, key, fn, want_adm=False, paid=None, org=False, gst=N
         G = None
     newest = body.get("newest") or (app[-1].day if app else None)
     tail = (oi,) if paid is not None and org else ()
-    if not want_adm:
+    if not want_lost:
         return (newest, app, cty) + tail
+    lost = frozenset(D for D in map(_od, body.get("lost") or ()) if D is not None)
     del body
-    adm = {}                              # AdMob's own revenue of every day (the ROI file's "life": [day, AdMob USD, …]):
-    for e in life or []:                  # a GA4 hole is a date GA4 lost while AdMob did not
-        try:
-            if isinstance(e[1], (int, float)):
-                adm[date.fromisoformat(e[0]).toordinal()] = float(e[1])
-        except (TypeError, ValueError, IndexError):
-            continue
-    del life
     if not newest or not cd.get("packs"):
-        return (newest, app, cty, adm, set()) + tail      # (no country packs: nothing to compare — no gap)
+        return (newest, app, cty, lost, set()) + tail     # (no country packs: nothing to compare — no gap)
     try:
         ft = date.fromisoformat(cd["fthru"]).toordinal()
     except (KeyError, TypeError, ValueError):
         ft = None
     nw = date.fromisoformat(newest).toordinal()
+    fl = {D: i for k, i in (("c", 1), ("l", 2)) for a, b in (cd.get("fill") or {}).get(k) or []
+          for D in range(_od(a), _od(b) + 1)}            # 🧩 the dates roi_build filled: 1 from GA4's other read, 2 AdMob's
+    for r in app if fl else ():
+        for a in range(HOLE_W):
+            r.fd |= fl.get(r.X + a, 0)
     ls = None                                 # ⚖️ GAP_ON: the cube ledger's own measured loss of each folded date
     if GAP_ON:                                # (its own read failing costs only it: no ledger date, counted)
         try:
@@ -1422,11 +1445,12 @@ def load(out_dir, data_dir, key, fn, want_adm=False, paid=None, org=False, gst=N
             ls = None
             if gst is not None:
                 gst["lfail"] = e
+        ls = {D: v for D, v in (ls or {}).items() if D not in fl}      # 🧩 (a short day roi_build filled is whole now)
     if paid is None:
-        return newest, app, cty, adm, pack_gaps(S_all, S_cty, nw, ft, ls, gst)
+        return newest, app, cty, lost, pack_gaps(S_all, S_cty, nw, ft, ls, gst)
     if own:
-        return (newest, app, cty, adm, pack_gaps(S_all, S_cty, nw, ft, ls, gst)) + tail
-    return (newest, app, cty, adm, pack_gaps_p(S_all, S_cty, nw, ft, ref_nw, ls, gst)) + tail
+        return (newest, app, cty, lost, pack_gaps(S_all, S_cty, nw, ft, ls, gst)) + tail
+    return (newest, app, cty, lost, pack_gaps_p(S_all, S_cty, nw, ft, ref_nw, ls, gst)) + tail
 
 
 # ── the maths (pure Python: the runner has no numpy) ───────────────────────────────────────────────────────────────
@@ -2123,7 +2147,7 @@ def asof(key, newest, app, cty, F=None, gq=None):
                 shc = _bound(pa, _shifted(pa, [math.exp(v) for v in mid], a, rc), a, rc, gcty)
                 if shc is None:
                     continue
-                sz = _size(x.n)
+                sz = _size(x.nr)
                 for t, v in _after(pa, shc, a, rc):
                     jt = GRID.index(t)
                     if x.X + t + LAG <= nw and x.cum[jt] is not None:
@@ -2298,9 +2322,9 @@ def _cty_of(pin):
     return out
 
 
-def _pin(newest, app, cty, adm=None, gaps=None):
+def _pin(newest, app, cty, lost=None, gaps=None):
     """What predict needs of one app: every install day with spend (the judged ones get the model; the others only their
-    real numbers), its countries' rows, AdMob's daily revenue and the pack-gap dates (load's, ordinals)."""
+    real numbers), its countries' rows, the lost dates and the pack-gap dates (load's, ordinals)."""
     rows = list(app)
     want = {r.day for r in rows}
     byday = {}
@@ -2308,41 +2332,7 @@ def _pin(newest, app, cty, adm=None, gaps=None):
         for r in rs:
             if r.day in want:
                 byday.setdefault(r.day, {})[cc] = r
-    return newest, rows, byday, adm, frozenset(gaps or ())
-
-
-def _holes(rows, nw, adm=None):
-    """The calendar dates GA4 lost: the app's OLDER cohorts (7–30 days old: their revenue does not move with the day's
-    spend) together earned under GAP × the median of the GAP_N dates before (within 3 × GAP_N days; ≥ 3 of them) — on
-    every cohort at once, never one weak install day — while AdMob's own revenue that date (adm: {day: USD}, the ROI
-    file's "life") was normal: ≥ ADM_OK × its median of the ADM_N days before. A date AdMob lost too
-    is a real outage, not a hole (its numbers are true). Only dates whose cells are all final (≤ newest − CLAG) with ≥
-    HOLE_MIN cohorts adding up, whose older cohorts usually earn ≥ HOLE_SHARE of AdMob's revenue (an app living on
-    organic users: too small a signal to tell); no AdMob read: no hole claimed."""
-    if not adm:
-        return set()
-    S, C = {}, {}
-    for r in rows:
-        dd = r.dd or []
-        for a in range(7, len(dd)):
-            if dd[a] is None or dd[a - 1] is None:
-                break
-            S[r.X + a] = S.get(r.X + a, 0.0) + dd[a] - dd[a - 1]
-            C[r.X + a] = C.get(r.X + a, 0) + 1
-    days = sorted(D for D in S if D <= nw - CLAG and C[D] >= HOLE_MIN)
-    out, ok = set(), []                   # (ok: the dates so far that were not holes — a long hole never sets its own
-    for D in days:                        # baseline)
-        prev = [S[x] for x in ok[-GAP_N:] if x >= D - 3 * GAP_N]
-        if len(prev) >= 3:
-            m = _median(prev)
-            if m > 0 and S[D] < GAP * m:
-                a = [adm[x] for x in range(D - ADM_N, D) if adm.get(x) is not None]
-                ma = _median(a) if len(a) >= 3 else None
-                if ma and adm.get(D) is not None and adm[D] >= ADM_OK * ma and m >= HOLE_SHARE * ma:
-                    out.add(D)
-                    continue
-        ok.append(D)
-    return out
+    return newest, rows, byday, frozenset(lost or ()), frozenset(gaps or ())
 
 
 def _gq(grow, key, kind):
@@ -2458,18 +2448,27 @@ def _sus(med, ages, bench, a, ra, tag=None, bbe=None):
     median is far earlier (≤ SAN_R ×) than the day its cohort would break even growing as its BENCHMARK grows from the
     anchor (_bench_growth; none within the benchmark's ages: its last age) while its REAL ROAS at the anchor a is close to
     the benchmark's there (ratio within 1 / SAN_C … SAN_C) — the early answer comes from the model's growth alone, not
-    from what the cohort made → True (the day's "data check"). ages / bench: the benchmark curve (ROAS)."""
+    from what the cohort made → that benchmark-pace day (the country row answers with _mid of the two), else None. ages /
+    bench: the benchmark curve (ROAS)."""
     if med is None or not bench or any(v is None for v in bench) or a not in ages or ra is None or ra <= 0:
-        return False
+        return None
     bra = bench[ages.index(a)]
     if not bra or bra <= 0:
-        return False
+        return None
     bg, last = _bench_growth(ages, bench, a, ra)
     Be = bg if bg is not None else last
     hit = bool(Be and med <= SAN_R * Be and 1.0 / SAN_C <= ra / bra <= SAN_C)
     if SAN_LOG is not None:
         SAN_LOG.append((tag, a, med, bg, last, ra / bra, bbe, hit))
-    return hit
+    return Be if hit else None
+
+
+def _mid(med, pace):
+    """The day between a model's early breakeven and the day its benchmark's pace gives (_sus), in the middle on the log
+    scale. Measured on every app's past country rows the check found whose breakeven is known (589, 12 Dec 2026: "proper
+    permanent fix"): the model's day came too early (log bias + 0.53, within × 1.5 of the truth 33 %), the pace's too
+    late (− 0.45, 36 %), this one neither (+ 0.06, 48 %) — at every anchor, day 0 … 13."""
+    return _day(math.sqrt((med + 1.0) * (pace + 1.0)) - 1.0)
 
 
 def _lived_cells(x, nw):
@@ -2519,7 +2518,7 @@ def _cty_shift(ages, mid, x, cb, upto=None, gq=None, st=None):
     if sh is None:
         return None
     lm = [math.log(max(v, 1e-12)) for v in sh]
-    at, sz = cb.get(str(af)) or {}, str(_size(x.n))
+    at, sz = cb.get(str(af)) or {}, str(_size(x.nr))
     lo, hi, reach = [], [], True
     for t, v in zip(ages, lm):
         if t <= af:
@@ -2597,15 +2596,22 @@ def _gap_in(x, gsl):
 
 def _upi_bench(byday, O):
     """⚖️ UPI_ON: per country, B's own training days (usable, settled by the origin O: install day + SETTLE ≤ O — K3's
-    set) → (median, q10, q90) of their GA4 new users ÷ Google Ads installs; ≥ UPI_MIN days, else none."""
+    set) → (median, q10, q90, φ) of their GA4 new users ÷ Google Ads installs; φ: how many times a plain count's noise
+    (1 ÷ √installs) those days move on their own (≥ 1); ≥ UPI_MIN days, else none."""
     if O is None:
         return {}
     v = {}
     for cs in byday.values():
         for cc, x in cs.items():
             if x.X + SETTLE <= O and _usable(x) and x.na and x.na > 0:
-                v.setdefault(cc, []).append(x.n / x.na)
-    return {cc: (_median(u), _q(u, 0.1), _q(u, 0.9)) for cc, u in v.items() if len(u) >= UPI_MIN}
+                v.setdefault(cc, []).append((x.n / x.na, x.na))
+    out = {}
+    for cc, w in v.items():
+        u = [a for a, _ in w]
+        m = _median(u)
+        if len(u) >= UPI_MIN and m > 0:
+            out[cc] = (m, _q(u, 0.1), _q(u, 0.9), max(1.0, _median([abs(a / m - 1) * n ** 0.5 for a, n in w]) / 0.6745))
+    return out
 
 
 def _eco_bench(byday, O):
@@ -2622,12 +2628,14 @@ def _eco_bench(byday, O):
 
 
 def _upi(x, b):
-    """⚖️ UPI_ON: a forecast row's users per install off its benchmark's basis — ≥ UPI_HI × or ≤ UPI_LO × B's median
-    AND outside B's q10 … q90 → [the row's, B's median] (2 decimals), else None (b: _upi_bench's, or None)."""
+    """⚖️ UPI_ON: a forecast row's users per install off its benchmark's basis — ≥ UPI_HI × or ≤ UPI_LO × B's median,
+    outside B's q10 … q90 AND ≥ UPI_Z × what so few installs move on their own (40 installs at 0.7 are chance, not a
+    fault) → [the row's, B's median] (2 decimals), else None (b: _upi_bench's, or None)."""
     if not b or not x.na or x.na <= 0 or not b[0] or b[0] <= 0:
         return None
     u = x.n / x.na
-    if (u >= UPI_HI * b[0] or u <= UPI_LO * b[0]) and not b[1] <= u <= b[2]:
+    if (u >= UPI_HI * b[0] or u <= UPI_LO * b[0]) and not b[1] <= u <= b[2] and \
+            abs(u / b[0] - 1) * x.na ** 0.5 >= UPI_Z * b[3]:
         return [round(u, 2), round(b[0], 2)]
     return None
 
@@ -2635,14 +2643,13 @@ def _upi(x, b):
 def predict(key, fc, cal, pin, sk=None, stats=None):
     """One app's judged install days from its fits + the calibration → its be_<key>.json.gz body (see the module doc)."""
     newest, rows, byday = pin[:3]
-    adm = pin[3] if len(pin) > 3 else None   # (AdMob's own daily revenue: tells a GA4 hole from a real outage)
     nw = date.fromisoformat(newest).toordinal()
     band = cal.get("band") or {}
     bandb = cal.get("bandb") or {}
     cbandb = cal.get("cbandb") or {}
     cmh = {H: _cal_xy((cal.get("cty") or {}).get(str(H))) for H in HS}         # (each map's arrays once, not per call)
     gaps = pin[4] if len(pin) > 4 else ()   # (pack-gap dates: the card's "data check")
-    holes = _holes(rows, nw, adm)         # the calendar dates GA4 lost on every cohort while AdMob did not
+    holes = (pin[3] if len(pin) > 3 else None) or ()      # the dates GA4 lost and nothing could fill
     gr, cgr = _gq(cal.get("grow"), key, "app"), _gq(cal.get("grow"), key, "cty")
     gsl = sorted(gaps) if GAP_ON else []  # ⚖️ GAP_ON: the gap dates a forecast row's cells may hold ("g")
     ub = _upi_bench(byday, _od(fc.get("origin"))) if UPI_ON else {}    # ⚖️ UPI_ON: B's users per install ("u")
@@ -2700,9 +2707,12 @@ def predict(key, fc, cal, pin, sk=None, stats=None):
                 # answer) — its daily anchor at least CLAG days old
                 if SAN_ON and dd is not None and dd[0] is not None and x.sp / tot >= SAN_SHARE:   # the sanity
                     ca = _anchor_at(x, ages[-1], nw)                         # check (_sus): an early answer its
-                    if ca and _sus(dd[0], ages, _bench_of(f["cv"]), ca[0], ca[1], (key, r.day, cc),   # real ROAS
-                                   (_bm(f.get("bm")) or [None] * 4)[2]):                            # did not make
+                    pace = _sus(dd[0], ages, _bench_of(f["cv"]), ca[0], ca[1], (key, r.day, cc),   # real ROAS did
+                                (_bm(f.get("bm")) or [None] * 4)[2]) if ca else None               # not make → the
+                    if pace:                                                 # middle of it and its benchmark's pace
                         sus[cc] = 1
+                        days_[0] = _mid(dd[0], pace)
+                        days_[2] = None if days_[2] is None else max(days_[2], days_[0])
             if days_[4] in (0, RK_SMALL) and x.sp / tot >= SAN_SHARE:   # ⚖️ round 5's marks on a forecast row (≥
                 #                                  SAN_SHARE of the day) — a small one's too: they speak of its cells,
                 #                                  and its "ROAS so far" is shown
@@ -2793,8 +2803,7 @@ def predict(key, fc, cal, pin, sk=None, stats=None):
                         stats["app"] = stats.get("app", 0) + 1    # (counted only: on the app line the rule did not
                         #                       tell a late day — the outcome back-test, 20 Nov 2026 — so no mark)
         fq = (r.fq or 0) | (FQ_CC if any((x.fq or 0) & FQ_FS for x in byday.get(r.day, {}).values()) else 0)
-        ck = ("f" if fq & (FQ_FS | FQ_CC) else "") + ("c" if fq & FQ_COH else "") + ("p" if fq & FQ_BND else "") + \
-            ("s" if sus else "") + ("g" if gpc else "") + ("u" if upc else "")
+        ck = ("c" if fq & FQ_COH else "") + ("p" if fq & FQ_BND else "") + ("g" if gpc else "") + ("u" if upc else "")
         f0 = r.fq or 0                                # (the app row's own marks: the re-read list's — _run)
         if f0 & FQ_RD:
             out["rrd"] = 1                            # ⚖️ its country copy is read again daily (the page's "⏳ dobara …")
@@ -2804,16 +2813,20 @@ def predict(key, fc, cal, pin, sk=None, stats=None):
             out["fsr"] = round(r.fsr, 3)              # ⚖️ a stand-in day: the whole read's eCPM_fs ÷ every user's
         if chk or ck:
             out["chk"] = 1                            # a GA4 hole in its first week: "data check" on the page (still shifted)
-        if ck:                                        # ⚖️ … or the input guard / the sanity check: why, for the page's
-            out["ckw"] = ("h" if chk else "") + ck    # words ("h" the hole, "f" every user's eCPM_fs, "c" the day-0
-        #                                               read, "s" an early answer the cohort did not make) …
+        if ck:                                        # ⚖️ … or a read nothing whole stands in for: why, for the page's
+            out["ckw"] = ("h" if chk else "") + ck    # words ("h" the hole, "c" the day-0 read, "p" the stand-in's band) …
+        cs = byday.get(r.day, {}) if r.jd else {}     # 🔧 what was put right that day ("fix": a quiet line, no "data check"):
+        fx = {"f": ["*"] if (r.fq or 0) & FQ_FS else sorted(cc for cc, x in cs.items() if (x.fq or 0) & FQ_FS),   # a
+              #                                         first-session eCPM broke: every user's stands in ("*": the whole
+              #                                         day's) · an early answer moved to the middle (_mid) · weighted to
+              "s": sorted(sus),                       # Google Ads' count {cc, "*" the app: [GA4 ÷ Google Ads, usual]} ·
+              "n": {cc: x.aw[:2] for cc, x in [("*", r)] + sorted(cs.items())           # its cells hold a filled date
+                    if x.aw and (x is r or x.sp / tot >= SAN_SHARE)},
+              "d": (r.fd or 0) & 1, "l": (r.fd or 0) >> 1}                              # ("l": one GA4 lost, AdMob's)
+        fx = {k: v for k, v in fx.items() if v}
+        if fx:
+            out["fix"] = fx
         ckc = {}                                      # … and the countries a letter comes from ("ckc": {cc: letters}):
-        if not (r.fq or 0) & FQ_FS:                   # a country's own replaced eCPM_fs (not the whole day's) …
-            for cc, x in byday.get(r.day, {}).items():
-                if (x.fq or 0) & FQ_FS:
-                    ckc[cc] = "f"
-        for cc in sus:                                # … and the sanity check's countries
-            ckc[cc] = ckc.get(cc, "") + "s"
         for cc in gpc:                                # ⚖️ … a forecast row holding a pack-gap date ("g") …
             ckc[cc] = ckc.get(cc, "") + "g"
         for cc in upc:                                # ⚖️ … one off B's users per install ("u", its numbers in "cku")
@@ -2881,14 +2894,6 @@ def _source(key, rbm, data_dir):
     if st == "busy":
         return "a", dict({k: e[k] for k in ("from", "next") if k in e}, st="busy")
     return "a", {"st": st if st in ("none", "fail") else "off"}
-
-
-def _otol(a, v):
-    """How far two reads of one cell (age a; v: its larger value, USD) differ by rounding alone — the cube's own rule
-    (fetch.ga4_cube: ½ micro a GA4 row + 1, + 1 ppm) on the cells as the packs carry them: the micros of its a + 1 days
-    × the AdMob scale (≤ OTOL_K), written to 4 decimals (OTOL_W: two values rounded once each cross by one unit there;
-    a 30-day column, any age past 30, is rounded twice — its day-30 cell was written first —: two units)."""
-    return OTOL_W * (2 if a > 30 else 1) + OTOL_K * (0.5e-6 * (a + 1) + 1e-6) + OTOL_R * abs(v)
 
 
 def _od(s):
@@ -2984,20 +2989,38 @@ def _once(X, cum, own):
     return out
 
 
+def _org_whole(ab, pb):
+    """🧩 An install day's organic revenue by GA4's two reads with NO country (both files' All rows) → {X: every user's
+    − the Google Ads users' (GA4's own count of them: ÷ ×, as _OIn.add) at the GRID ages through day 31, None where not
+    final on a side}; {} when their All rows are no such read ("all" not "cohort")."""
+    if pb.get("all") != "cohort":
+        return {}
+    aw, out = (pb.get("adw") or {}).get("*") or {}, {}
+    P = {r[0]: _ocells(r) for r in pb.get("rows") or []}
+    for r in ab.get("rows") or []:
+        a, p = _ocells(r), P.get(r[0])
+        if a and p:
+            k = aw[r[0]][2] if r[0] in aw else 1.0
+            out[_od(r[0])] = [None if x is None or y is None else x - y / k
+                              for g, x, y in zip(GRID, a[1], p[1]) if g <= 30]
+    return out
+
+
 class _OIn:
     """⚖️ What the Organic pass of one src "p" app reads besides every user's packs (organic()): both cubes' edges — ta /
     fa (every user's "cd": read / folded through), tp / fp (the Google Ads users' file's), nw (the older of the two
     cubes' newest days: the ages; the Google Ads users' file's "cnew" when it has one), lim (the install days both read
     through) —, every user's packs, the Google Ads users' [X] rows' unknown
-    spend days ("unk" of their file: None for a file without it) and "billed", own (_ng_own), and their cells (users, the final
-    cumulative revenue at the GRID ages: _ocells) of every country × install day ≤ lim with something in it — added
-    while load() reads their packs (each pack read once a build), held compactly (three arrays a country: an app's may
+    spend days ("unk" of their file: None for a file without it) and "billed", own (_ng_own), whole (_org_whole), and their
+    cells (users, the final cumulative revenue at the GRID ages: _ocells) of every country × install day ≤ lim with
+    something in it — added while load() reads their packs (each pack read once a build), held compactly (three arrays a country: an app's may
     wait for the day's calibration); err: what adding them raised (organic() raises it: only the Organic file lost)."""
-    __slots__ = ("ta", "fa", "tp", "fp", "nw", "lim", "apacks", "unk", "billed", "own", "cells", "err")
+    __slots__ = ("ta", "fa", "tp", "fp", "nw", "lim", "apacks", "unk", "billed", "own", "whole", "cells", "err")
 
     @classmethod
-    def of(cls, cd, pb):
-        """Every user's "cd" + the Google Ads users' file → an empty holder, or None: a side without packs or edges."""
+    def of(cls, ab, pb):
+        """Every user's ROI file + the Google Ads users' → an empty holder, or None: a side without packs or edges."""
+        cd = ab.get("cd") or {}
         ta, fa, tp, fp = (_od(x) for x in (cd.get("thru"), cd.get("fthru"), pb.get("thru"), pb.get("fthru")))
         if not cd.get("packs") or not pb.get("packs") or None in (ta, fa, tp, fp):
             return None
@@ -3009,11 +3032,18 @@ class _OIn:
         o.apacks = cd["packs"]
         o.unk, o.billed = _ranges_of(pb.get("unk")), bool(pb.get("billed", True))
         o.own = _ng_own(cd)
-        o.cells, o.err = {}, None
+        o.whole, o.cells, o.err = {}, {}, None
+        try:
+            o.whole = _org_whole(ab, pb)
+        except Exception as e:
+            o.err = e
         return o
 
-    def add(self, cc, rows):
-        """One country's Google Ads users' rows of a pack (a country in two packs, or a row of no known shape: err)."""
+    def add(self, cc, rows, aw=None):
+        """One country's Google Ads users' rows of a pack (a country in two packs, or a row of no known shape: err). aw:
+        🧮 the country's days roi_build weighted to Google Ads' count — here GA4's own count again, as every user's side
+        is (organic users of 11,900 such country-days: 13 … 23% off the days beside them so, 27 … 138% with the weighted
+        ones, which went below 0 on 1,563)."""
         if self.err is not None or cc == NOT_SPLIT:   # (Google Ads' cost with no country: no user, no revenue)
             return
         try:
@@ -3026,9 +3056,11 @@ class _OIn:
                     raise ValueError("pack row")
                 c = _ocells(r)
                 if c is not None and X <= self.lim:
+                    e = (aw or {}).get(r[0])
+                    k = e[2] if e else 1.0
                     xs.append(X)
-                    ns.append(c[0])
-                    cs.extend(NAN if v is None else v for v in c[1])
+                    ns.append(e[4] if e else c[0])
+                    cs.extend(NAN if v is None else v / k for v in c[1])
             self.cells[cc] = (xs, ns, cs) if xs else None
         except Exception as e:
             self.err, self.cells = e, {}
@@ -3051,13 +3083,13 @@ def _org_in(out_dir, fn, paid):
     """organic() called on its own: _OIn from the two files, the Google Ads users' packs read here (the build hands
     load()'s, where each is read once)."""
     pb = _read(os.path.join(paid[0], paid[1]))
-    oi = _OIn.of(_read(os.path.join(out_dir, fn)).get("cd") or {}, pb)
+    oi = _OIn.of(_read(os.path.join(out_dir, fn)), pb)
     if oi is not None:
         for pf, _ in pb.get("packs") or []:
             if not isinstance(pf, str) or not PPACK_RE.match(pf):
                 raise ValueError("pack name")
             for cc, rows in (_read(os.path.join(paid[0], pf)).get("c") or {}).items():
-                oi.add(cc, rows)
+                oi.add(cc, rows, (pb.get("adw") or {}).get(cc))
     return oi
 
 
@@ -3077,14 +3109,15 @@ def _xrow(oi, side, X, cc):
 class _OD:
     """One install day's Organic sums: n its organic users (a day not final for users: its unread sum, never written),
     c its country-days counted (cn the named ones), r[i] the named countries' revenue at GRID[i] (None: one of them not
-    final there), x the same of "--" / "ZZ" (counted once: _once), k / u the country-days left out as drift and their
-    organic users; per card
-    age the benchmark set's users S, Σ users × benchmark B and revenue R (None: a country of the set not final there)."""
-    __slots__ = ("n", "c", "cn", "r", "x", "k", "u", "S", "B", "R")
+    final there), x the same of "--" / "ZZ" (counted once: _once); per card age the benchmark set's users S, Σ users ×
+    benchmark B and revenue R (None: a country of the set not final there); every user's revenue that day: A of all its
+    countries, Q of the set's."""
+    __slots__ = ("n", "c", "cn", "r", "x", "S", "B", "R", "A", "Q")
 
     def __init__(self, g):
-        self.n = self.c = self.cn = self.k = self.u = 0
+        self.n = self.c = self.cn = 0
         self.r, self.x, self.S, self.B, self.R = [0.0] * g, [0.0] * g, [0] * g, [0.0] * g, [0.0] * g
+        self.A, self.Q = [0.0] * g, [0.0] * g
 
 
 def organic(out_dir, key, fn, paid, O, oi=None):
@@ -3114,34 +3147,15 @@ def organic(out_dir, key, fn, paid, O, oi=None):
 
     def one(cc, got):
         """One country's install days [(X, all-users (users, final cells), Google Ads users' (…))] → organic users and
-        revenue into each day's sums (a drift: left out, counted); a real country's benchmark from its own organic days
+        revenue into each day's sums (below 0 too: two reads apart); a real country's benchmark from its own organic days
         (settled at O), then its part of each of its final days' benchmark set."""
         kept, sk = [], cc in SKIP_CC
         for X, (na, ca), (np_, cp) in got:
             d = acc.get(X)
             if d is None:
                 d = acc[X] = _OD(G)
-            young = X > f0                          # (its day 0 not folded on both: its users not final, no drift test)
-            cum, bad = [], not young and np_ > na   # (more Google Ads users than users: two reads apart)
-            for i in range(G):
-                if bad:
-                    break
-                va, vp = ca[i], cp[i]
-                if va is None or vp is None:
-                    cum.append(None)                # (not final on a side: no organic number there)
-                    continue
-                v = va - vp
-                if v < 0:
-                    if -v > _otol(GRID[i], max(va, vp)):
-                        bad = True                  # DRIFT, never clamped
-                        break
-                    v = 0.0                         # (inside the rounding: rounding)
-                cum.append(v)
-            if bad:
-                d.k += 1
-                d.u += max(0, na - np_)
-                continue
-            no = na - np_
+            no = na - np_                           # (a cell not final on a side: no organic number there)
+            cum = [None if va is None or vp is None else va - vp for va, vp in zip(ca, cp)]
             d.n += no
             d.c += 1
             t = d.x if sk else d.r                  # ("--" / "ZZ": counted once — _once, or W below)
@@ -3151,20 +3165,22 @@ def organic(out_dir, key, fn, paid, O, oi=None):
                     t[i] = None
                 elif t[i] is not None:
                     t[i] += v
-            if not sk and no > 0 and not young:
-                kept.append((X, no, cum))
+                d.A[i] += ca[i] or 0.0
+            if not sk and no > 0 and X <= f0:       # (its day 0 not folded on both: its users not final)
+                kept.append((X, no, cum, ca))
         if not kept:
             return
         bench = []                              # the median per user of its own settled days with ≥ MIN_N organic users
         for i in range(G):
-            v = [c[i] / no for X, no, c in kept if X + SETTLE <= O and no >= MIN_N and c[i] is not None]
+            v = [c[i] / no for X, no, c, _ in kept if X + SETTLE <= O and no >= MIN_N and c[i] is not None]
             bench.append(_median(v) if len(v) >= MIN_KEPT else None)
-        for X, no, cum in kept:
+        for X, no, cum, ca in kept:
             d = acc[X]
             for i, b in enumerate(bench):
                 if b is not None:
                     d.S[i] += no
                     d.B[i] += no * b
+                    d.Q[i] += ca[i] or 0.0
                     d.R[i] = None if cum[i] is None or d.R[i] is None else d.R[i] + cum[i]
 
     for cc, rows in _packs_of(out_dir, oi.apacks, PACK_RE):
@@ -3194,19 +3210,52 @@ def organic(out_dir, key, fn, paid, O, oi=None):
         del got, mine
     for cc in oi.rest():                            # countries only the Google Ads side names
         one(cc, [(X, zero("a", X, cc), p) for X, p in sorted(oi.pop(cc).items())])
-    out, top = [], 0
-    for X in sorted(acc):
-        d = acc[X]
-        if d.n <= 0 and not d.k:
-            continue                                # (no organic user that day, nothing left out)
-        age, young = nw - X, X > f0
+    two = {}                                                    # 🧩 X: GA4's two answers: its countries' sum, its whole
+    for X, d in acc.items():                                    # day with no country (_org_whole)
         w = W.get(X)                                            # (W: only without per-month verdicts — then a day
         if w is not None and w[1] > 0 and 2 * w[0] >= w[1]:     # whose named revenue is mostly on own / pooled k_c
             r = [None if not d.cn else v for v in d.r]          # leaves its "--" / "ZZ" revenue out whole)
         else:
             r = [None if not d.c or v is None or x is None else v + x for v, x in zip(d.r, d.x)]
+        two[X] = r, oi.whole.get(X) or ()
+
+    def whole(X):
+        """🧩 The day's revenue: GA4's whole day — its cells; or its countries' sum, when that is nearer to what the days
+        beside it earned per user (the median of both answers there; its distance at every age both have, added up) — ()."""
+        c, w = two[X]
+        far = [0.0, 0.0]
+        for i, v in enumerate(w):
+            if v is None or c[i] is None:
+                continue
+            m = _median(z[i] / acc[Y].n for Y in range(X - ONEAR, X + ONEAR + 1) if Y != X and Y in two and acc[Y].n > 0
+                        for z in two[Y] if len(z) > i and z[i] is not None)
+            if m and m > 0:
+                far = [f + abs(z / acc[X].n / m - 1) for f, z in zip(far, (v, c[i]))]
+        return w if far[0] <= far[1] else ()
+
+    out, top = [], 0
+    for X in sorted(acc):
+        d = acc[X]
+        if d.n <= 0:
+            continue                                # (no organic user that day)
+        age, young = nw - X, X > f0
+        gap, w, r = 0.0, whole(X), list(two[X][0])
         while r and r[-1] is None:
             r.pop()
+        for i in range(G):                                      # what the countries' sum is off the whole day: the set's
+            if i < len(r) and r[i] is not None:                 # part of it by its part of every user's revenue (past day
+                if i < len(w) and w[i] is not None:             # 31, or where the day has no sum, the gap before it
+                    gap = w[i] - r[i]                           # stays: no read with no country there)
+                r[i] += gap
+            if d.R[i] is not None and d.A[i] > 0:
+                d.R[i] += gap * d.Q[i] / d.A[i]
+        for v, s in ((r, None), (d.R, d.S)):                    # (never below 0, never falling with age — the benchmark
+            hi = 0.0                                            # set's while its countries stay the same)
+            for i, x in enumerate(v):
+                if s is not None and i and s[i] != s[i - 1]:
+                    hi = 0.0
+                if x is not None:
+                    v[i] = hi = max(x, hi)
         n = None if young else d.n
         e = {"d": _iso(X), "age": age, "n": n, "r": [_r(v, 4) for v in r],
              "pu": [None if v is None or not n or n <= 0 else round(v / n, 6) for v in r],
@@ -3214,14 +3263,12 @@ def organic(out_dir, key, fn, paid, O, oi=None):
         ahead = [d.S[i] > 0 and (GRID[i] <= OBENCH or GRID[i] <= age) for i in range(G)]
         s = {"pu": [round(d.R[i] / d.S[i], 6) if d.S[i] > 0 and d.R[i] is not None and GRID[i] <= age else None
                     for i in range(G)],
-             "b": [round(d.B[i] / d.S[i], 6) if ahead[i] else None for i in range(G)],
-             "cv": [round(d.S[i] / d.n, 4) if ahead[i] else None for i in range(G)]}
+             "b": [round(max(0.0, d.B[i]) / d.S[i], 6) if ahead[i] else None for i in range(G)],
+             "cv": [round(d.S[i] / max(d.n, d.S[i]), 4) if ahead[i] else None for i in range(G)]}
         for v in s.values():
             while v and v[-1] is None:
                 v.pop()
         e["s"] = s
-        if d.k:
-            e["dr"] = [d.k, d.u]
         out.append(e)
         top = max(top, age)
     if not out:
@@ -3472,7 +3519,7 @@ def _run(dashboard, data_dir, out_dir, s=None, now=None):
             nw_ = _od(pin[0])
             win = (lambda X: nw_ is not None and X >= nw_ - FSQ_WIN)
             for d in body["days"]:                              # the sanity check's days (every source)
-                if "s" in d.get("ckw", ""):
+                if (d.get("fix") or {}).get("s"):
                     n["sus"] += 1
                     n["susw"] += win(_od(d["d"]))
             if src == "p":                                      # ⚖️ the Google Ads users' file — its eCPM card stays
@@ -3489,9 +3536,7 @@ def _run(dashboard, data_dir, out_dir, s=None, now=None):
                     elif (r.fq or 0) & (FQ_FS | FQ_CC | FQ_RD):
                         fqd.append(r.day)                       # (⚖️ a copy off its whole read too: read again
                         n["rd" if r.fq & FQ_RD else "fs"] += 1  # daily until it agrees)
-                        if bool(r.fq & FQ_LEFT) and win(r.X):
-                            n["fsl"] += 1
-                            dcd.setdefault(aid, set()).add(r.day)
+                        n["fsl"] += bool(r.fq & FQ_LEFT) and win(r.X)     # (counted only: every user's stands in)
                     if (r.fq or 0) & FQ_STD:                    # ⚖️ the whole read's stand-in days (band out:
                         n["std"] += 1                           # "data check" "p")
                         n["bnd"] += bool(r.fq & FQ_BND)
@@ -3570,13 +3615,13 @@ def _run(dashboard, data_dir, out_dir, s=None, now=None):
                     oi, gst = None, {}
                     if pa:                                      # (oi: the Organic pass's inputs, collected while its
                         #                                         packs are read; gst: the input guard's own state)
-                        newest, app, cty, adm, gaps, oi = load(out_dir, data_dir, key, fn, True, loc[aid], True, gst)
+                        newest, app, cty, lost, gaps, oi = load(out_dir, data_dir, key, fn, True, loc[aid], True, gst)
                         n["rskip"] += gst.get("skip", 0)
                         if gst.get("fail") is not None:         # its reads failed: the app answered without it, counted,
                             n["gfail"] += 1                     # its own health line
                             _fail(gst["fail"], "be guard")
                     else:
-                        newest, app, cty, adm, gaps = load(out_dir, data_dir, key, fn, True, None, False, gst)
+                        newest, app, cty, lost, gaps = load(out_dir, data_dir, key, fn, True, None, False, gst)
                     n["c1s"] += gst.get("c1s", 0)               # ⚖️ round 5: FSC's replaced country rows, the pack
                     n["c1o"] += gst.get("c1o", 0)               # gaps' new dates (the share's own fall / the ledger)
                     n["gapr"] += gst.get("gap_rel", 0)
@@ -3624,7 +3669,7 @@ def _run(dashboard, data_dir, out_dir, s=None, now=None):
                         SKL[key] = skill2(sk_, au_, n0)
                         GK[key] = growth(ga, gc)              # (its own growth: its bound where it has enough days)
                         del F, rb, cb, sk_, au_, ga, gc
-                    pin = _pin(newest, app, cty, adm, gaps)
+                    pin = _pin(newest, app, cty, lost, gaps)
                     del app, cty
                     if not pin[1]:
                         continue
@@ -3753,11 +3798,9 @@ def _run(dashboard, data_dir, out_dir, s=None, now=None):
                 drop_fsq(data_dir)                              # a stale one would keep its re-reads going
         except Exception as e:
             _fail(e, "be guard")
-        if n["fsl"] or n["cohw"]:                               # a broken input the re-reads did not heal or a broken
-            print("be guard skipped: DataWarning", file=sys.stderr)    # cohort read in the last FSQ_WIN days: the
-        #                                                         amber banner, once (the sanity check's marks are not
-        #                                                         in it: measured on every app's history it would stand
-        #                                                         on most build days — its marks and counts stay)
+        if n["cohw"]:                                           # a broken cohort read in the last FSQ_WIN days: the
+            print("be guard skipped: DataWarning", file=sys.stderr)    # amber banner, once (only days that carry "data
+        #                                                         check": what was put right never raises it)
         os.makedirs(out_dir, exist_ok=True)
         ptr, keep, nd, cov, unc = {}, set(), 0, 0, 0
         ns = {"p": 0, "a": 0, "org": 0}
@@ -3818,7 +3861,7 @@ def _run(dashboard, data_dir, out_dir, s=None, now=None):
         dashboard["be"] = {"v": V, "origin": today, "calib": (cals.get("a") or cals.get("p") or {}).get("built"),
                            "apps": ptr}
         # 🔎 the amber line's days by app (owner, 27 Nov 2026: "yellow line pr click kre to jisme affected ho vaha le jaye"):
-        # exactly the days its DataWarning counts (fsl / cohw), only apps with a file the link can open
+        # exactly the days its DataWarning counts (cohw), only apps with a file the link can open
         dc = {a: sorted(ds) for a, ds in sorted(dcd.items()) if a in ptr}
         if dc:
             dashboard["be"]["dc"] = dc

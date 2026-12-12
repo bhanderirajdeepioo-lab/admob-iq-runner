@@ -9,9 +9,8 @@ tests/be_paid_page.js runs the CPX module of frontend/index.html on EXACTLY thos
 two sides. Covered: the page takes what the build writes — the users switch, the Google
 Ads view's line and every day of the file; the Organic file fetched once Organic opens and accepted (never refused),
 every one of its days in the table with the file's users (null while not final: "—"), revenue so far and "vs B" as the
-file has them, every day opened (one row per card day it has lived, days 1 … 14 drawn when it has any), the drift days'
-"GA4 farak" (left out, never clamped — and no other day: the same AdMob scale on both reads keeps every other cell inside
-the rounding); a Google Ads users' walk
+file has them, every day opened (one row per card day it has lived, days 1 … 14 drawn when it has any), the two days' reads
+apart taken off the day as they are, no day marked; a Google Ads users' walk
 still running → every user's file with the walk's progress date on the page and no Organic file; with the switches off
 every output — the ROI file, its packs, roi.json.gz, the Breakeven file, its caches, both pointers, the lines, stderr —
 and the page's every render exactly the build's and the page's from before the switch (digests worked out once with
@@ -27,7 +26,7 @@ import os
 import re
 import shutil
 import subprocess
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 
 import pytest
 
@@ -220,16 +219,18 @@ def test_the_build_hands_its_google_ads_users_files_to_the_breakeven_step(chains
     assert o["ages"] == [0, 1, 2, 3, 6, 13, 30, 60] and o["ages"] == [g for g in be.GRID if g <= 60]
     days = [x["d"] for x in o["days"]]
     assert days == sorted(days) and days[0] == CHS.isoformat() and days[-1] == CTODAY.isoformat()
-    dr = [x for x in o["days"] if "dr" in x]
-    assert [(x["d"], x["dr"]) for x in dr] == [(DRIFT.isoformat(), [1, 0]),            # EE: only their read names it;
-                                               (DRIFT2.isoformat(), [1, 30])]          # FF: 30 organic users left out
-    n = sum(CI[cc] - PI[cc] for cc in DAILY)
+    n = sum(CI[cc] - PI[cc] for cc in DAILY)                      # every country's organic users — two days' reads apart:
+    apart = {DRIFT.isoformat(): n - PI["EE"],                     # EE: only the Google Ads users' read names it (−1);
+             DRIFT2.isoformat(): n + CI["FF"] - PI["FF"]}         # FF: its 30, its revenue below 0 off the day's
     fold = _js(r["out"]["roi_%s.json.gz" % KEY])["cd"]["fthru"]                       # (both cubes folded through it)
-    assert {x["n"] for x in o["days"] if x["d"] <= fold} == {n}   # every country's organic users (a drift's: none counted)
+    assert all(x["n"] == apart.get(x["d"], n) for x in o["days"] if x["d"] <= fold) and set(apart) < set(days)
+    by = {x["d"]: x["r"] for x in o["days"]}
+    for d in apart:                                               # (under the day before it, never out of the table)
+        assert 0 < by[d][0] < by[(date.fromisoformat(d) - timedelta(days=1)).isoformat()][0]
+    assert not any("dr" in x for x in o["days"])                  # (no day marked)
     young = [x for x in o["days"] if x["d"] > fold]               # day 0 not folded by both: two hot reads — not final
     assert [x["d"] for x in young] == ["2026-10-11", "2026-10-12", "2026-10-13"]
-    assert all(x["n"] is None and x["r"] == [] and x["s"] == {"pu": [], "b": [], "cv": []} and "dr" not in x
-               for x in young)
+    assert all(x["n"] is None and x["r"] == [] and x["s"] == {"pu": [], "b": [], "cv": []} for x in young)
     x = {x["d"]: x for x in o["days"]}[date(2026, 8, 20).isoformat()]
     assert x["s"]["cv"][0] == round(40 / 50, 4)                                       # (AA's 40 alone have a benchmark)
 
@@ -277,16 +278,16 @@ def test_the_page_shows_both_views_of_exactly_these_files(chains):
         assert not any("load nahi hua" in t or "abhi nahi bana" in t for _, t in og["lines"])
         assert [x["d"] for x in og["rows"]] == sorted((x["d"] for x in o["days"]), reverse=True)[:30]
         assert [x["d"] for x in A[cur + "/orgall"]] == sorted((x["d"] for x in o["days"]), reverse=True)
-    # every Organic day's row ($), the answer first: the newest FINAL card day's "vs B" (a drift day's "GA4 farak" beside
-    # it), revenue so far (total · per user, its newest card day with a number: "day N tak") and its users ("—" while not
-    # final) — the file's own numbers, never recomputed
+    # every Organic day's row ($), the answer first: the newest FINAL card day's "vs B" (no mark beside it), revenue so far
+    # (total · per user, its newest card day with a number: "day N tak") and its users ("—" while not final) — the file's own
+    # numbers, never recomputed
     rows = {x["d"]: x for x in A["USD/orgall"]}
     n_vs = 0
     for x in o["days"]:
         c = rows[x["d"]]["cells"]                               # Date | vs benchmark | Revenue so far | Organic users
         assert (c[3] == "—") if x["n"] is None else int(c[3].replace(",", "")) == x["n"], (x["d"], c[3])
-        assert c[1].endswith(" GA4 farak") == ("dr" in x) and "data check" not in " ".join(c), x["d"]   # (the drift's word)
-        vs = c[1][:-len(" GA4 farak")] if "dr" in x else c[1]
+        assert "farak" not in " ".join(c) and "data check" not in " ".join(c), x["d"]
+        vs = c[1]
         L = _lived(x, ages)
         j = max([i for i in L if _at(x["r"], i) is not None], default=-1)
         if j < 0:
@@ -331,10 +332,7 @@ def test_the_page_shows_both_views_of_exactly_these_files(chains):
         assert d["svg"] == drawn and d["ax"] == (["1 day", "2 days", "3 days", "4 days", "7 days", "14 days"] if drawn
                                                  else []), d["d"]
         assert drawn == (x["n"] is not None), d["d"]            # (a day not final for users: nothing to draw)
-        dl = [t for _, t in d["lines"] if t.startswith("GA4 farak")]
-        want = ["GA4 farak — kuch din GA4 ke do reads me farak — un countries ko chhoda."] if "dr" in x else []
-        assert dl == want, (d["d"], dl)
-        assert not [t for _, t in d["lines"] if "data check" in t or "nahi gine" in t], d["d"]   # (no count of its own)
+        assert not [t for _, t in d["lines"] if "farak" in t or "data check" in t or "nahi gine" in t], d["d"]   # (no mark)
     assert len(A["USD/orgd"]) == len(o["days"]) == len(A["INR/orgd"])
     # the Organic file: never asked for by the Google Ads view, once when Organic opens, not again
     lz, org = A["lazy"], "be_%s_o.json.gz" % KEY

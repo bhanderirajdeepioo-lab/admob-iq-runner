@@ -11,7 +11,7 @@ source cannot be told too; the caches and the calibration per source, never mixe
 source without an app, calib.json stamped with its mode (a same-day rollback answers every app as a build that never
 had the switch); too few Google Ads users' days for a first calibration: a state, not a failure; "ecs" beside the
 eCPM card; the counts line; the Organic file worked by hand (users — final only —, revenue at the card ages from
-final cells only, "--" / "ZZ" revenue once, per user, fin, a drift left out and counted — never clamped, the 30-day
+final cells only, "--" / "ZZ" revenue once, per user, fin, two reads apart taken as they are, the 30-day
 columns' double rounding never one
 —, the benchmark's weights and cv), and on roi_build's own paid files; each paid pack read once a build and the Organic
 pass only after the app's file, timed as its own stage of the tab; a Google Ads users' [X] row on a day of unknown
@@ -187,19 +187,19 @@ def _fold(q, D, keep):
     return q
 
 
-def paid_world(tmp, twin=True, life=None, fold=None, own=False):
+def paid_world(tmp, twin=True, fold=None, own=False):
     """tests/test_be_build.py's world (+ app d, every user's: a twin of app a's covered countries) and app a's Google Ads
     users' pass in tmp/scratch — its file (the paid All rows: Σ its pack's rows a day), its one pack (each country row
     _scale'd) and its first-session store (FS of each "c" row); app a's all-users "cd" gets its edges (read and folded
-    through the newest day) and `life` (AdMob's daily revenue); fold: (D, keep) — the paid cube's activity date D folded
+    through the newest day); fold: (D, keep) — the paid cube's activity date D folded
     near-empty (_fold: its All rows too, Σ of its pack); own: the paid All rows from their own D0 … D30 read (the file's
     "all": "cohort" — an independent read: Σ of the pack's rows as GA4 has them whole, never folded) → (site, data,
     dashboard, the scratch folder). Written once per argument set this session; each call gets its own copy
     (T.cached)."""
-    return T.cached(tmp, ("paid", twin, repr(life), repr(fold), own), lambda d: _paid_world(d, twin, life, fold, own))
+    return T.cached(tmp, ("paid", twin, repr(fold), own), lambda d: _paid_world(d, twin, fold, own))
 
 
-def _paid_world(tmp, twin, life, fold, own):
+def _paid_world(tmp, twin, fold, own):
     site, data, dash = T.make(tmp)
     if twin:
         T.write_app(site, data, KD, dict(T.CTY), T.NDAYS, T.TODAY, 29)
@@ -209,8 +209,6 @@ def _paid_world(tmp, twin, life, fold, own):
     fn = os.path.join(site, "roi_%s.json.gz" % KA)
     roi = _rd(fn)
     roi["cd"].update(thru=TD, fthru=TD, newest=TD)
-    if life is not None:
-        roi["life"] = life
     _wr(fn, roi)
     pk = _rd(os.path.join(site, roi["cd"]["packs"][0][0]))
     pc, allr = {}, {}
@@ -419,9 +417,13 @@ def test_src_p_reads_the_google_ads_users_rows_packs_and_first_session_store(pai
     assert p["grid"] == a["grid"] and set(p) == set(a) | {"src"}
 
 
-def test_load_takes_admob_and_the_gaps_reference_from_the_all_users_file(tmp_path, monkeypatch):
-    life = [[(T.TODAY - timedelta(days=i)).isoformat(), 100.0 + i, 0.0, 0.0] for i in range(5)]
-    site, data, dash, scr = paid_world(tmp_path, twin=False, life=life)
+def test_load_takes_the_lost_dates_from_its_own_file_and_the_gaps_reference_from_the_all_users_file(tmp_path, monkeypatch):
+    """"lost" (the dates roi_build could not fill) speaks of the file's own rows: the paid file's for src "p"."""
+    site, data, dash, scr = paid_world(tmp_path, twin=False)
+    D = [(T.TODAY - timedelta(days=i)).isoformat() for i in (5, 9)]
+    for f, lost in ((os.path.join(site, "roi_%s.json.gz" % KA), D), (os.path.join(scr, "roi_%s_p.json.gz" % KA), D[:1])):
+        _wr(f, dict(_rd(f), lost=lost))
+    assert be.load(site, data, KA, "roi_%s.json.gz" % KA, True)[3] == {date.fromisoformat(d).toordinal() for d in D}   # (src "a")
     seen = {}
     real = be.pack_gaps_p
 
@@ -431,8 +433,8 @@ def test_load_takes_admob_and_the_gaps_reference_from_the_all_users_file(tmp_pat
     monkeypatch.setattr(be, "pack_gaps_p", spy)
     monkeypatch.setattr(be, "pack_gaps", lambda *a, **k: 1 / 0)             # (never every user's rule on src "p")
     pf = (scr, "roi_%s_p.json.gz" % KA)
-    newest, app, cty, adm, gaps = be.load(site, data, KA, "roi_%s.json.gz" % KA, True, pf)
-    assert newest == TD and adm == {date.fromisoformat(d).toordinal(): v for d, v, _, _ in life}   # AdMob: every user's
+    newest, app, cty, lost, gaps = be.load(site, data, KA, "roi_%s.json.gz" % KA, True, pf)
+    assert newest == TD and lost == {date.fromisoformat(D[0]).toordinal()}
     assert seen["newest"] == T.TODAY.toordinal() and seen["fthru"] == T.TODAY.toordinal()      # the paid file's edge
     assert seen["ref"] == T.TODAY.toordinal()                                 # (every user's file's newest day)
     S = {}
@@ -450,6 +452,32 @@ def test_load_takes_admob_and_the_gaps_reference_from_the_all_users_file(tmp_pat
                       for r in rows if r[0] == TD)
     _, app_a, _ = be.load(site, data, KA, "roi_%s.json.gz" % KA)             # (every user's, the same file)
     assert {r.day: r.n for r in app_a}[TD] > x.n
+
+
+def test_what_was_put_right_is_named_on_its_days_only(tmp_path, monkeypatch):
+    """🔧 "fix": "d" / "l" on every install day with a filled date among its first 7 lived ones (GA4's other read /
+    AdMob's revenue), "n" where a row was weighted to Google Ads' count from 15 % off its usual one on ("*" the app, a
+    country with ≥ SAN_SHARE of the day's spend: its two numbers); nothing else of a day moves for it."""
+    site, data, dash, scr = paid_world(tmp_path, twin=False)
+    _state(monkeypatch, scr)
+    _go(dash, data, site, {"be_paid": True})
+    a = {x["d"]: x for x in _be(site, KA)["days"]}
+    iso = lambda i: (T.TODAY - timedelta(days=i)).isoformat()                 # noqa: E731
+    X = iso(20)
+    big, mid, low = (sorted(a[X]["cty"], key=lambda c: -c[1])[i][0] for i in (0, 1, -1))
+    sh = {c[0]: c[1] for c in a[X]["cty"]}
+    monkeypatch.setattr(be, "SAN_SHARE", (sh[mid] + sh[low]) / 2)
+    pf = os.path.join(scr, "roi_%s_p.json.gz" % KA)
+    e = lambda q, d=X: {d: [q, 1.0, 1 / q, 0, 50]}                            # noqa: E731
+    _wr(pf, dict(_rd(pf), fill={"c": [[iso(41), iso(40)], [iso(2), iso(2)]], "l": [[iso(60), iso(60)]]},
+                 adw={"*": dict(e(1.16), **e(1.14, iso(21))), big: e(0.84), mid: e(1.14), low: e(3.0)}))
+    _go(dash, data, site, {"be_paid": True})
+    b = {x["d"]: x for x in _be(site, KA)["days"]}
+    want = {iso(i): {"d": 1} for i in (*range(40, 48), *range(2, 9))}
+    want.update({iso(i): {"l": 1} for i in range(60, 67)})
+    want[X] = {"n": {"*": [1.16, 1.0], big: [0.84, 1.0]}}
+    assert {d: x["fix"] for d, x in b.items() if x.get("fix") != a[d].get("fix")} == want
+    assert all({k: v for k, v in x.items() if k != "fix"} == {k: v for k, v in a[d].items() if k != "fix"} for d, x in b.items())
 
 
 def test_a_paid_cube_date_folded_near_empty_marks_the_card(tmp_path, monkeypatch):
@@ -776,20 +804,21 @@ def _pair(tmp, a, p, key=OKEY, thru=HO, fthru=HF, ng=None):
                 edges["ng"] = {"m": {M: [0.0, 0.0, v] for M, v in ng.items()}}
             _wr(os.path.join(str(folder), "roi_%s.json.gz" % key), {"v": 1, "key": key, "rows": [], "cd": edges})
         else:
-            _wr(os.path.join(str(folder), "roi_%s_p.json.gz" % key), dict(edges, v=1, key=key, b="hb", rows=[]))
+            _wr(os.path.join(str(folder), "roi_%s_p.json.gz" % key),
+                dict(edges, v=1, key=key, b="hb", rows=[]))
     return str(site), "roi_%s.json.gz" % key, (str(scr), "roi_%s_p.json.gz" % key)
 
 
 def hand_world(tmp):
     """One made-up app: every install day 1 Jan … 28 Feb of ALL / GADS, "XX" on both sides, and these days:
       20 Feb  AA's Google Ads users earned 0.1 USD a day, not 0.2 (AA's organic 0.4 a day: above its benchmark)
-      10 Feb  60 Google Ads users of BB against its 50 users (a drift: BB left out — its organic users unknown)
-      12 Feb  AA's Google Ads users' cells from age 3 on 0.01 USD above its users' (a drift: AA left out, 60 users)
-      14 Feb  DD: one Google Ads user the all-users read never named (a drift)
+      10 Feb  60 Google Ads users of BB against its 50 users (two reads apart: −10 organic users)
+      12 Feb  AA's Google Ads users' cell at age 3 0.01 USD above its users' (1.21 of theirs from age 3 on)
+      14 Feb  DD: one Google Ads user the all-users read never named (−1)
       24 Feb  the "--" Google Ads users' row written [X] (none: every "--" user that day organic)
       25 Feb  80 of AA's 100 users Google Ads ones (its organic 20: the benchmark's weights move)
       27 Feb  55 Google Ads users of BB against its 50 users — a day not folded yet (26 … 28 Feb: both reads hot, made
-              at different times): never a drift, its users not final."""
+              at different times): its users not final."""
     a = {cc: [_hrow(X, n, usd) for X in DAYS] for cc, (n, usd) in ALL.items()}
     p = {cc: [] for cc in GADS}
     for X in DAYS:
@@ -834,7 +863,7 @@ def test_the_organic_file_worked_by_hand(tmp_path):
     # an ordinary old day: AA 60 + BB 40 + "--" 6 + CC 5 = 111 organic users; organic revenue a day AA 0.3, BB 0.3,
     # "--" 0.03, CC 0.05 = 0.68 USD; final at every card age (10 Jan + 30 ≤ 25 Feb), 4 days old by then
     x = by["2031-01-10"]
-    assert x["age"] == 49 and x["n"] == 111 and "dr" not in x
+    assert x["age"] == 49 and x["n"] == 111
     assert _close(x["r"], _lin(0.68, 7), 1e-4) and _close(x["pu"], [v / 111 for v in _lin(0.68, 7)])
     assert x["fin"] == [1] * 7
     # the benchmark: AA's own settled days (1 … 29 Jan, 60 organic users each): 0.3 ÷ 60 = 0.005 a user a day, BB's
@@ -851,19 +880,21 @@ def test_the_organic_file_worked_by_hand(tmp_path):
     x = by["2031-02-20"]
     assert x["n"] == 111 and _close(x["r"], _lin(0.78, 4), 1e-4) and x["fin"] == [1, 1, 1, 1]
     assert _close(x["s"]["pu"], _lin(0.007, 4)) and _close(x["s"]["b"], _lin(0.006, 6))
-    # 10 Feb: BB left out (more Google Ads users than users: two reads apart) — counted, never clamped
+    # 10 Feb: BB's 10 Google Ads users too many (two reads apart) taken off the day as they are, its revenue in it; the
+    # benchmark set: AA alone (a country with no organic user that day has no share)
     x = by["2031-02-10"]
-    assert x["dr"] == [1, 0] and x["n"] == 60 + 6 + 5 and _close(x["r"], _lin(0.38, 6), 1e-4)
+    assert x["n"] == 60 - 10 + 6 + 5 and _close(x["r"], _lin(0.68, 6), 1e-4)
     assert x["fin"] == [1] * 6 and _close(x["s"]["b"], _lin(0.005, 6)) and _close(x["s"]["pu"], _lin(0.005, 6))
-    assert x["s"]["cv"] == [round(60 / 71, 4)] * 6                          # (the set: AA alone)
-    # 12 Feb: AA's cell at age 3 above its users' by 0.01 USD — AA out of every number that day (its 60 users counted)
+    assert x["s"]["cv"] == [round(60 / 61, 4)] * 6
+    # 12 Feb: AA's 1.21 USD too many from age 3 on: its organic 0.3, 0.6, 0.9, −0.01, 0.89, 2.99 in the day's sum as it
+    # is (BB, "--", CC: 0.38 a day beside it: 1.51 at age 3), which never falls with age (2.04 stays); the set's too
     x = by["2031-02-12"]
-    assert x["dr"] == [1, 60] and x["n"] == 40 + 6 + 5 and _close(x["r"], _lin(0.38, 6), 1e-4)
-    assert x["fin"] == [1, 1, 1, 1, 1, 0] and _close(x["s"]["pu"], _lin(0.0075, 6)) and _close(x["s"]["b"], _lin(0.0075, 6))
-    assert x["s"]["cv"] == [round(40 / 51, 4)] * 6
-    # 14 Feb: DD, named by the Google Ads users' read only — out, counted; the day otherwise ordinary
+    assert x["n"] == 111 and _close(x["r"], [0.68, 1.36, 2.04, 2.04, 3.55, 8.31], 1e-4) and x["fin"] == [1, 1, 1, 1, 1, 0]
+    assert _close(x["s"]["pu"], [0.006, 0.012, 0.018, 0.018, 0.0299, 0.0719]) and _close(x["s"]["b"], _lin(0.006, 6))
+    assert x["s"]["cv"] == [round(100 / 111, 4)] * 6
+    # 14 Feb: DD, named by the Google Ads users' read only: its one user off the day's count; the day otherwise ordinary
     x = by["2031-02-14"]
-    assert x["dr"] == [1, 0] and x["n"] == 111 and _close(x["r"], _lin(0.68, 5), 1e-4) and x["fin"] == [1] * 5
+    assert x["n"] == 110 and _close(x["r"], _lin(0.68, 5), 1e-4) and x["fin"] == [1] * 5
     # 25 Feb: AA's organic users 20 → the weights 20 : 40 → benchmark (20 × 0.005 + 40 × 0.0075) ÷ 60 a day; the same
     # two countries' own per user (0.3 + 0.3) ÷ 60; its age 0 final (folded through 25 Feb) but not 4 days old: fin 0
     x = by["2031-02-25"]
@@ -877,12 +908,12 @@ def test_the_organic_file_worked_by_hand(tmp_path):
     assert _close(x["s"]["pu"], _lin(0.006, 2)) and _close(x["s"]["b"], _lin(0.006, 6))
     assert x["s"]["cv"] == [round(100 / 115, 4)] * 6
     # 26 … 28 Feb: day 0 not folded by both cubes — their users are two hot reads made at different times: no organic
-    # count ("n" null: not final), no benchmark set, no drift test (27 Feb: BB's 55 Google Ads users against its 50)
+    # count ("n" null: not final), no benchmark set (27 Feb: BB's 55 Google Ads users against its 50)
     for d in (26, 27, 28):
         x = by[feb(d).isoformat()]
-        assert x["age"] == 28 - d and x["n"] is None and "dr" not in x, x
+        assert x["age"] == 28 - d and x["n"] is None, x
         assert x["r"] == x["pu"] == x["fin"] == [] and x["s"] == {"pu": [], "b": [], "cv": []}
-    assert sum(1 for x in o["days"] if "dr" in x) == 3                      # (only those three)
+    assert all(set(x) == {"d", "age", "n", "r", "pu", "fin", "s"} for x in o["days"])      # (no day marked: never a "dr")
 
 
 def test_the_benchmark_needs_20_settled_days_with_30_organic_users(tmp_path):
@@ -903,19 +934,136 @@ def test_the_benchmark_needs_20_settled_days_with_30_organic_users(tmp_path):
     assert all(x["s"]["b"] == [] for x in o2["days"])
 
 
-def test_a_drift_is_more_than_the_rounding_never_less(tmp_path):
-    """A cell the Google Ads side holds one unit of the 4th decimal above the all-users one is rounding (organic 0 there);
-    two units are a drift (the country-day left out, counted); so are more Google Ads users than users."""
-    X0, X1, X2 = feb(1), feb(2), feb(3)
-    a = {"AA": [_hrow(X, 100, 0.5) for X in (X0, X1, X2)]}
-    p = {"AA": [_hrow(X0, 30, 0.5, {0: 0.0001}), _hrow(X1, 30, 0.5, {0: 0.0002}), _hrow(X2, 101, 0.2)]}
-    site, fn, pf = _pair(tmp_path, a, p)
+def test_a_countrys_difference_is_taken_as_it_is_on_every_day(tmp_path):
+    """🧩 A country whose Google Ads side is above its all-users one (two reads made apart) stays in the day, below 0 too: CC's
+    0.12 USD too many of 5, 6 and 10 Feb, its 3 users too many of 7 Feb. The day's revenue and its benchmark set's never
+    fall with age nor below 0 (8 Feb: AA's 0.25 too many from day 2 on; a whole day below 0: 0)."""
+    X, Y, bump = feb(6), feb(7), {feb(5): {3: 0.12}, feb(6): {1: 0.12}, feb(10): {1: 0.12}}
+    a = {"AA": [_hrow(d, 100, 0.5) for d in DAYS], "CC": [_hrow(d, 10, 0.01) for d in DAYS]}
+    p = {"AA": [_hrow(d, 40, 0.3, {1: 0.25} if d == feb(8) else None) for d in DAYS],
+         "CC": [_hrow(d, 13 if d == Y else 5, 0.0, bump.get(d)) for d in DAYS]}
+    site, fn, pf = _pair(tmp_path / "p", a, p)
     o = {x["d"]: x for x in be.organic(site, OKEY, fn, pf, HO.toordinal())["days"]}
-    x = o[X0.isoformat()]
-    assert "dr" not in x and x["n"] == 70 and x["r"][0] == 0.0 and all(v == 0.0 for v in x["r"])   # never negative
-    assert o[X1.isoformat()]["dr"] == [1, 70] and o[X1.isoformat()]["n"] == 0 and o[X1.isoformat()]["r"] == []
-    assert o[X2.isoformat()]["dr"] == [1, 0] and o[X2.isoformat()]["n"] == 0
-    assert be._otol(0, 0.5) < 2e-4 and be._otol(0, 0.5) > 1e-4 and be._otol(360, 0.5) > be._otol(0, 0.5)
+    for d, b in bump.items():
+        x, (f, v) = o[d.isoformat()], list(b.items())[0]
+        assert x["n"] == 65 and _close(x["r"], [0.21 * (g + 1) - v * (g >= f) for g in LO[:len(x["r"])]], 1e-4), d
+    y, z = o[Y.isoformat()], o[feb(8).isoformat()]
+    assert y["n"] == 57 and _close(y["r"], _lin(0.21, 6), 1e-4) and y["s"]["cv"][0] == 1.0     # (AA's 60 of 57: never > 1)
+    assert z["n"] == 65 and _close(z["r"], [0.21, 0.21, 0.38, 0.59, 1.22, 2.69], 1e-4)        # (0.21, 0.17, 0.38 …)
+    assert _close(z["s"]["pu"], [v / 60 for v in (0.2, 0.2, 0.35, 0.55, 1.15, 2.55)], 1e-5)   # (0.2, 0.15, 0.35 …)
+    p = {"AA": [_hrow(d, 101 if d == Y else 40, 0.3, {0: 9.0} if d == X else {0: 0.2001} if d == feb(8) else None)
+                for d in DAYS]}
+    site, fn, pf = _pair(tmp_path / "low", {"AA": a["AA"]}, p)
+    o = {x["d"]: x for x in be.organic(site, OKEY, fn, pf, HO.toordinal())["days"]}
+    assert Y.isoformat() not in o and len(o) == len(DAYS) - 1                                 # (no organic user that day)
+    assert o[X.isoformat()]["n"] == 60 and o[X.isoformat()]["r"] == o[X.isoformat()]["s"]["pu"] == [0.0] * 6
+    assert _close(o[feb(8).isoformat()]["r"], [0.0] + [0.2 * g - 0.0001 for g in LO[1:6]], 1e-6)        # (−0.0001: 0)
+
+
+def test_the_benchmark_sets_revenue_falls_only_with_its_countries(tmp_path):
+    """BB (3 USD a day, 20 settled days, 17 of them final at day 30) has a benchmark through day 14 only: at day 30 the set is
+    AA alone, its per user AA's own (9.3 ÷ 60) — not the two countries' 46.2 USD of day 14 over AA's users."""
+    a = {"AA": [_hrow(X, 100, 0.5) for X in DAYS], "BB": [_hrow(X, 50, 3.1) for X in DAYS[9:]]}
+    p = {"AA": [_hrow(X, 40, 0.2) for X in DAYS], "BB": [_hrow(X, 10, 0.1) for X in DAYS[9:]]}
+    site, fn, pf = _pair(tmp_path, a, p)
+    x = {x["d"]: x for x in be.organic(site, OKEY, fn, pf, HO.toordinal())["days"]}[DAYS[9].isoformat()]
+    assert x["s"]["cv"] == [1.0] * 6 + [0.6] and _close(x["s"]["pu"][5:], [46.2 / 100, 9.3 / 60], 1e-5)
+    assert _close(x["r"], _lin(3.3, 7), 1e-4)
+
+
+def test_the_benchmark_learns_from_every_settled_day(tmp_path):
+    """20 settled days, one of them below 0 from day 2 on: it counts (left out there would be 19, no benchmark — and the
+    median of the days above 0 alone is too high); a country below 0 on most of its days: a benchmark of 0, never below."""
+    days = DAYS[9:]                                                                            # 10 … 29 Jan: 20 settled
+    a = {"AA": [_hrow(d, 100, 0.5) for d in days]}
+    p = {"AA": [_hrow(d, 40, 0.2, {1: 9.0} if d == days[5] else None) for d in days]}
+    site, fn, pf = _pair(tmp_path / "a", a, p)
+    x = {x["d"]: x for x in be.organic(site, OKEY, fn, pf, HO.toordinal())["days"]}["2031-02-01"]
+    assert _close(x["s"]["b"], _lin(0.005, 6)) and x["s"]["cv"] == [1.0] * 6
+    site, fn, pf = _pair(tmp_path / "b", a, {"AA": [_hrow(d, 40, 0.6) for d in days]})
+    x = {x["d"]: x for x in be.organic(site, OKEY, fn, pf, HO.toordinal())["days"]}["2031-02-01"]
+    assert x["n"] == 60 and set(x["r"]) == set(x["s"]["b"]) == set(x["s"]["pu"]) == {0.0}
+
+
+def test_the_organic_side_takes_ga4s_own_google_ads_users_back(tmp_path):
+    """🧮 A day roi_build weighted to Google Ads' count (their file's "adw"): the Organic file holds GA4's own count of both
+    sides — the users to the unit, the cells ÷ × (that rounding apart)."""
+    X0, X1 = feb(1), feb(2)
+    k = 0.037037037
+    a = {"AA": [_hrow(X, 100, 0.5) for X in (X0, X1)]}
+    for n, want in ((100, None), (30, 70)):                                 # (all of AA's users Google Ads': no organic day)
+        p = {"AA": [_hrow(X, n, 0.2) for X in (X0, X1)]}
+        for r in p["AA"]:
+            r[1], r[4] = int(round(n * k)), [round(v * k, 4) for v in r[4]]
+        site, fn, pf = _pair(tmp_path / str(n), a, p)
+        f = os.path.join(*pf)
+        _wr(f, dict(_rd(f), adw={"AA": {X.isoformat(): [2.7, 0.1, k, s, n] for X, s in ((X0, 0), (X1, 1))}}))
+        o = be.organic(site, OKEY, fn, pf, HO.toordinal())
+        if want is None:
+            assert o is None
+            continue
+        assert [x["n"] for x in o["days"]] == [70, 70]
+        assert all(_close(x["r"], _lin(0.3, len(x["r"])), 0.0015) for x in o["days"])          # (½ unit ÷ 0.037)
+
+
+def _no_country(site, fn, pf, a, p, kind="cohort", adw=None):
+    """GA4's two reads with NO country → both files' All rows (a: every user's, p: the Google Ads users')."""
+    for f, d in ((os.path.join(site, fn), {"rows": a}), (os.path.join(*pf), {"rows": p, "all": kind, "adw": {"*": adw or {}}})):
+        _wr(f, dict(_rd(f), **d))
+
+
+def test_an_organic_days_revenue_is_ga4s_answer_nearer_to_the_days_beside_it(tmp_path):
+    """🧩 GA4 answers a day's organic revenue twice: its two reads with no country, and its countries' sum — 0.65 USD a day of
+    105 users here (CC: 5 of them, no benchmark: too few). Days one is off take the other's: the split's (5 Feb), the whole
+    read's (8 Feb); both off, the nearer (10 Feb) — its distance at every age added up, not the last age's (12 Feb) nor the
+    first's (14 Feb). The benchmark countries get their part of the gap, the users stay the countries' count."""
+    F, n = {k: feb(k) for k in (3, 5, 8, 10, 12, 14, 16, 18)}, 105            # AA's Google Ads users too many USD in …
+    split = {F[5]: {0: 0.36}, F[10]: {0: 0.6}, F[12]: {0: 0.6, 3: -0.6}, F[14]: {0: 0.2}, F[18]: {0: 0.36}, F[3]: {0: 0.36}}
+    whole = {F[8]: {0: 0.5}, F[10]: {0: 0.1}, F[12]: {0: 0.2}, F[14]: {1: 1.3}}                # … the one read
+    a = {"AA": [_hrow(X, 100, 0.5) for X in DAYS], "BB": [_hrow(X, 50, 0.4) for X in DAYS], "CC": [_hrow(X, 5, 0.05) for X in DAYS]}
+    p = {"AA": [_hrow(X, 100 if X == F[16] else 40, 0.2, split.get(X)) for X in DAYS],
+         "BB": [_hrow(X, 50 if X == F[16] else 10, 0.1) for X in DAYS], "CC": [_hrow(F[16], 5, 0.0)]}     # (16 Feb: none)
+    a["CC"][DAYS.index(F[3])][4][3] = None
+    A = [_hrow(X, 160, 0.95) for X in DAYS]
+    P = [_hrow(X, 60, 0.6 if X == F[18] else 0.3, whole.get(X)) for X in DAYS if X != feb(6)]
+    site, fn, pf = _pair(tmp_path, a, p)
+    adw = {F[18].isoformat(): [1.0, 1.0, 2.0, 0, 50]}                          # (18 Feb: weighted × 2 to Google Ads' count)
+    day = lambda: {x["d"]: x for x in be.organic(site, OKEY, fn, pf, HO.toordinal())["days"]}
+
+    def is_(x, off, gap=0.0):                                                  # its revenue: 0.65 a day − off, the set's …
+        m = len(x["r"])
+        assert x["n"] == n and _close(x["r"], [0.65 * (g + 1) - off for g in LO[:m]], 1e-4), x["d"]
+        assert _close(x["s"]["pu"], [(0.6 * (g + 1) - off - gap * (1 - 0.9 / 0.95)) / 100 for g in LO[:m]], 1e-6), x["d"]
+    c = day()                                                                  # no such read: the countries' sum
+    is_(c[F[5].isoformat()], 0.36)
+    _no_country(site, fn, pf, A, P, "cube", adw)                               # (their All rows the countries' own sum)
+    assert day() == c
+    _no_country(site, fn, pf, A, P, adw=adw)
+    o = day()
+    assert F[16].isoformat() not in o and set(o) == set(c)
+    is_(o[F[5].isoformat()], 0.0, 0.36)
+    is_(o[F[18].isoformat()], 0.0, 0.36)
+    is_(o[F[8].isoformat()], 0.0)
+    is_(o[F[10].isoformat()], 0.1, 0.5)
+    x = o[F[12].isoformat()]
+    assert _close(x["r"], [0.65 * (g + 1) - 0.2 for g in LO[:len(x["r"])]], 1e-4)
+    is_(o[F[14].isoformat()], 0.2)
+    x, y = o[F[3].isoformat()], o[F[5].isoformat()]["s"]["pu"]                 # (no sum on its day 4, CC's cell missing: the
+    assert x["r"][3] is None and x["s"]["pu"] == [*y[:3], 0.024, *y[4:]]       # gap before it, all the benchmark countries')
+    assert all(o[d] == c[d] for d in o if d not in {X.isoformat() for X in F.values()})        # (every other day the same)
+    _no_country(site, fn, pf, A + [["2031-02-01", 1]], P)
+    oi = be._org_in(site, fn, pf)                                              # an All row of no known shape costs only the
+    assert isinstance(oi.err, ValueError)                                      # Organic file, never the app's own
+    with pytest.raises(ValueError):
+        be.organic(site, OKEY, fn, pf, HO.toordinal(), oi)
+
+
+def test_a_cell_missing_between_two_ages_never_lets_the_revenue_fall(tmp_path):
+    """Day 7's cell missing, day 14 under day 4 (0.7 after 1.2): 1.2 stays."""
+    X, a = feb(1), _hrow(feb(1), 100, 0.5)
+    a[4][6] = None
+    site, fn, pf = _pair(tmp_path, {"AA": [a]}, {"AA": [_hrow(X, 40, 0.2, {7: 3.5})]})
+    assert be.organic(site, OKEY, fn, pf, HO.toordinal())["days"][0]["r"] == [0.3, 0.6, 0.9, 1.2, None, 1.2]
 
 
 def _mrow(X, n, d30, m):
@@ -926,22 +1074,16 @@ def _mrow(X, n, d30, m):
             (X + timedelta(days=30 * (len(m) + 1))).isoformat(), None, "N/A", 16, None, list(m), len(m)]
 
 
-def test_a_30_day_column_carries_two_rounding_units(tmp_path):
-    """Two reads 4 micros apart (every user's day 30 1.234549 + a bucket 0.000049, the Google Ads users' 1.234551 +
-    0.000051) are written 1.2345 / 1.2346 at day 30 and 1.2345 / 1.2347 at days 60 and 90 (rounded twice): rounding,
-    never drift (organic 0 there); three units at day 60 are drift, so are two units on the once-rounded day 30."""
-    X0, X1, X2 = date(2030, 11, 1), date(2030, 11, 2), date(2030, 11, 3)
-    a = {"AA": [_mrow(X, 8, 1.2345, [1.2345, 1.2345]) for X in (X0, X1, X2)]}
-    p = {"AA": [_mrow(X0, 5, 1.2346, [1.2347, 1.2347]), _mrow(X1, 5, 1.2346, [1.2348, 1.2348]),
-                _mrow(X2, 5, 1.2347, [1.2347, 1.2347])]}
-    site, fn, pf = _pair(tmp_path, a, p)
+def test_the_30_day_columns_are_the_two_reads_own_difference(tmp_path):
+    """Day 60, 90 …: every user's column − the Google Ads users', never falling with age (2.0 − 1.9 under 1.5 − 1.3)."""
+    X = date(2030, 11, 1)
+    site, fn, pf = _pair(tmp_path, {"AA": [_mrow(X, 8, 1.2345, [1.5, 2.0])]}, {"AA": [_mrow(X, 5, 1.2, [1.3, 1.9])]})
     o = be.organic(site, OKEY, fn, pf, HO.toordinal())
-    assert o["ages"] == LO + [60, 90]
-    x = {x["d"]: x for x in o["days"]}
-    assert "dr" not in x[X0.isoformat()] and x[X0.isoformat()]["n"] == 3 and x[X0.isoformat()]["r"] == [0.0] * 9
-    assert x[X1.isoformat()]["dr"] == [1, 3] and x[X1.isoformat()]["n"] == 0                # (3 units at day 60)
-    assert x[X2.isoformat()]["dr"] == [1, 3] and x[X2.isoformat()]["r"] == []               # (2 units at day 30)
-    assert be._otol(30, 1.2347) < 2e-4 < be._otol(60, 1.2347) < be._otol(90, 1.2347) < 3e-4
+    assert o["ages"] == LO + [60, 90] and len(o["days"]) == 1 and o["days"][0]["n"] == 3
+    assert _close(o["days"][0]["r"], [0.0] * 6 + [0.0345, 0.2, 0.2], 1e-4)
+    _no_country(site, fn, pf, [_mrow(X, 8, 1.2845, [9.0, 9.0])], [_mrow(X, 5, 1.2, [1.0, 1.0])])     # 🧩 past day 31 no read
+    r = be.organic(site, OKEY, fn, pf, HO.toordinal())["days"][0]["r"]                  # with no country: that day's gap
+    assert _close(r, [0.0] * 6 + [0.0845, 0.25, 0.25], 1e-4)
 
 
 def test_not_set_revenue_counts_once_by_roi_builds_month_verdicts(tmp_path):

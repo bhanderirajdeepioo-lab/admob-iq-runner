@@ -851,6 +851,7 @@ def test_country_filter(out):
     assert out["cc_zero"] == [16, 0, 31, 31, [0], 1, None, "N/A"]   # a short [X] expanded (zero day, spend unknown)
     assert all(out["cc_cells"]) and out["cc_grains"]                # its own spend → ROAS; '—'; its ≈ texts; week / month
     assert out["cc_note"] == []                                     # every limitation said, with its measured size
+    assert out["cc_fill"] == [True] * 4                             # … and the days the build made whole
     assert out["cc_more"] == [True, True, True, 2]                  # a country from the list: its pack (one more read)
     assert all(out["cc_unknown"]) and all(out["cc_notsplit"])       # "Unknown country" / "Not split"
     assert all(out["cc_persist"])                                   # kept across grain / mode / apps; missing → said

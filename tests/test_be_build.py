@@ -179,6 +179,8 @@ def R(**kw):
     x.n, x.jd = 100, True
     for k, v in kw.items():
         setattr(x, k, v)
+    if "nr" not in kw:
+        x.nr = x.n
     if "sfa" not in kw:                    # as _row: the latest so-far read = the last observed point (no s / sd here)
         x.sfa, x.sfv = x.obs, x.oc
     if "rbe" not in kw and x.hi is not None:
@@ -199,13 +201,26 @@ def test_the_judged_rule_is_5_usd_and_30_new_users():
     assert not jd(4.99, 30) and not jd(5.0, 29) and not jd(5.0, None) and not jd(0.5, 1000)
 
 
+def test_a_weighted_day_is_judged_by_the_users_ga4_itself_saw():
+    """A row weighted to Google Ads' count (its "adw" entry: [GA4 ÷ Google Ads, usual, ×, sampled, GA4's own users]): 1 user
+    × 40 is not 40 users, 45 weighted to 25 still are 45 — the judged rule, its kept curve and its range's size; the
+    users per install stay the weighted ones."""
+    r = lambda n: roi_row("2030-05-01", n, 10.0, 20.0, [1.0, 2.0], [])        # noqa: E731
+    x = be._row(r(40), 3.0, False, [0.025, 1.0, 40.0, 1, 1])
+    assert (x.n, x.nr, x.jd, x.cum) == (40, 1, False, None) and x.kc and x.aw == [0.025, 1.0, 40.0, 1, 1]
+    y = be._row(r(25), 3.0, False, [1.8, 1.0, 0.5556, 1, 45])
+    assert (y.n, y.nr, y.jd) == (25, 45, True) and y.cum[0] == 1.0
+    z = be._row(r(40), 3.0, False)
+    assert (z.n, z.nr, z.jd, z.aw) == (40, 40, True, None)
+
+
 def test_a_row_reads_its_cells_columns_and_breakeven_day():
     d = [10.0 * (a + 1) for a in range(31)]                  # spend 100: back on day 9 exactly (cell 9 = 100)
     x = be._row(roi_row("2030-05-01", 50, 20.0, 100.0, d, [400.0]), 4.0, True)
     assert (x.lo, x.hi, x.be, x.obs, x.oc) == (8, 9, 9.0, 60, 400.0)
     assert x.cum[:7] == [10.0, 20.0, 30.0, 40.0, 70.0, 140.0, 310.0] and x.cum[7] == 400.0 and x.cum[8] is None
     assert x.cpi == 5.0 and x.c == pytest.approx(math.log(5.0)) and x.e == pytest.approx(math.log(4.0))
-    y = be._row(roi_row("2030-05-01", 50, 20.0, 350.0, d, [500.0]), None, False)   # past day 30: inside (30, 60]
+    y = be._row(roi_row("2030-05-01", 20, 20.0, 350.0, d, [500.0]), None, False)   # past day 30: inside (30, 60]
     assert (y.lo, y.hi) == (30, 60) and y.be == pytest.approx(30 + 30 * (350 - 310) / (500 - 310), abs=0.01)
     assert y.e is None and y.cum is None and not be._usable(y)
 
@@ -771,6 +786,10 @@ def test_the_back_tests_answer_a_country_outside_its_range_as_predict_does_and_k
     assert 0 < len(C1) < len(C0)                                                   # K3: only the rows inside
     cnt = lambda E: {k: len(v) for k, v in E.items()}                              # noqa: E731
     assert n1 == n0 and cnt(rb1) == cnt(rb0) and cnt(cb1) == cnt(cb0) and cnt(gc1) == cnt(gc0)   # the same rows …
+    for rows in cty.values():                                  # (a range's size: the users GA4 saw, not the weighted count)
+        for x in rows:
+            x.n *= 20
+    assert cnt(be.asof(KEYS["a"], newest, app, cty, {})[1]) == cnt(cb0)
     assert any(sorted(rb1[k]) != sorted(rb0[k]) for k in rb0)                      # … read off the moved curves
     # one day by hand: the shift's app error at day 1 → 7 off the countries' curves at the edge (curve_at), as asof reads
     nw = date.fromisoformat(newest).toordinal()
@@ -1178,6 +1197,9 @@ def test_a_country_is_shifted_on_its_own_read_with_the_range_for_its_size():
     small, big = out[40], out[500]
     assert small[0] == big[0] == 30 and small[3:5] == big[3:5] == [360, 0]          # the same shifted median
     assert small[1] < big[1] <= 30 <= big[2] < small[2]                          # the small row's range is wider
+    w = R(day=day, sp=100.0, na=50.0, cpi=2.0, c=math.log(2.0), e=math.log(3.0), n=500, nr=40,    # (500 by Google Ads'
+          cum=[150.0 * v for v in UP[:6]] + [None] * 7, obs=13, oc=81.0)                          # count, 40 GA4 saw)
+    assert _one(_up_fits(), cal, row, {"AA": w}, day=day)["cty"][0][7:] == small
     x0 = R(day=day, sp=100.0, na=50.0, cpi=2.0, c=math.log(2.0), e=math.log(3.0), n=40,
            cum=[150.0 * v for v in UP[:6]] + [None] * 7, obs=13, oc=81.0, fin=[None] * 13)
     assert _one(_up_fits(), cal, row, {"AA": x0}, day=day)["cty"][0][7] == 94    # nothing final: its curve unshifted
@@ -1345,69 +1367,24 @@ def test_a_failing_first_calibration_after_the_shift_keeps_the_unshifted_curve_a
     be.pop_line()
 
 
-def _cohorts(n, hole=None, weak=None, last=date(2030, 12, 31)):
+def _cohorts(n, last=date(2030, 12, 31)):
     """n consecutive install days (oldest first) ending CLAG days before `last`, each earning 30 on its install day and
-    1 a day after (daily cells final through day 30 or its age − LAG); on the calendar date `hole` every cohort earns 0
-    that day; the install day `weak` earns a tenth of everyone else (a weak day, not a hole)."""
+    1 a day after (daily cells final through day 30 or its age − LAG)."""
     rows = []
     for i in range(n):
         X = last - timedelta(days=be.CLAG + n - 1 - i)
-        k = 0.1 if weak is not None and X == weak else 1.0
-        dd, c = [], 0.0
-        for a in range(min(31, (last - X).days - be.LAG + 1)):
-            if not (hole is not None and X + timedelta(days=a) == hole):
-                c += (30.0 if a == 0 else 1.0) * k
-            dd.append(c)
+        dd = [30.0 + a for a in range(min(31, (last - X).days - be.LAG + 1))]
         rows.append(R(day=X.isoformat(), sp=100.0, na=50.0, dd=dd))
     return rows
 
 
-def _adm(low=None):
-    """AdMob's own revenue of every day (100 USD), the date `low` at 5 (a real outage)."""
-    d0 = date(2030, 9, 1).toordinal()
-    return {o: (5.0 if low is not None and o == low.toordinal() else 100.0) for o in range(d0, d0 + 130)}
-
-
-def test_a_hole_is_a_calendar_date_ga4_lost_on_every_cohort_never_a_weak_day_or_a_real_outage():
-    """_holes: the older cohorts (7–30 days old: their revenue does not move with the day's spend) together earning near
-    nothing on one date while AdMob's own revenue was normal is a GA4 hole; one install day earning little is a weak
-    day; a date AdMob lost too is a real outage (its numbers are true); no AdMob read: no hole claimed."""
-    nw = date(2030, 12, 31).toordinal()
-    hole = date(2030, 12, 1)
-    assert be._holes(_cohorts(60, hole=hole), nw, _adm()) == {hole.toordinal()}
-    assert be._holes(_cohorts(60, hole=hole), nw, _adm(low=hole)) == set()        # AdMob lost it too: a real outage
-    assert be._holes(_cohorts(60, hole=hole), nw) == set()                        # (no AdMob read: no claim)
-    assert be._holes(_cohorts(60, weak=date(2030, 12, 1)), nw, _adm()) == set()  # one weak install day: no hole
-    assert be._holes(_cohorts(60), nw, _adm()) == set()
-    few = _cohorts(14, hole=date(2030, 12, 25))                                  # 5 older cohorts on that date
-    half = {k: v / 2 for k, v in _adm().items()}
-    assert be._holes(few, nw, half) == set()                                     # (< HOLE_MIN: no claim …)
-    hm = be.HOLE_MIN
-    try:
-        be.HOLE_MIN = 1
-        assert be._holes(few, nw, half) == {date(2030, 12, 25).toordinal()}     # (… that is the only reason)
-    finally:
-        be.HOLE_MIN = hm
-    long = _cohorts(60)
-    for x in long:                         # a 6-day hole: every date of it, never its own baseline
-        X = date.fromisoformat(x.day)
-        c, dd = 0.0, []
-        for a in range(len(x.dd)):
-            if not date(2030, 12, 1) <= X + timedelta(days=a) <= date(2030, 12, 6):
-                c += 30.0 if a == 0 else 1.0
-            dd.append(c)
-        x.dd = dd
-    assert be._holes(long, nw, _adm()) == {date(2030, 12, d).toordinal() for d in range(1, 7)}
-    big = {k: v * 20 for k, v in _adm().items()}                                 # paid cohorts ~1 % of AdMob's revenue
-    assert be._holes(_cohorts(60, hole=hole), nw, big) == set()                  # (too small a signal to call a hole)
-
-
-def test_a_day_with_a_hole_in_its_first_week_says_data_check_and_stays_shifted():
-    """The days whose first 7 days hold a hole date carry "chk" (the page: "data check" — their real ROAS is low by
-    what the data lost); their forecast stays the shift (measured against the recorded data, falling back to the
-    unshifted curve cost accuracy). Days before and after that window: no mark."""
+def test_a_day_with_a_lost_date_in_its_first_week_says_data_check_and_stays_shifted():
+    """The days whose first 7 days hold a LOST date (roi_build's "lost": GA4 kept next to nothing of it and nothing
+    could fill it) carry "chk" (the page: "data check" — their real ROAS is low by what the data lost); their forecast
+    stays the shift (measured against the recorded data, falling back to the unshifted curve cost accuracy). Days
+    before and after that window: no mark."""
     hole = date(2030, 11, 20)
-    rows = _cohorts(60, hole=hole)
+    rows = _cohorts(60)
     for x in rows:                         # (their model view: final grid cells from the daily ones)
         x.cum = [x.dd[a] if a < len(x.dd) else None for a in be.GRID]
         x.fin = list(x.cum)
@@ -1416,12 +1393,13 @@ def test_a_day_with_a_hole_in_its_first_week_says_data_check_and_stays_shifted()
         x.sfa, x.sfv = x.obs, x.oc
     cs = {x.day: {"AA": R(day=x.day, sp=100.0, na=50.0, cpi=2.0, c=math.log(2.0), e=math.log(3.0))} for x in rows}
     fc = {"origin": "2031-01-01", "fits": _up_fits()}
-    out = {d["d"]: d for d in be.predict("k", fc, CAL0, ("2030-12-31", rows, cs, _adm()))["days"]}
-    assert not any(d.get("chk") for d in _many(rows, cs))                       # (no AdMob read: no mark)
+    out = {d["d"]: d for d in be.predict("k", fc, CAL0, ("2030-12-31", rows, cs, frozenset((hole.toordinal(),))))["days"]}
+    assert not any(d.get("chk") for d in _many(rows, cs))                       # (no lost date: no mark)
     marked = sorted(d for d, x in out.items() if x.get("chk"))
     want = sorted((hole - timedelta(days=k)).isoformat() for k in range(be.HOLE_W)
                   if "anc" in out[(hole - timedelta(days=k)).isoformat()]["app"])
-    assert marked == want and len(marked) >= 5                                    # its first 7 days held the hole
+    assert marked == want and len(marked) >= 5                                    # its first 7 days held that date
+    assert not any("ckw" in out[d] for d in marked)                               # (alone: no other reason)
     assert all("anc" in out[d]["app"] for d in marked)                           # … still shifted
 
 
@@ -1836,8 +1814,8 @@ def test_a_cached_world_is_the_world_written_fresh(tmp_path):
     fresh write gives, its answer the same with its own paths, and an argument set never gets another's world."""
     from tests import test_be_paid as P
     cases = (("make", make, lambda t: _make(t, TODAY)),
-             ("paid", P.paid_world, lambda t: P._paid_world(t, True, None, None, False)),
-             ("own", lambda t: P.paid_world(t, own=True), lambda t: P._paid_world(t, True, None, None, True)))
+             ("paid", P.paid_world, lambda t: P._paid_world(t, True, None, False)),
+             ("own", lambda t: P.paid_world(t, own=True), lambda t: P._paid_world(t, True, None, True)))
     for name, got, fresh in cases:
         a, b = tmp_path / name / "copy", tmp_path / name / "fresh"
         b.mkdir(parents=True)

@@ -308,7 +308,7 @@ def test_paid_file_carries_its_own_unknown_spend_days(tmp_path, monkeypatch):
         body, prow = _paid(r)
         cd = json.loads(r["body"])["cd"]
         assert sorted(made) == sorted(cc for cc in prow if cc != "XX") and len(made) == n
-        oi = beb._OIn.of(cd, body)                                  # (be_build's reading of the same two files)
+        oi = beb._OIn.of({"cd": cd}, body)                                  # (be_build's reading of the same two files)
         for cc, rows in made.items():
             assert _pexpand(body, prow[cc], cc) == rows, (name, cc)  # every [X]: the build's own row, from the file
             assert [beb._xrow(oi, "p", date.fromisoformat(x[0]).toordinal(), cc) if len(x) == 1 else y
@@ -503,7 +503,7 @@ def test_paid_file_newest_day_is_never_before_its_last_all_row(tmp_path, monkeyp
                     assert x.fin[j] is not None, (x.day, a)                 # asof's gate: a final cell, never one
                     n += 1                                                  # past df
         assert n > 300
-        oi = beb._OIn.of(json.loads(r["body"])["cd"], body)                # every user's cube: through Oct 13
+        oi = beb._OIn.of(json.loads(r["body"]), body)                # every user's cube: through Oct 13
         assert oi.nw == min(date.fromisoformat(body["cnew"]), CTODAY).toordinal()
     rt = CTODAY + timedelta(days=1)
     ahead = _run(tmp_path, monkeypatch, "ahead", paid={"holes": (CTODAY,)}, cohortp=True,     # (the paid cube read

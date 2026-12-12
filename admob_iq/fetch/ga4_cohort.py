@@ -59,7 +59,8 @@ Stored for good in the private repo, two files so the hourly commits stay small:
     {"v", "app_id", "package", "property_id", "stream_id", "time_zone", "hs", "read_today", "recent_at",
      "backfill": {"from", "next", "done", "al"}, "cut", "x": {X: {"r": [31 USD micros], "u": [31 users]}},
      "lo": {D: micros still "(other)"}, "lf": {D: 1 flagged}, "rn": the next day of a refresh read day by day,
-     "fa": {D: 1 final day of the refresh window read alone}, "rh": the day a refresh's block was dropped,
+     "fa": {D: 1 final day of the refresh window read alone}, "sh": {D: times its answer came back short — SHORT},
+     "rh": the day a refresh's block was dropped,
      "rf": the refresh floor, "rs": [recent_at, window start] of this version's last refresh, "chk": the history check}
      ("lo", "lf", "rn", "fa", "rh", "rf" only when there is something in them; "lo" / "lf" of activity days before
      "cut" in the older file)
@@ -97,6 +98,11 @@ DAY_CAP = 16                        # GA4 calls a day read alone may take (the s
 CHK_V = 1                           # the check of the history an older version read (store "chk")
 CHK_CALLS = 20                      # calls a run may start that check with (after the backfill and the refresh)
 RH_DAYS = 7                         # a refresh whose block was dropped goes day by day this many days, then tries again
+SHORT, SHORT_TRIES = 0.5, 8         # a SHORT answer (owner, 12 Dec 2026: "proper permanent fix"): GA4 answered one day of
+#                                     a big app with next to nothing — read as final, so never again. A day's answer under
+#                                     half of what the store holds of it never replaces it; a final day read alone under
+#                                     half of the days around it is not taken as final: read again at the next refreshes,
+#                                     at most this many times a day ("sh"), then it stands
 BUDGET_SEC = 150
 RETRY_HOURS = 3.0
 METS = ("activeUsers", "totalAdRevenue")
@@ -204,19 +210,62 @@ def _days(a, b):
         a += timedelta(days=1)
 
 
+def _sum(store, D):
+    """Ad revenue (micros) the store holds of activity day D (install days D − 30 … D)."""
+    x, v = store.get("x") or {}, 0
+    for L in range(LAGS):
+        r = (x.get((D - timedelta(days=L)).isoformat()) or {}).get("r") or ()
+        v += r[L] if L < len(r) else 0
+    return v
+
+
+def _short(store, D, v, near=False):
+    """Did activity day D's revenue v (micros) come back short (SHORT)? Under half of what the store holds of it — near:
+    or of the 3 days on each side (their lower median) —, ≥ $1 of it, with a try left."""
+    if (store.get("sh") or {}).get(D.isoformat(), 0) >= SHORT_TRIES:
+        return False
+    ref = _sum(store, D)
+    if near:
+        ref = max(ref, sorted(_sum(store, D + timedelta(days=i)) for i in (-3, -2, -1, 1, 2, 3))[2])
+    return ref >= 1_000_000 and v < SHORT * ref
+
+
+def _put(store, got, a, b, info, near=False):
+    """A read's activity days a … b into the store (merge) — but a day that came back short (_short) is counted ("sh") and,
+    where the store holds more of it, stays as it is → those short days."""
+    v, bad = {}, set()
+    for X, by in got.items():
+        for L, c in by.items():
+            D = _d(X) + timedelta(days=L)
+            v[D] = v.get(D, 0) + c[1]
+    for D in _days(a, b):
+        n = v.get(D, 0)
+        if _short(store, D, n, near):
+            sh = store.setdefault("sh", {})
+            sh[D.isoformat()] = sh.get(D.isoformat(), 0) + 1
+            info["short"] += 1
+            bad.add(D)
+            if n < _sum(store, D):
+                continue
+        merge(store, got, D, D)
+    return bad
+
+
 def _read(ga, store, a, b, info, alone=False, skip=(), fin=None, mark=None):
     """Activity days a … b into the store → yields each day merged (a generator: a Stop keeps every day merged; a
     block: its last day). One block call; an answer with "(other)" rows, flagged dataLossFromOtherRow (the in-list
     hides the row), cut or sampled → each day alone (alone: straight away). skip: days not read alone (final days read
-    alone already); fin: a day ≤ it read alone goes in "fa"; mark(b): called when a block's answer is dropped."""
+    alone already); fin: a day ≤ it read alone goes in "fa" — not one that came back short (_put: read again at the next
+    refresh); mark(b): called when a block's answer is dropped."""
     if not alone:
         bi = {}
         got = read_block(ga, a, b, bi)
         if not (bi["oth"] or bi["fl"] & gcu.RETRY):
-            merge(store, got, a, b)
+            bad = _put(store, got, a, b, info)
             fl = bool(bi["fl"] & gcu.F_THR)                     # thresholding: no smaller read avoids it
             for D in _days(a, b):
-                _note(store, D, 0, fl)
+                if D not in bad:
+                    _note(store, D, 0, fl)
             info["flagged"] += fl * ((b - a).days + 1)
             yield b
             return
@@ -229,10 +278,11 @@ def _read(ga, store, a, b, info, alone=False, skip=(), fin=None, mark=None):
             continue
         di = {}
         g = read_day(ga, D, di)
-        merge(store, g, D, D)
-        _note(store, D, di["loss"], di["fl"])
-        if fin is not None and D <= fin:
-            store.setdefault("fa", {})[D.isoformat()] = 1
+        bad = _put(store, g, D, D, info, near=fin is not None and D <= fin)
+        if not bad:
+            _note(store, D, di["loss"], di["fl"])
+            if fin is not None and D <= fin:
+                store.setdefault("fa", {})[D.isoformat()] = 1
         info["alone"] += 1
         info["loss_days"] += bool(di["loss"])
         info["flagged"] += di["fl"]
@@ -270,7 +320,7 @@ def _blocks(start, end, n=BLOCK):
     return out
 
 
-INFO = ("oth_blocks", "alone", "loss_days", "flagged", "hidden", "checked")
+INFO = ("oth_blocks", "alone", "loss_days", "flagged", "hidden", "checked", "short")
 
 
 def _day(s):
@@ -413,11 +463,14 @@ def step_app(ga, store, today, hs, now, info=None):
             store.pop("rn", None)
         rf = _day(store.get("rf"))
         a, alone = (max(hs, rf) if rf is not None and rf < w else w), False
-        fa = {k: 1 for k in (store.get("fa") or {}) if a.isoformat() <= k <= fin.isoformat()}
-        if fa:
-            store["fa"] = fa
-        else:
-            store.pop("fa", None)
+        fa = {k: 1 for k in (store.get("fa") or {}) if a.isoformat() <= k <= fin.isoformat()
+              and not _short(store, _d(k), _sum(store, _d(k)), near=True)}      # (one taken as final while short: again)
+        sh = {k: n for k, n in (store.get("sh") or {}).items() if k >= w.isoformat()}
+        for k, v in (("fa", fa), ("sh", sh)):
+            if v:
+                store[k] = v
+            else:
+                store.pop(k, None)
         rn = _day(store.get("rn"))
         if rn and a <= rn <= today:                         # a refresh read day by day that a Stop cut: on from there
             a, alone = rn, True
@@ -622,6 +675,6 @@ def log_line(status):
     c = (status or {}).get("counts") or {}
     return (NAME + ": apps %d, with GA4 %d, fetched %d, fresh %d, failed %d, deferred %d, waiting %d, blocks with "
             "(other) %d, days read alone %d, days with loss %d, flagged days %d, days with hidden (other) %d, "
-            "days checked again %d, calls %d, tokens %d%s"
+            "days checked again %d, short answers %d, calls %d, tokens %d%s"
             % tuple([gaud._int(c.get(k)) for k in COUNTS]
                                   + [(", error " + status["error"]) if (status or {}).get("error") else ""]))

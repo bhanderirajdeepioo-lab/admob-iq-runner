@@ -1381,16 +1381,16 @@ def test_breakeven_kitna_pakka_on_day_1_7_14_and_the_data_check_mark(out):
     assert any("10 se kam BE wale din" in t for t in s["dash"])                  # every "—" says why
     c = out["be"]["chk"]
     assert c["cell"] == "day 61 data check" and c["plain"] == "day 61" and c["cls"] == "cpx-chk"
-    assert c["titles"][0].startswith("is install din ke pehle hafte me ek tareekh pe GA4 me app ki kamai lagbhag gayab")
-    assert c["det"].startswith("data check — is install din ke pehle hafte me") and not c["det_plain"]
-    assert "AdMob me normal thi" in c["titles"][0]                               # (a GA4 gap, never a real outage)
+    assert c["titles"][0] == ("GA4 ne is install din ke pehle hafte ki ek tareekh ki kamai kho di (AdMob me normal thi) aur "
+                              "use bhara nahi ja saka — is din ke number asal se kam dikh sakte hain")  # (never an outage)
+    assert c["det"] == "data check — " + c["titles"][0] + "." and not c["det_plain"]
     k = out["be"]["ckw"]                                                         # the build's "ckw": why, in the SAME mark
     assert all(k[w]["cell"] == "day 61 data check" for w in k)
-    assert k["f"]["title"] == "Google Ads users ka first-session data is din bharosemand nahi (GA4 ka apna flag, ya GA4 " \
-        "ke doosre read se mel nahi khata) — sab users ka eCPM liya"                # (never "adhura aaya" on a final day)
+    assert k["f"]["title"] == "Google Ads users ka pehle session ka data GA4 ne adhoora diya — isliye sab users ka eCPM liya"
     assert k["f"]["det"] == "data check — " + k["f"]["title"] + "."
-    assert k["c"]["title"].startswith("Google Ads users ka install-din (day 0) data unke first-session data se mel nahi khata")
-    assert k["s"]["title"].startswith("breakeven benchmark se bahut pehle dikh raha hai jabki ab tak ka asli ROAS")
+    assert k["c"]["title"] == ("Google Ads users ke pehle din ki kamai GA4 ki dono reports me adhoori hai — is din ke number "
+                               "asal se kam dikh sakte hain")
+    assert k["s"]["title"].startswith("breakeven ka andaza bahut jaldi ka hai jabki ab tak ka asli ROAS benchmark jaisa")
     assert k["hf"]["title"] == c["titles"][0] + " · " + k["f"]["title"]          # (a hole and the guard: both, in order)
     assert k["junk"]["title"] == k["num"]["title"] == c["titles"][0]             # (an unknown / junk "ckw": the hole's text)
     q = out["be"]["ckc"]                                                          # "ckc": the countries named, each row tagged
@@ -1400,47 +1400,54 @@ def test_breakeven_kitna_pakka_on_day_1_7_14_and_the_data_check_mark(out):
     assert q["tags"] == [[aa, F], [bb, F + " · " + S]]                            # (CC: no tag; a junk entry: nothing)
     assert q["whole_tags"] == 0                                                  # (the whole day's "f": no country tag)
     g = out["be"]["ckgu"]                                                         # round 5: "g" and "u" ("cku": numbers)
-    G = ('is install din ke baad ek tareekh pe GA4 ki country report me kamai ka bada hissa "(other)" me gaya (app ka '
-         'total poora hai) — is country ka ab tak ka ROAS aur breakeven ka andaza asal se kam / late dikh sakta hai')
-    UB = ("Google Ads users per install 1.64, B 1.12 — breakeven in extra users ki kamai par tika hai (ye users isi "
-          "spend se aaye ya nahi, data se pata nahi chalta)")
-    UC = ("Google Ads users per install 0.70, B 1.05 — is din har install pe kam users aaye — ROAS aur breakeven asal "
-          "se kam / late dikh sakte hain")
+    G = ("GA4 ki desh-wali report me ek tareekh ki kamai adhoori hai aur doosri report se bhi nahi bhari ja saki — is "
+         "country ka ROAS asal se kam, breakeven late dikh sakta hai")
+    UB = ("is din har install par 1.64 Google Ads users gine gaye, aam taur par 1.12 — isliye ROAS asal se zyada, "
+          "breakeven jaldi dikh sakta hai")
+    UC = ("is din har install par 0.70 Google Ads users gine gaye, aam taur par 1.05 — isliye ROAS asal se kam, "
+          "breakeven late dikh sakta hai")
     na, nb, nc = (t[0] for t in g["tags"])
     assert g["title"] == na + ", " + nb + ": " + G + " · " + nb + ": " + UB + " · " + nc + ": " + UC
     assert g["tags"] == [[na, G], [nb, G + " · " + UB], [nc, UC]]                # (each country its own numbers)
-    assert g["junk"] == "data check — " + na + ": Google Ads users per install benchmark (B) se bahut alag — is din " \
-        "ka ROAS B jaise users pe nahi bana."                                    # (a malformed "cku": no number)
-    assert g["every"] == "data check — " + na + ": GA4 new users per install 1.40, B 1.00 — breakeven in extra users " \
-        "ki kamai par tika hai (ye users isi spend se aaye ya nahi, data se pata nahi chalta)."   # (no 1: every new user)
+    assert g["junk"] == ("data check — " + na + ": is din har install par Google Ads users aam din se bahut alag gine gaye "
+                         "— ROAS aur breakeven asal se alag dikh sakte hain.")   # (a malformed "cku": no number)
+    assert g["every"] == ("data check — " + na + ": is din har install par 1.40 GA4 new users gine gaye, aam taur par 1.00 "
+                          "— isliye ROAS asal se zyada, breakeven jaldi dikh sakta hai.")        # (no 1: every new user)
     w = out["be"]["whole"]                                                        # ⚖️ 11 Dec 2026: the whole read
     P = ("Google Ads users ka poora (app) eCPM sab users ke eCPM se +23% alag hai — desh ke liye sab users ka eCPM liya, "
          "isliye desh ke eCPM aur breakeven asal se thode alag ho sakte hain")
-    INFO = ("ℹ️ GA4 ne Google Ads users ka desh-wise first-session data is din apne flag ke saath diya (poora data nahi "
-            "padha) — kul jod GA4 ke poore read se mel khata hai, par desh-wise hissa pakka nahi, isliye desh ke liye sab "
-            "users ka eCPM liya")
+    T, AG = "ℹ️ Theek kar diya — ", ", roz dobara padh rahe hain"
+    TT = lambda *w: "ℹ️ Theek kar diya | • " + " | • ".join(w)                    # noqa: E731  (more than one: a line each)
+    INFO = T + "pehle session ka desh-wise GA4 data adhoora tha → sab users ka eCPM liya"
     assert w["p1"]["cells"][1] == "day 61 data check" and w["p1"]["titles"][0] == P      # band out: "data check" "p"
-    assert w["p1d"] == ["data check — " + P + ".", INFO + "."]                   # (the number once: in the mark)
+    assert w["p1d"] == ["data check — " + P + "."] and w["p2d"] == ["data check — " + P + AG + "."]    # (said once: by the mark)
     assert w["p0"]["titles"][0] == ("is din sab users ka first-session data nahi mila, isliye Google Ads users ka poora "
                                     "(app) eCPM unse milaya nahi ja saka — desh ke eCPM aur breakeven asal se alag ho "
                                     "sakte hain")                               # (no ratio: never a made-up number)
-    assert w["r1"]["cells"][1] == "day 61" and w["r1"]["wat"] == 1               # being read again: ⏳, no "data check"
-    assert w["r1"]["titles"][0].startswith("dobara padh rahe hain — Google Ads users ka desh-wise first-session data")
-    assert w["r1d"] == ["⏳ Dobara padh rahe hain — GA4 se Google Ads users ka desh-wise first-session data is din unke "
-                        "poore (app) read se mel nahi khaya, isliye roz dobara padh rahe hain jab tak mel na khaye. Tab "
-                        "tak desh ke liye sab users ka eCPM liya (Google Ads users ka poora eCPM: sab users se −3%)."]
+    assert w["r1"]["cells"][1] == "day 61" and w["r1"]["wat"] == 0               # being read again: put right, so no mark, no ⏳
+    assert w["r1d"] == [INFO + " (farak −3%)" + AG]
     assert w["n1"]["cells"][1] == "day 61" and w["n1"]["wat"] == 0               # in the band: a quiet note only
-    assert w["n1d"] == [INFO + " (Google Ads users ka poora eCPM: sab users se +4%)."]
+    assert w["n1d"] == [INFO + " (farak +4%)"]
     F = k["f"]["title"]
-    assert w["r2"]["cells"][1] == "day 61 data check" and w["r2"]["wat"] == 1     # the guard's own re-read: ⏳ too
-    assert w["r2"]["titles"][0] == ("dobara padh rahe hain — Google Ads users ka first-session data GA4 se roz dobara "
-                                    "padh rahe hain jab tak sahi na aaye")
-    assert w["r2d"] == ["data check — " + F + ".", "⏳ Dobara padh rahe hain — Google Ads users ka is din ka "
-                        "first-session data GA4 se roz dobara padh rahe hain jab tak sahi na aaye."]
+    assert w["r2"]["cells"][1] == "day 61 data check" and w["r2"]["wat"] == 0     # (an older file's mark)
+    assert w["r2d"] == ["data check — " + F + ".", T + "pehle session ka GA4 data adhoora tha → sab users ka eCPM liya" + AG]
     assert w["l1"] == "sab desh (10): " + F and w["l2"] == "9 desh: " + F       # a long list: its count
     assert w["l8"].endswith(": " + F) and len(w["l8"][:-len(": " + F)].split(", ")) == 8   # (8 or fewer: each named)
-    assert w["u1"] == ("sab desh (10): Google Ads users per install benchmark (B) se bahut alag — har desh ke number uski "
-                       "row pe")
+    assert w["u1"] == ("sab desh (10): Google Ads users har install par aam din se bahut alag gine gaye — har desh ke "
+                       "number uski row pe")
+    x = out["be"]["fix"]                                                          # ⚖️ 12 Dec 2026: what was put right
+    N, F2 = "GA4 aur Google Ads me users ki ginti alag thi → Google Ads ki ginti li", "pehle session ka GA4 data adhoora tha → sab users ka eCPM liya"
+    S2 = "breakeven ka andaza bahut jaldi ka aa raha tha → model aur benchmark ke beech ka din liya (purane dino par yahi sabse sahi nikla)"
+    L, D = "GA4 ne ek tareekh ki kamai kho di thi → AdMob ki asli kamai se bhari", "GA4 ki ek report me kuch din adhoore the → uski doosri, poori report se bhare"
+    assert all(x[k]["cell"] == "day 61" for k in x if k not in ("pv", "junk"))    # never a "data check"
+    assert x["n"]["fns"] == [T + na + ", " + nb + ": " + N] and x["na"]["fns"] == [T + "poori app: " + N]
+    assert x["f"]["fns"] == [T + na + ": " + F2] and x["fa"]["fns"] == [T + "poori app: " + F2]
+    assert x["s"]["fns"] == [T + nc + ": " + S2] and x["l"]["fns"] == [T + L] and x["d"]["fns"] == [T + D]
+    assert x["fr"]["fns"] == [TT("poori app: " + F2 + AG, L)]
+    assert out["be"]["legend"] == [False, True]                                  # the mark's words only with one in the list
+    assert x["all"]["fns"] == [TT(na + ": " + N, "poori app, " + nb + ": " + F2, na + ": " + S2, L, D)]
+    assert x["many"]["fns"] == [T + "sab desh (10): " + F2] and x["pv"] == 1
+    assert x["junk"] == [0] * 7                                                  # nothing to say: no line
     p = _page()
     css = p[p.index("<style>"):p.index("</style>")]
     assert ".cpx-fn b.cpx-chk,.cpx-t td small.cpx-chk{color:var(--watch)" in css   # (amber in the row and the opened day:
@@ -1530,7 +1537,7 @@ def test_breakeven_roas_card_same_countries_marks_and_filled_benchmark_dots(out)
     assert ".cpx-svg circle.cpx-bep[data-f]{fill:var(--ink2)}" in _page()
     fn = " ".join(d["fn"])
     for w in ("benchmark = har country ka apna median ROAS (uske purane install din, usi din tak; bot ajeeb din hata deta hai), is din ke spend share se joda",
-              "dono line ek hi countries se (poore card me ek set; kisi country ka cell abhi nahi aaya to us din ka point nahi), baaki spend \"data kam\"", "data check wale point nahi dikhaye", "khokhla = abhi final nahi", "verdict sirf final, saaf point pe",
+              "dono line ek hi countries se (poore card me ek set; kisi country ka cell abhi nahi aaya to us din ka point nahi), baaki spend \"data kam\"", "khokhla = abhi final nahi", "verdict sirf final, saaf point pe",
               "1 day = sirf install ka din"):
         assert w in fn, w
     o = out["be"]["cardnew"]
@@ -1684,8 +1691,6 @@ NOTE_A_ST = {"none": "Is app ke Google Ads users GA4 me nahi mile — ye saare u
              "fail": "Google Ads users ka data is build me nahi ban paya — ye saare users ka hai",     # nothing on its way → its own
              "off": "Google Ads users ka data is build me nahi bana — ye saare users ka hai",          # reason, never "abhi aa raha hai"
              "cal": "Google Ads users ka model abhi ban raha hai (purane din kam) — tab tak ye saare users ka hai"}
-DRIFT = "kuch din GA4 ke do reads me farak — un countries ko chhoda"
-GA4F = "GA4 farak"                                                                  # the drift's own word ("data check" = a GA4 hole)
 DAYS_FN = ("Day 1, 2, 3, 4, 7, 14 = install ke din se utne din (Day 1 = sirf install ka din) · Day 30, 60, 90 … = install ke 30, 60, 90 "
            "din baad tak")
 ORG_FN = "Upar ka date picker is tab pe lagu nahi — yahan saare organic install din, naya upar (30-30 karke). Din pe tap = har card din ki kamai vs benchmark."
@@ -1700,7 +1705,8 @@ ORG_DAYS = [d.isoformat() for d in days("2026-02-23", "2026-03-29")][::-1] + ["2
 OLD_BE_SHA = "5d107bfff4f0ab20a441a5f7a54aabb348e1a7cbef237c398e9c2f4f67a4e65c"
 # … and with the countries table's "ROAS so far" (20 Nov 2026: "haan ROAS ab tak dikhao"): the same renders, that column added
 # ("—" in every row of an old file) and the table's class for its width steps — its strip back to OLD_BE_SHA is checked in the test
-RSF_BE_SHA = "711a0963bed7b5c690bf91ca2c0877b5c00a6c4401c52cfc153d556a5cb074fe"
+# (12 Dec 2026: "data check" explained only where a day carries it — put back for the strip too)
+RSF_BE_SHA = "8d9cab14f864b9c757fd22cf926151aac3040854a5ead02c207b93102fe685d6"
 
 
 def _opu(a):                       # the fixture's per user at card age a ($)
@@ -1824,15 +1830,14 @@ def test_breakeven_organic_failed_refused_and_missing_files(out):
 def test_breakeven_organic_day_table(out):
     """Every Organic install day, newest on top, 30 at a time, the answer first (owner's at-a-glance rule, as the Google Ads table:
     in view on a phone): Date | vs benchmark (the newest FINAL card day with a benchmark: the benchmark countries' per user ÷ their
-    benchmark − 1, coloured by the % printed; "x% users: data kam" for the users outside them; a drift day "GA4 farak" beside it) |
+    benchmark − 1, coloured by the % printed; "x% users: data kam" for the users outside them; no mark of two reads apart) |
     Revenue so far (total · the whole day's per user: the newest card day with a number, "day N tak", "not final" when it is not) |
-    Organic users (null while not final: "—"); every "—" says why; under the table the card days defined (one footnote) and the
-    drift's words."""
+    Organic users (null while not final: "—"); every "—" says why; under the table the card days defined (one footnote)."""
     t = out["paid"]["table"]
     assert [h[0] for h in t["head"]] == ["Date", "vs benchmark", "Revenue so far", "Organic users"] and all(h[1] for h in t["head"][1:])
     assert [r["d"] for r in t["rows"]] == ORG_DAYS[:30] and t["more"] and t["open"] == 0 and t["box"] == "cpx-x cpx-bex"
     assert t["more60"] == ORG_DAYS and t["dn"] == 60                                  # "Show 30 more": the rest (10 Jan last)
-    assert t["sw"] == SW_ON_O and t["lines"] == [["fn", NOTE_O], ["fn", DAYS_FN], ["fn", GA4F + " = " + DRIFT + "."], ["fn", ORG_FN]]
+    assert t["sw"] == SW_ON_O and t["lines"] == [["fn", NOTE_O], ["fn", DAYS_FN], ["fn", ORG_FN]]
     rows, dl = {r["d"]: r for r in t["rows"]}, {d: (c, ti) for d, c, ti in t["dl"]}
     special = {"2026-03-28", "2026-03-27", "2026-03-25", "2026-03-15", "2026-03-10", "2026-03-26"}
     for d, r in rows.items():
@@ -1855,8 +1860,8 @@ def test_breakeven_organic_day_table(out):
     assert r["cells"][1:] == ["−25% vs B on day 2 20% users: data kam", "$12.00 · $0.024/user day 2 tak", "500"] and dl["2026-03-25"][0] == "cpx-bad"
     assert "benchmark aur % sirf un countries ke users se jinka is din tak benchmark bana — baaki users ka data kam" in r["titles"]
     assert dl["2026-03-25"][1] == "benchmark wali countries ke users ka per user $0.014 vs benchmark $0.019"
-    r = rows["2026-03-15"]                                                              # a drift day: its own word, beside the answer
-    assert r["cells"][1:] == ["+25% vs B on day 7 " + GA4F, "$22.00 · $0.044/user day 7 tak", "500"] and DRIFT in r["titles"]
+    r = rows["2026-03-15"]                                                              # an older file's "dr": no mark, its day as any other
+    assert r["cells"][1:] == ["+25% vs B on day 7", "$22.00 · $0.044/user day 7 tak", "500"] and not any("farak" in t for t in r["titles"])
     assert rows["2026-03-10"]["cells"][1] == "—" and rows["2026-03-10"]["titles"] == [NO_BENCH]   # no benchmark at any day
     assert out["paid"]["long"] == ["26 Mar", "+25% vs B on day 1", "—", "1,234"]      # an array longer than the card ages: unknown (24 Mar's
     #                                                                                   trimmed ones read as the others: the loop above)
@@ -1868,8 +1873,8 @@ def test_breakeven_organic_day_table(out):
 
 
 def test_breakeven_organic_words_its_own(out):
-    """The Organic view's words (review findings): a drift is "GA4 farak" ("data check" is a GA4 hole on this tab), no count of the
-    users a drift left out (a lower bound printed as exact), a row's day "day N tak" (never "by day N": the Google Ads table's
+    """The Organic view's words (review findings): no mark of two reads apart (owner, 12 Dec 2026: "thik se proper permantant fix
+    kro": the build takes a country's difference as it is), a row's day "day N tak" (never "by day N": the Google Ads table's
     words for another count), the card days defined once under the table (no "Day N =" in an open day: Day 30+ broke it)."""
     w = out["paid"]["owords"]
     assert w["n"] > 20 and w["bad"] == [] and w["tak"] > 0 and w["foot"] == 0
@@ -1908,8 +1913,8 @@ def test_breakeven_organic_day_opened_its_table_and_chart(out):
     assert i["tbl"]["rows"][0] == ["Day 1", "−25%", "₹%.2f 20%% users: data kam" % (0.012 * k), "₹%.2f" % (0.016 * k), "₹%d" % round(10 * k)]
     assert [q["v"] for q in i["svg"]["pt"]] == ["₹%.2f" % (0.012 * k), "₹%.2f" % (0.0144 * k)]
     assert [r[2].split()[0] for r in i["tbl"]["rows"][:2]] == [q["v"] for q in i["svg"]["pt"]]
-    f = p["d15"]                                                                       # a drift day: its word and the sentence, no count
-    assert f["lines"] == [["fn", GA4F + " — " + DRIFT + "."], ["fn", OPEN_FN]] and f["row"]["cells"][1].endswith(" " + GA4F)
+    f = p["d15"]                                                                       # an older file's "dr": no mark
+    assert f["lines"] == [["fn", OPEN_FN]] and f["row"]["cells"][1] == "+25% vs B on day 7"
     assert [r[0] for r in f["tbl"]["rows"]] == ["Day 1", "Day 2", "Day 3", "Day 4", "Day 7", "Day 14"] and f["tbl"]["rows"][5] == ["Day 14", "—", "—", "$0.058", "—"]
     assert [x[0] for x in f["dl"]] == ["+25%"] * 5 and {x[1] for x in f["dl"]} == {"cpx-good"}
     n = p["d28"]                                                                       # a number not final yet: said, plain %, hollow point

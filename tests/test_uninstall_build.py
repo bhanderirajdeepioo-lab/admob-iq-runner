@@ -437,7 +437,7 @@ def test_the_google_ads_users_d0_d30_read_runs_before_the_paid_cube_only_when_sw
     lines = [ln for ln in err.splitlines() if "cohort paid" in ln]
     assert lines == ["ga4 cohort paid: apps 5, with GA4 3, fetched 2, fresh 0, failed 0, deferred 0, waiting 0, "
                      "blocks with (other) 0, days read alone 0, days with loss 0, flagged days 0, days with hidden "
-                     "(other) 0, days checked again 0, calls 0, tokens 0"]
+                     "(other) 0, days checked again 0, short answers 0, calls 0, tokens 0"]
     assert len(dash["uninstall"]["apps"]) == 3
     order.clear()
     run(data, out, ga4_settings(ga4_cohortp=True))                       # (its own switch: the module's budget)

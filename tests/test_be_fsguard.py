@@ -3,12 +3,13 @@ fix shuru karo", "aage se ye na ho US vala galti") on made-up apps (tests/test_b
 same users that must agree — their share of every user's first-session revenue and their share of the install day's
 day-0 cohort revenue — at the thresholds (fs_bad / coh_bad: on and off at FSQ, the $ floors, every user's $1, a
 paid share of 1); a day whose first-session read broke (every country's) answers with every user's eCPM_fs, its own
-country cells only when only one country's broke, and carries the page's "data check" with its reason ("ckw" "f"); a
-broken day-0 read is marked ("c") and changes nothing; the re-read list for the paid first-session store; the health
-line only for a broken day of the last FSQ_WIN days whose re-reads are used up (or a broken day-0 read there), once a
-build, the counts line counts only; with the guard off every file as before it. The OUTPUT sanity check (_sus): the
-benchmark-growth day, its thresholds, a flagged country row marking its day ("ckw" "s", counted; its numbers
-unchanged; never the banner), an app-line row counted, never marked, a country row under SAN_SHARE never judged.
+country cells only when only one country's broke — put right, so a quiet note ("fix" "f"), never the page's "data check"
+(12 Dec 2026: "proper permanent fix"); a broken day-0 read is marked ("ckw" "c") and changes nothing; the re-read list for the paid first-session store; the health
+line only for a broken day-0 read of the last FSQ_WIN days, once a build (a replaced day never raises it, its re-reads
+used up or not), the counts line counts only; with the guard off every file as before it. The OUTPUT sanity check (_sus): the
+benchmark-growth day, its thresholds, a flagged country row answering with the day between the model's and its
+benchmark's pace (_mid; "fix" "s", counted; never "data check", never the banner), an app-line row counted, its numbers
+as they are, a country row under SAN_SHARE never judged.
 SYNTHETIC values only (apps "app~synth-…", countries AA … DH, the calendar 2030–2031)."""
 import gzip
 import json
@@ -113,11 +114,11 @@ def test_a_broken_first_session_day_answers_with_every_users_ecpm_and_says_why(t
     want = _all_ecpm(data, D)
     got = {c[0]: c[3] for c in day["cty"]}
     assert got and all(got[cc] == want[cc] for cc in got)            # every country: every user's eCPM_fs that day
-    assert day["chk"] == 1 and day["ckw"] == "f" and day["rrd"] == 2  # the page's "data check", its reason, ⏳
+    assert day["fix"] == {"f": ["*"]} and not {"chk", "ckw"} & set(day) and day["rrd"] == 2   # put right: a note, ⏳
     w = {x["d"]: x for x in whole[0]["days"]}
     assert all(abs(c[3] - 1.2 * want[c[0]]) < 0.01 for c in w[D]["cty"])     # (unbroken: their own, 1.2 × every user's)
     other = [x for x in b["days"] if x["d"] != D]
-    assert not any("ckw" in x for x in other)                         # no other day marked …
+    assert not any({"chk", "ckw", "fix"} & set(x) for x in other)      # no other day marked …
     for x in other:                                                   # … and every other day's eCPM_fs its own
         assert [c[3] for c in x["cty"]] == [c[3] for c in w[x["d"]]["cty"]], x["d"]
     assert ", guard fs 1 (left 0), cohort 0 (recent 0)" in line and err == ""   # (re-reads not used up: no banner)
@@ -132,7 +133,7 @@ def test_one_countrys_broken_read_replaces_only_that_country(tmp_path, monkeypat
     got = {c[0]: c[3] for c in day["cty"]}
     assert got["AA"] == _all_ecpm(data, D)["AA"]                     # AA: every user's
     assert all(got[cc] == w[cc] for cc in got if cc != "AA")          # the others: their own
-    assert day["ckw"] == "f" and ", guard fs 1 " in line
+    assert day["fix"] == {"f": ["AA"]} and not {"chk", "ckw"} & set(day) and ", guard fs 1 " in line
 
 
 def _fsq_list(data):
@@ -142,7 +143,7 @@ def _fsq_list(data):
 
 def test_the_finality_gate_boundary_and_a_young_day(tmp_path, monkeypatch):
     """Final: install day ≤ both newest − max(LAG, the first-session stores' own lag). The day after it is YOUNG: the
-    whole-day first-session rule still marks it ("f", replaced) — counted "young", never on the re-read list."""
+    whole-day first-session rule still replaces it ("fix" "f") — counted "young", never on the re-read list."""
     lag = max(be.LAG, be.gv.FINAL_LAG)
     edge = (T.TODAY - timedelta(days=lag)).isoformat()
     young = (T.TODAY - timedelta(days=lag - 1)).isoformat()
@@ -154,7 +155,8 @@ def test_the_finality_gate_boundary_and_a_young_day(tmp_path, monkeypatch):
     b, line, err, data = _run(tmp_path, monkeypatch, prep)
     days = {x["d"]: x for x in b["days"]}
     want = _all_ecpm(data, young)
-    assert days[edge].get("ckw") == "f" and days[young].get("ckw") == "f" and "ckw" not in days[newest2]
+    assert days[edge]["fix"] == days[young]["fix"] == {"f": ["*"]} and "fix" not in days[newest2]
+    assert not any("chk" in x for x in b["days"])
     assert days[edge]["rrd"] == 2 and "rrd" not in days[young]               # (⏳ only where it is read again)
     assert all(c[3] == want[c[0]] for c in days[young]["cty"])               # (young: the whole day replaced)
     assert ", guard fs 1 " in line and ", young 1" in line and err == ""
@@ -181,9 +183,9 @@ def test_a_young_day_never_raises_the_banner_and_never_judges_a_country_or_the_c
         P._wr(q, f)
     b, line, err, _ = _run(tmp_path, monkeypatch, prep)
     day = {x["d"]: x for x in b["days"]}[young]
-    assert "ckw" not in day and "guard" not in line and err == ""            # (a country / the cohort: not young)
-    assert {x["d"]: x for x in b["days"]}[whole].get("ckw") == "f" and ", young 1" in line   # (the whole day: marked,
-    #                                                                          its used-up re-reads no banner)
+    assert not {"ckw", "fix"} & set(day) and "guard" not in line and err == ""   # (a country / the cohort: not young)
+    assert {x["d"]: x for x in b["days"]}[whole]["fix"] == {"f": ["*"]} and ", young 1" in line   # (the whole day:
+    #                                                                          replaced, its used-up re-reads no banner)
 
 
 def test_a_day_0_cell_not_final_is_judged_as_a_young_day(tmp_path, monkeypatch):
@@ -201,7 +203,7 @@ def test_a_day_0_cell_not_final_is_judged_as_a_young_day(tmp_path, monkeypatch):
         b, line, err, data = _run(tmp_path / side, monkeypatch, prep)
         day = {x["d"]: x for x in b["days"]}[D]
         want = _all_ecpm(data, D)
-        assert day.get("ckw") == "f" and "ckc" not in day, side                       # the whole day, as young
+        assert day["fix"] == {"f": ["*"]} and not {"chk", "ckc"} & set(day), side      # the whole day, as young
         assert all(c[3] == want[c[0]] for c in day["cty"]), side
         assert ", young 1" in line and "guard fs" not in line and _fsq_list(data) == {}, side
 
@@ -216,7 +218,7 @@ def test_a_first_session_store_that_has_not_read_a_day_final_never_judges_it_fin
         st["recent_at"] = (T.TODAY - timedelta(days=8)).isoformat() + "T06:00:00Z"   # D + 2: before its final read
         P._wr(p, st)
     b, line, err, data = _run(tmp_path, monkeypatch, prep)
-    assert {x["d"]: x for x in b["days"]}[D].get("ckw") == "f" and ", young 1" in line and _fsq_list(data) == {}
+    assert {x["d"]: x for x in b["days"]}[D]["fix"] == {"f": ["*"]} and ", young 1" in line and _fsq_list(data) == {}
 
 
 def test_a_country_row_whose_day_0_is_not_final_is_never_judged(tmp_path, monkeypatch):
@@ -232,10 +234,10 @@ def test_a_country_row_whose_day_0_is_not_final_is_never_judged(tmp_path, monkey
                     r[5] = 0
             P._wr(p, pk)
         b, line, *_ = _run(tmp_path / side, monkeypatch, prep)
-        assert "ckw" not in {x["d"]: x for x in b["days"]}[D] and "guard" not in line, side
+        assert not {"ckw", "fix"} & set({x["d"]: x for x in b["days"]}[D]) and "guard" not in line, side
 
 
-def test_the_health_line_only_when_the_re_reads_are_used_up_in_the_window(tmp_path, monkeypatch):
+def test_a_replaced_day_never_raises_the_health_line_its_used_up_re_reads_are_counted(tmp_path, monkeypatch):
     def tries(day, n):
         def prep(site, data, scr):
             _scale_nvr(data, day, 0.2)
@@ -246,9 +248,8 @@ def test_the_health_line_only_when_the_re_reads_are_used_up_in_the_window(tmp_pa
         return prep
     dash = {}
     b, line, err, _ = _run(tmp_path / "used", monkeypatch, tries(D, be.FSQ_TRIES), dash_out=dash)
-    assert err == "be guard skipped: DataWarning\n"                  # once (the health banner), counts only
-    assert ", guard fs 1 (left 1), " in line and KA not in line and D not in line
-    assert _dc(dash) == {KA: [D]}       # 🔎 the line's day by app: exactly the one it counts (the page's link opens it)
+    assert err == "" and _dc(dash) is None                           # (every user's eCPM stands in: no doubt, no line)
+    assert ", guard fs 1 (left 1), " in line and KA not in line and D not in line      # … counted only
     dash = {}
     _, line, err, _ = _run(tmp_path / "not", monkeypatch, tries(D, be.FSQ_TRIES - 1), dash_out=dash)
     assert err == "" and ", guard fs 1 (left 0), " in line and _dc(dash) is None
@@ -312,23 +313,33 @@ def test_sus_at_its_thresholds(monkeypatch):
     assert log == [(("k", "d", "AA"), 2, 90, 180.0, 180, 1.0, 150.0, True)]
 
 
-def test_a_flagged_row_marks_its_day_and_counts_once(tmp_path, monkeypatch, whole):
+def test_a_flagged_row_answers_with_the_day_between_and_counts_once(tmp_path, monkeypatch, whole):
+    """The sanity check's hit (its benchmark's pace day: here 400): the row's median moves to _mid of the two, its high
+    end never before it — a quiet note, no "data check", no banner; nothing else of the day moves."""
     hit = {"n": 0}
     real = be._sus
 
     def sus(med, ages, bench, a, ra, tag=None, bbe=None):
         if tag and tag == (KA, D, "AA"):
             hit["n"] += 1
-            return True
+            return 400.0
         return real(med, ages, bench, a, ra, tag, bbe)
     monkeypatch.setattr(be, "_sus", sus)
     b, line, err, _ = _run(tmp_path, monkeypatch)
     day = {x["d"]: x for x in b["days"]}[D]
-    assert hit["n"] == 1 and day["chk"] == 1 and day["ckw"] == "s"
-    assert not any("ckw" in x for x in b["days"] if x["d"] != D)
+    assert hit["n"] == 1 and day["fix"] == {"s": ["AA"]} and not {"chk", "ckw", "ckc"} & set(day)
+    assert not any({"ckw", "fix"} & set(x) for x in b["days"] if x["d"] != D)
     assert ", check 1 (recent 1)" in line and err == ""                   # (counted; never the health banner)
-    w = {x["d"]: x for x in whole[0]["days"]}[D]                           # (information only: the numbers as they were)
-    assert day["cty"] == w["cty"] and day.get("app") == w.get("app")
+    w = {x["d"]: x for x in whole[0]["days"]}[D]
+    aa, was = ({c[0]: c for c in x["cty"]}["AA"] for x in (day, w))
+    assert aa[7] == be._mid(was[7], 400.0) > was[7] and (aa[9] is None or aa[9] >= aa[7])
+    assert aa[:7] + aa[8:9] + aa[10:] == was[:7] + was[8:9] + was[10:]     # (its low end and every other cell as before)
+    assert [c for c in day["cty"] if c[0] != "AA"] == [c for c in w["cty"] if c[0] != "AA"] and day["app"] == w["app"]
+
+
+def test_the_day_between_the_model_and_the_benchmarks_pace():
+    assert be._mid(24, 143.0) == 59                                        # √(25 × 144) − 1: the middle on the log scale
+    assert be._mid(50, 50.0) == 50 and be._mid(0, 99.0) == 9
 
 
 def test_an_app_line_row_is_counted_never_marked(tmp_path, monkeypatch):
@@ -343,7 +354,7 @@ def test_an_app_line_row_is_counted_never_marked(tmp_path, monkeypatch):
     b, line, err, _ = _run(tmp_path, monkeypatch)
     n = len(hits)
     assert n > 0 and ", app check %d," % n in line and err == ""           # every app-line row it judged: counted …
-    assert not any("ckw" in x for x in b["days"]) and "check" not in line.replace("app check", "")   # … never marked
+    assert not any({"ckw", "fix"} & set(x) for x in b["days"]) and "check" not in line.replace("app check", "")   # … never marked
 
 
 def test_a_country_row_under_san_share_of_the_days_spend_is_never_judged(tmp_path, monkeypatch):
@@ -352,7 +363,7 @@ def test_a_country_row_under_san_share_of_the_days_spend_is_never_judged(tmp_pat
     monkeypatch.setattr(be, "SAN_SHARE", 0.6)                              # (every covered country here is under 60 %)
     b, line, err, _ = _run(tmp_path, monkeypatch)
     assert seen and all(t[2] == "*" for t in seen)                          # only the app line judged
-    assert all("s" in x.get("ckw", "s") for x in b["days"] if x.get("ckw"))
+    assert not any({"ckw", "fix"} & set(x) for x in b["days"])
 
 
 # ── a made-up app whose real rows trip the sanity check end to end (no mocked _sus) ─────────────────────────────────
@@ -408,12 +419,17 @@ def test_the_real_rule_trips_a_made_up_country_row_end_to_end(tmp_path):
     site, data, dash, paths, line, err = _ff(tmp_path, {})
     b = P._rd(os.path.join(site, "be_%s.json.gz" % KF))
     day = {x["d"]: x for x in b["days"]}[SAN_DAY]
-    assert day["chk"] == 1 and day["ckw"] == "s" and day["ckc"] == {"FF": "s"}       # its own row, named
+    assert day["fix"] == {"s": ["FF"]} and not {"chk", "ckw", "ckc"} & set(day)      # its own row, named
     assert ", check " in line and err == ""                                          # (counted; not the banner)
     _, _, _, _, line0, _ = _ff(tmp_path / "off", {"be_san": False})                  # BE_SAN off: nothing of it
     b0 = P._rd(os.path.join(str(tmp_path / "off" / "site"), "be_%s.json.gz" % KF))
-    assert not any("ckw" in x or "ckc" in x for x in b0["days"]) and "check" not in line0
-    assert [x["cty"] for x in b0["days"]] == [x["cty"] for x in b["days"]]           # (numbers as they were)
+    assert not any({"ckw", "ckc", "fix"} & set(x) for x in b0["days"]) and "check" not in line0
+    hit = {x["d"] for x in b["days"] if x.get("fix")}                                # (every other day: as without it)
+    assert [x["cty"] for x in b0["days"] if x["d"] not in hit] == [x["cty"] for x in b["days"] if x["d"] not in hit]
+    was = {x["d"]: x for x in b0["days"]}[SAN_DAY]["cty"][0]
+    now = day["cty"][0]
+    assert was[7] < now[7] and (now[9] is None or now[9] >= now[7])                  # later than the model's own day …
+    assert now[:7] + now[8:9] + now[10:] == was[:7] + was[8:9] + was[10:]            # … nothing else of the row moves
 
 
 # sha256 (tests/test_be_paid._digest) of the step's outputs with BOTH checks off — worked out once with the code of
@@ -646,10 +662,10 @@ def test_the_app_line_of_a_stand_in_day_is_the_whole_reads_own(tmp_path, monkeyp
     copy's, never every user's (the countries' stand-in)."""
     got, real = [], be._row
 
-    def rec(r, ecpm, full):
+    def rec(r, ecpm, full, *a):
         if r[0] == D:
             got.append(None if ecpm is None else round(ecpm, 6))
-        return real(r, ecpm, full)
+        return real(r, ecpm, full, *a)
     monkeypatch.setattr(be, "_row", rec)
 
     def prep(site, data, scr):
@@ -703,16 +719,17 @@ def test_a_flagged_copy_keeps_a_countrys_own_cell_where_every_user_has_none(tmp_
 
 
 def test_a_flagged_copy_without_the_whole_read_keeps_the_country_rule(tmp_path, monkeypatch):
-    """No whole read (an older store, before its fill): FSC as before — every country replaced and tagged "f"."""
+    """No whole read (an older store, before its fill): FSC as before — every country replaced and noted ("fix" "f")."""
     b, line, err, data = _run(tmp_path, monkeypatch, lambda s, d, c: _flag(d, D))
     day = {x["d"]: x for x in b["days"]}[D]
-    assert day["ckw"] == "f" and set(day["ckc"].values()) == {"f"} and "fsr" not in day and "stand-in" not in line
+    assert day["fix"]["f"] == sorted(c[0] for c in day["cty"]) and not {"chk", "ckc", "fsr"} & set(day)
+    assert "stand-in" not in line
 
 
 def test_a_whole_read_day_is_never_judged_by_the_cohort_rule_final_or_young(tmp_path, monkeypatch):
     """The copy AGREES with the whole read, both 80 % low against the cohort read: GA4's whole read is the app line's
     yardstick — the whole-day cohort rule marks neither the final day nor the young one; each country's own rule still
-    judges its cells (the whole read has no country): the final day's countries replaced, "f", read again ("rrd" 2)."""
+    judges its cells (the whole read has no country): the final day's countries replaced, "fix" "f", read again ("rrd" 2)."""
     young = (T.TODAY - timedelta(days=max(be.LAG, be.gv.FINAL_LAG) - 1)).isoformat()
 
     def prep(site, data, scr):
@@ -721,9 +738,9 @@ def test_a_whole_read_day_is_never_judged_by_the_cohort_rule_final_or_young(tmp_
         _whole_a(data)
     b, line, err, data = _run(tmp_path, monkeypatch, prep)
     days = {x["d"]: x for x in b["days"]}
-    assert not {"ckw", "rrd", "fsr"} & set(days[young]) and "young" not in line and "stand-in" not in line
-    assert days[D]["ckw"] == "f" and set(days[D]["ckc"].values()) == {"f"} and days[D]["rrd"] == 2
-    assert "fsr" not in days[D] and _fsq_list(data) == {KA: [D]} and ", guard fs 1 " in line
+    assert not {"ckw", "fix", "rrd", "fsr"} & set(days[young]) and "young" not in line and "stand-in" not in line
+    assert days[D]["fix"]["f"] and "*" not in days[D]["fix"]["f"] and days[D]["rrd"] == 2
+    assert not {"chk", "fsr"} & set(days[D]) and _fsq_list(data) == {KA: [D]} and ", guard fs 1 " in line
 
 
 def test_the_guard_off_never_reads_the_whole_read(tmp_path, monkeypatch):
@@ -731,10 +748,10 @@ def test_the_guard_off_never_reads_the_whole_read(tmp_path, monkeypatch):
         _whole_a(data)
         _scale_nvr(data, D, 0.2)
     b, line, err, data = _run(tmp_path, monkeypatch, prep, {"be_fsq": False})
-    assert not {"ckw", "rrd", "fsr"} & set({x["d"]: x for x in b["days"]}[D]) and "stand-in" not in line
+    assert not {"ckw", "fix", "rrd", "fsr"} & set({x["d"]: x for x in b["days"]}[D]) and "stand-in" not in line
 
 
-def test_a_copy_off_its_whole_read_read_again_fsq_tries_times_raises_the_banner(tmp_path, monkeypatch):
+def test_a_copy_off_its_whole_read_is_read_again_past_fsq_tries_and_never_raises_the_banner(tmp_path, monkeypatch):
     def prep(site, data, scr):
         _whole_a(data)
         _scale_nvr(data, D, 0.2)
@@ -744,7 +761,7 @@ def test_a_copy_off_its_whole_read_read_again_fsq_tries_times_raises_the_banner(
         P._wr(p, st)
     b, line, err, data = _run(tmp_path, monkeypatch, prep)
     assert {x["d"]: x for x in b["days"]}[D]["rrd"] == 1 and _fsq_list(data) == {KA: [D]}   # (still read again)
-    assert "be guard skipped: DataWarning" in err
+    assert err == "" and "band out 1" in line                        # (every user's country eCPM stands in: no line)
 
 
 def test_a_flagged_copy_off_its_whole_read_is_read_again_and_never_raises_the_banner(tmp_path, monkeypatch):
@@ -765,7 +782,8 @@ def test_a_flagged_copy_off_its_whole_read_is_read_again_and_never_raises_the_ba
 
 
 def test_a_whole_read_ga4_flagged_is_no_yardstick(tmp_path, monkeypatch):
-    """The whole read itself GA4-flagged that day: not a yardstick — the day as without it (the cohort rule: "f", re-read)."""
+    """The whole read itself GA4-flagged that day: not a yardstick — the day as without it (the cohort rule: "fix" "f",
+    re-read)."""
     def prep(site, data, scr):
         _whole_a(data)
         _scale_nvr(data, D, 0.2)
@@ -776,4 +794,4 @@ def test_a_whole_read_ga4_flagged_is_no_yardstick(tmp_path, monkeypatch):
         P._wr(p, st)
     b, line, err, data = _run(tmp_path, monkeypatch, prep)
     day = {x["d"]: x for x in b["days"]}[D]
-    assert day["ckw"] == "f" and day["rrd"] == 2 and "fsr" not in day and "stand-in" not in line
+    assert day["fix"] == {"f": ["*"]} and day["rrd"] == 2 and not {"chk", "fsr"} & set(day) and "stand-in" not in line

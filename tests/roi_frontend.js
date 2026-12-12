@@ -2237,6 +2237,10 @@ async function benchReload(VW, file, packs) {
     const tl1 = U.cohCard(dlt);
     out.cc_noq = [tl0.includes('≈ = D30 ke baad GA4 ne kuch revenue kisi install din ko nahi diya'), !tl1.includes('≈ = D30 ke baad GA4 ne'),
       tl1.includes('≈ = row ke kuch din GA4 ne revenue "(other)" me daala (2 din'), tl1.includes('D30 ke baad har 30 din ka column (D60)')];
+    // 🧩 the days the build made whole (the file's "fill"): said beside GA4's "(other)" days, nothing without them
+    const dfl = Object.assign(appFile(), { cd: Object.assign(cdx(), { fill: { c: [['2026-09-01', '2026-09-03'], ['2026-09-10', '2026-09-10']], l: [['2026-08-20', '2026-08-21']] } }) });
+    const tfl = U.cohCard(dfl), FC = 'us din ki kamai ka 1.2%) — inme bade ghaate wale 4 din GA4 ki doosri, poori report se bhar diye.', FL = ' 2 din GA4 ne kamai kho di thi — AdMob ki asli kamai se bhare.';
+    out.cc_fill = [tfl.includes(FC), tfl.includes(FL), !tl1.includes('bhar diye'), !tl1.includes('kho di thi')];
     // the country rows end before the All table's newest day: said, with how many days
     const dto = Object.assign(appFile(), { cd: Object.assign(cdx(), { to: '2026-10-11' }) });
     out.cc_to = U.cohCard(dto).includes('Country table 11 Oct 26 tak — GA4 cube ne uske baad ke 2 din abhi poore nahi padhe (All countries 13 Oct 26 tak)')

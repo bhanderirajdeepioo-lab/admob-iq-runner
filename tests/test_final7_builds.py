@@ -290,6 +290,8 @@ def _row(mod, **kw):
     x.n, x.jd = 100, True
     for k, v in kw.items():
         setattr(x, k, v)
+    if "nr" in mod._R.__slots__:
+        x.nr = x.n
     x.sfa, x.sfv = x.obs, x.oc
     x.X = date.fromisoformat(x.day).toordinal()
     return x

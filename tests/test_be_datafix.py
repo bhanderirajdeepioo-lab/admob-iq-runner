@@ -3,11 +3,12 @@ galat he to thik karte jao jab tak thik na ho jaye"), each with its own switch, 
 world):
   FSC  a country's Google Ads users' first-session read on ANY day (young too): GA4-sampled (the paid store's own "mp"
        mark on its "c" read) while every user's read is whole, or MORE than every user's (fs_over) → every user's
-       eCPM_fs, the row tagged "f"; never on the re-read list, never the banner; counted "guard cty"; the caches'
+       eCPM_fs, a quiet note ("fix" "f"); never on the re-read list, never the banner; counted "guard cty"; the caches'
        stamp carries it (a flip: made again);
   GAP  pack gaps also by the share's own fall (GAP_REL × its median) and by the cube ledger's measured loss (≥
        GAP_LOSS); a forecast country row holding a gap date: "g", counted;
-  UPI  a forecast country row whose users per install sit off its benchmark's basis: "u" with both numbers in "cku".
+  UPI  a forecast country row whose users per install sit off its benchmark's basis by more than so few installs move on
+       their own: "u" with both numbers in "cku".
   RSF  the countries table's "ROAS so far": each covered country row's so-far read against B's median ROAS at the same
        age (the row's 14th element).
 At the thresholds (each boundary on and off), end to end in the step, each switch alone, and all four off: every
@@ -239,17 +240,21 @@ def _same_size(path, obj):
 
 
 def test_upi_at_its_thresholds():
-    b = (1.0, 0.9, 1.1)                                              # B: median 1.0, q10 0.9, q90 1.1
-    x = T.R(n=125, na=100.0)
+    b = (1.0, 0.9, 1.1, 1.0)                                         # B: median 1.0, q10 0.9, q90 1.1, φ 1
+    x = T.R(n=1250, na=1000.0)
     assert be._upi(x, b) == [1.25, 1.0]                              # 1.25 × its median, outside q10 … q90
-    x.n = 124
+    x.n = 1240
     assert be._upi(x, b) is None                                     # 1.24: under 1.25 ×
-    x.n = 80
+    x.n = 800
     assert be._upi(x, b) == [0.8, 1.0]                               # 0.8 × (the low side)
-    x.n = 81
+    x.n = 810
     assert be._upi(x, b) is None
-    assert be._upi(T.R(n=130, na=100.0), (1.0, 0.9, 1.4)) is None    # inside B's own q10 … q90: no mark
+    assert be._upi(T.R(n=1300, na=1000.0), (1.0, 0.9, 1.4, 1.0)) is None    # inside B's own q10 … q90: no mark
     assert be._upi(T.R(n=130, na=0), b) is None and be._upi(T.R(n=130, na=100.0), None) is None
+    # 12 Dec 2026: what so few installs differ by on their own is no fault — 0.5 off × √64 installs = UPI_Z
+    assert be.UPI_Z == 4.0
+    assert be._upi(T.R(n=96, na=64.0), b) == [1.5, 1.0] and be._upi(T.R(n=94, na=63.0), b) is None
+    assert be._upi(T.R(n=96, na=64.0), b[:3] + (1.1,)) is None       # (φ 1.1: that country's days move more on their own)
 
 
 def test_upi_bench_is_k3s_training_set_with_20_days():
@@ -263,6 +268,12 @@ def test_upi_bench_is_k3s_training_set_with_20_days():
     byday = {x.day: {"AA": x} for x in rows}
     got = be._upi_bench(byday, O)["AA"]
     assert got[0] == pytest.approx(1.095) and got[1] == pytest.approx(1.019) and got[2] == pytest.approx(1.171)
+    assert got[3] == 1.0                                             # (days closer together than their installs' chance)
+    for i, x in enumerate(rows[:20]):                                # … days that move more: φ = that many times as much
+        x.n = 130 if i % 2 else 70
+    assert be._upi_bench(byday, O)["AA"][3] == pytest.approx(3.0 / 0.6745)
+    for i, x in enumerate(rows[:20]):
+        x.n = 100 + i
     assert be._upi_bench({k: v for k, v in list(byday.items())[:19]}, O) == {}     # 19 days: no benchmark
     assert be._upi_bench(byday, None) == {}
 
@@ -334,8 +345,8 @@ def test_a_sampled_c_read_on_a_young_or_final_day_answers_with_every_users_ecpm(
         got = {c[0]: c[3] for c in days[day]["cty"]}
         assert got and all(got[cc] == _all_ecpm(data, day, cc) for cc in got), day      # every country: every user's
         assert all(abs(c[3] - _all_ecpm(data, day, c[0]) * 1.2) < 0.01 for c in w[day]["cty"]), day   # (was 1.2 ×)
-        assert days[day]["ckw"] == "f" and set(got) <= set(days[day]["ckc"]), day       # each row tagged …
-        assert set(days[day]["ckc"].values()) == {"f"}, day                              # … with "f" only
+        assert set(got) <= set(days[day]["fix"]["f"]), day            # each country named in the quiet note …
+        assert not {"chk", "ckw", "ckc"} & set(days[day]), day        # … never "data check"
     fa = P._rd(_store(data, "all"))["days"]                          # (a pack row every user's read has a cell of:
     rows = [(q[0], cc) for cc, rows in pk.items() if cc not in be.SKIP_CC for q in rows   # replaced; none: no
             if q[0] in (YNG, FIN) and len(q) >= 14 and q[3] and q[3] > 0]               # decision, a ref skip)
@@ -344,7 +355,7 @@ def test_a_sampled_c_read_on_a_young_or_final_day_answers_with_every_users_ecpm(
     assert "guard fs" not in line and err == ""
     with open(os.path.join(data, "be_tab", be.FSQ_FILE), encoding="utf-8") as f:
         assert json.load(f)["days"] == {}                          # never on the re-read list (young or final)
-    assert not any(x.get("ckw") for d, x in days.items() if d not in (YNG, FIN))
+    assert not any(x.get("ckw") or x.get("fix") for d, x in days.items() if d not in (YNG, FIN))
 
 
 def test_every_users_own_sampled_c_read_decides_nothing(tmp_path, monkeypatch):
@@ -352,12 +363,12 @@ def test_every_users_own_sampled_c_read_decides_nothing(tmp_path, monkeypatch):
         _mark(data, "paid", YNG)
         _mark(data, "all", YNG)                                    # every user's "c" read sampled too: no reference
     b, line, *_ = _go(tmp_path, monkeypatch, prep)
-    assert "ckw" not in _days(b)[YNG] and "guard cty" not in line
+    assert not {"ckw", "fix"} & set(_days(b)[YNG]) and "guard cty" not in line
     def prep2(site, data, scr):                                     # every user's OTHER read sampled: whole "c" — decides
         _mark(data, "paid", YNG)
         _mark(data, "all", YNG, "u")
     b, line, *_ = _go(tmp_path / "u", monkeypatch, prep2)
-    assert _days(b)[YNG]["ckw"] == "f" and ", guard cty " in line
+    assert _days(b)[YNG]["fix"]["f"] and ", guard cty " in line
 
 
 def test_a_cell_over_every_users_replaces_only_that_country_and_only_up_to_newest_minus_two(tmp_path, monkeypatch, base):
@@ -367,9 +378,9 @@ def test_a_cell_over_every_users_replaces_only_that_country_and_only_up_to_newes
     b, line, err, data, _ = _go(tmp_path, monkeypatch, prep)
     day, w = _days(b), _days(base[0])
     got = {c[0]: c[3] for c in day[YNG]["cty"]}
-    assert got["AA"] == _all_ecpm(data, YNG, "AA") and day[YNG]["ckc"] == {"AA": "f"}
+    assert got["AA"] == _all_ecpm(data, YNG, "AA") and day[YNG]["fix"] == {"f": ["AA"]}
     assert all(got[cc] == c for cc, c in ((c[0], c[3]) for c in w[YNG]["cty"]) if cc != "AA")
-    assert "ckw" not in day[NEW] and ", guard cty 1 (sampled 0, over 1)" in line and err == ""
+    assert "fix" not in day[NEW] and ", guard cty 1 (sampled 0, over 1)" in line and err == ""
 
 
 def test_fs_doubt_is_a_whole_day_ratio_off_its_own_median():
@@ -398,9 +409,10 @@ def test_a_sampled_day_never_replaces_a_country_every_user_has_no_cell_of(tmp_pa
         _mark(data, "paid", YNG)
     b, line, err, *_ = _go(tmp_path, monkeypatch, prep)
     day, w = _days(b)[YNG], _days(base[0])[YNG]
-    assert "AA" not in day["ckc"] and {c[0]: c[3] for c in day["cty"]}["AA"] == {c[0]: c[3] for c in w["cty"]}["AA"]
-    assert set(day["ckc"].values()) == {"f"} and ", ref skip 1" in line   # (its own read kept; the others: every
-    assert "(sampled %d, over 0)" % len(day["ckc"]) in line and err == ""  # user's — no decision only for AA)
+    fx = day["fix"]["f"]
+    assert "AA" not in fx and {c[0]: c[3] for c in day["cty"]}["AA"] == {c[0]: c[3] for c in w["cty"]}["AA"]
+    assert fx and ", ref skip 1" in line                             # (its own read kept; the others: every user's —
+    assert "(sampled %d, over 0)" % len(fx) in line and err == ""    # no decision only for AA)
 
 
 def test_a_final_share_broken_read_keeps_round_4s_path_on_a_sampled_day(tmp_path, monkeypatch):
@@ -408,10 +420,10 @@ def test_a_final_share_broken_read_keeps_round_4s_path_on_a_sampled_day(tmp_path
         FG._scale_nvr(data, FG.D, 0.45, "AA")                       # AA's final read broken against its day-0 cohort …
         _mark(data, "paid", FG.D)                                   # … on a day GA4 also sampled
     b, line, err, data, _ = _go(tmp_path, monkeypatch, prep)
-    day = _days(b)[FG.D]
-    assert day["ckc"]["AA"] == "f" and ", guard fs 1 (left 0)" in line   # round 4's path: a final break, counted …
+    fx = _days(b)[FG.D]["fix"]["f"]
+    assert "AA" in fx and ", guard fs 1 (left 0)" in line           # round 4's path: a final break, counted …
     assert FG._fsq_list(data) == {KA: [FG.D]}                       # … and on the re-read list
-    assert "(sampled %d, over 0)" % (len(day["ckc"]) - 1) in line and err == ""   # (the day's others: the sampled rule)
+    assert "(sampled %d, over 0)" % (len(fx) - 1) in line and err == ""   # (the day's others: the sampled rule)
 
 
 def test_users_per_install_is_judged_on_rows_from_2_days_old(tmp_path, monkeypatch):
@@ -444,10 +456,10 @@ def test_a_sampled_or_over_cell_never_takes_every_users_cell_without_revenue(tmp
         P._wr(p, st)
         marks(site, data, scr)
     b0, line0, *_ = _go(tmp_path / "ctl", monkeypatch, marks)
-    assert all("AA" in _days(b0)[d]["ckc"] for d in (YNG, Y2))      # (the control: both rules take AA)
+    assert all("AA" in _days(b0)[d]["fix"]["f"] for d in (YNG, Y2))      # (the control: both rules take AA)
     b, line, err, *_ = _go(tmp_path / "zero", monkeypatch, no_rev)
     days, w = _days(b), _days(base[0])
-    assert all("AA" not in (days[d].get("ckc") or {}) for d in (YNG, Y2))   # AA: its own read kept, untagged
+    assert all("AA" not in (days[d].get("fix") or {}).get("f", ()) for d in (YNG, Y2))   # AA: its own read kept
     assert {c[0]: c[3] for c in days[YNG]["cty"]}["AA"] == {c[0]: c[3] for c in w[YNG]["cty"]}["AA"]
     assert _skips(line) == _skips(line0) + 1 and "over 0)" in line and err == ""   # (the sampled one counted, the
     #                                                                                  over one not)
@@ -462,11 +474,11 @@ def test_a_row_the_final_rule_stopped_on_its_reference_gets_no_decision_on_a_sam
         FG._scale_nvr(data, FG.D, 0.85, "AA")                       # day GA4 also sampled
         sampled(site, data, scr)
     b0, line0, *_ = _go(tmp_path / "ctl", monkeypatch, sampled)
-    assert "AA" in _days(b0)[FG.D]["ckc"]                           # (the control: the sampled rule takes AA)
+    assert "AA" in _days(b0)[FG.D]["fix"]["f"]                      # (the control: the sampled rule takes AA)
     b, line, err, *_ = _go(tmp_path / "ref", monkeypatch, doubted)
-    day = _days(b)[FG.D]
-    assert "AA" not in day["ckc"] and _skips(line) == _skips(line0) + 1   # no decision at all, counted once —
-    assert "(sampled %d, over 0)" % len(day["ckc"]) in line and err == ""  # never then replaced by the doubted cell
+    fx = _days(b)[FG.D]["fix"]["f"]
+    assert "AA" not in fx and _skips(line) == _skips(line0) + 1      # no decision at all, counted once —
+    assert "(sampled %d, over 0)" % len(fx) in line and err == ""    # never then replaced by the doubted cell
 
 
 def _short_all(data, day, k=0.8):
@@ -483,7 +495,7 @@ def test_an_over_cell_on_a_day_every_users_whole_read_is_in_doubt_decides_nothin
         _over(data, YNG, "AA")                                      # of it jumps — the over rule says nothing there
     b, line, err, *_ = _go(tmp_path, monkeypatch, prep)
     day = _days(b)[YNG]
-    assert "AA" not in (day.get("ckc") or {}) and "guard cty" not in line and ", ref skip 1" in line and err == ""
+    assert "fix" not in day and "guard cty" not in line and ", ref skip 1" in line and err == ""
     assert {c[0]: c[3] for c in day["cty"]}["AA"] != {c[0]: c[3] for c in _days(base[0])[YNG]["cty"]}["AA"]   # (its
     #                                                                 own over read stays: nothing replaced it)
 
@@ -496,13 +508,13 @@ def test_a_paid_cell_every_user_has_none_of_decides_nothing(tmp_path, monkeypatc
         P._wr(p, st)
         _over(data, YNG, "AA")
     b, line, err, *_ = _go(tmp_path, monkeypatch, prep)
-    assert "AA" not in (_days(b)[YNG].get("ckc") or {}) and "guard cty" not in line and err == ""
+    assert "fix" not in _days(b)[YNG] and "guard cty" not in line and err == ""
 
 
 def test_fsc_off_or_the_guard_off_is_round_4(tmp_path, monkeypatch, base):
     for s in ({"be_fsc": False}, {"be_fsq": False}):
         b, line, *_ = _go(tmp_path / list(s)[0], monkeypatch, lambda si, d, sc: _mark(d, "paid", YNG), s)
-        assert "ckw" not in _days(b)[YNG] and "guard cty" not in line, s
+        assert not {"ckw", "fix"} & set(_days(b)[YNG]) and "guard cty" not in line, s
         assert [c[3] for c in _days(b)[YNG]["cty"]] == [c[3] for c in _days(base[0])[YNG]["cty"]], s
     assert be.FSC_ON is True and be.GAP_ON is True and be.UPI_ON is True    # (the module's own switches untouched)
 
@@ -743,6 +755,8 @@ def test_all_four_off_every_output_byte_for_byte_as_before_them(tmp_path, monkey
     monkeypatch.setattr(be, "FSQ_V", 2)     # (the guard's stamp in the caches when the digests were made: the whole
     #                                         read's FSQ_V 3, 11 Dec 2026, changes only that stamp — three_world's paid
     #                                         store has no whole read)
+    monkeypatch.setattr(be, "_org_whole", lambda ab, pb: {})               # (nor the rule of an Organic day's revenue, 12 Dec
+    #                                         2026: GA4's nearer answer — the digests have its countries' sum)
     off = three_digests(tmp_path / "off", monkeypatch, {"be_fsc": False, "be_gap": False, "be_upi": False, "be_rsf": False,
                                                         "be_small": False})
     assert off == THREE_BEFORE

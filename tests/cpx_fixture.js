@@ -330,8 +330,9 @@ function be(fx) {
 //     lived with a + 3 ≤ its age (final, fin 1): per user 0.02 + 0.004a $, revenue n × that, the benchmark countries' per user
 //     the same (cv 1) against their benchmark per user (0.02 + 0.004a) ÷ 1.25 (so +25 %); a lived age not final yet: nulls,
 //     fin 0; the benchmark at every age ≤ 13 (lived or not), past 13 only where lived;
-//   * 25 Mar: the benchmark countries hold 80 % of its users (cv 0.8), their per user × 0.6 (so −25 %); 15 Mar a drift day
-//     (dr [2, 150]); 24 Mar its arrays trimmed after the ages it has lived (the build may trim trailing nulls: read the same);
+//   * 25 Mar: the benchmark countries hold 80 % of its users (cv 0.8), their per user × 0.6 (so −25 %); 15 Mar with
+//     a "dr" (a file from before 12 Dec 2026: countries left out of the day — the page knows no such mark); 24 Mar its
+//     arrays trimmed after the ages it has lived (the build may trim trailing nulls: read the same);
 //     10 Mar no benchmark at any age (no benchmark countries: no set per user either, as the build writes it); 27 Mar its users
 //     not final yet (the build's "n": null on the newest install days — no benchmark weights, so no set: s.pu / s.b / s.cv
 //     empty); 28 Mar a number not final yet at age 0 (revenue 9, per user 0.018, the set's 0.018, its benchmark 0.015: +20 %,

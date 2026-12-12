@@ -76,12 +76,12 @@ def test_a_small_row_keeps_a_real_fact():
     assert r["CC"][7] == 400 and r["CC"][8:10] == [None, None] and r["CC"][11] in (5, 6)
 
 
-def _marks(monkeypatch, gaps=(), ub=None):
+def _marks(monkeypatch, gaps=(), ub=None, na=20.0):
     """The day with a judged row AA (its so-far read day 1: before the gap date) and a small row BB ≥ SAN_SHARE of the
-    day (10 new users), on and off → (on, off, their counts)."""
+    day (10 new users of `na` installs), on and off → (on, off, their counts)."""
     if ub is not None:
         monkeypatch.setattr(be, "_upi_bench", lambda byday, O: ub)
-    cs = lambda: {"AA": _cty(100.0, False, obs=1, oc=10.0), "BB": _cty(40.0, True)}   # noqa: E731
+    cs = lambda: {"AA": _cty(100.0, False, obs=1, oc=10.0), "BB": _cty(40.0, True, na=na)}   # noqa: E731
     st_on, st_off = {}, {}
     on, ron = _day(cs(), gaps, st_on)
     monkeypatch.setattr(be, "SMALL_ON", False)
@@ -103,12 +103,16 @@ def test_a_small_row_keeps_its_gap_mark_and_the_days_data_check(monkeypatch):
 
 
 def test_a_small_row_keeps_its_users_per_install_mark(monkeypatch):
-    """The small row's users per install (0.5) off its benchmark's (median 1.0, q10 … q90 0.9 … 1.1): its "u", its
-    numbers ("cku") and the "users/install" count as before."""
-    on, off, st_on, st_off = _marks(monkeypatch, ub={"BB": (1.0, 0.9, 1.1)})
-    assert off["ckc"] == {"BB": "u"} and off["cku"] == {"BB": [0.5, 1.0]} and off["chk"] == 1 and st_off["upi"] == 1
+    """The small row's users per install (0.1 of 100 installs) off its benchmark's (median 1.0, q10 … q90 0.9 … 1.1):
+    its "u", its numbers ("cku") and the "users/install" count as before; 0.5 of 20 installs is what so few differ by
+    on their own (UPI_Z): no mark."""
+    ub = {"BB": (1.0, 0.9, 1.1, 1.0)}
+    on, off, st_on, st_off = _marks(monkeypatch, ub=ub, na=100.0)
+    assert off["ckc"] == {"BB": "u"} and off["cku"] == {"BB": [0.1, 1.0]} and off["chk"] == 1 and st_off["upi"] == 1
     assert {k: v for k, v in on.items() if k != "cty"} == {k: v for k, v in off.items() if k != "cty"}
     assert st_on["upi"] == st_off["upi"]
+    on, off, st_on, st_off = _marks(monkeypatch, ub=ub)
+    assert not {"chk", "ckw", "cku"} & (set(on) | set(off)) and "upi" not in st_on and "upi" not in st_off
 
 
 def test_the_counts_line_names_the_small_rows():

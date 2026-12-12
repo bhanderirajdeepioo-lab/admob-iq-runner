@@ -149,6 +149,19 @@ months), "unp_lim"}, "geo": {"from", "till", "known_days", "unknown_days", "unti
 "usd"}, "diff" (+ "unk": the "--" row's part of "cty"), "ng": {"m": {month: [USD (6 decimals), its "unp", "own" |
 "app"]}, "usd" (Σ, 6 decimals), "all" (Σ All), "rel"}}. Any failure of it: no "cd", every other byte as without it
 (counted; the Ads split's read failing: every day unknown, counted too).
+🧩 Whole days (owner, 12 Dec 2026: "thik se proper permantant fix kro sab kuchh ye"), before any row of a pass is made,
+counted in the ROI line; a raise (but _shape's: its pass's own try): the cells as GA4 gave them, its health line:
+  * _fill: GA4 gives an activity day's revenue twice (by install day; by install day × country) — the fuller read stands
+    in for one that came back short. "fill" (every user's in "cd", the Google Ads users' in their own file): runs of the
+    days "c" whose country cells were raised, "a" whose app-level cells were, "l" the lost days filled.
+  * _fill_lost: 🕳 a day BOTH reads lost while AdMob paid as ever (_lost) takes AdMob's own revenue, shared out as the
+    days beside it earned per user; its week's k is made again with that day whole for the D0 … D30 cells, and the
+    install days with one in their first week are "≈" ("q"). "lost": the days nothing could fill (be_build's "data
+    check").
+  * _ads_step: 🧮 the Google Ads users' pass only — a day whose GA4 users are off Google Ads' own count is weighted to
+    it. "adw" {cc, "*" the app: {day: [GA4 ÷ Google Ads, the usual one, ×, 1 = GA4 sampled the day, GA4's own users]}}
+    (be_build: a note from ADS_OFF off; the Organic side takes GA4's own count back).
+  * _shape: 📐 in a month the app's weekly AdMob ÷ GA4 moved in, the countries' cells follow it day by day.
 🌍 The countries board's periods (owner, 2 Nov 2026: "period picker … default all time … jo period select kiya uska data jo
 bhi ho available"): from the same country rows, roi_<key>_cp.json.gz = every period button's sums per country (_cp_sum:
 installs, Ads cost of the days it is known, back on day 1, and per CP_A age the revenue / cost / installs of the days FINAL
@@ -229,6 +242,7 @@ import tempfile
 import time
 from array import array
 from datetime import date, datetime, timedelta, timezone
+from operator import add as _add
 
 from . import stage_clock as _sc
 from .db import write_gz_stable, write_json_gz_stable
@@ -254,6 +268,40 @@ KC_POOL = 2                                 # a thin / partly covered month: poo
 UNP_LIM = 0.02                              # a month whose GA4 revenue without a country ("(not set)" + "(other)") is
                                             # > 2% of it: its k_c carries that share (AdMob places those users) → ≈
 GEO_TIE_REL, GEO_TIE_ABS = 0.01, 1_000_000  # a store-day's country split ties to the spend cache: within 1% or 1 unit
+# 🧩 whole days (owner, 12 Dec 2026: "thik se proper permantant fix kro sab kuchh ye"): GA4 answers one number twice — an
+# activity day's revenue of the installs aged 0 … 30: by install day (fetch.ga4_cohort) and by install day × country (the
+# cube). On every app's whole history (≈ 10,000 app-days) the two agree within 5 %, except where one read came back short.
+FILL_ON = True
+FILL_SHORT = 1.05                           # the countries' sum short: the app-level read over 1.05 × it
+FILL_APP = 0.9                              # the app-level read short: under 0.9 × the countries' sum
+FILL_MIN = 2_000_000                        # … on a day worth ≥ $2 (micros) of them
+FILL_OLD = 2                                # … read ≥ 2 calendar days after it (a day still running: two reads of
+#                                             different hours, never judged)
+FILL_CMAX = 5.0                             # a month's older cells raised at most this many times
+FILL_WMAX = 20                              # … a cell at most this many (a crumb named of it says no country's share)
+# 🕳 a LOST day: BOTH of GA4's reads kept next to nothing of one date's ad revenue — most of its users there — while
+# AdMob paid as ever (two dates in a row once, on every app: 1 – 10 % left, nearly every country but the EU's; a whole-day
+# answer, never healed by a read again). The day is AdMob's own revenue then, shared out as the days beside it earned per
+# user.
+LOST, LOST_MIN = 0.35, 5.0                  # GA4's whole day ÷ AdMob's under 0.35 × usual (÷ the lowest of AdMob's own
+#                                             days under it too: _own_low), on a day worth ≥ $5 of GA4's …
+LOST_WIN, LOST_DAYS, LOST_Z = 14, 7, 4.0    # … usual: the median of the days within ± 14 (≥ 7), and ≥ 4 × their own noise
+LOST_KEEP = 0.5                             # a country that kept ≥ half of its usual that day stays as GA4 read it
+# 🧮 Google Ads' own count (the Google Ads users' pass): a spend day bought the installs Google Ads counted, all of them.
+# GA4's users of that day can be another number — its country split comes from a sample on a big app (one country's
+# read 0.3 … 1.5 × what Google Ads counts), and a campaign's first or last day is cut at another hour than the Ads account's. The
+# day's revenue is then weighted to Google Ads' count at the country's usual GA4 ÷ Google Ads. Measured on 7,000+
+# country-days of the sampled app: closer at every size and age; its countries then add up to GA4's whole users, ± 3 %.
+# A day GA4 did NOT sample, this far off: on every app's such days (4,700+) the day's ROAS was off by the same factor with
+# its CPI as ever — GA4's count, not Google Ads' — and weighting cut that error from 25 … 69 % to 18 … 27 %.
+SHAPE = 0.05                                # 📐 a month the app's weekly AdMob ÷ GA4 moved in (≥ 5% off the month's): its
+#                                             countries' days follow it. Against AdMob's own country × day revenue (Jul –
+#                                             Nov 2026, every app): a week ≥ 20% off was 34% wrong by the month's, 9% so
+ADS_ON = True
+ADS_WIN, ADS_DAYS, ADS_N = 30, 10, 20       # usual: the median of the other days within ± 30 (≥ 10 of ≥ 20 installs)
+ADS_OFF, ADS_Z, ADS_ZN = 0.15, 2.0, 3.0     # a day GA4 did not sample: only one this far off usual, and this many times
+#                                             what so few installs differ by on their own (measured on the series; ADS_ZN:
+#                                             a day of < ADS_N installs — at 2 × its ROAS comes no nearer, at 3 × it does)
 GEO_SHORT_MAX = 0.05                        # … or Google Ads names a country for all but ≤ 5% of it (its geographic
                                             # report leaves some cost with no country): that rest is "Not split" —
 GEO_SHORT_SETTLE = 3                        # only on a day ≥ this many days before the spend cache's last day (a newer
@@ -373,6 +421,10 @@ class Acc:
         self.cubep = False                          # ⚖️ the Google Ads users' pass (GA4_CUBEP, BE_PAID, BE_TAB)
         self.cohortp = False                        # … its All row from their own D0 … D30 read (GA4_COHORTP)
         self.pdn = {"ok": 0, "busy": 0, "none": 0, "fail": 0}   # … its apps by PAID status (the ROI line)
+        self.fln = {"apps": 0, "c": 0, "a": 0, "l": 0, "g": 0, "left": 0.0}   # 🧩 _fill: passes / country, app, lost
+        #                       days, the lost ones nothing filled, the largest share of one no country was named for
+        self.adn = {"apps": 0, "c": 0, "a": 0}      # 🧮 _ads_step: apps / country days / app days weighted
+        self.shm = 0                                # 📐 _shape: app-months
         self.held = []                              # the spend days of apps a held Google Ads store stops early
         self.mix, self.mixa, self.mixt = {}, {}, []  # 📊 revenue by install month: the split, the AdMob side, the days
         self.mixs = {}                              # … and each install month's Google Ads spend (null: not all in)
@@ -1586,6 +1638,8 @@ class _Cty:
         self.hs = _iso(hs)
         self.E, self.N, self.C, self.G = {}, {}, {}, {}
         self.mdays, self.loss, self.tot = {}, {}, {}  # folded days / measured loss / every row (ledger "t") a month
+        self.old, self.Gc, self.wt = set(), {}, {}  # 🧩 _fill: the days it may judge, G's "c" part, every row a month
+        #                                             with a hot day's whole read ("qt") where its own rows hold less
         self.mi, self.ms = {}, []                   # activity month ↔ its number in C's keys
         self.failed = False
         self.clock, self.sec = clock, 0.0           # the time its reads took (the forecast's budget never pays it)
@@ -1611,15 +1665,22 @@ class _Cty:
                 lo = sum(int(v.get("loss") or 0) for D, v in days.items() if D >= self.hs)
                 tt = sum(int(v.get("t") or 0) for D, v in days.items() if D >= self.hs)
                 self.Z.update(D for D, v in days.items() if v.get("rows") == 0)
+                self.old.update(days)
+                wt = tt
             else:
                 lo = int(rec.get("loss") or 0) if str(k) >= self.hs else 0
                 tt = int(rec.get("t") or 0) if str(k) >= self.hs else 0
+                wt = max(tt, int(rec.get("qt") or 0)) if str(k) >= self.hs else 0
+                at = str(rec.get("at") or "")[:10]
+                if at and (_d(at) - _d(str(k))).days >= FILL_OLD:
+                    self.old.add(str(k))
                 if rec.get("rows") == 0:
                     self.Z.add(str(k))
             if lo:
                 self.loss[M] = self.loss.get(M, 0) + lo
             if tt:
                 self.tot[M] = self.tot.get(M, 0) + tt
+            self.wt[M] = self.wt.get(M, 0) + wt
             self._e(M, rec.get("e") or {})
             self._c(M, rec.get("c") or {})
         except Exception:
@@ -1718,11 +1779,403 @@ class _Cty:
                         cx.append(mk + int(j))
                         cx.append(v)
             self._g(cc, M, g)
+            if g:
+                gm = self.Gc.setdefault(cc, {})
+                gm[M] = gm.get(M, 0) + g
 
     def pairs(self, cx):
         """C's pairs → (j, activity month, micros)."""
         for i in range(0, len(cx or ()), 2):
             yield cx[i] % 4096, self.ms[cx[i] // 4096], cx[i + 1]
+
+
+def _col(xs, n=gco.LAGS):
+    """Σ over the countries of {cc: {X: values at ages 0 …}} → {X: [n sums]}."""
+    out = {}
+    for by in xs.values():
+        for X, a in by.items():
+            s = out.get(X)
+            if s is None:
+                s = out[X] = [0] * n
+            s[:len(a[:n])] = map(_add, s, a[:n])
+    return out
+
+
+def _fill(cv, co):
+    """🧩 The fuller of GA4's two reads of one activity day stands in for the other (FILL_*), so no day is left short:
+      * the countries' sum short (GA4 put part of the day under "(other)", which names no country) → every country cell
+        of that day × (the app-level cell of the same install day ÷ the countries' sum of it): revenue, installs and
+        users, each on its own whole read; that month's older cells ("c", past day 30: no day of their own) × what the
+        month's whole total leaves for them beside the app-level read's ages 0 … 30 (its other days' small shortage too:
+        never put on the older cells); G follows, so each country's AdMob ÷ GA4 is of the same cells, and the month's
+        "(other)" (cv.loss) is less by what it placed;
+      * the app-level read short (it came back near empty once, read as final and never again) → its cells of that day =
+        the countries' sums.
+    Both over the install days the app-level store holds (the cube has any other one's ages 0 … 30: _late's "EM"). A day
+    whose two reads agree is not touched: an app with none keeps every byte. cv: the pass's _Cty; co: the app-level store
+    (changed in place, never written back). → {"c": [days], "a": [days], "left": the largest share of a filled day no
+    country was named for}. All is worked out before a cell changes (a raise leaves both as they were)."""
+    x, hs = co.get("x") or {}, cv.hs
+    at = str(co.get("recent_at") or co.get("read_today") or "")[:10]
+    out = {"c": [], "a": [], "left": 0.0}
+    if not at or not x:
+        return out
+    lim = min(_iso(_d(at) - timedelta(days=FILL_OLD)), str(co.get("read_today") or at))
+    S, NS, zero = _col(cv.E), {}, [0] * gco.LAGS
+    for xs in cv.N.values():
+        for X, n in xs.items():
+            NS[X] = NS.get(X, 0) + n
+    short, app, near = {}, {}, {}                   # (near: what the countries still miss a month on days not filled)
+    for D in sorted(cv.old):
+        if not hs <= D <= lim:
+            continue
+        Dd = _d(D)
+        cells = [(X, L) for L in range(gco.LAGS) for X in (_iso(Dd - timedelta(days=L)),) if X >= hs and X in x]
+        r = [((x.get(X) or {}).get("r") or zero)[L:L + 1] for X, L in cells]
+        r = [int(v[0] or 0) if v else 0 for v in r]
+        s = [(S.get(X) or zero)[L] for X, L in cells]
+        R, T = sum(r), sum(s)
+        if R >= FILL_MIN and R > FILL_SHORT * T and T > 0:
+            short[D] = [(X, L, a, b) for (X, L), a, b in zip(cells, r, s)]
+            out["left"] = max(out["left"], sum(a for a, b in zip(r, s) if a > FILL_WMAX * b) / R)
+        elif T >= FILL_MIN and R < FILL_APP * T:
+            app[D] = [(X, L, b) for (X, L), b in zip(cells, s)]
+        else:
+            near[D[:7]] = near.get(D[:7], 0) + R - T
+    if not short and not app:
+        return out
+    US = _col(cv.U) if cv.uon else {}
+    WE, WN, WU, WD = {}, {}, {}, {}                 # {X: {L: ×}} / {X: ×} / {X: {L: ×}} / {D: ×}
+    for D, cells in short.items():
+        ua = ub = 0
+        for X, L, a, b in cells:
+            if 0 < a <= FILL_WMAX * b:
+                WE.setdefault(X, {})[L] = a / b
+            u = ((x.get(X) or {}).get("u") or zero)[L:L + 1]
+            u, n = int(u[0] or 0) if u else 0, (US.get(X) or zero)[L]
+            ua, ub = ua + u, ub + n
+            if u > n > 0:
+                WU.setdefault(X, {})[L] = u / n
+            if L == 0 and u > NS.get(X, 0) > 0:
+                WN[X] = u / NS[X]
+        if ua > ub > 0:
+            WD[D] = ua / ub
+    ms, mon = {D[:7] for D in short}, {}
+    for cc, xs in cv.E.items():                     # (what each country's month gains: before a cell changes)
+        for X in WE.keys() & xs.keys():
+            a = xs[X]
+            for L, w in WE[X].items():
+                if L < len(a) and a[L]:
+                    M = _iso(_d(X) + timedelta(days=L))[:7]
+                    g = mon.setdefault(cc, {})
+                    g[M] = g.get(M, 0) + int(round(a[L] * w)) - a[L]
+    fc, tot = {}, (lambda M: sum(g.get(M, 0) for g in cv.G.values()))
+    was = {M: tot(M) for M in ms}
+    for M in ms:
+        old = sum(g.get(M, 0) for g in cv.Gc.values())
+        young = was[M] - old + sum(g.get(M, 0) for g in mon.values()) + max(0, near.get(M, 0))
+        if old > 0 and cv.wt.get(M, 0) - young > old:
+            fc[M] = min(FILL_CMAX, (cv.wt[M] - young) / old)
+    for cc, xs in cv.E.items():
+        for X in WE.keys() & xs.keys():
+            a = xs[X]
+            for L, w in WE[X].items():
+                if L < len(a) and a[L]:
+                    a[L] = int(round(a[L] * w))
+    for cc, g in mon.items():
+        for M, v in g.items():
+            cv.G[cc][M] = cv.G[cc].get(M, 0) + v
+    for xs in cv.N.values():
+        for X in WN.keys() & xs.keys():
+            xs[X] = int(round(xs[X] * WN[X]))
+    for xs in cv.U.values():
+        for X in WU.keys() & xs.keys():
+            a = xs[X]
+            for L, w in WU[X].items():
+                if L < len(a) and a[L]:
+                    a[L] = int(round(a[L] * w))
+    if WD:
+        for xs in cv.W.values():                    # users every 30th day from 60: only the day's own ×
+            for X, a in xs.items():
+                for i in range(0, len(a), 2):
+                    w = WD.get(_iso(_d(X) + timedelta(days=a[i])))
+                    if w:
+                        a[i + 1] = int(round(a[i + 1] * w))
+    _older(cv, fc)
+    for M in ms & cv.loss.keys():                   # (GA4's "(other)" of the month: in the countries now)
+        cv.loss[M] = max(0, cv.loss[M] - (tot(M) - was[M]))
+    for D, cells in app.items():
+        for X, L, b in cells:
+            e = x[X]
+            for f, v in (("r", b), ("u", (US.get(X) or zero)[L] if L else NS.get(X, 0))):
+                a = e[f] = list(e.get(f) or [])
+                if v > (a[L] if L < len(a) else 0):
+                    a.extend([0] * (L + 1 - len(a)))
+                    a[L] = v
+    out.update(c=sorted(short), a=sorted(app))
+    return out
+
+
+def _older(cv, fc):
+    """The older cells ("c", past day 30: kept by month) of the months in fc × their factor, G and its "c" part with them."""
+    fm = {cv.mi[M]: f for M, f in fc.items() if M in cv.mi}
+    for cc, xs in cv.C.items() if fm else ():
+        for a in xs.values():
+            for i in range(0, len(a), 2):
+                f = fm.get(a[i] // 4096)
+                if f:
+                    a[i + 1] = int(round(a[i + 1] * f))
+        gm = cv.Gc.get(cc) or {}
+        for M in fc.keys() & gm.keys():
+            g = int(round(gm[M] * fc[M]))
+            cv.G[cc][M], gm[M] = cv.G[cc][M] + g - gm[M], g
+
+
+def _own_low(rev, tz, ded_rate=None):
+    """fn(GA4 day) → the least AdMob paid on one of its OWN days under it (USD as value.scale's "M"). That "M" blends the
+    two by their hours: on the day before a campaign starts it is several times what was paid — a step, no loss of GA4's."""
+    rev = rev or {}
+    src, over = rev.get("all_days") or rev.get("days") or {}, val.act._overlap_fn(rev.get("tz"), tz)
+    return lambda D: min(float((src.get(_iso(e)) or [0])[0] or 0) for e in over(D)) / 1e6 * (1.0 - (ded_rate or 0.0))
+
+
+def _lost(sc, low):
+    """🕳 The activity days GA4 lost the app's ad revenue of (LOST_*): GA4's whole day (the ledger's, every install age) ÷
+    AdMob's far under the days around it, whichever of AdMob's own days it is held against (low: _own_low) — a campaign
+    that starts or stops moves both, so it is never one. sc: value.scale's → {D: the USD GA4 usually counts of what AdMob
+    paid that day}."""
+    M, out = sc.get("M") or {}, {}
+    sh = {D: g / M[D] for D, g in (sc.get("G") or {}).items() if M.get(D, 0) > 0}
+    for D, s in sh.items():
+        v = sorted(sh[x] for i in range(1, LOST_WIN + 1) for x in (D - i * ONE, D + i * ONE) if x in sh)
+        u = v[len(v) // 2] if len(v) >= LOST_DAYS else 0
+        if s < LOST * u and u * M[D] >= LOST_MIN and s * M[D] < LOST * u * low(D) and \
+                u - s >= LOST_Z * sorted(abs(x - u) for x in v)[len(v) // 2] / 0.6745:
+            out[D] = u * M[D]
+    return out
+
+
+def _fill_lost(cv, co, lost, M):
+    """🕳 Every lost day's revenue (_lost), in both reads, before any row is made: a country's cell at age L = what its
+    users of that age earned each on the days beside it (the nearest one before and after that is not lost) × its users
+    GA4 counted, all of them × one factor so the day earns against AdMob what those days did; a country that kept
+    LOST_KEEP of that stays as GA4 read it; the app-level cells = the countries' sums. The cells past day 30 have no day
+    of their own: the month's × its days ÷ (its days − the part of one GA4 lost). cv / co / M: the pass's country cells,
+    app-level store (None: none) and AdMob by day → the days filled or whole in this read. All is worked out before a
+    cell changes (a raise leaves both as they were)."""
+    done, plan, miss, x = [], [], {}, (co or {}).get("x") or {}
+    for D in sorted(lost):
+        near = [next((N for i in range(1, LOST_DAYS + 1) for N in (D + s * i * ONE,)
+                      if N not in lost and _iso(N) in cv.old and M.get(N, 0) > 0), None) for s in (-1, 1)]
+        near = [N for N in near if N is not None]
+        if not near or _iso(D) not in cv.old:
+            continue
+        ages = [(_iso(D - L * ONE), L, [_iso(N - L * ONE) for N in near]) for L in range(gco.LAGS)
+                if _iso(D - L * ONE) >= cv.hs]
+        est, kept, beside = {}, 0, 0
+        for cc, xs in cv.E.items():
+            n, cells, g, e = cv.N.get(cc) or {}, {}, 0, 0.0
+            for X, L, Y in ages:
+                a = xs.get(X) or ()
+                g += a[L] if L < len(a) else 0
+                r = sum(b[L] for b in (xs.get(y) or () for y in Y) if L < len(b))
+                u = sum(n.get(y, 0) for y in Y)
+                beside += r
+                if r and u and n.get(X):
+                    cells[X, L] = r / u * n[X]
+                    e += cells[X, L]
+            if g >= LOST_KEEP * e:
+                kept += g
+            else:
+                est[cc] = cells
+        want = M[D] * beside / sum(M[N] for N in near) - kept
+        tot = sum(v for c in est.values() for v in c.values())
+        if want > 0 and tot > 0:
+            plan.append((_iso(D)[:7], ages, want + kept,
+                         {cc: {c: int(round(v * want / tot)) for c, v in cells.items()} for cc, cells in est.items()}))
+        done.append(D)
+    for MD, ages, day, est in plan:
+        up = 0
+        for cc, cells in est.items():
+            gain = 0
+            for (X, L), v in cells.items():
+                a = cv.E[cc].get(X)
+                if a is None:
+                    a = cv.E[cc][X] = array("q")
+                if len(a) <= L:
+                    a.extend([0] * (L + 1 - len(a)))
+                gain, a[L] = gain + v - a[L], v
+            cv._g(cc, MD, gain)
+            up += gain
+        miss[MD] = miss.get(MD, 0) + up / day
+        for X, L, _ in ages:
+            if X in x:
+                r = x[X]["r"] = list(x[X].get("r") or [])
+                r.extend([0] * (L + 1 - len(r)))
+                r[L] = sum(a[L] for a in (xs.get(X) or () for xs in cv.E.values()) if L < len(a))
+    n = {MD: sum(1 for D in cv.old if D[:7] == MD and D >= cv.hs) for MD in miss}
+    _older(cv, {MD: n[MD] / (n[MD] - m) for MD, m in miss.items() if n[MD] - m > 0})
+    return done
+
+
+def _shape(cv, P, appk, old=None):
+    """📐 A country's AdMob ÷ GA4 is its month's (_kc), the app's own its week's (kf). In a month that one moved (a day's ≥
+    SHAPE off the month's: GA4 counts another part of AdMob's revenue from then on), every country's cells of a day × that
+    day's ÷ the month's, so the countries keep to the app's row; _kc then ties each country's month to AdMob's as ever.
+    The cells past day 30 have no day of their own: × the mean of their days' (a day's part of them: GA4's whole day − its
+    ages 0 … 30). Any other month is not touched. → {month: that mean} (old: every user's, for the Google Ads users'
+    cells — GA4's whole day is every user's)."""
+    kf, W = P["sc"]["kf"], {}
+    for M, k in appk.items():
+        a, b = _month_days(M)
+        w = {D: kf(D)[0] / k for D in (a + timedelta(days=i) for i in range((b - a).days + 1))} if k > 0 else {}
+        if any(abs(v - 1) >= SHAPE for v in w.values()):
+            W.update((D.toordinal(), v) for D, v in w.items())
+    if not W:
+        return {}
+    lo, hi, o, young = min(W), max(W), {}, {}
+    for cc, xs in cv.E.items():
+        gain = {}
+        for X, a in xs.items():
+            x0 = o.get(X) or o.setdefault(X, _d(X).toordinal())
+            if x0 > hi or x0 + len(a) <= lo:
+                continue
+            for L, v in enumerate(a):
+                w = W.get(x0 + L) if v else None
+                if w:
+                    a[L] = int(round(v * w))
+                    young[x0 + L] = young.get(x0 + L, 0) + v
+                    gain[x0 + L] = gain.get(x0 + L, 0) + a[L] - v
+        for D, g in gain.items():
+            cv._g(cc, _mkey(date.fromordinal(D)), g)
+    if old is None:
+        num, den, old = {}, {}, {}
+        for D, g in (P["sc"].get("G") or {}).items():
+            w, M = W.get(D.toordinal()), _mkey(D)
+            g = g * 1e6 - young.get(D.toordinal(), 0)
+            if w and g > 0:
+                num[M], den[M] = num.get(M, 0.0) + g * w, den.get(M, 0.0) + g
+        old = {M: num[M] / den[M] for M in num}
+    _older(cv, old)
+    return old
+
+
+def _ads_x(n, dl, lim, sampled=None):
+    """🧮 One series (a country, or the app): GA4's new users by install day (n) against Google Ads' installs (dl) →
+    {X: (× the day's revenue and users, its GA4 ÷ Google Ads, the usual one)} of the days ≤ lim to weight (ADS_*): every
+    one GA4 sampled (sampled(X)), any other only when far off its usual beyond noise (and before lim: on that day
+    Google Ads' own count is still filling in)."""
+    b = sorted((X.toordinal(), n[X] / d, d) for X, d in dl.items() if d and d >= ADS_N and X <= lim and n.get(X, 0) > 0)
+    xs = [t[0] for t in b]
+
+    def usual(o):
+        v = sorted(t[1] for t in b[bisect.bisect_left(xs, o - ADS_WIN):bisect.bisect_right(xs, o + ADS_WIN)] if t[0] != o)
+        return v[len(v) // 2] if len(v) >= ADS_DAYS else None
+    dev = sorted(abs(r / u - 1) * d ** 0.5 for o, r, d in b for u in (usual(o),) if u)
+    if not dev:
+        return {}
+    phi = max(1.0, dev[len(dev) // 2] / 0.6745)     # (a median absolute deviation as a standard one; ≥ a plain count's)
+    out = {}
+    for X, d in dl.items():
+        if not d or X > lim or n.get(X, 0) <= 0:
+            continue
+        u = usual(X.toordinal())
+        if not u:
+            continue
+        q = n[X] / d / u
+        if (sampled is not None and sampled(X)) or \
+                (X < lim and abs(q - 1) >= ADS_OFF and abs(q - 1) * d ** 0.5 >= (ADS_Z if d >= ADS_N else ADS_ZN) * phi):
+            out[X] = (1 / q, n[X] / d, u)
+    return out
+
+
+def _ads_step(acc, cv, cop, late, cost, spend):
+    """🧮 The Google Ads users' pass: every country's day (cv) and the app's own (cop, late "B") weighted to Google Ads'
+    count where _ads_x says so, before any row is made → the file's "adw" {cc, "*" the app: {day: [GA4 ÷ Google Ads,
+    the usual, ×, 1 = GA4 sampled the day, GA4's own users]}}, None: none. Worked out before a cell changes; its own
+    try: a raise costs only it (its health line)."""
+    if not ADS_ON:
+        return None
+    try:
+        lim = _d(str(cop.get("recent_at") or cop["read_today"])[:10]) - timedelta(days=FILL_OLD)
+        flagged = {}
+
+        def sampled(X):
+            if X not in flagged:
+                flagged[X] = bool(late["q"](X, X) & 4)
+            return flagged[X]
+        w, note = {}, {}
+
+        def named(cc, got, n, smp):
+            if got:
+                note[cc] = {_iso(X): [_r(r), _r(u), _r(m, 9), int(smp(X)), n[X]] for X, (m, r, u) in got.items()}
+        for cc, by in cost.items():
+            if cc in (NO_CC, NOT_SPLIT) or not cv.N.get(cc):
+                continue
+            n = {_d(X): v for X, v in cv.N[cc].items()}
+            w[cc] = _ads_x(n, {X: dl for X, (_, dl) in by.items()}, lim, sampled)
+            named(cc, w[cc], n, sampled)
+        x = cop.get("x") or {}
+        n = {_d(X): int((v.get("u") or [0])[0] or 0) for X, v in x.items()}
+        wa = _ads_x(n, {_d(X): v for X, v in ((spend or {}).get("installs") or {}).items()}, lim)
+        named("*", wa, n, lambda X: False)
+    except Exception as e:
+        print("roi ads count skipped: %s" % type(e).__name__, file=sys.stderr)
+        return None
+    for cc, by in w.items():
+        E, N, C = cv.E.get(cc) or {}, cv.N[cc], cv.C.get(cc) or {}
+        for X, (m, _, _) in by.items():
+            X = _iso(X)
+            N[X] = int(round(N[X] * m))
+            if E.get(X):
+                E[X] = array("q", [int(round(v * m)) for v in E[X]])
+            a = C.get(X) or ()
+            for i in range(1, len(a), 2):
+                a[i] = int(round(a[i] * m))
+    for X, (m, _, _) in wa.items():
+        X = _iso(X)
+        e = x[X]
+        for f in ("r", "u"):
+            e[f] = [int(round((v or 0) * m)) for v in e.get(f) or []]
+        if late["B"].get(X):
+            late["B"][X] = {j: v * m for j, v in late["B"][X].items()}
+    n = acc.adn
+    n["apps"] += bool(wa or any(w.values()))
+    n["c"] += sum(len(by) for by in w.values())
+    n["a"] += len(wa)
+    return note or None
+
+
+def _fill_step(acc, cv, co, clock=None, tag="", lost=None, M=None):
+    """🧩 _fill of one pass, then 🕳 _fill_lost (lost: _lost's days, M: AdMob by day), each in its own try (a raise costs
+    only it: the cells as GA4 gave them, its health line) → the file's "fill" {"c": runs of the country days filled, "a":
+    of the app-level ones, "l": of the lost days} (None: nothing filled)."""
+    if not FILL_ON or cv is None or cv.failed or not co:
+        return None
+    t0, f = clock() if clock else None, {"c": [], "a": [], "l": [], "left": 0.0}
+    try:
+        f.update(_fill(cv, co))
+    except Exception as e:
+        print("roi fill%s skipped: %s" % (tag, type(e).__name__), file=sys.stderr)
+    try:
+        f["l"] = [_iso(D) for D in _fill_lost(cv, co, lost, M)] if lost else []
+    except Exception as e:
+        print("roi lost days%s skipped: %s" % (tag, type(e).__name__), file=sys.stderr)
+    if t0 is not None:
+        cv.sec += max(0.0, clock() - t0)
+    if not f["c"] and not f["a"] and not f["l"]:
+        return None
+    n = acc.fln
+    n["apps"] += 1
+    for k in ("c", "a", "l"):
+        n[k] += len(f[k])
+    n["left"] = max(n["left"], f["left"])
+    return {k: _ranges([_d(D) for D in f[k]]) for k in ("c", "a", "l") if f[k]}
+
+
+def _filled(fill, k="l"):
+    """The days of a "fill"'s runs (dates)."""
+    return {a + i * ONE for a, b in ((_d(x), _d(y)) for x, y in (fill or {}).get(k) or []) for i in range((b - a).days + 1)}
 
 
 def _mkey(d):
@@ -2552,6 +3005,8 @@ def _cty(acc, cv, late, P, rows, spend, pre, a, store, rev, ded_rate, ids, key, 
             whole.add(M)
     hist = None
     appk = _appk(P, months)
+    old = _shape(cv, P, appk)
+    acc.shm += len(old)
     kc = _kc(cv.G, A, whole, months, appk)
     # GA4's revenue without a country per activity month ("(not set)" + the measured "(other)"), of every row
     unp = {}
@@ -2560,7 +3015,7 @@ def _cty(acc, cv, late, P, rows, spend, pre, a, store, rev, ded_rate, ids, key, 
             unp[M] = min(1.0, ((cv.G.get(NO_CC) or {}).get(M, 0) + cv.loss.get(M, 0)) / cv.tot[M])
     ut = sum(cv.tot.get(M, 0) for M in unp)
     if ctx is not None:
-        ctx.update(kc=kc, appk=appk, unp=unp)
+        ctx.update(kc=kc, appk=appk, unp=unp, old=old)
     # GA4: country not given — per activity month, All (the app's k × GA4's every row of the month: the ledger's t)
     # − Σ every country row's revenue (k_c × that country's GA4 cells, "Unknown country" too), signed: in a month on
     # the countries' own AdMob match (most of its named GA4 revenue on an own / pooled k_c) AdMob's country report
@@ -2709,7 +3164,7 @@ def _paid_all(cop, P, spend, fxf, late, walk):
     return got
 
 
-def _paid_pass(ctx, P, spend, fxf, data_dir, aid, sid, key, cohortp=False):
+def _paid_pass(ctx, P, spend, fxf, data_dir, aid, sid, key, cohortp=False, acc=None):
     """⚖️ One app's rows of Google Ads users only (see the module doc), after its 🌍 country part ran (ctx: what that
     part measured, _cty) → its PAID status ("ok": the files written to PAID_DIR | "busy" | "none"). Raises on a failure
     (the caller: "fail", counted) — also ctx "err", the raise of the Ads split past the all-users thru (_cty kept it):
@@ -2749,6 +3204,11 @@ def _paid_pass(ctx, P, spend, fxf, data_dir, aid, sid, key, cohortp=False):
     if ctx.get("err") is not None:                  # the Ads split past the all-users thru raised (_cty): its own type
         raise ctx.pop("err")                        # (popped: no frame of this pass held by it once it is caught)
     hs, info = P["hs"], late["info"]
+    P, lost, fill, adw = ctx.get("Pc") or P, ctx.get("lost") or {}, None, None
+    if acc is not None and cop is not None:         # 🧩 their own two reads (🕳), then 🧮 Google Ads' own count
+        fill = _fill_step(acc, cvp, cop, tag=" paid", lost=lost, M=P["sc"].get("M"))
+        adw = _ads_step(acc, cvp, cop, late, ctx["cost"], spend)
+    gone = sorted(set(ctx.get("gone") or ()) | {_iso(D) for D in set(lost) - _filled(fill)})
     edges = _edges(late, hs)                        # the paid cube's OWN completeness (a day it has not folded is not
     thru, fthru, days, months = edges               # final here, whatever the all-users cube has)
     unk = ctx["unk"] | {X for X in days if X > ctx["span"]} if days[-1] > ctx["span"] else ctx["unk"]
@@ -2796,6 +3256,7 @@ def _paid_pass(ctx, P, spend, fxf, data_dir, aid, sid, key, cohortp=False):
     rows = [_row_out(r) for r in got]
     got = None
     # the country rows: the same code as the 🌍 rows, on the all-users k_c and Google Ads cost
+    _shape(cvp, P, px["appk"], ctx.get("old") or {})
     out, meta = [], {}
     for cc in sorted(_cc_set(cvp, px["cost"], thru)):
         full, _ = _cc_rows(cc, cvp, late, px)
@@ -2817,6 +3278,12 @@ def _paid_pass(ctx, P, spend, fxf, data_dir, aid, sid, key, cohortp=False):
             "loss": {"days": info.get("oth") or 0, "share": info.get("omax")},
             "unk": _ranges(sorted(X for X in unk if X <= thru)), "billed": bool(ctx["billed"]),   # (its [X] rows')
             "all": "cohort" if rnew is not None else "cube"}
+    if fill:
+        body["fill"] = fill
+    if adw:
+        body["adw"] = adw
+    if gone:
+        body["lost"] = gone
     if rnew is not None:                            # "newest": the read its All rows come from — their D0 … D30
         body["cnew"] = info.get("till")             # read's read_today, as every user's file has ga4_cohort's (rows
     #                                                 final through it − FINAL_LAG, none past it: be_build's every
@@ -2834,7 +3301,7 @@ def _paid_step(acc, ctx, P, spend, fxf, data_dir, aid, sid, key):
     the build as without it."""
     try:
         with _sc.stage("roi_paid"):                 # (⏱ measure only, stage_clock: summed over the apps)
-            st = _paid_pass(ctx, P, spend, fxf, data_dir, aid, sid, key, cohortp=acc.cohortp)
+            st = _paid_pass(ctx, P, spend, fxf, data_dir, aid, sid, key, cohortp=acc.cohortp, acc=acc)
     except Exception as e:
         _paid_lost(acc, key, type(e).__name__)
         return
@@ -2968,15 +3435,30 @@ def app_step(acc, store, a, key, rev, pre, cfg, out_dir, data_dir, now=None, ids
                         if acc.cube else None)          # a bad file costs only those columns
         except Exception as e:
             late, perr = None, type(e).__name__
-        rows = _cohorts(P, spend, fxf, co, today, late if late and "B" in late else None)
+        old = cv.old if cv is not None else ()          # 🕳 the days GA4 lost while AdMob paid as ever (never one
+        lost, Pc = {D: v for D, v in _lost(P["sc"], _own_low(rev, P["tz"], ded_rate)).items()     # GA4 was still
+                    if _iso(D) in old}, P           # counting)
+        fill = _fill_step(acc, cv, co, fclk, lost=lost, M=P["sc"].get("M")) if late and "B" in late else None    # 🧩
+        whole = _filled(fill)                           # … before any row is made
+        if whole:                                       # (a filled day's D0 … D30 cells: k as if GA4 had counted it, never
+            days = dict(ida["days"])                    # spread over its week — the older buckets keep the week's own)
+            for D in whole:
+                k, v = _iso(D), int(round(lost[D] * 1e6))
+                cv.tot[k[:7]] = cv.tot.get(k[:7], 0) + v - int(days[k].get("rev") or 0)   # … its month's total with it
+                days[k] = dict(days[k], rev=v)
+            Pc = dict(P, sc=val.scale(dict(ida, days=days), rev, P["tz"], P["hs"], P["S"], ded_rate))
+        gone = sorted(_iso(D) for D in lost if D not in whole)
+        acc.fln["g"] += len(gone)
+        rows = _cohorts(Pc, spend, fxf, co, today, late if late and "B" in late else None)
         if late and "B" in late and gcu.U_USE:         # 👥 users on each 30-day column's day (GA4_CUBE_U_USE)
             _mu_all(rows, P, late, ida.get("days"))
         off, checked = _tie_off(ida, (co or {}).get("x") or {}, ida.get("days"))
+        off -= {_iso(D) for D in whole}
         olo = {str(k) for f in ("lo", "lf") for k in ((co or {}).get(f) or {})}   # the D0 … D30 read's "(other)"
         for r in rows:
             if r["d"]:
                 r["q"] = any(_iso(r["X"] + timedelta(days=L)) in off or _iso(r["X"] + timedelta(days=L)) in olo
-                             for L in range(len(r["d"])))
+                             for L in range(len(r["d"]))) or any(r["X"] + L * ONE in whole for L in range(7))
         _statuses(rows)
         summ = _summary(rows, P, off, checked, today)
         life = _life(rev, spend, fxf, ded_rate)
@@ -3039,6 +3521,8 @@ def app_step(acc, store, a, key, rev, pre, cfg, out_dir, data_dir, now=None, ids
         if dev:
             body["dev"] = dev
             acc.dvn["apps"] += 1
+        if gone:
+            body["lost"] = gone                         # (the lost days nothing could fill: be_build's "data check")
         if late is not None:
             body["late"] = late["info"]
         mix = None
@@ -3053,14 +3537,17 @@ def app_step(acc, store, a, key, rev, pre, cfg, out_dir, data_dir, now=None, ids
             ctx, cd = ({} if acc.cubep else None), None            # ⚖️ (what the paid pass takes of it)
             try:
                 with _sc.stage("roi_country"):
-                    cd = _cty(acc, cv, late, P, rows, spend, pre, a, store, rev, ded_rate, ids, key, out_dir, data_dir,
+                    cd = _cty(acc, cv, late, Pc, rows, spend, pre, a, store, rev, ded_rate, ids, key, out_dir, data_dir,
                               ctx=ctx)
                 if cd:
                     body["cd"] = cd
+                    if fill:
+                        cd["fill"] = fill
             except Exception as e:
                 acc.cdn["failed"] += 1
                 perr = type(e).__name__
             if cd and ctx:                                         # ⚖️ the Google Ads users' pass (own try: a
+                ctx.update(Pc=Pc, lost={D: lost[D] for D in whole}, gone=gone)
                 _paid_step(acc, ctx, P, spend, fxf, data_dir, aid, store.get("stream_id"), key)   # failure costs it
             ctx = None                                             # only); its time inside the window below
             if t0 is not None:
@@ -3275,6 +3762,15 @@ def finish(acc, dashboard, out_dir):
             if acc.cubep:                               # ⚖️ … and the Google Ads users' pass riding it (counts only)
                 LINE += ", paid ok %d busy %d none %d fail %d" % tuple(acc.pdn[k] for k in ("ok", "busy", "none",
                                                                                             "fail"))
+            if acc.fln["apps"] or acc.fln["g"]:         # 🧩 days one of GA4's two reads left short
+                LINE += (", short days filled: passes %d, country days %d, app days %d, lost days %d (not filled %d), "
+                         "unnamed max %.1f%%") % (acc.fln["apps"], acc.fln["c"], acc.fln["a"], acc.fln["l"], acc.fln["g"],
+                                                  100 * acc.fln["left"])
+            if acc.adn["apps"]:                         # 🧮 days weighted to Google Ads' own count
+                LINE += ", on Google Ads' count: apps %d, country days %d, app days %d" % (
+                    acc.adn["apps"], acc.adn["c"], acc.adn["a"])
+            if acc.shm:                                 # 📐 months whose weekly AdMob ÷ GA4 moved
+                LINE += ", countries by the week's k: app-months %d" % acc.shm
         if acc.dvn["apps"] or acc.dvn["failed"]:        # 📱 Devices (counts only)
             d = acc.dvn
             LINE += "; devices: apps %d, rows %d, months %d, cached %d, built %d, kb %d, failed %d" % (

@@ -105,7 +105,10 @@ const out = { errors: [], apps: {} };
     }
     out.bad = ['undefined', 'NaN', '[object Object]', 'Infinity', 'null'].filter(w => R.some(h => txt(h).includes(w)));
     out.n = R.length;
-    out.sha = crypto.createHash('sha256').update(R.join('\u0000')).digest('hex');
+    // (12 Dec 2026: the head's title and the list's note explain "data check" only where a day carries it — --old: put back)
+    const bk = h => h.split('ya beyond data">Breakeven').join('ya beyond data · data check: us din ke pehle hafte me GA4 data me gap — number asal se kam dikh sakte hain">Breakeven')
+      .split('apne asli ROAS pe) · saare').join('apne asli ROAS pe) · data check = us din ke pehle hafte me GA4 data me gap (AdMob me kamai normal thi) — uske number asal se kam dikh sakte hain · saare');
+    out.sha = crypto.createHash('sha256').update((OLD ? R.map(bk) : R).join('\u0000')).digest('hex');
   } catch (e) { out.errors.push(String(e && e.stack || e)); }
   console.log(JSON.stringify(out));
 })();

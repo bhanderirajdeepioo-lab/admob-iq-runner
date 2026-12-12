@@ -9,7 +9,9 @@ the history an older version read, no day left unread between the backfill, the 
 "rf"; another version's refresh read again; a refresh after a pause longer than the window reaches: from the last
 one's first day not final then, on both instances), a resumed backfill never calling a dropped block again, the
 older days' marks in the older file, a whole-day answer that is not whole measuring nothing, the check's time room,
-and counts-only lines."""
+and counts-only lines. A day GA4 answers near empty (owner, 12 Dec 2026: "proper permanent fix"): it never replaces the
+fuller copy, is never taken as final while the days around it are whole, one taken so before is read again — at most
+SHORT_TRIES times a day, then it stands."""
 import copy
 import gzip
 import json
@@ -161,7 +163,7 @@ def test_a_block_with_other_rows_is_read_day_by_day():
     store, ga = {}, _cga(cap=1000)
     info, last = _run(ga, store, a, b)
     assert ga.calls == 1 + 30 and last == b and info == {"oth_blocks": 1, "alone": 30, "loss_days": 0, "flagged": 0,
-                                                         "hidden": 0, "checked": 0}
+                                                         "hidden": 0, "checked": 0, "short": 0}
     for _, ex, _, _ in ga.asked[1:]:                # each day alone: install days D − 30 … D (31)
         assert len(ex[0]["filter"]["inListFilter"]["values"]) == gc.LAGS
     assert store["x"] == truth and "lo" not in store and "lf" not in store
@@ -231,10 +233,10 @@ def test_a_refresh_read_day_by_day_goes_on_after_a_stop():
 
 def test_the_line_counts_only():
     out = {"counts": dict(dict.fromkeys(gc.COUNTS, 0), selected=2, oth_blocks=1, alone=30, loss_days=2, flagged=3,
-                          hidden=4, checked=60)}
+                          hidden=4, checked=60, short=5)}
     assert gc.log_line(out) == ("ga4 cohort: apps 2, with GA4 0, fetched 0, fresh 0, failed 0, deferred 0, waiting 0, "
                                 "blocks with (other) 1, days read alone 30, days with loss 2, flagged days 3, days with "
-                                "hidden (other) 4, days checked again 60, calls 0, tokens 0")
+                                "hidden (other) 4, days checked again 60, short answers 5, calls 0, tokens 0")
 
 
 # ── GA4's "(other)" hidden by the in-list, the refresh's memory, the history an older version read ─────────────────
@@ -281,7 +283,7 @@ def test_other_hidden_by_the_in_list_is_read_from_the_whole_day():
     truth = _truth(a, b)
     store, ga = {}, _hga()
     info, _ = _run(ga, store, a, b)
-    assert info == {"oth_blocks": 1, "alone": 30, "loss_days": 0, "flagged": 0, "hidden": 30, "checked": 0}
+    assert info == {"oth_blocks": 1, "alone": 30, "loss_days": 0, "flagged": 0, "hidden": 30, "checked": 0, "short": 0}
     assert ga.calls == 1 + 30 * 4 and store["x"] == truth and "lo" not in store and "lf" not in store
     assert all(not ex for _, ex, _, _ in ga.asked[4::4])           # each day's 4th call: no in-list (the whole day)
     store, ga = {}, _hga(smp_whole=True)
@@ -597,3 +599,94 @@ def test_the_check_starts_a_step_only_with_time_for_it():
         gc.step_app(ga, store, TODAY, hs, NOW + timedelta(hours=1, minutes=i))   # never raises
         assert ga.calls <= 12 and store["chk"]["s"] == 5.0
     assert store["chk"]["n"] >= 3 and not store["chk"].get("done")
+
+
+# ── a day GA4 answers near empty (owner, 12 Dec 2026: "thik se proper permantant fix kro sab kuchh ye") ────────────
+def _low(day, f=0.002, **kw):
+    """The cube's fake, but every answer's revenue and users of activity day `day` × f (GA4 once gave next to nothing)."""
+    from tests.test_ga4_cube import FakeGA as CubeGA
+
+    class Low(CubeGA):
+        def report_all(self, body, event=None, events=None, extra=None, page_rows=None):
+            return [dict(r, totalAdRevenue=r["totalAdRevenue"] * f, activeUsers=int(r["activeUsers"] * f))
+                    if r["date"] == day.strftime("%Y%m%d") else r
+                    for r in super().report_all(body, event, events, extra, page_rows)]
+    return Low(**dict({"today": date(2027, 1, 1), "start": date(2026, 6, 1)}, **kw))
+
+
+def _done():
+    return {"v": gc.STORE_V, "backfill": {"done": True}, "chk": {"v": gc.CHK_V, "done": True}}
+
+
+def test_a_short_answer_never_replaces_the_fuller_copy():
+    """A light app (blocks): the day comes back near empty at a later refresh — the copy held stays, every other day of
+    the answer is taken; SHORT_TRIES such answers later it stands (a day that really shrank)."""
+    hs, bad = date(2026, 6, 1), date(2026, 10, 6)
+    store = _done()
+    gc.step_app(_cga(today=TODAY), store, TODAY, hs, NOW)
+    whole = gc._sum(store, bad)
+    assert whole > 1_000_000 and "sh" not in store
+    for i in range(1, gc.SHORT_TRIES + 1):
+        info = {}
+        gc.step_app(_low(bad, today=TODAY, fill=1.0), store, TODAY, hs, NOW + timedelta(hours=7 * i), info)
+        assert info["short"] == 1 and store["sh"] == {"2026-10-06": i} and gc._sum(store, bad) == whole, i
+    assert gc._sum(store, TODAY) > 0                                      # (the other days: the new answer's)
+    info = {}
+    gc.step_app(_low(bad, today=TODAY), store, TODAY, hs, NOW + timedelta(hours=100), info)
+    assert info["short"] == 0 and 0 < gc._sum(store, bad) < whole / 100   # … then the answer stands
+    half = _done()
+    gc.step_app(_cga(today=TODAY), half, TODAY, hs, NOW)
+    gc.step_app(_low(bad, f=0.51, today=TODAY), half, TODAY, hs, NOW + timedelta(hours=7))
+    assert "sh" not in half and gc._sum(half, bad) < whole * 0.52         # over half: GA4's own correction, taken
+
+
+def _cut_day(store, D, by):
+    """Activity day D's cells in the store ÷ by (0: none)."""
+    for L in range(gc.LAGS):
+        e = store["x"].get((D - timedelta(days=L)).isoformat())
+        if e:
+            e["r"][L] = e["r"][L] // by if by else 0
+
+
+def test_a_final_day_answered_short_is_never_taken_as_final():
+    """A heavy app (days alone): a day answered near empty when it turns final, the copy held near empty too — the days
+    around it say so: not in "fa", read again at the next refresh, healed, final then. Short for good: SHORT_TRIES
+    times, then final as it is."""
+    hs, bad, eve = date(2026, 6, 1), TODAY - timedelta(days=gc.FINAL_LAG), TODAY - timedelta(days=1)
+    k, held = bad.isoformat(), _done()
+    gc.step_app(_cga(today=eve, cap=1000, fill=1.0), held, eve, hs, NOW - timedelta(days=1))
+    assert k not in held["fa"]                                            # (read while not final yet)
+    _cut_day(held, bad, 0)
+    store = copy.deepcopy(held)
+    gc.step_app(_low(bad, today=TODAY, cap=1000, fill=1.0), store, TODAY, hs, NOW)
+    assert k not in store["fa"] and store["sh"] == {k: 1} and (bad - timedelta(days=1)).isoformat() in store["fa"]
+    assert 0 < gc._sum(store, bad) < gc._sum(store, bad - timedelta(days=1)) / 100          # (more than was held: taken)
+    ga = _cga(today=TODAY, cap=1000, fill=1.0)
+    gc.step_app(ga, store, TODAY, hs, NOW + timedelta(hours=7))
+    assert ga.asked[0][0]["dateRanges"][0]["startDate"] == k              # from that day on
+    assert k in store["fa"] and gc._sum(store, bad) > gc._sum(store, bad - timedelta(days=1)) * 0.9
+    store = copy.deepcopy(held)
+    for i in range(gc.SHORT_TRIES + 1):
+        gc.step_app(_low(bad, today=TODAY, cap=1000, fill=1.0), store, TODAY, hs, NOW + timedelta(hours=7 * i))
+        assert (k in store["fa"]) == (i == gc.SHORT_TRIES), i
+    ga = _low(bad, today=TODAY, cap=1000, fill=1.0)
+    gc.step_app(ga, store, TODAY, hs, NOW + timedelta(hours=70))
+    assert ga.asked[0][0]["dateRanges"][0]["startDate"] > k               # … and not asked for any more
+
+
+def test_a_short_day_already_taken_as_final_is_read_again():
+    """A store an older version left with a near-empty day in "fa": this refresh reads it again, the days around it not."""
+    hs, bad = date(2026, 6, 1), TODAY - timedelta(days=12)
+    k, store = bad.isoformat(), _done()
+    gc.step_app(_cga(today=TODAY, cap=1000), store, TODAY, hs, NOW)
+    _cut_day(store, bad, 500)
+    assert k in store["fa"]
+    ga, info = _cga(today=TODAY, cap=1000), {}
+    gc.step_app(ga, store, TODAY, hs, NOW + timedelta(hours=7), info)
+    fresh = [(TODAY - timedelta(days=i)).isoformat() for i in range(gc.FINAL_LAG - 1, -1, -1)]
+    assert [q[0]["dateRanges"][0]["startDate"] for q in ga.asked] == [k] + fresh
+    assert k in store["fa"] and info["short"] == 0 and gc._sum(store, bad) > 1_000_000
+    late = TODAY + timedelta(days=gc.RECENT_DAYS)                          # the tries go with the window
+    store["sh"] = {k: 3}
+    gc.step_app(_cga(today=late, cap=1000), store, late, hs, NOW + timedelta(days=gc.RECENT_DAYS))
+    assert "sh" not in store
