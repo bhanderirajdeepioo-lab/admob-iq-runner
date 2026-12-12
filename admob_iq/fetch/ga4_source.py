@@ -38,6 +38,8 @@ from . import ga4_uninstall as gu
 DIR = "ga4_source"
 STORE_V = 1
 DIM = "sessionDefaultChannelGroup"
+APP = None                          # the GA4 client's class (None: ga4_firstopen.App) and the log line's label: a second
+NAME = "ga4 source"                 # instance's own (ga4_paid.instance — fetch.ga4_source_direct)
 METS = ("sessions", "activeUsers", "totalAdRevenue", "totalRevenue")
 FINAL_LAG = ga4_final.lag(4)        # a day's last read is made this many days after it (on day D + FINAL_LAG): final
 #                                     from then on — GA4_FINAL_DAYS, at least 4 (this store's lag before the knob)
@@ -216,7 +218,7 @@ def refresh_all(cfg, data_dir, apps, now=None, clock=time.monotonic, budget=BUDG
             today = now.astimezone(ZoneInfo(tz)).date()
             path = store_path(data_dir, aid)
             store = load_store(path) or {"v": STORE_V}
-            ga = gf.App(access[owner], pid, r["stream_id"], prop, over=over, max_calls=MAX_CALLS)
+            ga = (APP or gf.App)(access[owner], pid, r["stream_id"], prop, over=over, max_calls=MAX_CALLS)
             try:
                 res = step_app(ga, store, today, hs, now)
                 st.pop("deferred", None)
@@ -251,7 +253,7 @@ def refresh_all(cfg, data_dir, apps, now=None, clock=time.monotonic, budget=BUDG
 def log_line(status):
     """The build log's ONE line for this step — counts only."""
     c = (status or {}).get("counts") or {}
-    return ("ga4 source: apps %d, with GA4 %d, fetched %d, fresh %d, failed %d, deferred %d, waiting %d, calls %d, "
+    return (NAME + ": apps %d, with GA4 %d, fetched %d, fresh %d, failed %d, deferred %d, waiting %d, calls %d, "
             "tokens %d%s" % tuple([gaud._int(c.get(k)) for k in ("selected", "with_ga4", "fetched", "fresh", "failed",
                                                                  "deferred", "waiting", "calls", "tokens")]
                                   + [(", error " + status["error"]) if (status or {}).get("error") else ""]))

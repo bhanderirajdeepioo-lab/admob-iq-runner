@@ -58,7 +58,11 @@ class App(gf.App):
         if why:                                 # under Screens' floors: the property stops for this run, as at the
             self.prop["stop"] = why             # App's own (every later call on it stops too)
             raise gf.Stop(why)
-        return super().report(body, event, events, list(extra or []) + [expr()])
+        return super().report(body, event, events, list(extra or []) + [self.only()])
+
+    def only(self):
+        """The filter held on every read (fetch.ga4_source_direct's client has its own)."""
+        return expr()
 
 
 def instance(base, name, **over):
