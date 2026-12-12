@@ -63,4 +63,4 @@ jobs:
           DATA_REPO_TOKEN: ${{ secrets.DATA_REPO_TOKEN }}
           SRCSPLIT_DATA_DIR: _private
           PYTHONUNBUFFERED: "1"
-        run: python -m admob_iq.fetch.ga4_srcsplit_probe 2>/tmp/srcsplit.err || { echo "::error::srcsplit probe failed (details kept off the public log)"; exit 1; }
+        run: python -m admob_iq.fetch.ga4_source_direct_probe 2>/tmp/srcsplit.err || { echo "::error::srcsplit probe failed (details kept off the public log)"; exit 1; }
