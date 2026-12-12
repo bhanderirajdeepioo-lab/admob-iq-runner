@@ -66,6 +66,29 @@ def test_one_app(out):
     assert g.index("Cross-network Paid") < g.index("Mobile Push Notifications Notification") < g.index("Direct Organic")
 
 
+def test_direct_by_the_users_first_channel(out):
+    """Under Direct: the users Google Ads first brought and the rest (the file's "dg"); they add up to the Direct row —
+    with the days not read yet on a line of their own —, their % are of the whole table as every row's, the share of
+    Direct beside them; no "dg" in the file: no lines, no note."""
+    assert out["dg_none"] is False and out["dg_rows"] == 2
+    note = "Google Ads users = jinhe sabse pehle Google Ads laya tha."
+    s = out["dg"]                                          # 29 read days: Direct 1,160 sessions, $116
+    assert "Direct Organic 1,160 20% $116 20% ↳ Google Ads users 75% of Direct 870 15% $87 15% " \
+           "↳ Other users 25% of Direct 290 5.0% $29 5.0% (other) Other" in s and note in s
+    w = out["dg_wait"]                                     # two of them not read yet: 80 sessions, $8
+    assert "Direct Organic 1,160 20% $116 20% ↳ Google Ads users 75% of Direct 810 14% $81 14% " \
+           "↳ Other users 25% of Direct 270 4.7% $27 4.7% ↳ ⏳ 2 din baaki abhi aa raha hai 80 1.4% $8.0 1.4% (other)" in w
+    u = out["dg_unread"]
+    assert "$116 20% ↳ ⏳ 29 din baaki abhi aa raha hai 1,160 20% $116 20% (other)" in u and "Google Ads users 7" not in u
+    assert "↳ Google Ads users 100% of Direct 1,160 20% $116 20% ↳ Other users 0% of Direct 0 0% $0 0%" in out["dg_all_ads"]
+    assert "Direct Organic 0 0% $4.0 0.9% ↳ Google Ads users 75% of Direct 0 0% $3.0 0.6% ↳ Other users 25% of Direct " \
+           "0 0% $1.0 0.2%" in out["dg_no_session"]
+    assert "↳ Google Ads users 75% of Direct 870 15% ₹7,656 15% ↳ Other users 25% of Direct 290 5.0% ₹2,552 5.0%" in out["dg_inr"]
+    assert "Direct Organic 40 20% $4.0 20% ↳ Google Ads users 75% of Direct 30 15% $3.0 15%" in out["dg_yday"]
+    assert "Direct Organic 1,560 20% $192 20% ↳ Google Ads users 75% of Direct 1,170 15% $144 15% " \
+           "↳ Other users 25% of Direct 390 5.0% $48 5.0%" in out["dg_rate"]      # 9 days × 2 + 30 × 1, as the Direct row
+
+
 def test_rupee_view(out):
     assert "Total ₹51,040" in out["app_inr"]
 

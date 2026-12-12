@@ -71,8 +71,10 @@ ORGANIC = ("Direct", "Organic Search", "Organic Social", "Organic Video", "Organ
            "Affiliates", "AI Assistant")
 ADS = ga4_paid.PAID + ("Display",)      # the FIRST channels of the users Google Ads brought: the owner's grouping + Display
 #                                         (measured 12 Dec 2026 on the two apps that have it: google / cpc, all of it)
-DG_TOL = 0.01                           # a final day's Direct split may miss its Direct row by this share, or $1
-DG_DAYS = 2                             # … a day still off this long after it was first seen: a data check on the banner
+DG_TOL = 0.01                           # a final day's Direct split may miss its Direct row by this share, or $1 …
+DG_MAX = 0.10                           # … and any day's by this one: a split further off is not shown (null: the two
+#                                         reads are too far apart — a split hours behind on a day still running)
+DG_DAYS = 2                             # … a day both stores read again for this long and still off: the health banner
 LINE = None
 
 
@@ -158,7 +160,7 @@ def direct_split(store, split, d0, n, till):
     """The Direct row by its users' FIRST channel (`split`: fetch.ga4_source_direct's store) on the app's n days from d0
     → ([[sessions, total revenue] of the users Google Ads brought | None, …], [days up to `till` (neither read refreshes
     them any more) whose split does not add up to the Direct row]). The split's SHARE of the row, so the part never
-    passes the row it stands in: the two reads are minutes apart, and GA4 can add to a day between them."""
+    passes the row it stands in: the two reads are minutes apart, and GA4 can add to a day between them (DG_MAX)."""
     out, off, days, by = [], [], store.get("days") or {}, split.get("days") or {}
     for i in range(n):
         d = (d0 + timedelta(days=i)).isoformat()
@@ -171,9 +173,10 @@ def direct_split(store, split, d0, n, till):
             tot, got = float(row[k] or 0), sum(float(r[k] or 0) for r in rows.values())
             ads = sum(float(rows[c][k] or 0) for c in ADS if c in rows)
             part.append(tot * ads / got if got else 0.0)
-        if d <= till and abs(got - tot) > max(1.0, DG_TOL * tot):       # (k = 3: the revenue)
+        gap = abs(got - tot)                            # (k = 3: the revenue)
+        if d <= till and gap > max(1.0, DG_TOL * tot):
             off.append(d)
-        out.append([int(round(part[0])), _r2(part[1])] if got or not tot else None)
+        out.append([int(round(part[0])), _r2(part[1])] if gap <= max(1.0, DG_MAX * tot) else None)
     return out, off
 
 
@@ -398,7 +401,7 @@ def run(dashboard, data_dir, out_dir, s=None, now=None):
     try:
         now = now or datetime.now(timezone.utc)
         names = _names(dashboard)
-        apps, ptr_apps, keep, big, days_n, dg_n = [], {}, set(), 0, 0, 0
+        apps, ptr_apps, keep, big, days_n, dg_n, stuck = [], {}, set(), 0, 0, 0, 0
         was, again = gs.load_again(data_dir), {}
         from .value_build import fx_month_rate
         rate = fx_month_rate(dashboard.get("fx_month"))     # 💱 the country periods' ₹ (None: no table)
@@ -418,6 +421,8 @@ def run(dashboard, data_dir, out_dir, s=None, now=None):
                                                (gu._d(entry["today"]) - timedelta(days=gs.RECENT_DAYS)).isoformat())
                 if off:                                 # both stores read these days again on the next run
                     again[aid] = {d: (was.get(aid) or {}).get(d) or now.date().isoformat() for d in off}
+                    read = min(gu._d(x.get("recent_at") or "2000-01-01") for x in (st, split))
+                    stuck += any(read - gu._d(seen) >= timedelta(days=DG_DAYS) for seen in again[aid].values())
             raw, gz = _gz(body)
             if gz > MAX_GZ:
                 big += 1
@@ -439,8 +444,8 @@ def run(dashboard, data_dir, out_dir, s=None, now=None):
             apps.append(entry)
             days_n += len(entry["rev"])
         gs.save_again(data_dir, again)
-        if any(gu._d(seen) <= now.date() - timedelta(days=DG_DAYS) for v in again.values() for seen in v.values()):
-            print("source direct split skipped: DataWarning", file=sys.stderr)     # read again and still off: amber
+        if stuck:
+            print("source direct split skipped: StuckDayError", file=sys.stderr)
         if not apps:
             _remove(out_dir)
             LINE = "source: apps 0"
@@ -457,11 +462,12 @@ def run(dashboard, data_dir, out_dir, s=None, now=None):
         write_json_gz_stable(os.path.join(out_dir, FILE), body)
         _clean(out_dir, keep)
         dashboard["source"] = {"file": FILE, "v": hashlib.sha1(raw).hexdigest()[:12], "apps": ptr_apps}
-        LINE = "source: apps %d, days %d, history done %d, channels %d, admob %d, by country %d, by phone %d, direct split %d, days off %d, kb %d%s" % (
-            len(apps), days_n, sum(1 for a in apps if a["bf"]), len(seen), sum(1 for a in apps if a.get("adm")),
-            sum(1 for a in apps if a.get("cc")), sum(1 for a in apps if a.get("dv")), dg_n,
-            sum(len(v) for v in again.values()), gz // 1024,
-            (", too big %d" % big) if big else "")
+        LINE = ("source: apps %d, days %d, history done %d, channels %d, admob %d, by country %d, by phone %d, "
+                "direct split %d, days off %d, kb %d%s" % (
+                    len(apps), days_n, sum(1 for a in apps if a["bf"]), len(seen),
+                    sum(1 for a in apps if a.get("adm")), sum(1 for a in apps if a.get("cc")),
+                    sum(1 for a in apps if a.get("dv")), dg_n, sum(len(v) for v in again.values()), gz // 1024,
+                    (", too big %d" % big) if big else ""))
         return list(HEADER_PATHS)
     except Exception as e:
         dashboard.pop("source", None)

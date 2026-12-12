@@ -16,7 +16,7 @@ const out = {}, errors = [];
 const ROOT = { dataset: { aid: '' }, _html: '', get innerHTML() { return this._html; }, set innerHTML(v) { this._html = String(v); },
   querySelector: () => ({ getBoundingClientRect: () => ({ top: 100 }) }) };
 const handlers = {};
-let CUR = 'USD', APPSET = [], SCROLL = 0;
+let CUR = 'USD', APPSET = [], SCROLL = 0, KR = () => 1;     // KR: the page's month-rate factor (kR), 1 unless a check sets it
 const DAYS = 40, TODAY = '2026-10-31';
 const iso = t => new Date(t).toISOString().slice(0, 10);
 const d0 = iso(Date.parse(TODAY + 'T00:00:00Z') - (DAYS - 1) * 864e5);
@@ -53,7 +53,7 @@ const ctx = {
   window: { scrollBy: (x, y) => { SCROLL += y; } },
   fetchGzJson: url => { LOADS.push(url); return Promise.resolve(url.startsWith('source.json.gz') ? ALLF : url.startsWith('source_ccd_') ? CCD
     : url.startsWith('source_cc_') ? CCP : url.startsWith('source_dv_') ? DVF : CHF); },
-  cfx: () => CUR === 'INR' ? 88 : 1, csym: () => CUR === 'INR' ? '₹' : '$', curView: () => CUR,
+  kR: d => KR(d), cfx: () => CUR === 'INR' ? 88 : 1, csym: () => CUR === 'INR' ? '₹' : '$', curView: () => CUR,
   appIcon: n => `<i data-icon="${n}"></i>`, setApp: n => { APPSET.push(n); },
   fmtD: s => { const p = String(s).split('-'); return (+p[2]) + ' ' + ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][+p[1] - 1]; },
   fmtMon: k => ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][+String(k).slice(5, 7) - 1] + ' ' + String(k).slice(0, 4),
@@ -93,6 +93,24 @@ const tapX = (sel) => fire('click', { target: { closest: s => s === '#srcx-root'
     out.loads2 = LOADS.slice();
     CUR = 'INR'; SRC.repaint(); out.app_inr = strip(ROOT.innerHTML);
     CUR = 'USD';
+    // Direct by the users' first channel (the file's "dg"): 30 sessions / $3 of every day's 40 / $4, two days not read yet
+    const card = () => { const h = ROOT.innerHTML, i = h.indexOf('GA4 channels</h3>'); return h.slice(i, h.indexOf('Month by month')); };
+    const withDg = dg => { SRC._.set('AF', { [A.file]: Object.assign({}, CHF, { _v: 'a1' }, dg ? { dg } : {}) }); SRC.repaint(); return strip(card()); };
+    const DG = Array.from({ length: DAYS }, (_, i) => i === 20 ? null : [30, 3]);
+    out.dg_none = card().includes('src-sub');
+    out.dg = withDg(DG); out.dg_rows = (card().match(/class="src-sub"/g) || []).length;
+    out.dg_wait = withDg(DG.map((g, i) => i === 30 || i === 31 ? null : g));
+    out.dg_unread = withDg(DG.map(() => null));
+    out.dg_all_ads = withDg(DG.map(g => g && [40, 4]));
+    // a read day with money and no session: its split is drawn (the rows still add up)
+    const z = CHF.days; CHF.days = z.map((d, i) => d && (i === 30 ? [d[0], d[1], [0, 0, 4, 4], d[3]] : [d[0], d[1], null, d[3]]));
+    out.dg_no_session = withDg(DG.map((g, i) => i === 30 ? [0, 3] : g)); CHF.days = z;
+    CUR = 'INR'; out.dg_inr = withDg(DG); CUR = 'USD';
+    tap({ k: '[data-src-per]', d: { srcPer: 'yday' } }); out.dg_yday = strip(card());
+    // every day at its month's rate: September (9 days) twice October's
+    KR = d => String(d).slice(0, 7) === '2026-09' ? 2 : 1;
+    tap({ k: '[data-src-per]', d: { srcPer: 'all' } }); out.dg_rate = strip(card()); KR = () => 1;
+    tap({ k: '[data-src-per]', d: { srcPer: '30' } }); withDg(null);
     // Custom: the from / to inputs (a change keeps the input in place), every app's own days, reversed dates swapped
     ROOT.dataset.aid = '';
     tap({ k: '[data-src-per]', d: { srcPer: 'cus' } });

@@ -23,6 +23,7 @@ Switched by GA4_SOURCE. Never raises; never prints (log_line: counts only).
 """
 import json
 import os
+import random
 import time
 from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
@@ -49,7 +50,8 @@ CHUNK_DAYS = 180                    # one backfill call: ≤ 180 days × ~10 cha
 MAX_CALLS = 12                      # per app per run (the backfill goes on next run)
 AGAIN = os.path.join("ga4_source", "again.json")    # {app id: {final day: first seen}}: source_build found this store and
 AGAIN_DAYS = 3                      # its Direct split (fetch.ga4_source_direct) disagree on them — GA4 changed a day after
-#                                     one of them read it, or a read was cut: both read them again, this many an app a run
+#                                     one of them read it, or a read was cut: both read them again, this many an app a run,
+#                                     drawn by lot (a day that never ties keeps no other waiting)
 BUDGET_SEC = 120
 RETRY_HOURS = 3.0
 PAGE_ROWS = 100000
@@ -90,6 +92,11 @@ def read(ga, a, b):
     return days, ({d: mark for d in days} if mark else {})
 
 
+def _usd(rec):
+    """A day's total revenue over its channels."""
+    return sum(v[3] for v in rec.values())
+
+
 def step_app(ga, store, today, hs, now, again=()):
     """One app's run on its store → "fetched" (something read) or "fresh" (nothing due). again: final days to read once
     more (AGAIN). Raises Stop (gf.Stop)."""
@@ -97,9 +104,12 @@ def step_app(ga, store, today, hs, now, again=()):
     days = store.setdefault("days", {})
     mark = store.setdefault("mark", {})
 
-    def take(a, b):
+    def take(a, b, final=False):
         got, mk = read(ga, a, b)
         for d, rec in got.items():
+            if final and (_usd(rec) < 0.99 * _usd(days[d]) or (mk.get(d) and not mark.get(d))):
+                mk.pop(d, None)                         # GA4 answered nothing, short or sampled: a final day keeps what
+                continue                                # the store holds (it stays listed: asked again next run)
             days[d] = rec                               # the newest read of a day wins
             mark.pop(d, None)
         mark.update(mk)
@@ -109,10 +119,10 @@ def step_app(ga, store, today, hs, now, again=()):
         take(max(first, recent), today)
         store["recent_at"] = now_iso
         did = True
-    for d in sorted(again or (), reverse=True)[:AGAIN_DAYS]:
-        if d in days and d < recent.isoformat():
-            take(gu._d(d), gu._d(d))
-            did = True
+    late = sorted(d for d in again or () if d in days and d < recent.isoformat())
+    for d in random.sample(late, min(AGAIN_DAYS, len(late))):
+        take(gu._d(d), gu._d(d), final=True)
+        did = True
     bf = store.setdefault("backfill", {})
     while not bf.get("done"):
         top = (gu._d(bf["oldest"]) - timedelta(days=1)) if bf.get("oldest") else recent - timedelta(days=1)
