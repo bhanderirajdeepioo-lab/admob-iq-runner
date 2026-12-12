@@ -47,9 +47,9 @@ RECENT_DAYS = max(5, FINAL_LAG + 1) # today … FINAL_LAG days back: refreshed e
 REFRESH_HOURS = 1.0
 CHUNK_DAYS = 180                    # one backfill call: ≤ 180 days × ~10 channels of rows
 MAX_CALLS = 12                      # per app per run (the backfill goes on next run)
-AGAIN = os.path.join("ga4_source", "again.json")    # {app id: [days]}: final days source_build found this store and its
-AGAIN_DAYS = 3                      # Direct split (fetch.ga4_source_direct) disagree on — GA4 changed a day after one of
-#                                     them read it, or one read was cut: both read them again, this many an app a run
+AGAIN = os.path.join("ga4_source", "again.json")    # {app id: {final day: first seen}}: source_build found this store and
+AGAIN_DAYS = 3                      # its Direct split (fetch.ga4_source_direct) disagree on them — GA4 changed a day after
+#                                     one of them read it, or a read was cut: both read them again, this many an app a run
 BUDGET_SEC = 120
 RETRY_HOURS = 3.0
 PAGE_ROWS = 100000
@@ -163,16 +163,16 @@ def save_state(data_dir, state):
 
 
 def load_again(data_dir):
+    """AGAIN as source_build saved it; {} without one (or a broken one: the next build finds the days again)."""
     try:
         with open(os.path.join(data_dir, AGAIN), encoding="utf-8") as f:
-            raw = json.load(f)
-        return {a: [d for d in v if gu._d(d)] for a, v in raw.items() if isinstance(v, list)}
+            return {a: {d: s for d, s in v.items() if gu._d(d) and gu._d(s)} for a, v in json.load(f).items()}
     except (OSError, ValueError, AttributeError):
         return {}
 
 
 def save_again(data_dir, again):
-    """source_build's list for the next run (no list and nothing to say: no file)."""
+    """source_build's days for the next run (nothing to say and no file yet: no file)."""
     path = os.path.join(data_dir, AGAIN)
     if again or os.path.exists(path):
         with open(path, "w", encoding="utf-8") as f:
