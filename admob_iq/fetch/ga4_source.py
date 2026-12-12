@@ -23,6 +23,7 @@ Switched by GA4_SOURCE. Never raises; never prints (log_line: counts only).
 """
 import json
 import os
+import random
 import time
 from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
@@ -38,6 +39,8 @@ from . import ga4_uninstall as gu
 DIR = "ga4_source"
 STORE_V = 1
 DIM = "sessionDefaultChannelGroup"
+APP = None                          # the GA4 client's class (None: ga4_firstopen.App) and the log line's label: a second
+NAME = "ga4 source"                 # instance's own (ga4_paid.instance — fetch.ga4_source_direct)
 METS = ("sessions", "activeUsers", "totalAdRevenue", "totalRevenue")
 FINAL_LAG = ga4_final.lag(4)        # a day's last read is made this many days after it (on day D + FINAL_LAG): final
 #                                     from then on — GA4_FINAL_DAYS, at least 4 (this store's lag before the knob)
@@ -45,6 +48,10 @@ RECENT_DAYS = max(5, FINAL_LAG + 1) # today … FINAL_LAG days back: refreshed e
 REFRESH_HOURS = 1.0
 CHUNK_DAYS = 180                    # one backfill call: ≤ 180 days × ~10 channels of rows
 MAX_CALLS = 12                      # per app per run (the backfill goes on next run)
+AGAIN = os.path.join("ga4_source", "again.json")    # {app id: {final day: first seen}}: source_build found this store and
+AGAIN_DAYS = 3                      # its Direct split (fetch.ga4_source_direct) disagree on them — GA4 changed a day after
+#                                     one of them read it, or a read was cut: both read them again, this many an app a run,
+#                                     drawn by lot (a day that never ties keeps no other waiting)
 BUDGET_SEC = 120
 RETRY_HOURS = 3.0
 PAGE_ROWS = 100000
@@ -85,20 +92,36 @@ def read(ga, a, b):
     return days, ({d: mark for d in days} if mark else {})
 
 
-def step_app(ga, store, today, hs, now):
-    """One app's run on its store → "fetched" (something read) or "fresh" (nothing due). Raises Stop (gf.Stop)."""
+def _usd(rec):
+    """A day's total revenue over its channels."""
+    return sum(v[3] for v in rec.values())
+
+
+def step_app(ga, store, today, hs, now, again=()):
+    """One app's run on its store → "fetched" (something read) or "fresh" (nothing due). again: final days to read once
+    more (AGAIN). Raises Stop (gf.Stop)."""
     did, now_iso = False, gu._now_iso(now)
     days = store.setdefault("days", {})
     mark = store.setdefault("mark", {})
+
+    def take(a, b, final=False):
+        got, mk = read(ga, a, b)
+        for d, rec in got.items():
+            if final and (_usd(rec) < 0.99 * _usd(days[d]) or (mk.get(d) and not mark.get(d))):
+                mk.pop(d, None)                         # GA4 answered nothing, short or sampled: a final day keeps what
+                continue                                # the store holds (it stays listed: asked again next run)
+            days[d] = rec                               # the newest read of a day wins
+            mark.pop(d, None)
+        mark.update(mk)
     recent = today - timedelta(days=RECENT_DAYS - 1)
     first = min(hs, recent) if hs else recent
     if gu._hours_since(store.get("recent_at"), now) >= REFRESH_HOURS:
-        got, mk = read(ga, max(first, recent), today)
-        for d, rec in got.items():
-            days[d] = rec                               # the newest read of a still-changing day wins
-            mark.pop(d, None)
-        mark.update(mk)
+        take(max(first, recent), today)
         store["recent_at"] = now_iso
+        did = True
+    late = sorted(d for d in again or () if d in days and d < recent.isoformat())
+    for d in random.sample(late, min(AGAIN_DAYS, len(late))):
+        take(gu._d(d), gu._d(d), final=True)
         did = True
     bf = store.setdefault("backfill", {})
     while not bf.get("done"):
@@ -107,11 +130,7 @@ def step_app(ga, store, today, hs, now):
             bf["done"] = True
             break
         a = max(first, top - timedelta(days=CHUNK_DAYS - 1))
-        got, mk = read(ga, a, top)
-        for d, rec in got.items():
-            days[d] = rec
-            mark.pop(d, None)
-        mark.update(mk)
+        take(a, top)
         bf["oldest"] = a.isoformat()
         did = True
     return "fetched" if did else "fresh"
@@ -153,6 +172,23 @@ def save_state(data_dir, state):
     return True
 
 
+def load_again(data_dir):
+    """AGAIN as source_build saved it; {} without one (or a broken one: the next build finds the days again)."""
+    try:
+        with open(os.path.join(data_dir, AGAIN), encoding="utf-8") as f:
+            return {a: {d: s for d, s in v.items() if gu._d(d) and gu._d(s)} for a, v in json.load(f).items()}
+    except (OSError, ValueError, AttributeError):
+        return {}
+
+
+def save_again(data_dir, again):
+    """source_build's days for the next run (nothing to say and no file yet: no file)."""
+    path = os.path.join(data_dir, AGAIN)
+    if again or os.path.exists(path):
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump(again, f, sort_keys=True, indent=1)
+
+
 COUNTS = ("selected", "with_ga4", "fetched", "fresh", "failed", "deferred", "waiting", "calls", "tokens")
 
 
@@ -169,7 +205,7 @@ def refresh_all(cfg, data_dir, apps, now=None, clock=time.monotonic, budget=BUDG
         routes = ust["routes"].get("by_package") or {}
         tokens, _ = ga4_probe.owner_tokens({"GA4_REFRESH_TOKENS": cfg.get("refresh_tokens") or "",
                                             "GA4_REFRESH_TOKEN": cfg.get("refresh_token") or ""})
-        owner_rt, access, props = dict(tokens), {}, {}
+        owner_rt, access, props, again = dict(tokens), {}, {}, load_again(data_dir)
         now_iso = gu._now_iso(now)
 
         def over():
@@ -216,9 +252,9 @@ def refresh_all(cfg, data_dir, apps, now=None, clock=time.monotonic, budget=BUDG
             today = now.astimezone(ZoneInfo(tz)).date()
             path = store_path(data_dir, aid)
             store = load_store(path) or {"v": STORE_V}
-            ga = gf.App(access[owner], pid, r["stream_id"], prop, over=over, max_calls=MAX_CALLS)
+            ga = (APP or gf.App)(access[owner], pid, r["stream_id"], prop, over=over, max_calls=MAX_CALLS)
             try:
-                res = step_app(ga, store, today, hs, now)
+                res = step_app(ga, store, today, hs, now, again.get(aid))
                 st.pop("deferred", None)
                 st.update(last_try=now_iso, fail=None)
                 if res == "fetched":
@@ -251,7 +287,7 @@ def refresh_all(cfg, data_dir, apps, now=None, clock=time.monotonic, budget=BUDG
 def log_line(status):
     """The build log's ONE line for this step — counts only."""
     c = (status or {}).get("counts") or {}
-    return ("ga4 source: apps %d, with GA4 %d, fetched %d, fresh %d, failed %d, deferred %d, waiting %d, calls %d, "
+    return (NAME + ": apps %d, with GA4 %d, fetched %d, fresh %d, failed %d, deferred %d, waiting %d, calls %d, "
             "tokens %d%s" % tuple([gaud._int(c.get(k)) for k in ("selected", "with_ga4", "fetched", "fresh", "failed",
                                                                  "deferred", "waiting", "calls", "tokens")]
                                   + [(", error " + status["error"]) if (status or {}).get("error") else ""]))

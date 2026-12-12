@@ -460,6 +460,36 @@ def test_the_google_ads_users_d0_d30_read_runs_before_the_paid_cube_only_when_sw
             health.FAULTS.clear()
 
 
+def test_the_direct_split_runs_right_after_revenue_by_source_with_its_switch(site, monkeypatch, capsys):
+    """GA4_SOURCE off (the default): neither runs. On: fetch.ga4_source, then fetch.ga4_source_direct (Direct by the
+    users' first channel) and its counts line; its own bug, an app stuck run after run or an exception prints its health
+    line and costs that step only."""
+    from admob_iq.fetch import ga4_source as gsr
+    from admob_iq.fetch import ga4_source_direct as gsx
+    data, out, _ = site
+    order, line = [], "ga4 source direct: apps 5, with GA4 3, fetched 2, fresh 0, failed 0, deferred 0, waiting 0, calls 0, tokens 0"
+
+    def step(name, status):
+        def refresh_all(cfg, d, apps, now, clock, budget=None):
+            order.append(name)
+            return copy.deepcopy(status)
+        return refresh_all
+    ok = {"counts": {"selected": 5, "with_ga4": 3, "fetched": 2, "stuck": 0}}
+    monkeypatch.setattr(gsr, "refresh_all", step("source", ok))
+    monkeypatch.setattr(gsx, "refresh_all", step("direct", ok))
+    run(data, out, ga4_settings())
+    assert order == [] and "ga4 source" not in capsys.readouterr().err
+    for status, said in ((ok, [line]), (dict(ok, error="KeyError"), [line + ", error KeyError", "ga4 source direct skipped: KeyError"]),
+                         ({"counts": dict(ok["counts"], stuck=1)}, [line, "ga4 source direct skipped: StuckAppError"]),
+                         (None, ["ga4 source direct skipped: ZeroDivisionError"])):
+        order.clear()
+        monkeypatch.setattr(gsx, "refresh_all", step("direct", status) if status else lambda *a, **k: 1 / 0)
+        dash, _ = run(data, out, ga4_settings(ga4_source=True))
+        assert order == (["source", "direct"] if status else ["source"])
+        assert [ln for ln in capsys.readouterr().err.splitlines() if ln.startswith("ga4 source direct")] == said
+        assert len(dash["uninstall"]["apps"]) == 3                      # the tab as always
+
+
 # ── privacy + determinism ────────────────────────────────────────────────────────────────────────
 
 def test_the_log_line_counts_the_update_windows_that_crashed_and_only_then(site, capsys, monkeypatch):
