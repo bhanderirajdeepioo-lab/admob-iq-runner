@@ -1253,6 +1253,7 @@ def headers_text(uni_files, dashboard, extra=()):
             "  X-Frame-Options: DENY\n"
             "  Content-Security-Policy: frame-ancestors 'none'\n\n"
             "/dashboard.json.gz\n  Cache-Control: no-store\n\n"
+            "/dashboard_*\n  Cache-Control: no-store\n\n"
             "/sec/*\n  Cache-Control: no-store\n\n"
             "/baseline.json\n  Cache-Control: no-store\n\n"
             "/baseline_geo.json.gz\n  Cache-Control: no-store\n\n"
@@ -2599,6 +2600,11 @@ def build(out_dir="site", data_dir="data", today=None, mode=None):
     sections.write(out_dir, dashboard, _shipgz)
     if not s["partner_build"]:              # D26: the root build's apps list (owner-only; the Worker's shared-app check)
         sections.write_apps(out_dir, dashboard, required=mode == "live")
+        from . import dash_split            # the page's quick copy: the newest days every time, the older ones once per device
+        dash_split.write(out_dir, _shipgz)
+        if "dashboard split" in health.FAULTS:   # it failed after the banner was made: the banner again (a phone's slow start is never silent)
+            health.attach(dashboard)
+            _shipgz(out_dir, "dashboard.json", dashboard)
     # Separate, lazy-loaded baseline payload (kept OUT of dashboard.json to keep first load light).
     # Two tiers: baseline.json (summaries + app-level country view) loads when the tab opens;
     # baseline_geo.json (per-ad-unit ALL countries) loads only on the first ad-unit drill.

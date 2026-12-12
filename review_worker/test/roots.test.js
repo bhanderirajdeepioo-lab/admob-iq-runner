@@ -78,7 +78,7 @@ test("[C-D2b] the same switch does not touch alpha (root) or beta's other sectio
 });
 
 test("[C-L1][C-D3] no registry file or prefix starts with \"t\" (so /t/… on a partner host is null → 404)", async () => {
-  const names = [...REG.shared.files, ...REG.shared.prefixes, ...REG.owner_only.files, ...REG.sections.flatMap((s) => [...s.files, ...s.prefixes])];
+  const names = [...REG.shared.files, ...REG.shared.prefixes, ...REG.owner_only.files, ...REG.owner_only.prefixes, ...REG.sections.flatMap((s) => [...s.files, ...s.prefixes])];
   assert.ok(names.length > 20);
   assert.deepEqual(names.filter((n) => n.startsWith("t")), []);
   for (const p of TREE_PATHS) assert.equal(classify(p), null, p);

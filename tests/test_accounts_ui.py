@@ -383,7 +383,7 @@ def serve(site, posts):
 def run(tmp_path_factory):
     if CHROME is None:
         pytest.skip("Chrome is not installed")
-    from admob_iq import build_static
+    from admob_iq import build_static, dash_split
     tmp = tmp_path_factory.mktemp("cu1")
     site = str(tmp / "site")
     build_static.build(out_dir=site, data_dir=str(tmp / "data"), today=date(2026, 7, 23), mode="mock")
@@ -397,6 +397,7 @@ def run(tmp_path_factory):
                            "selected": True, "account_decided": False} for i in range(1, 25)]
     with gzip.open(p, "wt", encoding="utf-8") as f:
         json.dump(d, f)
+    dash_split.write(site, build_static._shipgz)   # (the parts the page reads, of this file)
     # D23 (C-U6): the Review screens with their cards — the engine's own review step on this build (the small-app line moved
     # under its 2 apps, so they get cards), so the guard meets the Review cards and the full card a row opens
     from admob_iq.review import apps as rv_apps

@@ -83,7 +83,8 @@ def classify(rel, reg=None):
         return None
     if rel == "":
         return "shared"
-    if rel in (reg.get("owner_only") or {}).get("files", []):
+    own = reg.get("owner_only") or {}
+    if rel in own.get("files", []) or rel.startswith(tuple(own.get("prefixes", []))):
         return "owner"
     m = _SEC_FILE.match(rel)
     if m:
