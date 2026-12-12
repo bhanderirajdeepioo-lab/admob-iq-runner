@@ -78,6 +78,26 @@ def main():
     print(gs.log_line(gs.refresh_all(cfg, DATA, apps, later, budget=600)), flush=True)
     print(gd.log_line(gd.refresh_all(cfg, DATA, apps, later, budget=600)), flush=True)
     second = build(tmp, later)
+    null, seen, worst = {}, 0, 0.0
+    for a in apps:
+        st, sp = gs.load_store(gs.store_path(DATA, a["app_id"])), gd.MOD.load_store(gd.MOD.store_path(DATA, a["app_id"]))
+        if not st or not sp:
+            continue
+        today = sb._today(st, later)
+        for d, rec in st["days"].items():
+            row = (rec or {}).get("Direct")
+            if not row or not row[3]:
+                continue
+            age = (today - gu._d(d)).days
+            got = sum(x[3] for x in (sp["days"].get(d) or {}).values())
+            gap = abs(got - row[3])
+            seen += 1
+            if gap > 1 and age < 8:
+                worst = max(worst, gap / row[3])
+            if gap > max(1.0, sb.DG_MAX * row[3]):
+                null[min(age, 8)] = null.get(min(age, 8), 0) + 1
+    print("split days: seen %d, not shown %d (by age %s), worst gap of a running day %.1f%%" % (
+        seen, sum(null.values()), sorted(null.items()), 100 * worst), flush=True)
     out = {"again1": first, "again2": second, "direct": {}, "source": {}}
     for a in apps:
         k = gu.file_key(a["app_id"])
