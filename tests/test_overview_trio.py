@@ -262,10 +262,35 @@ def test_no_ga4_data_says_so_and_loading_fetches_once(rep):
         assert cards(h)["rev"]["n"] in ("$360", "$483")
     L = rep["loading"]
     assert L["off"] == []                    # another screen on show: no fetch
-    assert L["ACTPFL"] is True and L["calls"] == ["active_portfolio.json.gz"]   # (revalidated by fetchGzJson: no ?t= on the URL)
+    assert L["ACTPFL"] is True and L["calls"] == ["active_portfolio.json.gz?v=p1"]   # its content's fingerprint: the shell keeps it on the device
+    assert L["med"] == ["mediation_daily.json?b=2026-03-10T06%3A00%3A00Z"]    # kept for this build only
+    assert L["all"] == ["active_portfolio.json.gz", "mediation_daily.json"]
     for h in (L["h"], L["h2"]):
         c = cards(h)
         assert c["dau"]["none"] == c["d1"]["none"] == "⏳ GA4 data load ho raha hai…" and c["rev"]["n"] == "$360"
+
+
+@pytest.mark.parametrize("key, more", [("newer", 7), ("newer_all", None)])      # an app · All apps
+def test_new_data_never_takes_the_ga4_numbers_away(rep, key, more):
+    R = rep[key]
+    first, new, failed, again, landed = R["seen"]
+    n0 = int(cards(first["h"])["dau"]["n"].replace(",", ""))
+    html = [re.sub(r"(btc|gBT)\d+", r"\1", x["h"]) for x in R["seen"]]   # (a chart's ids count up with every drawing)
+    assert html[0] == html[1] == html[2] == html[3] != html[4]   # on its way · failed · asked again: the numbers (and their day) stay
+    assert (new["asked"], failed["err"]) == (["active_portfolio.json.gz?v=p2"], True)
+    assert (again["asked"], again["err"]) == (["active_portfolio.json.gz?v=p2"] * 2, False)   # the same build's next look asks again
+    assert (int(cards(landed["h"])["dau"]["n"].replace(",", "")) == n0 + more if more else n0 > 0) and R["old"] is None
+    assert [x["tab"] for x in R["seen"]] == [True, False, False, False, True]   # the 👥 tab: only with the file of its own rows
+    assert R["gone"] == [None, None]
+
+
+def test_an_older_file_that_lands_after_the_new_data_is_not_the_new_one(rep):
+    a, b = rep["late"]
+    v = ["active_portfolio.json.gz?v=p1", "active_portfolio.json.gz?v=p2"]
+    assert (a["asked"], a["calls"], a["has"], a["old"], a["L"]) == (v, ["trio"], False, True, True)   # the 👥 tab is not called yet
+    assert (b["asked"], b["calls"], b["has"], b["old"], b["L"], b["sig"]) == (v, ["trio", "act", "trio"], True, False, False, "p2")
+    n = [int(cards(x["h"])["dau"]["n"].replace(",", "")) for x in (a, b)]
+    assert n[1] == n[0] + 7
 
 
 def test_the_loader_calls_back_every_waiting_view_once(rep):

@@ -61,7 +61,7 @@ const set = o => run(`DATA=JSON.parse(JSON.stringify(__FX.${o.dashk || 'dash'}))
   ACTPFQ=[]; TABS_OFF=new Set(${JSON.stringify(o.off || [])}); ${o.noPtr ? 'delete DATA.active.portfolio;' : ''} 1`);
 const tick = () => new Promise(r => setImmediate(r));
 // the page's fetchGzJson swapped for one the step settles itself (calls counted); restored after
-const ctl = () => run(`__fg=fetchGzJson; __n=0; __calls=[]; fetchGzJson=u=>{ __n++; return new Promise((a,b)=>{ __done=[a,b]; }); }; 1`);
+const ctl = () => run(`__fg=fetchGzJson; __n=0; __calls=[]; __asked=[]; fetchGzJson=u=>{ __n++; __asked.push(u); return new Promise((a,b)=>{ __done=[a,b]; }); }; 1`);
 const unctl = () => run('fetchGzJson=__fg; 1');
 const CASES = {
   app_y: { app: 'Demo Gallery' }, app_7d: { app: 'Demo Gallery', range: '7d' }, app_lm: { app: 'Demo Gallery', range: 'lastmonth' },
@@ -88,7 +88,31 @@ const CASES = {
   // fetch); none while another screen is on show
   await step('loading', async () => { set({ app: 'Demo Gallery', pf: 'none' }); NET.calls.length = 0;
     SCR = 'active'; run('trioHtml()'); await tick(); const off = NET.calls.slice(); SCR = 'overview';
-    const h = run('trioHtml()'), h2 = run('trioHtml()'); await tick(); return { h, h2, off, calls: NET.calls.slice(), ACTPFL: J('ACTPFL') }; });
+    const h = run('trioHtml()'), h2 = run('trioHtml()'); await tick(); const calls = NET.calls.slice(), on = J('ACTPFL'); NET.calls.length = 0;
+    run('MED=null; MEDLOADING=false; loadMED(); 1'); const med = NET.calls.slice();   // (the Meta · AdMob tiles' file)
+    // All companies (each company's file by its own path): the plain names, as ever
+    ctx.location.pathname = '/t/all/';
+    const all = J(`(()=>{ const a=[], k=[dfetch,fetchGzJson], no=u=>{ a.push(u); return new Promise(()=>{}); }; dfetch=no; fetchGzJson=no; ACTPFL=MEDLOADING=false;
+      try{ loadACTPf(); loadMED(); } finally{ [dfetch,fetchGzJson]=k; ACTPFL=MEDLOADING=false; } return isAll()&&a; })()`);
+    ctx.location.pathname = '/';
+    return { h, h2, off, calls, ACTPFL: on, med, all }; });
+  // new data while the cards show GA4 numbers: they keep them until the new file is here, never "loading" again (owner, 13 Dec 2026:
+  // "Ye data kyu nahi aa raha he"); a file that fails leaves them too, and the same build's next look asks for it again. The 👥 tab, whose
+  // rows are the new data's, waits for its file. A build without the file: no old numbers either
+  for (const app of ['Demo Gallery', '']) await step('newer' + (app ? '' : '_all'), async () => { set({ app }); ctl(); const seen = [], see = async () => { await tick(); await tick(); seen.push({ h: run('trioHtml()'), asked: J('__asked'), err: J('ACTPFERR'), tab: J('actPfSeries(actRows())!==null') }); };
+    run(`ACTPFSIG='p1'; ACTPF0=null; LAST_BUILD=buildOf(DATA); __k=[loadDashboardData,render,show,trioPaint]; render=()=>{ trioHtml(); }; show=()=>{}; trioPaint=()=>{};
+      __new=JSON.parse(JSON.stringify(__FX.dash)); __new.generated_at='2026-03-10T07:00:00Z'; __new.active.portfolio.sig='p2'; loadDashboardData=()=>Promise.resolve(JSON.parse(JSON.stringify(__new))); 1`);
+    await see(); await run('refreshData()'); await see(); run("__done[1](new Error('net'))"); await see(); await run('refreshData()'); await see();
+    run('__z=JSON.parse(JSON.stringify(__FX.pf)); __z.apps.forEach(a=>{ a.a1[a.a1.length-1]+=7; }); __done[0](__z)'); await see(); const old = J('ACTPF0');
+    run("__new.generated_at='2026-03-10T08:00:00Z'; delete __new.active.portfolio; 1"); await run('refreshData()'); const gone = J('[ACTPF,ACTPF0]');
+    run('[loadDashboardData,render,show,trioPaint]=__k; 1'); unctl(); return { seen, old, gone }; });
+  // the other order: new data comes while the first file is still on its way (this device's copy of it is read slower than the line answers).
+  // That file is the old one: the cards show it, the new one is asked, the 👥 tab waits for the new one
+  await step('late', async () => { set({ app: 'Demo Gallery', pf: 'none' }); ctl(); const at = () => J('({asked:__asked, calls:__calls, has:!!ACTPF, old:!!ACTPF0, L:ACTPFL, sig:ACTPFSIG})'), out = [];
+    run(`ACTPF0=null; __k=[actRerender,trioPaint]; __pt=trioPaint; actRerender=()=>{ __calls.push('act'); }; trioPaint=()=>{ __calls.push('trio'); }; loadACTPf(actRerender); 1`); await tick();
+    const first = run('__done'); run("DATA=JSON.parse(JSON.stringify(DATA)); DATA.active.portfolio.sig='p2'; 1"); ctx.__first = first; run('__first[0](JSON.parse(JSON.stringify(__FX.pf)))'); await tick(); await tick();
+    out.push({ ...at(), h: run('trioHtml()') }); run('__z=JSON.parse(JSON.stringify(__FX.pf)); __z.apps.forEach(a=>{ a.a1[a.a1.length-1]+=7; }); __done[0](__z)'); await tick(); await tick(); out.push({ ...at(), h: run('trioHtml()') });
+    run('[actRerender,trioPaint]=__k; 1'); unctl(); return out; });
   // the loader keeps every waiting view: the row started the load, then the 👥 tab opened (actEnsure) — both called back,
   // each once; a view that throws never starves the other; a failed fetch calls them all too. tab_*: the 👥 tab started
   // it with the Overview off screen (its row drawn "loading", its own load skipped) — the row is repainted all the same

@@ -209,4 +209,4 @@ def test_the_page_reads_the_parts_and_downloads_each_piece_once(site, tmp_path, 
                         str(tmp_path / "before")], capture_output=True, text=True, timeout=60)
     assert r.returncode == 0, r.stderr[-2000:]
     out = json.loads(r.stdout)
-    assert len(out) == 45 and all(out.values()), {k: v for k, v in out.items() if not v}
+    assert len(out) == 69 and all(out.values()), {k: v for k, v in out.items() if not v}

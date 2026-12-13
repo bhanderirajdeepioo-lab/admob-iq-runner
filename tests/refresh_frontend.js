@@ -140,6 +140,16 @@ run('var __REAL_SHOW = show;');   // scenarios 1-3 stub out show() — scenario 
     return [first, again, run('[__render, DATA.v]')];
   });
 
+  // ── 2a″. the same build, a file of the Overview that did not come: asked again at this look, nowhere else and only that ───────
+  await step('a_failed_file_is_asked_again', async () => {
+    const at = async (screen, ga4, med) => { SCREEN.id = screen; run(`ACTPFERR = ${ga4}; MEDERR = ${med}; var __ask = [];`); await run('refreshData()'); await tick(); return run('__ask.join()'); };
+    run(`DATA = {generated_at: 'B1', v: 1}; LAST_BUILD = 'B1'; var __k = [loadACTPf, loadMED];
+         loadACTPf = function (f) { __ask.push('ga4' + (f === trioPaint ? '' : '?')); }; loadMED = function (f) { __ask.push('med' + (f === bqOvPaint ? '' : '?')); };
+         loadDashboardData = function () { return Promise.resolve({generated_at: 'B1', v: 2}); };`);
+    const r = [await at('overview', true, true), await at('overview', true, false), await at('overview', false, true), await at('overview', false, false), await at('uninstall', true, true)];
+    run('[loadACTPf, loadMED] = __k; ACTPFERR = false; MEDERR = false;'); return r;
+  });
+
   // ── 2b. he taps another tab while the new data is on its way: that one is rebuilt, not the one he left ─────────────
   await step('tab_changed_while_loading', async () => {
     run(`DATA = {generated_at: 'B1', v: 1}; LAST_BUILD = 'B1'; var __showId = null;

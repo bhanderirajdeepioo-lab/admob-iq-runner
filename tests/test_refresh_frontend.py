@@ -58,6 +58,10 @@ def test_a_new_full_build_under_the_same_numbers_is_shown(report):
     assert O(report, "new_full_build_under_the_same_numbers") == [[1, 2], 1, [2, 3]]
 
 
+def test_a_file_that_did_not_come_is_asked_again_at_the_next_look(report):
+    assert O(report, "a_failed_file_is_asked_again") == ["ga4,med", "ga4", "med", "", ""]
+
+
 def test_same_build_never_touches_the_dom(report):
     r = O(report, "same_build_skips_render")
     assert r["render"] == 0                        # render() never called
