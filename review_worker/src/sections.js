@@ -26,6 +26,7 @@ export const REG = {
    "data_quality",
    "ecpm_intraday",
    "empty",
+   "full_at",
    "fx_month",
    "generated_at",
    "is_demo",

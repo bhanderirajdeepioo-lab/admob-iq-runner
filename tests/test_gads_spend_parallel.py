@@ -440,4 +440,4 @@ def test_build_skips_the_roster_queries_when_every_campaign_is_tagged(monkeypatc
     import inspect
     from admob_iq import build_static
     src = inspect.getsource(build_static.build)
-    assert 'fetch_campaign_accounts(s, mode="live") if needs_campaign_accounts(spend) else {}' in src
+    assert 'fetch_campaign_accounts(s, mode="live") if not quick and needs_campaign_accounts(spend) else {}' in src

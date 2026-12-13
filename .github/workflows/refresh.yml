@@ -411,6 +411,7 @@ jobs:
           ZONE_CHECK_OUT:       /tmp/zone_check.json      # admob_iq/tz_check.py's counts (the zone check step prints them)
           HEALTH_OUT:           /tmp/health.json          # admob_iq/health.py: the failed steps' names (the health step)
           STAGE_NOW_FILE:       /tmp/stage_now            # admob_iq/stage_clock.py: the open stage (res_probe prints it)
+          NUMBERS_MARK:         _private/numbers.json     # admob_iq/numbers_pass.py: when numbers.yml last published (too long ago: the banner)
         run: |
           # PRIVACY: Actions logs on a PUBLIC repo are world-readable and the build prints
           # app ids and revenue totals. So its output goes to a file, never to the log. On
@@ -506,6 +507,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}   # read-only: which of two runner commits is later (page_sha.txt below)
         run: |
           cp -f frontend/index.html site/index.html 2>/dev/null || true
+          # data/last_full: the code + config of this build, for the numbers passes on top of it (numbers.yml, admob_iq/numbers_pass.py)
+          python -m admob_iq.numbers_pass opened . . 2>/dev/null || echo "::warning::no numbers pass until the next full build"
           cd _private
           git config user.name  "admob-iq-bot"
           git config user.email "admob-iq-bot@users.noreply.github.com"
@@ -515,6 +518,14 @@ jobs:
           for i in 1 2 3 4 5; do
             git fetch --depth=1 origin main > /dev/null 2>&1
             git reset --hard origin/main    > /dev/null 2>&1
+            # the AdMob + Google Ads numbers on the page now (numbers.yml) are newer than this run's, which are as old as its
+            # build is long: they go over its site too when made with this same code + config, never back to older ones
+            if cp -f numbers.json site/ 2>/dev/null; then
+              cp -a ../site ../site_own
+              if why=$(cd .. && python -m admob_iq.numbers_pass lay _private/site . 2>/dev/null); then echo "newer numbers: $why"; rm -rf ../site_own
+              else echo "::warning::the newer numbers could not be laid over this build: its own stay"; rm -rf ../site && mv ../site_own ../site; fi
+            fi
+            [ -f numbers.json ] || { echo "{\"at\": \"$(date -u +%FT%T+00:00)\", \"key\": \"\"}" > numbers.json; git add numbers.json; }   # (no pass yet: check_fresh's clock)
             rm -rf data site && mkdir -p data site
             cp -a ../data/. data/ 2>/dev/null || true
             cp -a ../site/. site/ 2>/dev/null || true

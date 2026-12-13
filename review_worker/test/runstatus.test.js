@@ -10,7 +10,10 @@ const ROOT = new URL("../../", import.meta.url);
 
 test("[C-P10] the Worker's stage list is the build's top-level stage clock order (build_static.py _sc.step), each with a label", () => {
   const src = readFileSync(new URL("admob_iq/build_static.py", ROOT), "utf8");
-  const build = [...src.matchAll(/_sc\.step\("([a-z0-9_]+)"\)/g)].map((m) => m[1]);
+  const fn = (name) => /^def [^]*?(?=^[^\s)])/m.exec(src.slice(src.indexOf(`\ndef ${name}(`) + 1) + "\n#")[0];
+  // the day files are made by a function of their own (a numbers pass makes them too): their steps stand where build() calls it
+  const whole = fn("build").replace(/^ +_day_files\(/m, () => fn("_day_files"));
+  const build = [...whole.matchAll(/_sc\.step\("([a-z0-9_]+)"\)/g)].map((m) => m[1]);
   assert.ok(build.length >= 20, "the build's steps were found");
   assert.deepEqual(RUN_STEPS.map((s) => s[0]), build);
   for (const [name, label] of RUN_STEPS) assert.match(label, /^[A-Z][A-Za-z0-9' ]{3,40}$/, name);

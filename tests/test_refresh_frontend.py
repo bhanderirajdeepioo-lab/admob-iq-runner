@@ -54,6 +54,10 @@ def O(report, k):
 
 # ── same build: nothing to redraw ───────────────────────────────────────────────────────────────────────────────────
 @needs_node
+def test_a_new_full_build_under_the_same_numbers_is_shown(report):
+    assert O(report, "new_full_build_under_the_same_numbers") == [[1, 2], 1, [2, 3]]
+
+
 def test_same_build_never_touches_the_dom(report):
     r = O(report, "same_build_skips_render")
     assert r["render"] == 0                        # render() never called

@@ -3,7 +3,7 @@
   "shared": {
     "tabs": ["overview", "placements", "reportcard", "appdetail", "datewise", "ecpm", "movers", "alerts", "settings"],
     "keys": ["accounts", "alerts", "app_icons", "app_store_ids", "apps", "apps_catalog", "build_faults", "countries_daily",
-             "currency", "data_quality", "ecpm_intraday", "empty", "fx_month", "generated_at", "is_demo", "known_accounts", "kpis",
+             "currency", "data_quality", "ecpm_intraday", "empty", "full_at", "fx_month", "generated_at", "is_demo", "known_accounts", "kpis",
              "kpis_by_range", "latest_complete", "movers", "notify", "placements", "report_tz",
              "report_tz_label", "revenue_trend", "today_date", "usd_inr"],
     "files": ["index.html", "sec/_core.json.gz", "manifest.webmanifest", "robots.txt", "icon-180.png", "icon-192.png",

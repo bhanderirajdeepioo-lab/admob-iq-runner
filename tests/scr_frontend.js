@@ -67,7 +67,7 @@ const a = html.indexOf('const SCR=(()=>{'), b = html.indexOf('function renderScr
 if (a < 0 || b < 0 || b < a) { console.log(JSON.stringify({ errors: ['SCR module not found'] })); process.exit(0); }
 const MON0 = html.indexOf('// ---- the month mover'), MON1 = html.indexOf("// ---- a daily chart's period");
 const MONSRC = MON0 >= 0 && MON1 > MON0 ? html.slice(MON0, MON1) : '';
-const src = MONSRC + html.slice(a, b) + '\nthis.SCR=SCR;';
+const src = MONSRC + /^function fullAt\(.*$/m.exec(html)[0] + '\n' + html.slice(a, b) + '\nthis.SCR=SCR;';
 const out = {}, errors = [];
 // ── a tiny element ──
 function el(screen) {

@@ -659,6 +659,24 @@ def _app_convval_lag_for(customer_id, login_customer_id, dev_token, access_token
     return out
 
 
+def _app_now_for(customer_id, login_customer_id, dev_token, access_token, start, end):
+    """_app_spend_for + _app_installs_for in ONE request (fetch_recent_spend: 96 passes a day, the API counts requests)."""
+    q = ("SELECT campaign.id, campaign.app_campaign_setting.app_id, metrics.cost_micros, "
+         "metrics.biddable_app_install_conversions, metrics.conversions_value, segments.date "
+         "FROM campaign WHERE segments.date BETWEEN '%s' AND '%s' "
+         "AND campaign.app_campaign_setting.app_id != ''" % (start, end))
+    out = []
+    for row in _search(customer_id, login_customer_id, dev_token, access_token, q):
+        camp, m = row.get("campaign") or {}, row.get("metrics") or {}
+        sid = _norm_store(((camp.get("appCampaignSetting") or {}).get("appId")))
+        if sid:
+            out.append({"store_id": sid, "campaign_id": _campaign_id(camp), "date": (row.get("segments") or {}).get("date"),
+                        "cost_micros": int(m.get("costMicros") or 0),
+                        "installs": float(m.get("biddableAppInstallConversions") or 0),
+                        "convval": float(m.get("conversionsValue") or 0)})
+    return out
+
+
 def _app_hourly_spend_for(customer_id, login_customer_id, dev_token, access_token, start, end, search=None):
     """App-campaign COST by HOUR for ONE account over [start, end] → rows {store_id, campaign_id, date, hour,
     cost_micros} (account currency micros; date and hour in the ACCOUNT's time zone). The spend query plus
@@ -1457,6 +1475,77 @@ def fetch_app_spend(s, start, end, *, mode="live", now=None, base=None):
         _TAKEN = {"start": str(start), "end": str(end), "accounts": [dict(a) for a in accounts],
                   "spend": rows, "inst": inst_rows, "d1": d1_rows}
     return agg
+
+
+def fetch_recent_spend(s, cached, today):
+    """A numbers pass's read (build_static quick; admob_iq.numbers_pass): cost, installs, conversion value and D0 of today and the two
+    days before it, over the full build's spend cache → the cache with those days' numbers (merge_spend's rule: a read only
+    updates or adds). Asked: the accounts whose stores had cost in the last 7 days. All else stays the full build's, which
+    reads 90 days of every account: older days, campaigns, a D0 that is fixed (d1_fixed_till).
+    A store is the pass's when all its accounts answered, else as the full build read it, all four numbers: never a part of the
+    money, never a D0 beside a newer cost. An account whose cost does not come (asked twice; a cancelled one has no rows) raises,
+    unless the full build could not read it either (held_till); a D0 alone that does not come is the full build's own line.
+    None: no Google Ads here.
+    shortcut: the 29 accounts with the most cost (59 requests a pass, ~5,700 a day beside the full builds' ~8,600, of a Basic
+    token's 15,000), the others' stores wait for the full build: from 30 busy accounts on ask Google for Standard access."""
+    from datetime import timedelta
+    dev, mcc, rt = (s.get("google_ads_" + k) for k in ("dev_token", "login_customer_id", "refresh_token"))
+    cid = s.get("google_ads_client_id") or s.get("google_client_id")
+    csec = s.get("google_ads_client_secret") or s.get("google_client_secret")
+    if not (dev and mcc and rt and cid and csec):
+        return None
+    if not cached:
+        raise RuntimeError("no spend cache yet")
+    day = lambda n: (today - timedelta(days=n)).isoformat()
+    owners = _d0_owners(cached.get("campaigns"))
+    busy = {}                                               # account → the cost of its stores in the last 7 days
+    for sid, dd in cached["daily"].items():
+        cost = sum(v for d, v in dd.items() if d >= day(7))
+        for a in owners.get(sid, ()) if cost else ():
+            busy[a] = busy.get(a, 0) + cost
+    asked = sorted(busy, key=busy.get)[-29:]
+    token = _access_token(cid, csec, rt)
+
+    def twice(f, a):
+        for again in (True, False):
+            try:
+                return f(a["id"], mcc, dev, token, day(2), day(0))
+            except Exception as e:
+                if _not_enabled(e) or not again:
+                    raise
+
+    def ask(a):
+        now = twice(_app_now_for, a)
+        try:
+            return now, twice(_app_convval_lag_for, a)
+        except Exception as e:
+            return now, e
+    rows, d1, failed, old = [], [], set(), set(busy) - set(asked)
+    for a, got, e in _per_account([a for a in _child_accounts(mcc, dev, token) if a["id"] in asked], ask, _spend_workers()):
+        if e is not None:
+            if not _not_enabled(e):
+                failed.add(a["id"])
+                print("google ads now: %s: %s" % (a["id"], e), file=sys.stderr)
+        elif isinstance(got[1], Exception):
+            old.add(a["id"])
+            print("google ads day-1 skipped: %s" % type(got[1]).__name__, file=sys.stderr)
+        else:
+            for out, part in zip((rows, d1), got):
+                out.extend(dict(r, currency=a["currency"], account=a["id"]) for r in part)
+    held = {sid for sid, acc in owners.items() if acc & (failed | old)}
+    if any(owners[sid] & failed for sid in held - set(cached.get("held_till") or ())):
+        raise RuntimeError("%d accounts did not answer" % len(failed))
+    base, fixed = cached.get("currency_src") or "USD", cached.get("d1_fixed_till") or ""
+    conv = [r for r in rows if r["installs"] or r["convval"]]          # (rows the separate installs request would have)
+    out = dict(cached)
+    for key, fresh in (("daily", _aggregate([r for r in rows if r["cost_micros"]], base=base)["daily"]),
+                       ("installs", _aggregate_installs(conv)), ("convval", _aggregate_convval(conv, base=base)),
+                       ("convval_day1", _aggregate_convval(d1, base=base))):
+        out[key] = {sid: dict(dd) for sid, dd in (cached.get(key) or {}).items()}
+        for sid, dd in fresh.items():
+            if sid not in held:
+                out[key].setdefault(sid, {}).update((d, v) for d, v in dd.items() if key != "convval_day1" or d > fixed)
+    return out
 
 
 def _hide(s, out):

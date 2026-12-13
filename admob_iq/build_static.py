@@ -29,7 +29,7 @@ from .fetch import fetcher
 from .fetch.coverage import verify_coverage, verify_entity_spans
 from .api.dataservice import build_from_db, build_dashboard, empty_dashboard
 from .alerting import notify as notifier
-from . import deploy_guard
+from . import deploy_guard, numbers_pass
 # the _headers primitives live in deploy_guard (it needs them and must not import this module); same names here
 from .deploy_guard import HEADERS_MAX_RULES, headers_cover, headers_rule_count      # noqa: F401
 
@@ -1120,7 +1120,7 @@ def _roi_paths(dashboard):
         return []
 
 
-def _intraday_step(dashboard, data_dir, report_tz, now=None):
+def _intraday_step(dashboard, data_dir, report_tz, now):
     from . import intraday_build as ib
     ib.step(dashboard, data_dir, report_tz, now)
     line = ib.pop_line()
@@ -1992,9 +1992,117 @@ def _daily_prep(frepo):
     return pre
 
 
-def build(out_dir="site", data_dir="data", today=None, mode=None):
+def _baseline_daily(out_dir, repo, keep_ids):
+    """baseline_daily.json.gz (+ _old): each placement's own days, of the ad units in keep_ids."""
+    try:
+        from .api.dataservice import _revenue_rows
+        from .engine.baseline_report import build_daily_series, split_daily_series
+        daily = build_daily_series(_revenue_rows(repo), keep_ids=keep_ids)
+        recent, old = split_daily_series(daily)
+        # Per-ad-unit DAILY series — grows with backfill depth, so ship GZIPPED (25MB-safe, lossless).
+        _shipgz(out_dir, "baseline_daily.json",
+               {"units": recent, "old": "baseline_daily_old.json.gz" if old else None})
+        if old:
+            _shipgz(out_dir, "baseline_daily_old.json", {"units": old})
+        else:                                   # nothing older than the span this build: drop any stale file
+            for _n in ("baseline_daily_old.json", "baseline_daily_old.json.gz"):
+                try:
+                    os.remove(os.path.join(out_dir, _n))
+                except OSError:
+                    pass
+    except Exception as e:
+        print(f"daily series skipped: {e}", file=sys.stderr)
+
+
+def _day_files(out_dir, dashboard, daily_files):
+    """_daily_prep's answers → mediation_daily.json, the bqu_* files and deductions_daily.json, or their "… skipped:" lines."""
+    _sc.step("mediation_daily")
+    med_daily, skipped = daily_files.pop("mediation_daily")
+    if skipped:
+        print(skipped, file=sys.stderr)
+    else:
+        try:
+            if med_daily.get("by_app"):
+                with open(os.path.join(out_dir, "mediation_daily.json"), "w", encoding="utf-8") as f:
+                    json.dump(med_daily, f, ensure_ascii=False, separators=(",", ":"))
+        except Exception as e:
+            print(f"mediation daily ship skipped: {e}", file=sys.stderr)
+
+    _sc.step("mediation_units")
+    # 📡 Bid requests by ad unit × source × day, one file per app (the pointer is in dashboard["bqu"]); a file of an
+    # app no longer shipped goes
+    mu, skipped = daily_files.pop("mediation_units")
+    if skipped:
+        print(skipped, file=sys.stderr)
+    else:
+        keep = set()
+        try:
+            from .db import write_json_gz_stable
+            for app, body in mu.items():
+                fn = (dashboard.get("bqu") or {}).get(app)
+                if fn:
+                    write_json_gz_stable(os.path.join(out_dir, fn), body)
+                    keep.add(fn)
+            for fn in os.listdir(out_dir):
+                if fn.startswith("bqu_") and fn.endswith(".json.gz") and fn not in keep:
+                    os.remove(os.path.join(out_dir, fn))
+        except Exception as e:                     # a file the pointer names but this build did not write is the
+            print(f"mediation units skipped: {type(e).__name__}", file=sys.stderr)   # last build's: never served
+            for fn in set((dashboard.get("bqu") or {}).values()) - keep:           # as this one's ("load nahi
+                try:                                                               # hua" on the page instead)
+                    os.remove(os.path.join(out_dir, fn))
+                except OSError:
+                    pass
+
+    _sc.step("deductions_daily")
+    # Per-unit estimate DECAY (deductions) — 'pehle itna, ab itna' — from the already-stored
+    # snapshots (zero new fetch). Lazy file; the Deductions screen windows it to any period.
+    ded_daily, skipped = daily_files.pop("deductions_daily")
+    if skipped:
+        print(skipped, file=sys.stderr)
+    else:
+        try:
+            if ded_daily.get("data"):
+                with open(os.path.join(out_dir, "deductions_daily.json"), "w", encoding="utf-8") as f:
+                    json.dump(ded_daily, f, ensure_ascii=False, separators=(",", ":"))
+        except Exception as e:
+            print(f"deductions daily ship skipped: {e}", file=sys.stderr)
+
+
+def _quick_out(dashboard, repo, frepo, daily_files, totals, out_dir, data_dir, report_tz, live, s, accounts, hidden, today):
+    """The end of a numbers pass (admob_iq.numbers_pass): its day files and blocks → out_dir. The ad units of the placement chart are the
+    live file's own (the baseline report picks them)."""
+    import gzip
+    import shutil
+    from . import tz_check
+    _sc.step("dashboard_write")
+    os.makedirs(out_dir, exist_ok=True)
+    ids = set()
+    for n in ("baseline_daily.json.gz", "baseline_daily_old.json.gz"):
+        if os.path.exists(os.path.join(live, n)):
+            with gzip.open(os.path.join(live, n), "rt", encoding="utf-8") as f:
+                ids |= set(json.load(f)["units"])
+    if ids:
+        _baseline_daily(out_dir, repo, ids)
+    _day_files(out_dir, dashboard, daily_files)
+    _shipgz(out_dir, "adunit_country_daily.json", frepo.fetch_adunit_country_daily())
+    # 🔢 by app version: all files (an app's index names its months' content: never an index and a month of two builds), the live
+    # ones brought up to date as in a full build: a month the store lost stays
+    for n in os.listdir(live):
+        if n.startswith("ver_"):
+            shutil.copyfile(os.path.join(live, n), os.path.join(out_dir, n))
+    _version_files_step(dashboard, data_dir, out_dir, s, accounts, hidden, today)
+    tz_check.run(dashboard, report_tz, None, data_dir)
+    numbers_pass.stamp(dashboard, totals, out_dir, data_dir)
+
+
+def build(out_dir="site", data_dir="data", today=None, mode=None, quick=None):
+    """The whole site — or, with `quick` (the live site's folder), one numbers pass (admob_iq.numbers_pass): the same steps and
+    windows up to the AdMob and Google Ads numbers, without the history fills and the baseline (ad unit × country: two days, not
+    45), then out; nothing below that point (GA4, the tabs, whatever comes next) can make those numbers old again."""
     _sc.step("setup")  # ⏱ the top-level stages, each up to the next (measure only: stage_clock)
-    guard_prev = _guard_snapshot(out_dir)
+    guard_prev = None if quick else _guard_snapshot(out_dir)
+    numbers_pass.check_fresh(os.getenv("NUMBERS_MARK"))
     s = settings()
     accounts = resolve_accounts()
     mode = mode or s["fetch_mode"]
@@ -2070,9 +2178,14 @@ def build(out_dir="site", data_dir="data", today=None, mode=None):
     do_ac_backfill = mode == "live" and not os.path.exists(ac_marker)
     ac_max_lookback = int(os.getenv("AC_MAX_LOOKBACK_DAYS", "1300"))   # cap the probe (~3.5yr; storage-safe)
     adunit_country_days = ac_max_lookback if do_ac_backfill else max(45, base_rolling)
+    if quick:
+        if mode != "live" or did_backfill or do_country_backfill or do_ac_backfill:
+            raise SystemExit("numbers pass: no live data with its whole history here")
+        adunit_country_days = None
     if do_ac_backfill:
         print(f"ad-unit×country FULL-HISTORY backfill (auto-detect start, ≤{ac_max_lookback}d)", file=sys.stderr)
     _sc.step("admob_fetch")
+    read_at = datetime.now(timezone.utc)
     totals = fetcher.run_once(accounts, repo, today=today, mode=mode,
                               rolling_days=rolling, country_days=country_days,
                               adunit_country_days=adunit_country_days,
@@ -2081,9 +2194,14 @@ def build(out_dir="site", data_dir="data", today=None, mode=None):
                               client_id=s["google_client_id"],
                               client_secret=s["google_client_secret"],
                               currency=s["report_currency"])
+    read_at += (datetime.now(timezone.utc) - read_at) / 2       # (one account after the other: today's totals are from the middle of it)
+    if quick:
+        totals["country_errors"] = totals.get("country_errors", 0) + fetcher.recent_adunit_country(
+            accounts, repo, today, lambda a: fetcher.make_client(a, mode, s["google_client_id"], s["google_client_secret"],
+                                                                 s["report_currency"]))
     # Any account still missing its monthly baseline history (e.g. added after the global backfill)
     # gets a one-time per-account full-history pull so it appears in the Baseline. Idempotent.
-    if mode == "live" and has_creds:
+    if mode == "live" and has_creds and not quick:
         _sc.step("admob_backfill_accounts")
         try:
             _backfill_missing_accounts_ac(accounts, repo, today, mode=mode,
@@ -2105,7 +2223,7 @@ def build(out_dir="site", data_dir="data", today=None, mode=None):
     # One-time (chunked, resumable) history of the ad-unit mediation report — the ad unit's own requests /
     # matched requests. Progress is saved only after the flush below; a failure costs only this step.
     mu_bf = None
-    if mode == "live" and has_creds:
+    if mode == "live" and has_creds and not quick:
         _sc.step("admob_backfill_mu")
         try:
             mu_bf = _backfill_mediation_unit_history(
@@ -2116,7 +2234,8 @@ def build(out_dir="site", data_dir="data", today=None, mode=None):
             mu_bf = None
             print(f"mediation ad-unit history backfill skipped: {type(e).__name__}: {e}", file=sys.stderr)
     _sc.step("repo_flush")
-    repo.flush()          # persist the refreshed history to disk (committed by CI)
+    if not quick:
+        repo.flush()      # persist the refreshed history to disk (committed by CI)
     if mu_bf is not None:
         try:
             _save_mu_backfill(data_dir, mu_bf[0], mu_bf[1])
@@ -2172,7 +2291,7 @@ def build(out_dir="site", data_dir="data", today=None, mode=None):
         # last ~4 months; full history stays in storage for drill-down.
         _sc.step("baseline_report")
         try:
-            acm = frepo.fetch_adunit_country_monthly()
+            acm = {} if quick else frepo.fetch_adunit_country_monthly()
             if acm.get("data"):
                 from .engine.baseline_report import build_baseline
                 from .engine.approvals import load_approved, apply_approvals, range_alerts
@@ -2190,7 +2309,7 @@ def build(out_dir="site", data_dir="data", today=None, mode=None):
             print(f"baseline report skipped: {e}", file=sys.stderr)
         acm = None                                      # (this view shares the rollup's inner dicts: freed with it)
         try:                                            # 📈 ROI's country filter: the months of the ad-unit × country
-            acm_cm = admob_unit_country_months(         # history the country report never read whole — made now,
+            acm_cm = None if quick else admob_unit_country_months(   # history the country report never read whole — made now,
                 (repo._r if isinstance(repo, _DisambiguatedRepo) else repo).fetch_adunit_country_monthly())  # while
         except Exception as e:                          # the rollup is loaded (never read again after its release)
             acm_cm = None
@@ -2211,7 +2330,7 @@ def build(out_dir="site", data_dir="data", today=None, mode=None):
     dashboard["generated_at"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
     _sc.step("data_quality")
     # Data-integrity summary: proves the pull has no truncation holes (or names any it found).
-    if repo.has_data():
+    if repo.has_data() and not quick:
         dashboard["data_quality"] = data_quality(repo, totals)
 
     _sc.step("apps_catalog")
@@ -2296,7 +2415,7 @@ def build(out_dir="site", data_dir="data", today=None, mode=None):
     roas_inr_usd = None   # exact INR→USD rate used to convert spend, so the display toggle matches it
     if mode == "live" and has_creds and repo.has_data():
         try:
-            from .fetch.google_ads import (fetch_app_spend, resolve_store_ids, merge_spend, refetch_from,
+            from .fetch.google_ads import (fetch_app_spend, fetch_recent_spend, resolve_store_ids, merge_spend, refetch_from,
                                            fetch_campaign_accounts, apply_campaign_accounts,
                                            needs_campaign_accounts, _fx_to_usd, SPEND_CACHE_V, logins_new,
                                            owner_health, owner_hold, spend_base)
@@ -2361,8 +2480,15 @@ def build(out_dir="site", data_dir="data", today=None, mode=None):
             refetch_start = refetch_from(cached_spend, refetch_start)
             owner_health(s)                   # D26: a partner's lines on the owner's Google Ads (every other build: none)
             with _sc.stage("gads_spend"):
-                fresh_spend = fetch_app_spend(s, refetch_start, today.isoformat(), mode="live",
-                                              base=spend_base(cached_spend))   # in the cache's own currency
+                if quick:
+                    try:
+                        fresh_spend = fetch_recent_spend(s, cached_spend, today)
+                    except Exception as _qe:        # as in a full build: the cache's spend, and the line the banner knows
+                        print(f"google ads spend skipped: {type(_qe).__name__}", file=sys.stderr)
+                        fresh_spend = cached_spend
+                else:
+                    fresh_spend = fetch_app_spend(s, refetch_start, today.isoformat(), mode="live",
+                                                  base=spend_base(cached_spend))   # in the cache's own currency
             try:                                                # the last day a read went through, as recorded
                 from .cpi_build import spend_ok_till
                 prev_ok = spend_ok_till(data_dir, {})
@@ -2372,14 +2498,17 @@ def build(out_dir="site", data_dir="data", today=None, mode=None):
             # D26: an owner account the cache read and this read did not ask: its stores held, or let go after
             # OWNER_HOLD_DAYS (every other build: both as they are)
             cached_spend, fresh_spend = owner_hold(s, cached_spend, fresh_spend, today, prev_ok)
-            spend = merge_spend(cached_spend, fresh_spend, refetch_start, ok_till=prev_ok, keep_before=_keep_before)
+            if quick:
+                spend = fresh_spend                         # (already over the whole cache)
+            else:
+                spend = merge_spend(cached_spend, fresh_spend, refetch_start, ok_till=prev_ok, keep_before=_keep_before)
             # Backfill the adwords account onto OLD/paused campaigns the windowed spend fetch didn't
             # re-tag (they showed a '?' account). A cheap roster query maps campaign→account for all —
             # asked only when a cached campaign has no account (else it could fill nothing: every fresh
             # row is tagged by fetch_app_spend, so the roster's ~1 call per account is skipped).
             try:
                 with _sc.stage("gads_campaign_accounts"):
-                    _cmap = fetch_campaign_accounts(s, mode="live") if needs_campaign_accounts(spend) else {}
+                    _cmap = fetch_campaign_accounts(s, mode="live") if not quick and needs_campaign_accounts(spend) else {}
                 apply_campaign_accounts(spend, _cmap)
             except Exception as _ce2:
                 print(f"campaign account backfill skipped: {_ce2}", file=sys.stderr)
@@ -2404,9 +2533,10 @@ def build(out_dir="site", data_dir="data", today=None, mode=None):
                     s["roas_spend_ok_till"] = record_spend_fetch(data_dir, today)
                 except Exception as _se:
                     print(f"value spend date skipped: {type(_se).__name__}", file=sys.stderr)
-            _gads_geo_step(s, data_dir, spend, today)          # GADS_GEO only; its own try, reads `spend` only
-            _gads_archive_step(s, data_dir, spend, today)      # GADS_ARCHIVE only; its own try, reads `spend` only
-            _gads_inst_step(s, data_dir, spend, today)         # GADS_INST only; its own try, reads `spend` only
+            if not quick:
+                _gads_geo_step(s, data_dir, spend, today)      # GADS_GEO only; its own try, reads `spend` only
+                _gads_archive_step(s, data_dir, spend, today)  # GADS_ARCHIVE only; its own try, reads `spend` only
+                _gads_inst_step(s, data_dir, spend, today)     # GADS_INST only; its own try, reads `spend` only
             with _sc.stage("gads_store_ids"):
                 store_ids = resolve_store_ids(accounts, data_dir, dashboard.get("apps_catalog"),
                                               client_id=s["google_client_id"], client_secret=s["google_client_secret"],
@@ -2447,7 +2577,7 @@ def build(out_dir="site", data_dir="data", today=None, mode=None):
                 except Exception as _fe:
                     print(f"fx series skipped: {type(_fe).__name__}", file=sys.stderr)
             with _sc.stage("fx_series"):           # 💱 one $→₹ rate per month: the page and every dated number below
-                _fx_month_step(dashboard, data_dir, fx_first, today, fetch=not s["partner_build"])
+                _fx_month_step(dashboard, data_dir, fx_first, today, fetch=not (quick or s["partner_build"]))
             try:                                   # every screen's $ view: each day at its month's rate (None: one rate)
                 spend_dated = _spend_daily_dated(spend, data_dir, dashboard)
             except Exception as _de:
@@ -2525,6 +2655,10 @@ def build(out_dir="site", data_dir="data", today=None, mode=None):
     if "fx_month" not in dashboard:        # 💱 the ROAS step did not make it (not run / stopped early): cached rates only
         _fx_month_step(dashboard, data_dir, _first_day(dashboard), today, fetch=False)
 
+    if quick:
+        _intraday_step(dashboard, data_dir, report_tz, read_at)
+        return _quick_out(dashboard, repo, frepo, daily_files, totals, out_dir, data_dir, report_tz, quick, s, accounts, hidden, today)
+
     _sc.step("ga4")
     # GA4 Uninstall tab: fetch what is due (≤ once/~20h per app), evaluate, write its lazy assets and only
     # then add the small dashboard["uninstall"] summary. OPTIONAL — without GA4 secrets (or on any failure)
@@ -2576,7 +2710,7 @@ def build(out_dir="site", data_dir="data", today=None, mode=None):
     _sc.step("intraday")
     # 📈 eCPM "same time yesterday": this build's point of today's totals so far (data/ecpm_intraday.json) — never for
     # the sample data, failure-isolated, counts-only line
-    _intraday_step(dashboard, data_dir, report_tz)
+    _intraday_step(dashboard, data_dir, report_tz, read_at)
     # every time zone name the data uses must load here (tz_check): a name this machine lacks puts a red banner on the
     # page (dashboard["build_faults"]) and a counts-only warning in the public log, instead of a silent guess
     from . import tz_check
@@ -2610,7 +2744,7 @@ def build(out_dir="site", data_dir="data", today=None, mode=None):
     # baseline_geo.json (per-ad-unit ALL countries) loads only on the first ad-unit drill.
     if baseline_payload is not None:
         _sc.step("baseline_write")
-        from .engine.baseline_report import compact_geo, build_daily_series, split_daily_series
+        from .engine.baseline_report import compact_geo
         # Per-placement DAILY series for the placement-page chart, from the already-fetched reports (no
         # extra AdMob calls): the same unit-day rows as the ad-unit table — revenue from the mediation
         # report (every source), requests / matched from the ad-unit mediation report (no AD_SOURCE).
@@ -2619,24 +2753,7 @@ def build(out_dir="site", data_dir="data", today=None, mode=None):
         # window stays the recent DAILY_SPAN_DAYS days (same size as before); anything older ships in its
         # own lazy file, baseline_daily_old.json.gz, fetched only when a chosen range reaches before it —
         # the same split as uninstall_studio_old.json.gz.
-        try:
-            from .api.dataservice import _revenue_rows
-            keep_ids = {u["id"] for u in baseline_payload.get("units", [])}
-            daily = build_daily_series(_revenue_rows(repo), keep_ids=keep_ids)
-            recent, old = split_daily_series(daily)
-            # Per-ad-unit DAILY series — grows with backfill depth, so ship GZIPPED (25MB-safe, lossless).
-            _shipgz(out_dir, "baseline_daily.json",
-                   {"units": recent, "old": "baseline_daily_old.json.gz" if old else None})
-            if old:
-                _shipgz(out_dir, "baseline_daily_old.json", {"units": old})
-            else:                                   # nothing older than the span this build: drop any stale file
-                for _n in ("baseline_daily_old.json", "baseline_daily_old.json.gz"):
-                    try:
-                        os.remove(os.path.join(out_dir, _n))
-                    except OSError:
-                        pass
-        except Exception as e:
-            print(f"daily series skipped: {e}", file=sys.stderr)
+        _baseline_daily(out_dir, repo, {u["id"] for u in baseline_payload.get("units", [])})
         try:                                            # 💱 ₹ companions of the revenue totals (each month at its rate)
             from .engine.baseline_report import add_inr
             from .value_build import fx_month_rate
@@ -2665,57 +2782,7 @@ def build(out_dir="site", data_dir="data", today=None, mode=None):
     # (Both daily files were computed at dashboard_build — _daily_prep — and are written, or their
     # "… skipped:" line printed, here as always.)
     if mode == "live" and repo.has_data():
-        _sc.step("mediation_daily")
-        med_daily, skipped = daily_files.pop("mediation_daily")
-        if skipped:
-            print(skipped, file=sys.stderr)
-        else:
-            try:
-                if med_daily.get("by_app"):
-                    with open(os.path.join(out_dir, "mediation_daily.json"), "w", encoding="utf-8") as f:
-                        json.dump(med_daily, f, ensure_ascii=False, separators=(",", ":"))
-            except Exception as e:
-                print(f"mediation daily ship skipped: {e}", file=sys.stderr)
-
-        _sc.step("mediation_units")
-        # 📡 Bid requests by ad unit × source × day, one file per app (the pointer is in dashboard["bqu"]); a file of an
-        # app no longer shipped goes
-        mu, skipped = daily_files.pop("mediation_units")
-        if skipped:
-            print(skipped, file=sys.stderr)
-        else:
-            keep = set()
-            try:
-                from .db import write_json_gz_stable
-                for app, body in mu.items():
-                    fn = (dashboard.get("bqu") or {}).get(app)
-                    if fn:
-                        write_json_gz_stable(os.path.join(out_dir, fn), body)
-                        keep.add(fn)
-                for fn in os.listdir(out_dir):
-                    if fn.startswith("bqu_") and fn.endswith(".json.gz") and fn not in keep:
-                        os.remove(os.path.join(out_dir, fn))
-            except Exception as e:                     # a file the pointer names but this build did not write is the
-                print(f"mediation units skipped: {type(e).__name__}", file=sys.stderr)   # last build's: never served
-                for fn in set((dashboard.get("bqu") or {}).values()) - keep:           # as this one's ("load nahi
-                    try:                                                               # hua" on the page instead)
-                        os.remove(os.path.join(out_dir, fn))
-                    except OSError:
-                        pass
-
-        _sc.step("deductions_daily")
-        # Per-unit estimate DECAY (deductions) — 'pehle itna, ab itna' — from the already-stored
-        # snapshots (zero new fetch). Lazy file; the Deductions screen windows it to any period.
-        ded_daily, skipped = daily_files.pop("deductions_daily")
-        if skipped:
-            print(skipped, file=sys.stderr)
-        else:
-            try:
-                if ded_daily.get("data"):
-                    with open(os.path.join(out_dir, "deductions_daily.json"), "w", encoding="utf-8") as f:
-                        json.dump(ded_daily, f, ensure_ascii=False, separators=(",", ":"))
-            except Exception as e:
-                print(f"deductions daily ship skipped: {e}", file=sys.stderr)
+        _day_files(out_dir, dashboard, daily_files)
 
     _sc.step("static_files")
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))

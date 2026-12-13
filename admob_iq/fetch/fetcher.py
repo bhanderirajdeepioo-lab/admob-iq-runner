@@ -510,6 +510,7 @@ def run_once(accounts: List[Dict], repo, *, today: date, mode="mock",
                     import sys
                     print(f"country report chunk {cs}..{ce} skipped for {acct.get('account_id')}: {e}",
                           file=sys.stderr)
+                    totals["country_errors"] = totals.get("country_errors", 0) + 1
                 cs = ce + timedelta(days=1)
             # per-placement × country over a SHORT 7-day window (aggregate) — geo mix per placement
             try:
@@ -521,6 +522,7 @@ def run_once(accounts: List[Dict], repo, *, today: date, mode="mock",
             except Exception as e:
                 import sys
                 print(f"placement-country report skipped for {acct.get('account_id')}: {e}", file=sys.stderr)
+                totals["country_errors"] = totals.get("country_errors", 0) + 1
             # ad-unit × country × daily → streamed straight into the rollup accumulator (no big list).
             # Pull in 30-day windows (each still safe-split further under the 100k cap) so one bad
             # window can't lose the whole backfill, and a transient error is isolated per chunk.
@@ -592,6 +594,30 @@ def run_once(accounts: List[Dict], repo, *, today: date, mode="mock",
         totals["acd"] = len(current_daily)
     totals["truncations"] = truncations
     return totals
+
+
+def recent_adunit_country(accounts, repo, today, make) -> int:
+    """A numbers pass (admob_iq.numbers_pass): yesterday and today of the ad-unit × country report over the stored rows of this month,
+    in memory only (the full build reads 45 days and keeps the history). make(account) → its client. An account that does not
+    answer keeps its stored rows → how many did not answer in full."""
+    import sys
+    from ..engine.rollup import RollupAccumulator
+    acc, bad = RollupAccumulator(today), 0
+    for acct in accounts:
+        try:
+            client = make(acct)
+            with _sc.stage("admob_adunit_country"):
+                rows = [build_ac_row(raw) for raw in client.adunit_country_report(today - timedelta(days=1), today)]
+        except Exception as e:
+            bad += 1
+            print(f"adunit-country of two days skipped for {acct.get('account_id')}: {e}", file=sys.stderr)
+            continue
+        bad += bool(getattr(client, "truncations", None))
+        for r in rows:
+            acc.add(r)
+    every = {a.get("account_id") for a in accounts}                 # (each stored row stays where this read has none)
+    repo.replace_adunit_country_daily(_ac_keep_cut(repo, every, [], acc.current_daily, acc.cur_month)[1])
+    return bad
 
 
 def finalize_month(accounts: List[Dict], repo, *, year: int, month: int,

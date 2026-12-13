@@ -128,6 +128,18 @@ run('var __REAL_SHOW = show;');   // scenarios 1-3 stub out show() — scenario 
     };
   });
 
+  // ── 2a. the same numbers (a pass, numbers_pass.py) over a new full build: its GA4 and tabs are shown at once; then nothing ─────
+  await step('new_full_build_under_the_same_numbers', async () => {
+    run(`DATA = {generated_at: 'B1', full_at: 'F1', v: 1}; LAST_BUILD = buildOf(DATA); var __render = 0;
+         render = function () { __render++; }; show = function () {};
+         loadDashboardData = function () { return Promise.resolve({generated_at: 'B1', full_at: 'F2', v: 2}); };`);
+    await run('refreshData()'); await tick(); const first = run('[__render, DATA.v]');
+    await run('refreshData()'); await tick(); const again = run('__render');
+    run(`loadDashboardData = function () { return Promise.resolve({generated_at: 'B1', full_at: 'F3', v: 3}); }`);
+    await run('refreshData()'); await tick(); flushRAF();
+    return [first, again, run('[__render, DATA.v]')];
+  });
+
   // ── 2b. he taps another tab while the new data is on its way: that one is rebuilt, not the one he left ─────────────
   await step('tab_changed_while_loading', async () => {
     run(`DATA = {generated_at: 'B1', v: 1}; LAST_BUILD = 'B1'; var __showId = null;

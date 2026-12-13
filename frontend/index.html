@@ -5553,6 +5553,9 @@ function relTime(iso){
   const h=Math.floor(m/60); if(h<24) return h+" h"+(m%60?" "+(m%60)+" min":"")+" ago";
   return Math.floor(h/24)+" days ago";
 }
+// when GA4 and the tabs were built: the AdMob / Google Ads numbers (generated_at) come every 15 minutes on their own (13 Dec 2026)
+function fullAt(){ const g=(typeof DATA!=='undefined'&&DATA&&DATA.generated_at)||'', f=g&&DATA.full_at; return f&&f<g?f:g; }
+function buildOf(d){ return d&&(d.all_key||(d.generated_at||'')+(d.full_at?'/'+d.full_at:''))||null; }   // the page's build = both times: a full build can come under the same numbers
 function updateFreshness(){
   const el=document.getElementById('fresh-txt'); if(!el) return;
   const r=relTime(DATA&&DATA.generated_at);
@@ -5562,7 +5565,7 @@ function updateFreshness(){
   if(tz&&tzt&&DATA&&DATA.report_tz_label){ tzt.textContent=DATA.report_tz_label; tz.style.display='inline-flex';
     if(tza){ const m=/\(([^()]{1,8})\)\s*$/.exec(DATA.report_tz_label); tza.textContent=m?m[1]:DATA.report_tz_label; } }   // a phone shows the short name: "IST"
 }
-let LAST_BUILD=null;        // DATA.generated_at as last seen (set on first load too) — the robot builds hourly, so most
+let LAST_BUILD=null;        // buildOf(DATA) as last seen (set on first load too) — the robot builds hourly, so most
                              // 5-min polls see the SAME build: nothing to redraw, only the "X min ago" clock ticks.
 let REFRESH_SILENT=false;   // true while a background refresh is quietly repainting: no scroll-to-top, no entrance
                              // animation, no nav/menu auto-close — the reader should never notice it happened.
@@ -5579,7 +5582,7 @@ async function refreshData(){
     let NEW;
     try{ NEW=await loadDashboardData(); }                                 // gzipped primary (25MB-safe), plain fallback
     catch(e){ if(onPartner()||tBase()||e.message==='moved') throw e; const r=await fetch(API_BASE+"/dashboard",{cache:"no-store"}); if(!r.ok) throw e; NEW=await r.json(); }   // never on a partner's host
-    LATE=false; const build=NEW&&(NEW.all_key||NEW.generated_at);   // All companies: any company's new build
+    LATE=false; const build=buildOf(NEW);                           // All companies: any company's new build
     if(LAST_BUILD!=null&&build!=null&&build===LAST_BUILD){                 // same build as last time: nothing actually
       DATA=NEW; updateFreshness(); return; }                               // changed — don't touch the DOM, don't blink
     if(build!=null) LAST_BUILD=build;
@@ -9268,7 +9271,7 @@ function notesHtml(n,x){ const o=[];
   return o.length?`<ul class="sc-ul">${o.map(t=>`<li>${E(t)}</li>`).join('')}</ul>`:''; }
 function repBody(id){ const x=ALL&&ALL.apps[id]; if(!x||!x.d0) return '<p class="sc-note">Is app ka data abhi nahi.</p>'; const [lo,hi]=rng(x), t=v4Report(x,id,lo,hi);
   return t==null?repWait4(id,'app'):copyBox(t,'app'); }
-function howBody(x){ const g=(typeof DATA!=='undefined'&&DATA&&DATA.generated_at)||''; let ist='';
+function howBody(x){ const g=fullAt(); let ist='';
   try{ if(g){ const t=new Date(Date.parse(g)+19800000); if(isFinite(t)) ist=fd(iso(t))+' '+String(t.getUTCHours()).padStart(2,'0')+':'+String(t.getUTCMinutes()).padStart(2,'0')+' IST'; } }catch(e){}
   return `<p class="sc-note">GA4 din = <b>5:30 AM IST se agle din 5:30 AM IST tak</b> (UTC din). GA4 data till <b>${fdy(x.ft)}</b>; ${scNf(x)===2?'Today / Yesterday':`pichhle ${scNf(x)} din`} abhi final nahi.${ist?` Build: ${ist}.`:''}</p>`
     +'<p class="sc-note"><b>Table (Firebase jaisa)</b>: <b>Users</b> = GA4 Active users, chune hue period me unique (Firebase ka "Active users" — roz ka jod nahi; dashboard ke periods pe, Custom range pe nahi) · <b>Views</b> = screen views · <b>Time / user</b> = engagement time ÷ Users (Firebase ka "Average engagement time per active user") · <b>Ads</b> = ad impressions (screens: GA4, saare formats)'
@@ -15296,7 +15299,7 @@ const ALL_JOIN={
   placements:'rows',apps:'rows',apps_catalog:'rows',accounts:'rows',known_accounts:'known',range_alerts:'rk_ra',build_faults:'faults',
   app_icons:'map',app_store_ids:'map',bqu:'map',bqu_sum:'map',countries_by_app:'map',countries_daily:'map',
   countries:'co',country_window:'co',currency:'co',fx_month:'co',usd_inr:'co',ecpm_intraday:'co',notify:'co',
-  country_tier:'umap',report_tz_label:'root',generated_at:'gen',today_date:'cmax',latest_complete:'cmax',
+  country_tier:'umap',report_tz_label:'root',generated_at:'gen',full_at:'gen',today_date:'cmax',latest_complete:'cmax',
   has_baseline:'any',is_demo:'every',empty:'every',kpis_by_range:'ign',revenue_trend:'ign',data_quality:'ign',report_tz:'ign',
   kpis:{apps:'sum',accounts:'sum',revenue:'ign',ecpm:'ign',match_rate:'ign',arpdau:'ign'},
   alerts:{items:'rk_al',counts:'sum',floor:'map',min_share:'co',min_usd:'co'},
@@ -15527,7 +15530,7 @@ function allJoin(){
   const E=CO.map((c,i)=>c.st==='empty'&&Array.isArray(c.faults)&&c.faults.length?{i,v:c.faults}:null).filter(Boolean),
     F=L.filter(i=>allOwn(V[i],'build_faults')).map(i=>({i,v:V[i].build_faults})).concat(E);
   if(CO.some(c=>c.st==='empty')&&F.length) D.build_faults=allFaults(F);
-  D.all_key=L.map(i=>CO[i].id+'@'+(V[i].generated_at||'')).join('|')   // N6: the joined page's build = every company's
+  D.all_key=L.map(i=>CO[i].id+'@'+(buildOf(V[i])||'')).join('|')   // N6: the joined page's build = every company's
     +E.map(e=>'|'+CO[e.i].id+'!'+hubSha1(JSON.stringify(e.v)).slice(0,8)).join('');
   return D; }
 function allMaps(L,V){ APPCO=allMap(); UNITCO=allMap(); NAMECO=allMap(); KEY2CO=allMap(); PUBCO=allMap();
@@ -16948,7 +16951,7 @@ function smpCap(s){ s=String(s||''); return s.charAt(0).toUpperCase()+s.slice(1)
 function smpNW(n){ n=+n; return n===0?'same day uninstall':('uninstalled within '+n+(n===1?' day':' days')); }
 function smpBackW(n){ n=+n; return n===1?'back next day':('back after '+n+' days'); }
 // ---- app names (§1.6: "<store name> · <account>", never cut; "(2024 wala)" when an account has two of the same) and size (§1.7) ----
-function smpApps(){ const k=(DATA&&(DATA.all_key||DATA.generated_at))+'|'+JSON.stringify(ACCNAMES||{})+'|'+JSON.stringify((typeof APPNAMES!=='undefined'&&APPNAMES)||{})+'|'+curView();
+function smpApps(){ const k=buildOf(DATA)+'|'+JSON.stringify(ACCNAMES||{})+'|'+JSON.stringify((typeof APPNAMES!=='undefined'&&APPNAMES)||{})+'|'+curView();
   if(SMPAPPS&&SMPAPPSK===k) return SMPAPPS;
   const M={byId:{},byName:{}}, cat=((DATA&&DATA.apps_catalog)||[]).filter(c=>c&&c.app_id), AN=(typeof APPNAMES!=='undefined'&&APPNAMES)||{};
   const launch={}; (((DATA&&DATA.active)||{}).apps||[]).forEach(r=>{ if(r&&r.app_id&&r.launch_day) launch[r.app_id]=r.launch_day; });
@@ -16995,8 +16998,8 @@ function smpDataDay(d){ return d?'on data till '+smpD(d):'—'; }
 // when the ALERT came: the run that opened the episode (opened_at) → the engine's alert_at (opened_at, else the run that
 // registered it for notification: notified_at — a real recorded UTC time) → none (only then the data-day words)
 function smpAlertAt(r){ return smpRunAt(r&&r.openedAt)||smpRunAt(r&&r.alertAt)||null; }
-// "aaj" / "kal" are counted in IST calendar days up to the build's last check (DATA.generated_at, "Aakhri check")
-function smpNowMs(){ const t=Date.parse((DATA&&DATA.generated_at)||''); return isNaN(t)?Date.now():t; }
+// "aaj" / "kal" are counted in IST calendar days up to the build's last check (fullAt, "Aakhri check")
+function smpNowMs(){ const t=Date.parse(fullAt()); return isNaN(t)?Date.now():t; }
 function smpIstDay(ms){ return new Date(ms+330*60000).toISOString().slice(0,10); }
 function smpIstHM(ms){ return new Date(ms+330*60000).toISOString().slice(11,16); }
 const SMP_SEED_TIP='Ye halat feature shuru hone se pehle se thi — tab hi mil gayi';
@@ -17069,7 +17072,7 @@ function smpList(rows,o){ const id=o.id, tab=o.tab, withApp=!!o.withApp, appPage
 // ---- a section's grey period line (§6.2): "<scope> · <Kis data pe> · vs <pehle>" ----
 function smpPer(t){ return `<div class="smp-per">${t}</div>`; }
 // ---- the first line of each tab (§6.1) + the build time ----
-function smpBuilt(){ const g=DATA&&DATA.generated_at; return g?smpIst(g):''; }
+function smpBuilt(){ const g=fullAt(); return g?smpIst(g):''; }
 function smpHead(name,parts){ const b=smpBuilt();
   return `<h2 class="sc">${name}</h2><p class="scd smp-top">${parts.filter(Boolean).join(' · ')}${b?`<br><span class="faint">Last check: ${b}</span>`:''}</p>`; }
 function smpNaye(rows){ return rows.filter(smpIsNew).length; }   // new ALERTS (aaj / kal) — the legend's 🆕
@@ -28688,7 +28691,7 @@ async function load(){
       try{ DATA = await loadDashboardData(); }                                 // gzipped primary (25MB-safe), plain fallback
       catch(e){ if(onPartner()||tBase()||e.message==='moved') throw e; const r = await fetch(API_BASE+"/dashboard", {cache:"no-store"}); DATA = await r.json(); }   // never on a partner's host
     }
-    LAST_BUILD=(DATA&&(DATA.all_key||DATA.generated_at))||null;   // so the first 5-min refreshData() correctly sees "same build, nothing changed" if the robot hasn't run again yet
+    LAST_BUILD=buildOf(DATA);   // so the first 5-min refreshData() correctly sees "same build, nothing changed" if the robot hasn't run again yet
     try{ CURVIEW=localStorage.getItem("curview")||null; }catch(e){}   // restore chosen currency view
     kwLoad();                                // restore the shared KPI-window period + comparison choice
     curSyncUI();

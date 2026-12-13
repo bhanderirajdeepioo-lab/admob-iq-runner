@@ -138,7 +138,7 @@ async function screens() {
     valFlag: cc => '[' + cc + ']', valCtyName: cc => 'Name ' + cc, money: v => '$' + Math.round(v), cm: (v, dp) => '$' + Number(v).toFixed(dp == null ? 2 : dp), cfx: () => 1,
     fetchGzJson: u => { const f = String(u).split('?')[0]; return f in FILES ? Promise.resolve(JSON.parse(JSON.stringify(FILES[f]))) : Promise.reject(new Error('net')); } });
   vm.createContext(ctx);
-  vm.runInContext(MONSRC + cut('const SCR=(()=>{', 'function renderScreens(){') + '\nthis.SCR=SCR;', ctx);
+  vm.runInContext(MONSRC + cut('function fullAt(){', '\n') + '\n' + cut('const SCR=(()=>{', 'function renderScreens(){') + '\nthis.SCR=SCR;', ctx);
   const SCR = ctx.SCR, _ = SCR._;
   R.per = {}; for (const k of ['today', 'yday', '7', '30', '60', '90', 'tm', 'all']) R.per[k] = _.rng(x, k, '', '');
   R.line = {}; for (const k of ['7', '30', 'yday']) { _.set({ PER: k }); R.line[k] = _.perLine(x, ...R.per[k]); }
