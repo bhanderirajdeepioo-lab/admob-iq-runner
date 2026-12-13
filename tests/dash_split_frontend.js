@@ -22,7 +22,7 @@ function device(store, site = dir) {
     if (w === 'late') await tick(60); if (w === 'away') dev.skip += 3e5; if (/^turn/.test(w)) await new Promise((ok, no) => { setTimeout(ok, +w.slice(4)); o.signal.addEventListener('abort', () => no(new DOMException('', 'AbortError'))); }); const b = mine || fs.readFileSync(f);
     if (w !== 'stuck') { dev.most = Math.max(dev.most, ++dev.busy); return new Response(new ReadableStream({ async start(c) { for (let i = 0, n = w === 'slow' ? 4 : 1; i < n; i++) { await tick(w === 'slow' ? 80 : 2); if (o.signal && o.signal.aborted) return; c.enqueue(b.subarray(b.length * i / n, b.length * (i + 1) / n)); } dev.busy--; c.close(); } }), { status: 200 }); }
     return new Response(new ReadableStream({ start(c) { c.enqueue(b.subarray(0, 5)); o.signal.addEventListener('abort', () => c.error(new DOMException('', 'AbortError'))); } })); };
-  const X = 'https://x.example.test', cache = m => ({ match: async u => { const b = m.get(u); return b && new Response(b); }, keys: async () => [...m.keys()].map(u => ({ url: X + u })),
+  const X = 'https://x.example.test', cache = m => ({ match: async (u, o) => { const k = m.has(u) ? u : o && o.ignoreSearch ? [...m.keys()].find(x => x.split('?')[0] === u) : null, b = m.get(k); return b && new Response(b); }, keys: async () => [...m.keys()].map(u => ({ url: X + u })),
     put: async (u, r) => { m.set(u, Buffer.from(await r.arrayBuffer())); }, delete: async q => m.delete(q.url.replace(X, '')) });
   const W = dev.W = { location: { href: X + '/' }, crypto: require('crypto').webcrypto,
     caches: store === 'none' ? undefined : { open: async n => { if (store === 'broken') throw new Error('SecurityError'); if (store === 'stuck') await new Promise(() => {}); return cache({ 'iq-dash': dev.kept, 'iq-files': dev.files }[n]); } } };
@@ -149,6 +149,16 @@ const eq = (a, b) => JSON.stringify([...a].sort()) === JSON.stringify([...b].sor
   out["a file asked for a build (?b=): once for that build, the next build's is asked"] = b1 && await d.get('m.json?b=2026-12-13T14%3A04') === 2 && d.asked.length === 1 && has(d, '/m.json?b=2026-12-13T14%3A04');
   d = device(); let every = true; for (const u of ['review/days/2026-12-12.json.gz?v=2026-12-12', 'ga4.json.gz', 'ga4.json.gz?v=' + fp(1) + '+' + fp(2), 'ga4.json.gz?v=', 'ga4.json.gz?b=', 'ga4.json?t=1']) { d.put['/' + u.split('?')[0]] = gz(1); for (let i = 0; i < 2; i++) every = every && await d.get(u) === 1 && d.asked.length === 1; }
   out['a day, no version, a joined one: asked every time, never kept'] = every && d.files.size === 0;
+  // this device's older copy of a file (owner, 13 Dec 2026: the app put away before the new GA4 file was in showed ⏳ at the next open)
+  const own = async (x, u) => { x.asked = []; x.ctx.ask = [u]; const j = await vm.runInContext("fetchGzJson(ask[0],'only-if-cached')", x.ctx).catch(e => e.message); return [typeof j === 'object' ? j.n : j, x.asked.length].join(); };
+  d = fresh(); const none = await own(d, v(1)); await d.get(v(1));
+  out["an older copy of the file on this device: given until the new one is here, nothing asked"] = none === 'http 504,0' && await own(d, v(2)) === '1,0' && has(d, '/' + v(1));
+  out['… not when the very one is here'] = await own(d, v(1)) === 'http 504,0';
+  d.put[A] = gz(2); await d.get(v(2));
+  out['… the newer one is here: that is the copy from now on'] = await own(d, v(3)) === '2,0' && await own(d, v(2)) === 'http 504,0';
+  d.W.location.href = 'https://x.example.test/t/demo/#home';
+  out["… never another company's copy of the same name"] = await own(d, v(3)) === 'http 504,0';
+  for (const s of ['none', 'broken', 'stuck']) out['… store ' + s + ': none, nothing asked'] = await own(fresh([], s), v(2)) === 'http 504,0';
   d = fresh(['stuck']);
   out['one that stands still is asked again by itself'] = await d.get(v(1)) === 1 && d.asked.length === 2;
   d = fresh(Array(3).fill('stuck')); t = Date.now();

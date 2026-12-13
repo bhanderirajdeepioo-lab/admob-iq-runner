@@ -262,7 +262,7 @@ def test_no_ga4_data_says_so_and_loading_fetches_once(rep):
         assert cards(h)["rev"]["n"] in ("$360", "$483")
     L = rep["loading"]
     assert L["off"] == []                    # another screen on show: no fetch
-    assert L["ACTPFL"] is True and L["calls"] == ["active_portfolio.json.gz?v=p1"]   # its content's fingerprint: the shell keeps it on the device
+    assert L["ACTPFL"] is True and L["calls"] == ["active_portfolio.json.gz?v=p1 only-if-cached", "active_portfolio.json.gz?v=p1"]   # its content's fingerprint: the shell keeps it on the device
     assert L["med"] == ["mediation_daily.json?b=2026-03-10T06%3A00%3A00Z"]    # kept for this build only
     assert L["all"] == ["active_portfolio.json.gz", "mediation_daily.json"]
     for h in (L["h"], L["h2"]):
@@ -276,10 +276,13 @@ def test_new_data_never_takes_the_ga4_numbers_away(rep, key, more):
     first, new, failed, again, landed = R["seen"]
     n0 = int(cards(first["h"])["dau"]["n"].replace(",", ""))
     html = [re.sub(r"(btc|gBT)\d+", r"\1", x["h"]) for x in R["seen"]]   # (a chart's ids count up with every drawing)
+    sign = re.compile(r" · ⚠️ Naya data load nahi hua\. <span class=\"lnk\" onclick=\"[^\"]*\">Try again</span>")
+    assert [len(sign.findall(x)) for x in html] == [0, 0, 2, 0, 0]               # (a failed one: both cards say so, until it is asked again)
+    html[2] = sign.sub("", html[2])
     assert html[0] == html[1] == html[2] == html[3] != html[4]   # on its way · failed · asked again: the numbers (and their day) stay
     assert (new["asked"], failed["err"]) == (["active_portfolio.json.gz?v=p2"], True)
     assert (again["asked"], again["err"]) == (["active_portfolio.json.gz?v=p2"] * 2, False)   # the same build's next look asks again
-    assert (int(cards(landed["h"])["dau"]["n"].replace(",", "")) == n0 + more if more else n0 > 0) and R["old"] is None
+    assert (int(cards(landed["h"])["dau"]["n"].replace(",", "")) == n0 + more if more else n0 > 0) and R["old"] == [None, 0]   # (and this device is not asked for an older copy: numbers are there)
     assert [x["tab"] for x in R["seen"]] == [True, False, False, False, True]   # the 👥 tab: only with the file of its own rows
     assert R["gone"] == [None, None]
 
@@ -291,6 +294,35 @@ def test_an_older_file_that_lands_after_the_new_data_is_not_the_new_one(rep):
     assert (b["asked"], b["calls"], b["has"], b["old"], b["L"], b["sig"]) == (v, ["trio", "act", "trio"], True, False, False, "p2")
     n = [int(cards(x["h"])["dau"]["n"].replace(",", "")) for x in (a, b)]
     assert n[1] == n[0] + 7
+
+
+def test_the_devices_older_file_fills_the_cards_until_the_new_one_is_here(rep):
+    K, wait = rep["kept"], "⏳ GA4 data load ho raha hai…"
+    n = lambda x: int(cards(x["h"])["dau"]["n"].replace(",", ""))
+    for k in ("app", "all", "fails", "none", "newapp"):         # the new one is asked once, as ever; the 👥 tab waits for it
+        assert K[k]["a"]["asked"] == K[k]["b"]["asked"] == ["active_portfolio.json.gz?v=p1"] and K[k]["a"]["tab"] is False
+    assert n(K["app"]["b"]) == n(K["app"]["a"]) + 7 and n(K["all"]["b"]) > n(K["all"]["a"])
+    for k in ("app", "all"):
+        assert K[k]["a"]["has"] == [False, True, True, False] and K[k]["b"]["has"] == [True, False, False, False] and K[k]["drawn"] == ["trio"]
+        assert wait not in K[k]["a"]["h"] and cards(K[k]["a"]["h"])["d1"]["n"]
+    f, sign = K["fails"]["b"], ' · ⚠️ Naya data load nahi hua. <span class="lnk" onclick="ACTPFERR=false;loadACTPf(trioPaint);trioPaint()">Try again</span></span></div>'
+    assert n(f) == n(K["fails"]["a"]) and f["has"] == [False, True, False, True]      # the new one does not come: the last numbers stay, and both cards say so
+    same = lambda h: re.sub(r"(btc|gBT)\d+", r"\1", h)           # (a chart's ids count up with every drawing)
+    assert f["h"].count(sign) == 2 and same(f["h"].replace(sign, "</span></div>")) == same(K["fails"]["a"]["h"])
+    none, new = K["none"], K["newapp"]                           # no copy here, or one without this app: on its way, then its numbers
+    for x in (none, new):
+        assert cards(x["a"]["h"])["dau"]["none"] == cards(x["a"]["h"])["d1"]["none"] == wait and n(x["b"]) > 0
+    assert none["drawn"] == []
+    for k, has in (("late", [True, False, False, False]), ("late_moved", [False, True, True, False])):      # this device's copy read later than the line answered: never over a newer one
+        assert K[k]["has"] == has and n(K[k]) == n(K["app"]["b"])
+
+
+def test_the_totals_never_start_an_app_short_while_the_list_of_apps_is_on_its_way(rep):
+    L, html = rep["list"], lambda k: re.sub(r"(btc|gBT)\d+", r"\1", rep["list"][k]["h"])
+    a = L["names"]
+    assert L["wait"]["ids"] == L["here"]["ids"] == [a[0]] + a[2:] and html("wait") == html("here")
+    assert L["old_build"]["ids"] == a[1:] and html("old_build") != html("here")
+    assert L["nothing_picked"]["ids"] == a[1:]                   # the list is here, no account in it: the known accounts' apps, as ever
 
 
 def test_the_loader_calls_back_every_waiting_view_once(rep):

@@ -30,7 +30,7 @@ const document = new Proxy({
 const store = () => { const b = {}; return { getItem: k => (k in b ? b[k] : null), setItem: (k, v) => { b[k] = String(v); }, removeItem: k => { delete b[k]; } }; };
 // the page's fetch never settles: the 📅 Daily file stays "on its way" unless a step puts it in place
 const NET = { calls: [] };
-function fetchStub(url) { NET.calls.push(String(url)); return new Promise(() => {}); }
+function fetchStub(url, o) { NET.calls.push(String(url) + (o && o.cache === 'only-if-cached' ? ' only-if-cached' : '')); return new Promise(() => {}); }
 const history = { length: 1, state: null, pushState() {}, replaceState() {}, go() {}, back() {} };
 const ctx = {
   console: { log() {}, info() {}, warn() {}, error: (...a) => errors.push('console.error ' + a.join(' ')) },
@@ -60,8 +60,8 @@ const set = o => run(`DATA=JSON.parse(JSON.stringify(__FX.${o.dashk || 'dash'}))
   ACTPF=${(o.pf || 'file') === 'file' ? `JSON.parse(JSON.stringify(__FX.${o.pfk || 'pf'}))` : 'null'}; ACTPFL=false; ACTPFERR=${o.pf === 'err'}; ACTPFC=null;
   ACTPFQ=[]; TABS_OFF=new Set(${JSON.stringify(o.off || [])}); ${o.noPtr ? 'delete DATA.active.portfolio;' : ''} 1`);
 const tick = () => new Promise(r => setImmediate(r));
-// the page's fetchGzJson swapped for one the step settles itself (calls counted); restored after
-const ctl = () => run(`__fg=fetchGzJson; __n=0; __calls=[]; __asked=[]; fetchGzJson=u=>{ __n++; __asked.push(u); return new Promise((a,b)=>{ __done=[a,b]; }); }; 1`);
+// the page's fetchGzJson swapped for one the step settles itself (calls counted); restored after. __kept = this device's older copy of the file
+const ctl = () => run(`__fg=fetchGzJson; __n=0; __calls=[]; __asked=[]; __kept=null; __own=0; fetchGzJson=(u,m)=>{ if(m==='only-if-cached'&&++__own) return Promise.resolve(__kept).then(j=>{ if(!j) throw new Error('http 504'); return JSON.parse(JSON.stringify(j)); }); __n++; __asked.push(u); return new Promise((a,b)=>{ __done=[a,b]; }); }; 1`);
 const unctl = () => run('fetchGzJson=__fg; 1');
 const CASES = {
   app_y: { app: 'Demo Gallery' }, app_7d: { app: 'Demo Gallery', range: '7d' }, app_lm: { app: 'Demo Gallery', range: 'lastmonth' },
@@ -103,7 +103,7 @@ const CASES = {
     run(`ACTPFSIG='p1'; ACTPF0=null; LAST_BUILD=buildOf(DATA); __k=[loadDashboardData,render,show,trioPaint]; render=()=>{ trioHtml(); }; show=()=>{}; trioPaint=()=>{};
       __new=JSON.parse(JSON.stringify(__FX.dash)); __new.generated_at='2026-03-10T07:00:00Z'; __new.active.portfolio.sig='p2'; loadDashboardData=()=>Promise.resolve(JSON.parse(JSON.stringify(__new))); 1`);
     await see(); await run('refreshData()'); await see(); run("__done[1](new Error('net'))"); await see(); await run('refreshData()'); await see();
-    run('__z=JSON.parse(JSON.stringify(__FX.pf)); __z.apps.forEach(a=>{ a.a1[a.a1.length-1]+=7; }); __done[0](__z)'); await see(); const old = J('ACTPF0');
+    run('__z=JSON.parse(JSON.stringify(__FX.pf)); __z.apps.forEach(a=>{ a.a1[a.a1.length-1]+=7; }); __done[0](__z)'); await see(); const old = J('[ACTPF0,__own]');
     run("__new.generated_at='2026-03-10T08:00:00Z'; delete __new.active.portfolio; 1"); await run('refreshData()'); const gone = J('[ACTPF,ACTPF0]');
     run('[loadDashboardData,render,show,trioPaint]=__k; 1'); unctl(); return { seen, old, gone }; });
   // the other order: new data comes while the first file is still on its way (this device's copy of it is read slower than the line answers).
@@ -113,6 +113,25 @@ const CASES = {
     const first = run('__done'); run("DATA=JSON.parse(JSON.stringify(DATA)); DATA.active.portfolio.sig='p2'; 1"); ctx.__first = first; run('__first[0](JSON.parse(JSON.stringify(__FX.pf)))'); await tick(); await tick();
     out.push({ ...at(), h: run('trioHtml()') }); run('__z=JSON.parse(JSON.stringify(__FX.pf)); __z.apps.forEach(a=>{ a.a1[a.a1.length-1]+=7; }); __done[0](__z)'); await tick(); await tick(); out.push({ ...at(), h: run('trioHtml()') });
     run('[actRerender,trioPaint]=__k; 1'); unctl(); return out; });
+  // only an older copy of the file on this device (owner, 13 Dec 2026: the app was put away before the new one was in): the cards show its
+  // numbers until the new one is here; an app it does not have is still on its way; the new one first: the older copy is not looked at
+  await step('kept', async () => { const out = {}, see = async () => { await tick(); await tick(); return { h: run('trioHtml()'), asked: J('__asked'), has: J('[!!ACTPF,!!ACTPF0,ACTPFL,ACTPFERR]'), tab: J('actPfSeries(actRows())!==null') }; };
+    const go = async (app, kept, end) => { set({ app, pf: 'none' }); ctl(); run(`ACTPF0=null; __kept=JSON.parse(JSON.stringify(__FX.pf)); __kept.apps.forEach(a=>{ a.a1[a.a1.length-1]-=7; }); ${kept} __tp=trioPaint; trioPaint=()=>{ __calls.push('trio'); }; trioHtml(); 1`);
+      const a = await see(), drawn = J('__calls'); run(end); const b = await see(); run('trioPaint=__tp; 1'); unctl(); return { a, b, drawn }; };
+    const lands = '__done[0](JSON.parse(JSON.stringify(__FX.pf)))', fails = "__done[1](new Error('net'))";
+    out.app = await go('Demo Gallery', '', lands); out.all = await go('', '', lands); out.fails = await go('Demo Gallery', '', fails); out.none = await go('Demo Gallery', '__kept=null;', lands);
+    out.newapp = await go('Puzzle Quest', "__kept.apps=__kept.apps.filter(a=>a.app!=='Puzzle Quest');", lands);
+    for (const [k, moved] of [['late', ''], ['late_moved', "DATA=JSON.parse(JSON.stringify(DATA)); DATA.active.portfolio.sig='p2';"]]) {   // (moved: newer data came meanwhile, the file that lands is itself an older one by now)
+      set({ app: 'Demo Gallery', pf: 'none' }); ctl(); run(`ACTPF0=null; __f2=fetchGzJson; fetchGzJson=(u,m)=>m?new Promise(a=>{ __late=a; }):__f2(u); __tp=trioPaint; trioPaint=()=>{}; trioHtml(); 1`); await tick();
+      run(moved + lands); await tick(); await tick(); run('__k0=JSON.parse(JSON.stringify(__FX.pf)); __k0.apps.forEach(a=>{ a.a1[a.a1.length-1]-=7; }); __late(__k0)'); out[k] = await see(); run('trioPaint=__tp; 1'); unctl(); }
+    run('ACTPF0=null; 1'); return out; });
+  // the list of picked apps is not here yet: the totals go by the build's own answer (an account new to the dashboard: its picked app
+  // counts, an app not picked does not), the same as with the list; a build without it: by the known accounts, as ever
+  await step('list', () => { const out = {}, dau = () => run('trioHtml()');
+    const cat = sel => `DATA.known_accounts=['pub-1']; DATA.apps_catalog=__FX.pf.apps.map((a,i)=>({app_id:a.app_id,app_name:a.app,account_id:i?'pub-1':'pub-new'${sel ? ',selected:i!==1' : ''}})); ACTPFC=null;`;
+    const list = `{'pub-new':{decided:true,selected:[__FX.pf.apps[0].app_id]},'pub-1':{decided:true,selected:__FX.pf.apps.slice(2).map(a=>a.app_id)}}`;
+    for (const [k, sel, ok] of [['wait', 1, 0], ['here', 1, list], ['nothing_picked', 1, '{}'], ['old_build', 0, 0]]) { set({}); run(`${cat(sel)} APPSELOK=${!!ok}; APPSEL={accounts:${ok || '{}'}}; 1`); out[k] = { h: dau(), ids: J('__FX.pf.apps.filter(a=>uniVis(a.app_id)).map(a=>a.app)') }; }
+    out.names = J('__FX.pf.apps.map(a=>a.app)'); run('APPSELOK=false; APPSEL={accounts:{}}; 1'); return out; });
   // the loader keeps every waiting view: the row started the load, then the 👥 tab opened (actEnsure) — both called back,
   // each once; a view that throws never starves the other; a failed fetch calls them all too. tab_*: the 👥 tab started
   // it with the Overview off screen (its row drawn "loading", its own load skipped) — the row is repainted all the same

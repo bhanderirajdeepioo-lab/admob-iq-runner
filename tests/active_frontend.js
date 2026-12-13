@@ -371,7 +371,7 @@ scen('pf|error', `${RESET} (()=>{ ACTPF=null; ACTPFERR=true; try{ return actPort
 scen('pf|throw', `${RESET} (()=>{ const keep=actPfSeries; actPfSeries=()=>{ throw new Error('boom'); }; try{ return actPortfolio(); } finally{ actPfSeries=keep; } })()`);
 // the lazy load: opening All apps with no file in memory starts exactly one fetch of the pointer's file (never on an app's page)
 let pfLoad = null;
-try { pfLoad = JSON.parse(run(`(()=>{ const keepF=fetchGzJson, calls=[]; fetchGzJson=u=>{ calls.push(u); return new Promise(()=>{}); };
+try { pfLoad = JSON.parse(run(`(()=>{ const keepF=fetchGzJson, calls=[]; fetchGzJson=(u,m)=>{ if(!m) calls.push(u); return new Promise(()=>{}); };
   try{ ${RESET} ACTPF=null; ACTPFL=false; actEnsure(); actEnsure(); const o={calls:calls.slice(), loading:ACTPFL, want:'active_portfolio.json.gz?v='+DATA.active.portfolio.sig};
     ACTPFL=false; calls.length=0; APP=DATA.active.apps[0].app; ACTAPP=DATA.active.apps[0].app_id; actEnsure(); o.on_app=calls.filter(u=>u.startsWith('active_portfolio')).length; return JSON.stringify(o); }
   finally{ fetchGzJson=keepF; ACTPF=__PF; ACTPFL=false; ACTPFC=null; ACTL={}; APP=''; ACTAPP=''; } })()`)); } catch (e) { errors.push('pf load: ' + e.message); }

@@ -1076,6 +1076,11 @@ const tAll = () => FETCHED.filter(u => / \/t\/all\//.test(u));
       const a = dash([A1, A2], { gen: '2026-11-30T10:00:00+00:00', extra: { known_accounts: [] } });   // Alpha's one account: not on its own list (new)
       world({ a, b }); const D = await open('/t/all/');
       return { known: D.known_accounts, vis: [A1, B1, B3].map(x => run(`appSelVisible(${JSON.stringify(acctOf(x.id))}, ${JSON.stringify(x.id)})`)) }; };
+    // one company's list of picked apps does not load: its apps go by its own build's answer, the other company's by its list
+    { const b = dash([B1, B2, B3], { gen: '2026-11-30T09:30:00+00:00', extra: { known_accounts: [acctOf(B1.id)] } }); b.apps_catalog.find(x => x.app_id === B2.id).selected = false;
+      world({ a: dash([A1, A2], { gen: '2026-11-30T10:00:00+00:00' }), b }); FILES['/selected_apps.json'] = Buffer.from(JSON.stringify({ accounts: { [acctOf(A1.id)]: { decided: true, selected: [A2.id] } } }));
+      STATUS['/t/beta/selected_apps.json'] = 500; await open('/t/all/'); run('loadAppSel()'); await settle(60);
+      r.list_failed = { here: run('APPSELOK'), vis: [A1, A2, B1, B2].map(x => run(`uniVis(${JSON.stringify(x.id)})`)), save_off: [A1, B1].map(x => run(`appSelUnloaded(${JSON.stringify(acctOf(x.id))})`)) }; }
     r.known_null = await kn(null); r.known_absent = await kn(undefined); r.known_list = await kn([acctOf(B1.id)]);
     // (7) ₹0.01 apart at the float edge (88.02 − 88.01 = 0.00999…): still a line (a closed month: the running one never is, 7b)
     two({ '2026-10': 88.01 }, { '2026-10': 88.02 }, { US: 1 }, { US: 1 });

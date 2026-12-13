@@ -612,6 +612,7 @@ def test_d21_all_companies_lines_only_for_a_real_difference(rep):
     # (6) known_accounts: a company with no list (null or no key) shows all its accounts on its own page → its apps are seen in All
     # too (live 4 Dec: a new partner's apps were hidden in All, its All apps count = the root's alone); a company's own account
     # that is not on its own list stays hidden until its apps are picked (opt-in, as on its page)
+    assert r["list_failed"] == {"here": True, "vis": [False, True, True, False], "save_off": [False, True]}
     for k in ("known_null", "known_absent", "known_list"):
         assert r[k] == {"known": [P2], "vis": [False, True, True]}, k
     # (7) ₹0.01 apart at the float edge (88.02 − 88.01 = 0.00999…) is ₹0.01: a line

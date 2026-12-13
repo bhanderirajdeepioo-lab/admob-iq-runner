@@ -1535,7 +1535,7 @@ body.hub-app #apk>.cx{display:none}body.hub-app #apk-btn{width:auto}   /* "📱 
 }
 .trio-c{display:flex;flex-direction:column;gap:6px;min-width:0}.trio-h{display:flex;flex-wrap:wrap;gap:2px 8px;align-items:baseline;font-size:13px}
 .trio-h .faint{font-size:11.5px}.trio-v{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap}.trio-n{font-size:24px;font-weight:800;color:var(--ink);font-variant-numeric:tabular-nums}
-.trio-ch{font-size:13px;font-weight:700}.trio-f{display:flex;flex-wrap:wrap;gap:2px 14px;font-size:11px}.trio-f span{display:inline-flex;align-items:center;gap:6px}.trio-none{display:flex;align-items:center;justify-content:center;min-height:170px;color:var(--muted);font-size:12.5px;text-align:center}
+.trio-ch{font-size:13px;font-weight:700}.trio-f{display:flex;flex-wrap:wrap;gap:2px 14px;font-size:11px}.trio-f span{display:inline-flex;align-items:center;gap:6px}.trio-none{display:flex;align-items:center;justify-content:center;min-height:170px;color:var(--muted);font-size:12.5px;text-align:center}.ov-trio .lnk{color:var(--cyan);cursor:pointer;font-weight:600;display:inline-block;padding:9px 2px;margin:-9px 0}
 .trio-sw{display:inline-block;width:16px;height:0;border-top:2.4px solid var(--ink2)}.trio-sw.trio-dash{border-top:2px dashed #8496b5}.ov-chart .ct .tag{white-space:nowrap}
 @media(min-width:761px){.ov.ov-nk{margin-top:-14px}   /* its first grid row (the tiles) moved up: no empty row gap */
   .ov.ov-nk>.ov-apps{grid-row:3}.ov.ov-nk>.ov-datewise{grid-row:4}.ov.ov-nk>.ov-movers,.ov.ov-nk>.ov-attn{grid-row:5}}   /* (the Users & revenue row + the chart moved up too) */
@@ -6453,14 +6453,15 @@ function trioHtml(){ try{ return trioRow(); }catch(e){ console.error(e);   // a 
 function trioRow(){ const N=trioN(), ga=!!actPfPtr()&&!TABS_OFF.has('active'), dv=bqDev(), n=(ga?2:0)+(dv?0:1), g=ga?trioGa4():null;
   if(!n) return '';
   if(ga&&!ACTPF&&!ACTPFERR) Promise.resolve().then(()=>{ if(bqScr()==='overview') loadACTPf(trioPaint); });   // the 📅 Daily file once the Overview is on screen (render() passes through here)
-  const why=ACTPFERR?'⚠️ GA4 data load nahi hua. <span class="lnk" onclick="ACTPFERR=false;loadACTPf(trioPaint);trioPaint()">Try again</span>':!g?'⏳ GA4 data load ho raha hai…':'GA4 data nahi';
+  const re='<span class="lnk" onclick="ACTPFERR=false;loadACTPf(trioPaint);trioPaint()">Try again</span>', why=ACTPFERR?'⚠️ GA4 data load nahi hua. '+re:!ACTPF?'⏳ GA4 data load ho raha hai…':'GA4 data nahi';
+  const late=ACTPFERR?' · ⚠️ Naya data load nahi hua. '+re:'';   // (the numbers on the cards are the older file's)
   const L=[];
   if(ga&&g&&!g.none&&g.last){ const W=trioWins(N,g.last,d=>g.dau(d)!=null), hd=W&&[...W.cur].reverse().find(d=>g.dau(d)!=null);   // hd: the headline's day
-    L.push(W?trioCard('dau','Daily active users',hd?`${fmtDY(hd)} · GA4${g.prov(hd)?' · not final':''}`:'GA4','#a78bfa',W,g.dau,
+    L.push(W?trioCard('dau','Daily active users',(hd?`${fmtDY(hd)} · GA4${g.prov(hd)?' · not final':''}`:'GA4')+late,'#a78bfa',W,g.dau,
       (ds,v)=>{ for(let i=v.length-1;i>=0;i--) if(v[i]!=null) return v[i]; return null; },x=>Math.round(x).toLocaleString(),trioK,0,n,trioNF(W,g.prov)):trioBox('dau','Daily active users','GA4',why));
     let l1=g.last; for(let k=0;k<10&&l1&&!g.d1(l1);k++) l1=uniAdd(l1,-1);   // Day 1 needs the next day: its own last day
     const W1=g.d1(l1)?trioWins(N,l1,d=>!!g.d1(d)):null;
-    L.push(W1?trioCard('d1','Day 1 retention',`${W1.cur.length}-day avg · new users back next day`,'#34d99a',W1,d=>{ const q=g.d1(d); return q?100*q[0]/q[1]:null; },
+    L.push(W1?trioCard('d1','Day 1 retention',`${W1.cur.length}-day avg · new users back next day`+late,'#34d99a',W1,d=>{ const q=g.d1(d); return q?100*q[0]/q[1]:null; },
       ds=>{ let c=0,dd=0; ds.forEach(d=>{ const q=g.d1(d); if(q){ c+=q[0]; dd+=q[1]; } }); return dd>0?100*c/dd:null; },x=>x.toFixed(1)+'%',x=>(Math.round(x*10)/10)+'%',0,n,
       trioNF(W1,d=>g.prov(uniAdd(d,1)))):trioBox('d1','Day 1 retention','GA4','Day 1 data nahi')); }   // (a day's Day 1 is final with its next day)
   else if(ga){ L.push(trioBox('dau','Daily active users','GA4',why)); L.push(trioBox('d1','Day 1 retention','GA4',why)); }
@@ -16062,6 +16063,8 @@ function loadAppSel(){ APPSELOK=false; dfetch('selected_apps.json').then(r=>r.ok
     if(Object.keys(pending).length) appSelStore(); else try{ localStorage.removeItem(selK()); }catch(e){}
     if(typeof DATA!=='undefined'&&DATA)rerender(); }).catch(()=>{ const local=appSelLocal(); if(local){APPSEL={accounts:local.accounts}; if(typeof DATA!=='undefined'&&DATA)rerender();} }); }
 function appSelVisible(account_id,app_id){ const a=(APPSEL.accounts||{})[account_id]; if(a&&a.decided) return (a.selected||[]).includes(app_id);
+  // the list is not here yet (or did not load): what the build itself went by, so the first totals never miss an app
+  if(!APPSELOK||appSelFail(account_id)){ const c=((typeof DATA!=='undefined'&&DATA&&DATA.apps_catalog)||[]).find(x=>x.app_id===app_id&&x.account_id===account_id); if(c&&typeof c.selected==='boolean') return c.selected; }
   // undecided: grandfathered (known) accounts stay visible; a brand-NEW account is hidden until you pick its apps (opt-in)
   const kn=(typeof DATA!=='undefined'&&DATA&&DATA.known_accounts); if(!kn) return true; return kn.includes(account_id); }
 // ── Marketing spend (Google Ads) per app, in USD, for the CURRENTLY selected period ──────────
@@ -16308,9 +16311,10 @@ function d0Tip(st){ if(!st) return '';
   return t; }
 function appVisibleByName(name){ const c=((typeof DATA!=='undefined'&&DATA&&DATA.apps_catalog)||[]).find(x=>x.app_name===name); return c?appSelVisible(c.account_id,c.app_id):true; }
 function appCatByAccount(){ const m={}; ((DATA&&DATA.apps_catalog)||[]).forEach(x=>{(m[x.account_id]=m[x.account_id]||[]).push(x);}); return m; }
-// selected_apps.json did not load: the picker shows a guess (every app of a known account) — nothing may be built on it,
+// selected_apps.json did not load: the picker shows the build's own — nothing may be built on it,
 // kept for a reload or saved
-function appSelUnloaded(acc){ const f=acc!=null&&isAll()&&ALLN>1&&(ALLSRV['selected_apps.json']||[]).some(x=>x.fail&&x.i===allCo(acc));   // All: that account's company file did not load
+const appSelFail=acc=>acc!=null&&isAll()&&ALLN>1&&(ALLSRV['selected_apps.json']||[]).some(x=>x.fail&&x.i===allCo(acc));   // All: that account's company file did not load
+function appSelUnloaded(acc){ const f=appSelFail(acc);
   if(APPSELOK&&!f) return false; bToast('❌ '+(f?CO[allCo(acc)].name+': ':'')+'Selection load nahi hua — page reload karo, phir save karo'); return true; }
 function appPickToggle(acc,pid){ if(appSelUnloaded(acc)){ rerenderSettings(); return; }   // (the redraw puts back the tick the browser flipped)
   APPSEL.accounts=APPSEL.accounts||{};
@@ -23453,7 +23457,9 @@ function loadACTPf(cb){ const P=actPfPtr(); if(!P||ACTPF){cb&&cb();return;} if(c
   // (one view's throw never starves the other; the Overview's row always — it may have been drawn while another screen
   // started the file, and its own load skips a file already in hand)
   const done=()=>{ const q=ACTPFQ.includes(trioPaint)?ACTPFQ:ACTPFQ.concat(trioPaint); ACTPFQ=[]; q.forEach(f=>{ try{ f(); }catch(e){ console.error(e); } }); };
-  fetchGzJson(P.file+(P.sig&&!isAll()?'?v='+encodeURIComponent(P.sig):'')).then(j=>{ if(!j||typeof j!=='object'||!Array.isArray(j.apps)) throw new Error('file');
+  const u=P.file+(P.sig&&!isAll()?'?v='+encodeURIComponent(P.sig):'');
+  if(!ACTPF0&&u!==P.file) fetchGzJson(u,'only-if-cached').then(j=>{ if(!ACTPF&&!ACTPF0&&j&&Array.isArray(j.apps)){ ACTPF0=j; trioPaint(); } }).catch(()=>{});   // (this device has only an older copy of it: the Overview's cards show that one until the new one is here)
+  fetchGzJson(u).then(j=>{ if(!j||typeof j!=='object'||!Array.isArray(j.apps)) throw new Error('file');
     const n=actPfPtr(); if(n&&n.sig!==P.sig){ ACTPF0=j; ACTPFL=false; loadACTPf(); trioPaint(); return; }   // (new data came meanwhile: its own file is asked, the cards show this one until then)
     ACTPF=j; ACTPF0=null; ACTPFSIG=P.sig||null; ACTPFC=null; ACTPFL=false; done(); })
     .catch(()=>{ ACTPFERR=true; ACTPFL=false; done(); }); }   // an error still calls back → "Try again", never "loading" forever
@@ -28774,7 +28780,7 @@ if(oRAF){ W.requestAnimationFrame=function(f){ const g=G; let id=0; id=oRAF.call
 // No store (a private window, a full disk) or no answer from it in 3 s = the network, as ever: the store never holds the dashboard up.
 // (3 s = ten short waits: a phone busy for seconds must not count as a store that does not answer.) The shell's own reads are never gated
 const DASH=/^\/dashboard_(new|old_([0-9a-f]{12}))\.json\.gz$/, store=async n=>W.caches.open(n||'iq-dash'), {arrayBuffer:oAB,text:oTX}=Response.prototype;
-const here=(u,n)=>Promise.race([store(n).then(c=>c.match(u)).then(async r=>r&&new Response(await oAB.call(r))).catch(()=>{}),
+const here=(u,n,o)=>Promise.race([store(n).then(c=>c.match(u,o)).then(async r=>r&&new Response(await oAB.call(r))).catch(()=>{}),
   new Promise(ok=>(function wait(n){ if(n) oST.call(W,wait,300,n-1); else ok(); })(10))]);
 async function kept(u,mode){ const own=mode==='only-if-cached';
   if(own||(mode!=='reload'&&!u.includes('_new'))){ const h=await here(u); if(h) return h; }
@@ -28785,25 +28791,31 @@ async function kept(u,mode){ const own=mode==='only-if-cached';
 // No new byte for 12 s = asked again, then after 24 s once more (12 Dec 2026: on a bad route a phone's download stood still for minutes).
 // (line: while any other download still gets bytes, this one only waits its turn on a slow line: it is not asked again for that)
 let BYTE=0;   // when the last byte came, on any of them
-async function pull(u,cache,left,line){ const ac=new AbortController(), lim=12000*2**(2-left); let t=0, at=Date.now();
+async function pull(u,cache,left,line,method){ const ac=new AbortController(), lim=12000*2**(2-left); let t=0, at=Date.now();
   (function look(){ const ms=Math.max(at,line?BYTE:0)+lim-Date.now(); if(ms>0) t=oST.call(W,look,ms); else ac.abort(); })();
-  try{ const r=await oF.call(W,u,{cache,signal:ac.signal,redirect:'manual'}); if(!r.ok||!r.body) return r;   // (a redirect = the sign-in is over: an answer, never kept as data)
+  try{ const r=await oF.call(W,u,{method,cache,signal:ac.signal,redirect:'manual'}); if(!r.ok||!r.body||method) return r;   // (a redirect = the sign-in is over: an answer, never kept as data)
     const a=[], rd=r.body.getReader(); for(let x;!(x=await rd.read()).done;){ a.push(x.value); at=BYTE=Date.now(); }
-    return new Response(new Blob(a)); }
-  catch(e){ const still=ac.signal.aborted; if(left&&still) return pull(u,cache,left-1,line); e.net=still?2:1; throw e; }   // (2: it stood still each time · 1: the line was cut)
+    return new Response(new Blob(a),{headers:{'X-Page':r.headers.get('x-page')||''}}); }   // (the page's own tag goes along)
+  catch(e){ const still=ac.signal.aborted; if(left&&still) return pull(u,cache,left-1,line,method); e.net=still?2:1; throw e; }   // (2: it stood still each time · 1: the line was cut)
   finally{ oCT.call(W,t); } }
+// a line that is cut: asked again too, three times in all
+async function pull3(u,cache,method){ for(let n=1;;n++) try{ return await pull(u,cache,2,true,method); }catch(e){ if(n>2||e.net>1) throw e; await new Promise(ok=>oST.call(W,ok,2000)); } }
 // One download at a time: on a bad route the line breaks every 2-6 MB, and parts that share it break together, none of them whole
 let LAST=Promise.resolve();
 const turn=f=>{ const p=LAST.then(f); LAST=p.catch(()=>{}); return p; };
 // Every other data file (owner, 13 Dec 2026: "Ye data kyu nahi aa raha he" — the GA4 cards' file stood still on a bad route and nobody
 // asked again; and at every open the same file came twice, once for this device's copy of the dashboard and once for the new one): the
-// same watch, and a line that is cut is asked again, three times in all. A file whose address carries its content's fingerprint (?v= the
+// same watch, and a line that is cut is asked again (pull3). A file whose address carries its content's fingerprint (?v= the
 // first 12 of the sha1) stays on this device under the fingerprint it really has: the next open shows it at once, the same content is
 // never downloaded again, and an address that names something else finds nothing. ?b= (a build's time) stays as asked, for that build.
+// 'only-if-cached': this device's older copy of the file, when it has none of the one asked for (owner, 13 Dec 2026: the app put away
+// before the new file was in showed the cards empty at the next open, with the last numbers lying on the phone); nothing from the network.
 const FILE=/^(?!https?:)[^?#]*\.json(\.gz)?(\?|$)/;
 async function file(u,cache){ const {pathname:p,search:q}=new URL(u,W.location.href), v=/^\?v=[0-9a-f]{12}$/.test(q), k=v||/^\?b=./.test(q)?p+q:'';   // (p: this company's own path, also for a try after a switch to another one)
-  const h=k&&cache!=='reload'&&await here(k,'iq-files'); if(h) return h;
-  let r; for(let n=1;!r;n++) try{ r=await pull(p+q,cache,2,true); }catch(e){ if(n>2||e.net>1) throw e; await new Promise(ok=>oST.call(W,ok,2000)); }
+  const h=k&&cache!=='reload'&&await here(k,'iq-files');
+  if(cache==='only-if-cached') return !h&&await here(p,'iq-files',{ignoreSearch:true})||new Response(null,{status:504});
+  if(h) return h;
+  const r=await pull3(p+q,cache);
   if(r.type==='opaqueredirect') throw new TypeError('sign-in');   // (the sign-in is over: an error, as from the browser's own fetch)
   if(k&&r.ok&&r.body) stay(p,k,v,r.clone()).catch(()=>{});
   return r; }
@@ -28951,18 +28963,23 @@ const pvBusy=()=>{ const a=D.activeElement;
   if(a&&(a.isContentEditable||a.tagName==='TEXTAREA'||(a.tagName==='INPUT'&&!/^(checkbox|radio|button|submit|reset|range|color|file|hidden|image)$/i.test(a.type||'')))) return true;
   for(const x of D.querySelectorAll('textarea')) if(x.value&&x.value!==x.defaultValue&&x.offsetParent!==null) return true;
   return false; };
+// the page's own download (owner, 13 Dec 2026: his phone still showed the page from before the repair 80 minutes after it was live: the
+// 1.1 MB did not arrive on a bad route and nobody asked again): the watch of the data files, and one at a time (a look the app was put
+// away in goes on when it comes back). After the dashboard's parts that are on their way: side by side on a slow line the new numbers
+// came in 97 s instead of 40 s; a part asked for later never waits for the page
+let PG=null; const page=()=>PG||(PG=LAST.then(()=>pull3('/','no-store')).then(async r=>{ const g=r.ok&&r.headers.get('x-page'); return [g,g?await oTX.call(r):'']; }).finally(()=>{ PG=null; }));
 // the newest page on this phone → its tag, or null. Whole and the dashboard's own, else the copy there stays
 async function pvKeep(t){ try{ const N=W.navigator.serviceWorker; if(!N||!W.caches) return null;
     await N.register('/sw.js');   // (a partner's host has none: nothing is kept there)
     const c=await W.caches.open('iq-page'), h=await c.match('/'); if(h&&h.headers.get('x-page')===t) return t;
-    const r=await oF.call(W,'/',{cache:'no-store',credentials:'same-origin',redirect:'manual'}), g=r.ok&&r.headers.get('x-page'), x=g?await oTX.call(r):'';
+    const [g,x]=await page();
     if(!x.includes('id="iqshell"')||!/<\/html>\s*$/.test(x)) return null;
     const own='window.__iqPage='+JSON.stringify(g)+';setTimeout(function(){if(!window.__iqUp)caches.delete("iq-page").then(function(){location.reload()})},20000)';   // (a copy that does not start takes itself off)
     await c.put('/',new Response(x.replace('<head>',()=>'<head><'+'script>'+own+'<\/script>'),{headers:{'Content-Type':'text/html; charset=utf-8','X-Page':g,'Referrer-Policy':'no-referrer','Content-Security-Policy':"frame-ancestors 'none'"}}));   // (as the Worker sends it)
     return g; }catch(e){ return null; } }
 async function pvCheck(){ if(!pvApp()&&!W.__iqPage) return;   // (a browser tab beside the installed app starts from the same copy)
   const now=Date.now(); if(now-PV.at<60000) return; PV.at=now; let t=null;
-  try{ const r=await oF.call(W,W.location.pathname,{method:'HEAD',cache:'no-store',credentials:'same-origin',redirect:'manual'}); if(r&&r.ok) t=r.headers.get('x-page')||r.headers.get('etag');
+  try{ const r=await pull3(W.location.pathname,'no-store','HEAD'); if(r&&r.ok) t=r.headers.get('x-page')||r.headers.get('etag');
     if(r&&r.ok&&!t&&W.__iqPage) await W.caches.delete('iq-page'); }catch(e){}   // (a server without the tag = this was taken back: the next start is its page)
   if(!t) return;
   if(PV.tag==null) PV.tag=W.__iqPage||t;
