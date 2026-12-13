@@ -45,6 +45,8 @@ html.lockmode .topbar>div:first-of-type{flex:none}html.lockmode .tb-ctl{flex:1 1
   .seg button:last-child{border-right:none}.seg button.on{background:linear-gradient(90deg,var(--blue2),var(--cyan2));color:#fff}.seg button:hover:not(.on){background:var(--raise)}
   .live{display:inline-flex;align-items:center;gap:6px;color:var(--good);font-size:12px;font-weight:700}
   .dot-live{width:8px;height:8px;border-radius:50%;background:var(--good);box-shadow:0 0 0 3px rgba(52,217,154,.2)}
+  .live.out{color:var(--watch)}.live.out .dot-live{background:var(--watch);box-shadow:none}
+  .in-again{font:inherit;color:inherit;background:none;border:0;padding:8px 2px;margin:-8px 0;cursor:pointer;text-decoration:underline}.in-again[hidden]{display:none}
   .content{padding:15px 24px 32px;max-width:none}
   .screen{display:none}.screen.on{display:block}
   /* Boot loading state — shown while dashboard.json is being fetched, auto-replaced by render() */
@@ -753,6 +755,7 @@ html.lockmode .topbar>div:first-of-type{flex:none}html.lockmode .tb-ctl{flex:1 1
     .topbar h1{font-size:15px;line-height:1.35;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
     .topbar #freshness{order:2;flex:none;font-size:11px;gap:5px}
     .topbar #freshness .dot-live{width:7px;height:7px}
+    .topbar #freshness.out #fresh-txt{display:none}   /* "Sign in again" stands in the age's place: the app's name beside it keeps its room */
     .topbar #tzchip{order:2;flex:none;background:none;border:none;padding:0;font-size:11px;font-weight:600;color:var(--muted);cursor:default;gap:4px}
     .topbar #tz-txt{display:none}.topbar #tz-ab{display:inline}
     .tb-ctl{display:flex;order:3;flex:1 1 100%;min-width:0;align-items:center;gap:5px;overflow-x:auto;overflow-y:hidden;scrollbar-width:none;
@@ -4803,7 +4806,7 @@ body.us-lock[data-screen="uninstall"]{overflow:hidden}
       <select class="ctrl" id="tpick" style="display:none" aria-label="Partner" onchange="tpPick(this)"></select>
       <button class="ctrl" id="curtoggle" onclick="toggleCur()" title="Currency badlo — poora dashboard USD ⇄ INR" style="cursor:pointer;font:inherit;font-weight:700;color:var(--ink)">💱 <span id="cur-lbl">USD</span><span id="fx-rate" style="font-weight:600;color:var(--muted);font-size:11px;margin-left:7px;white-space:nowrap"></span></button>
       </div>
-      <span class="live" id="freshness" title="Data kab update hua"><span class="dot-live"></span> <span id="fresh-txt">Live</span></span>
+      <span class="live" id="freshness" title="Data kab update hua"><span class="dot-live"></span> <span id="fresh-txt">Live</span><button type="button" class="in-again" id="fresh-in" hidden onclick="location.reload()">Sign in again</button></span>
       <span class="ctrl" id="tzchip" title="Ye numbers is time zone par hain — aapke AdMob account ke hisab se (isliye aapki AdMob app se match karte hain)" style="display:none">🕐 <span id="tz-txt"></span><span id="tz-ab"></span></span>
       <button type="button" class="nt-bell" id="nt-bell" hidden aria-label="Notifications" aria-haspopup="dialog" aria-expanded="false" aria-controls="nt-pop" onclick="ntToggle()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg><span class="nt-n" id="nt-n" hidden></span></button>
       <div class="hub-bar" id="hub-bar" role="tablist" aria-label="App tabs" hidden onkeydown="hubBarKey(event)"></div>
@@ -5559,7 +5562,8 @@ function buildOf(d){ return d&&(d.all_key||(d.generated_at||'')+(d.full_at?'/'+d
 function updateFreshness(){
   const el=document.getElementById('fresh-txt'); if(!el) return;
   const r=relTime(DATA&&DATA.generated_at);
-  el.textContent = (LATE?"⟳ ":"")+(r ? r : "Live");
+  el.textContent = (LATE?"⟳ ":"")+(r ? r : DATA ? "Live" : "");
+  const b=document.getElementById('fresh-in'); if(b){ b.hidden=!SIGNOUT; document.getElementById('freshness').classList.toggle('out',SIGNOUT||!DATA); }
   if(isAll()){ const f=document.getElementById('freshness'); if(f) f.title=CO.filter(c=>c.D).map(c=>c.name+': '+(relTime(c.D.generated_at)||'?')).join('\n'); allPaint(); }   // the chip = the oldest company's; each one's age on hover
   const tz=document.getElementById('tzchip'), tzt=document.getElementById('tz-txt'), tza=document.getElementById('tz-ab');
   if(tz&&tzt&&DATA&&DATA.report_tz_label){ tzt.textContent=DATA.report_tz_label; tz.style.display='inline-flex';
@@ -15212,6 +15216,7 @@ async function dashPart(u,mode){ for(let n=1;;n++) try{ return await fetchGzJson
     const el=!DATA&&document.querySelector('#bootload .lsub'); if(el) el.textContent='Internet atak raha hai, phir se maang rahe hain…';
     await new Promise(ok=>setTimeout(ok,2000)); } }
 let DP=null, LATE=false;   // the parts on their way at the start · this device's own copy is on screen while they come
+let SIGNOUT=false;         // the sign-in (24 h) is over: an open page kept its old numbers without a word (the owner, 13 Dec 2026: "update kyu nahi hua"), now its age says so
 async function dashParts(mode){ const P={}, here=new Set(); let L=[], t0=0;
   const say=()=>{ const n=L.filter(v=>here.has(v)).length, el=!mode&&Date.now()-t0>1400&&document.querySelector('#bootload .lsub'); if(el) el.textContent='Purane din sirf pehli baar aate hain: '+n+' / '+L.length; };
   const one=async v=>{ const u='/dashboard_old_'+v+'.json.gz';
@@ -15235,7 +15240,9 @@ function onPartner(){ try{ return !!(ME&&ME.tenant)||/(?:^|;\s*)pm=1(?:;|$)/.tes
 async function loadMe(){ let r;
   for(let n=0;!r;n++) try{ r=await fetch('/api/me',{credentials:'same-origin',redirect:'manual',cache:'no-store',   // no answer in 12 s = asked again (then 24, 48 s), as the dashboard's parts
       signal:window.AbortSignal&&AbortSignal.timeout?AbortSignal.timeout(12000*2**n):undefined}); }catch(e){ if(n>1||!/^(Timeout|Abort)Error$/.test(e&&e.name)) return ME; }
-  if(r.type==='opaqueredirect'&&window.__iqPage&&!DATA){ location.replace('/?in'); throw new Error('moved'); }   // the sign-in is over: this page came from the phone itself, the server's own address asks for it (/sw.js leaves it alone)
+  const out=r.type==='opaqueredirect'; if(out||r.status===200) SIGNOUT=out;   // (Cloudflare Access sends it to its login page; a server error says nothing about the sign-in)
+  if(out&&DATA) throw new Error('moved');   // an open page: what is on screen stays; signed in again in any tab = the next poll brings the new data
+  if(out&&window.__iqPage&&!tBase()){ location.replace('/?in'); throw new Error('moved'); }   // this page came from the phone itself, the server's own address asks for the sign-in (/sw.js leaves it alone)
   if(r.status===401){ let j=null; try{ j=await r.json(); }catch(e){}
     if(j&&j.login){ location.reload(); return null; }
     return ME; }
@@ -28667,7 +28674,7 @@ function lockCard(name,lines,note){ return '<div class="ac-card"><div class="ac-
   +'<div class="ac-line" id="lock-run">'+(lines||[]).map(puE).join('<br>')+'</div><div class="ac-line faint"><span id="lock-note">'+(note||'')+'</span>'+LOCK_TXT+'</div></div></div>'; }
 const puLockCard=(t,cur)=>lockCard((t&&t.name)||cur,t&&t.run&&Array.isArray(t.run.lines)?t.run.lines:[]);
 // the lock card read again: its run lines and note (each minute, and at once after a partner's answer on a Connect line)
-async function lockTick(){ const m=await loadMe(); if(m&&m.locked===false){ location.reload(); return; }
+async function lockTick(){ const m=await loadMe(); if(SIGNOUT||m&&m.locked===false){ location.reload(); return; }   // (the sign-in is over: the reload asks for it)
   const el=document.getElementById('lock-run'); if(el) el.innerHTML=lockRun(); lockNote(); }
 function lockWait(){ setInterval(async()=>{ if(!Object.keys(CNS.busy).length) await lockTick(); },60000); }
 // the owner's side: the company's own lines come from the admin tenants list; the dashboard file being there opens it
@@ -28679,7 +28686,7 @@ async function ownerNoData(){ PU.h404=false;
 // each minute: reload once the file turns 404 → there (or the list stops saying no_build); a file that is there but unreadable never loops
 function lockWaitOwner(){ setInterval(async()=>{ if(Object.keys(CNS.busy).length) return;
   if(PU.h404){ try{ const h=await fetch('dashboard.json.gz',{method:'HEAD',cache:'no-store'}); if(h.ok){ location.reload(); return; } }catch(e){} }
-  const r=await puApi('GET','tenants'); if(!puOk(r)) return; PU.t=r.data;
+  const r=await puApi('GET','tenants'); if(!puOk(r)){ await loadMe(); if(SIGNOUT) location.reload(); return; } PU.t=r.data;
   const t=(r.data.tenants||[]).find(x=>x.id===acCur());
   if(!PU.h404&&!(t&&t.why==='no_build')){ location.reload(); return; }
   const el=document.getElementById('lock-run'); if(el) el.innerHTML=t&&t.run?t.run.lines.map(puE).join('<br>'):''; else puPaint(); },60000); }
@@ -28723,8 +28730,10 @@ async function load(){
       if(cnAllowed()&&!ME.admin_api){ cnBoot(true); C.innerHTML=LOGOUT_H+lockCard(ME.tenant.name,ln,lockNoteTxt())+cnCard(); cnEnsure(); return; }
       C.innerHTML=LOGOUT_H+lockCard(ME.tenant.name,ln,lockNoteTxt()); return; }
     if(ME&&ME.admin_api&&tBase()&&!isAll()&&await ownerNoData()){ lockMode(); PU.lock=true; cnBoot(true); lockWaitOwner(); C.innerHTML=puCard(); puEnsure(); return; }
-    C.innerHTML=onPartner()?'<div class="note">Data abhi load nahi ho paya — thodi der baad page reload karo</div>'
-      :'<div class="note">Data load nahi ho paya (dashboard.json / '+API_BASE+'/dashboard). Robot chalne ke baad yahan aapka data aa jayega.</div>'; }
+    C.innerHTML=SIGNOUT?'<div class="note">Sign-in khatam ho gaya hai. <button type="button" class="in-again" onclick="location.reload()">Sign in again</button></div>'
+      :onPartner()?'<div class="note">Data abhi load nahi ho paya — thodi der baad page reload karo</div>'
+      :'<div class="note">Data load nahi ho paya (dashboard.json / '+API_BASE+'/dashboard). Robot chalne ke baad yahan aapka data aa jayega.</div>';
+    updateFreshness(); }   // no data: the chip says no "Live"
 }
 load();
 </script></template>

@@ -81,6 +81,7 @@ function resp(status, body, type) {
 async function fetchStub(url, opt) {
   url = String(url); const method = (opt && opt.method) || 'GET'; FETCHED.push(method + ' ' + url);
   if (opt && opt.body) BODIES.push(JSON.parse(opt.body));
+  if (SC.out) return resp(0, null, 'opaqueredirect');   // the sign-in is over: every address
   const p = url.split('?')[0];
   if (p === '/api/me') {
     const m = SC.me; if (m.net) throw new TypeError('network');
@@ -143,7 +144,7 @@ const out = {};
 const step = async (name, fn) => { try { out[name] = await fn(); } catch (e) { errors.push(name + ': ' + (e.stack || e.message)); } };
 const canon = v => JSON.stringify(v, (k, x) => (x && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.keys(x).sort().map(q => [q, x[q]])) : x));
 const me = (json, status) => ({ status: status || 200, json });
-function fresh(sc) { SC = sc; SS.clear(); LS.clear(); ELS.tpick.style.display = 'none'; ELS.tpick.innerHTML = ''; document.cookie = sc.cookie || ''; FETCHED.length = 0; BODIES.length = 0; run('PU.t=null; PU.u=null; PU.tf={}; PU.uf={}; PU.ed={}; PU.lock=false; ME=null; TABS_OFF=new Set(); DATA=null; SEC_FAILED=[]; CNS.by={}; CNS.busy={}; CNS.flash=null; CNS.scanned=new Set(); CNS.off={}; CNS.rows={}; CNS.open=new Set();'); ELS.content.innerHTML = ''; ELS.banner.innerHTML = '';
+function fresh(sc) { SC = sc; SS.clear(); LS.clear(); ELS.tpick.style.display = 'none'; ELS.tpick.innerHTML = ''; document.cookie = sc.cookie || ''; FETCHED.length = 0; BODIES.length = 0; run('PU.t=null; PU.u=null; PU.tf={}; PU.uf={}; PU.ed={}; PU.lock=false; ME=null; TABS_OFF=new Set(); DATA=null; SIGNOUT=false; SEC_FAILED=[]; CNS.by={}; CNS.busy={}; CNS.flash=null; CNS.scanned=new Set(); CNS.off={}; CNS.rows={}; CNS.open=new Set();'); ELS.content.innerHTML = ''; ELS.banner.innerHTML = '';
   DOC_ROOT.classList.remove('ro'); BTNS.forEach(b => { (b.li || b).hidden = false; }); }
 const loaded = async () => canon(await run('loadDashboardData()'));
 const noOwnerFiles = () => FETCHED.filter(u => /dashboard(_\w+)?\.json|\/dashboard($|\?)/.test(u));   // what a partner's page must never ask for
@@ -191,9 +192,22 @@ const RENDER_STUBS = `['renderOverview','renderPlacements','renderReport','rende
     try {
       run('window.__iqPage="t"'); fresh({ me: { redirect: true }, files: 'owner' });
       const e = await rejects('loadDashboardData()'); r.start = [e && e.message, to.splice(0), FETCHED.filter(u => /dashboard/.test(u)).length];
-      fresh({ me: { redirect: true }, files: 'owner' }); run('DATA={}'); await run('loadMe()'); r.shown = to.splice(0); run('DATA=null');
+      fresh({ me: { redirect: true }, files: 'owner' }); run('DATA={}'); const o = await rejects('loadMe()'); r.shown = [o && o.message, to.splice(0)]; run('DATA=null');
+      ctx.location.pathname = '/t/beta/'; fresh({ out: true }); const c = await rejects('loadDashboardData()'); r.company = [!!c, to.splice(0)]; ctx.location.pathname = '/';
       run('delete window.__iqPage'); fresh({ me: { redirect: true }, files: 'owner' }); await run('loadMe()'); r.server = to.splice(0);
-    } finally { ctx.location.replace = rp; run('delete window.__iqPage'); }
+    } finally { ctx.location.pathname = '/'; ctx.location.replace = rp; run('delete window.__iqPage'); }
+    return r; });
+  await step('open_page_signed_out', async () => {      // (13 Dec) the sign-in ends under an open page: the age says "Sign in again", only /api/me is asked, the numbers stay; signed in again in another tab = the next poll is as ever
+    const r = {}; for (const id of ['freshness', 'fresh-in']) mk('span').setAttribute('id', id); ELS['fresh-in'].hidden = true;
+    const look = () => [!ELS['fresh-in'].hidden, ELS.freshness.classList.contains('out'), ELS['fresh-txt'].textContent];
+    const poll = async m => { SC.me = m; FETCHED.length = 0; await run('refreshData()'); return [...look(), FETCHED.map(u => u.split('?')[0]), run('DATA===__d')]; };
+    try {
+      fresh({ me: me(W.me.owner), files: 'owner' }); ctx.__d = await run('loadDashboardData()'); run('DATA=__d; LAST_BUILD=buildOf(DATA); updateFreshness()'); r.open = look();
+      r.over = await poll({ redirect: true });
+      for (const [n, m] of [['line_down', { net: true }], ['server_error', me(null, 502)], ['back', me(W.me.owner)]]) r[n] = (await poll(m)).slice(0, 2);
+      for (const [n, sc] of [['no_data', { out: true }], ['no_line', { me: { net: true }, files: 'none' }]]) {      // nothing on screen yet (another company picked after the end) · only the line is down
+        fresh(sc); await run('load()'); r[n] = [ELS.content.innerHTML.includes('Sign in again'), ...look()]; }
+    } finally { delete ELS.freshness; delete ELS['fresh-in']; delete ctx.__d; run('DATA=null; LAST_BUILD=null; SIGNOUT=false'); }
     return r; });
   await step('phone_copy', async () => {      // (12 Dec) what this phone showed last comes first, marked "⟳" until the new data is there or the line failed; a partner's page or host never asks for the root's parts
     const r = {}, F = ctx.fetch, T = ctx.setTimeout, own = me({ ...W.me.owner, email: 'o@example.test' }), at = new Date().toISOString();
@@ -297,10 +311,13 @@ const RENDER_STUBS = `['renderOverview','renderPlacements','renderReport','rende
         SC.me = me(Object.assign({}, m, { run: { lines: ['Run chal raha hai — 15:01 IST se (16 min)', 'Step 15/30: Reading GA4', '<b>x'] } }));
         o.locked = await tick(); o.run = ELS['lock-run'].innerHTML;        // /api/me still says locked → stays, the status redrawn
         SC.me = { net: true }; o.net = await tick();                       // no answer → stays
+        SC.out = true; run("CNS.busy={'r1|admob':1}"); o.out = [await tick()]; run('CNS.busy={}'); o.out.push(await tick()); SC.out = false; reloads = 0;   // the sign-in is over → it cannot open by itself: the reload asks for it
         SC.me = me(Object.assign({}, W.me.partner_all, { locked: false }));
         run("CNS.busy={'r1|admob':1}"); o.busy = await tick();             // a Connect scan running → no reload yet
         run('CNS.busy={}'); o.open = await tick(); }                       // the data is in → exactly one reload
-    } finally { ctx.setInterval = si; ctx.location.reload = rl; }
+      IV.length = 0; reloads = 0; ctx.location.pathname = '/t/beta/'; fresh({ me: me(W.me.owner), files: 'none' }); await run('load()'); await wait();   // the owner on a company with no data yet
+      r.owner = [IV.filter(i => i.ms === 60000).length, await tick()]; SC.out = true; r.owner.push(await tick());
+    } finally { ctx.setInterval = si; ctx.location.reload = rl; ctx.location.pathname = '/'; run('SIGNOUT=false'); }
     return r; });
 
   // ── C-D2a / C-D2b: a partner without value ──────────────────────────────────────────────────────────────────────────

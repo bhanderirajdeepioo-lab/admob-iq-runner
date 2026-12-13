@@ -634,12 +634,15 @@ test("[C-U11] the page: lockTick reads the lock card again (its run lines and no
   const src = html.slice(html.indexOf("async function lockTick("), html.indexOf("// the owner's side: the company's own lines"));
   const calls = [], el = { innerHTML: "" };
   let tick = null, me = { locked: true };
-  const ctx = { CNS: { busy: {} }, loadMe: async () => me, location: { reload: () => calls.push("reload") }, lockRun: () => "L1<br>L2",
+  const ctx = { SIGNOUT: false, CNS: { busy: {} }, loadMe: async () => me, location: { reload: () => calls.push("reload") }, lockRun: () => "L1<br>L2",
     lockNote: () => calls.push("note"), document: { getElementById: (x) => (x === "lock-run" ? el : null) }, setInterval: (f, ms) => { tick = [f, ms]; } };
   vm.runInNewContext(src + ";this.lockTick=lockTick;this.lockWait=lockWait;", ctx);
   await ctx.lockTick();
   assert.deepEqual([calls, el.innerHTML], [["note"], "L1<br>L2"]);
-  me = { locked: false };
+  ctx.SIGNOUT = true;
+  await ctx.lockTick();
+  assert.deepEqual(calls.splice(1), ["reload"], "the sign-in is over: it cannot open by itself, the reload asks for it");
+  ctx.SIGNOUT = false; me = { locked: false };
   await ctx.lockTick();
   assert.deepEqual(calls, ["note", "reload"]);
   ctx.lockWait();

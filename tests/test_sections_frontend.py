@@ -384,7 +384,17 @@ def test_owner_and_legacy_load_the_one_full_file_with_no_sec_file(report):
     assert (r["href"], r["reloads"], r["got"], r["after_plain_401"]) == ("", 1, None, 1)
     # 12 Dec: the app's page came from the phone and the sign-in is over → the server's address (its sign-in), no data asked; data on
     # screen stays; a page of the server's own as ever
-    assert O(report, "phone_page_signed_out") == {"start": ["moved", ["/?in"], 0], "shown": [], "server": []}
+    assert O(report, "phone_page_signed_out") == {"start": ["moved", ["/?in"], 0], "shown": ["moved", []], "company": [True, []], "server": []}
+    # (13 Dec 2026) an open page whose sign-in ended kept asking and showed old numbers without a word ("update kyu nahi hua")
+    r = O(report, "open_page_signed_out")
+    assert r["open"][:2] == [False, False] and r["open"][2]
+    assert r["over"] == [True, True, r["open"][2], ["GET /api/me"], True]      # the button beside the same age, the numbers stay
+    assert r["line_down"] == r["server_error"] == [True, True] and r["back"] == [False, False]      # only a clear answer ends it
+    assert r["no_data"] == [True, True, True, ""] and r["no_line"] == [False, False, True, ""]       # nothing on screen: never a green "Live"
+    html = _page()
+    assert re.search(r'<span class="live" id="freshness"[^>]*>.{0,120}<button type="button" class="in-again" id="fresh-in" hidden onclick="location\.reload\(\)">Sign in again</button></span>', html)
+    small = html[html.index("@media(max-width:1000px){\n    .topbar{"):]      # a phone / tablet: the app's name beside it keeps its room
+    assert ".topbar #freshness.out #fresh-txt{display:none}" in small[:small.index("\n  }")]
     # … and an /api/me that stands still on a bad line is asked again, three times at most
     # (12 Dec) the phone's own copy first: "⟳" on the chip until the new data came, or its line failed; partners never ask for a root part
     assert O(report, "phone_copy") == {"then": [True, False, True], "fails": [True, False, True], "partner": [], "company": []}
@@ -474,6 +484,7 @@ def test_a_locked_page_checks_every_minute_shows_the_runs_real_status_and_opens_
         o = r[n]
         assert o["polls"] == 1, n
         assert (o["locked"], o["net"], o["busy"], o["open"]) == (0, 0, 0, 1), n   # reloads so far, after each 1-minute check
+        assert o["out"] == [0, 1], n                    # the sign-in is over: reloaded (the server asks for it), never while a scan runs
         assert "har 1 minute me khud dobara dekhta hai" in o["note"], n
         assert '<div class="ac-line" id="lock-run">Abhi tak koi run nahi chala.<br>Agla run: 15:30 IST (har ghante :30 IST pe)</div>' in o["note"], n
         # each check redraws the Worker's lines (escaped), nothing of its own
@@ -482,6 +493,7 @@ def test_a_locked_page_checks_every_minute_shows_the_runs_real_status_and_opens_
             assert w not in o["note"], (n, w)
     assert "🔗 Connect" in r["admin"]["note"]
     assert "Owner se baat karo" in r["viewer"]["note"]
+    assert r["owner"] == [1, 0, 1]                      # the owner waiting for a company's first build: the same
 
 
 OWNER_WORDING = ("wahi <b>tick</b> karo", "GitHub ka robot", "tick karke wapas laao", "Naya AdMob account add karna hai", "Robot agle run me apply karega")
