@@ -87,8 +87,12 @@ const SM = '<span class="fo-smp"[^>]*>≈</span>';
     out.u_none = !!ru && !ru.includes('fo-smp');
     out.note_pct = p.includes('sirf ~20% data padha');
     out.note_exact = p.includes('First opens · Splash · Home is hafte exact hain');
+    const late = () => { const m = SCREEN.innerHTML.match(/<tr><td>Incl\. late open<\/td>([\s\S]*?)<\/tr>/)[1]; return [...m.matchAll(/<td>([\s\S]*?)<\/td>/g)].map(x => x[1].includes('fo-smp') ? '≈' : '').join(); };
+    out.mini_late = late();                                                   // today, yesterday, 7 days: from the sampled read
+    FILE.apps[0].days[58][10] = 0; FILE.summary[0].sample_other = null; FO.paint(); out.mini_late0 = late();   // yesterday all one read, the week whole
+    FILE.apps[0].days[58][10] = 1; FILE.summary[0].sample_other = 0.2;
     Object.assign(FILE.summary[0], { sample: 0.5 }); FO.paint();
-    out.note_share = SCREEN.innerHTML.includes('First opens · Splash · Home ~50% data se hain') && !SCREEN.innerHTML.includes('exact hain');
+    out.note_share = SCREEN.innerHTML.includes('First opens · Splash · Home is hafte ~50% data se hain') && !SCREEN.innerHTML.includes('exact hain');
     const mini = () => SCREEN.innerHTML.match(/<tr><td>Splash → Home<\/td><td>([^<]*)<\/td><td>([^<]*)<\/td>/).slice(1).join();
     const A = FILE.apps[0];
     A.td = day(59); FO.paint(); out.mini_read = mini();                       // both days read

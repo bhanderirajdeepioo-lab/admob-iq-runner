@@ -214,13 +214,15 @@ def test_a_partial_collapse_under_half_of_every_reference_is_refused(tmp_path, d
     assert rows["2026-10-05"][fb.XI] == 0 and rows["2026-10-06"][fb.XI] == 1
 
 
-def test_first_opens_far_under_the_days_around_are_refused_even_over_a_low_sampled_count(tmp_path, data):
-    """Oct 5: GA4's sampled count low (150), the country day 100 (0.67 of it) — but under a fifth of the days around
-    (1020): refused (EX_LOW)."""
-    _main_days(data, {"2026-10-05": {"first_open": 150, "splash": 140, "home": 90}})
-    _cc(data, odd={"2026-10-05": [100, 95, 60]})
+def test_a_real_steep_drop_both_reads_saw_is_used_and_one_only_the_country_read_saw_is_refused(tmp_path, data):
+    """Oct 5: the spend was cut — 150 first opens in the First open read, 100 in the country read, the days around 1020:
+    the day itself, used (measured: a sampled read of such a day said 25 % where it was 43 %). Oct 6: the First open read
+    too small to judge (10): the days around judge alone, refused."""
+    _main_days(data, {"2026-10-05": {"first_open": 150, "splash": 140, "home": 20},
+                      "2026-10-06": {"first_open": 10, "splash": 9, "home": 5}})
+    _cc(data, odd={"2026-10-05": [100, 95, 60], "2026-10-06": [100, 95, 60]})
     x, rows, line = _run(tmp_path)
-    assert rows["2026-10-05"][fb.XI] == 0 and rows["2026-10-04"][fb.XI] == 1
+    assert rows["2026-10-05"][1:4] == [100, 95, 60] and [rows["2026-10-0%d" % i][fb.XI] for i in (4, 5, 6, 7)] == [1, 1, 0, 1]
 
 
 def test_with_no_days_around_a_home_collapse_is_judged_by_the_reads_own_rate(tmp_path, data):

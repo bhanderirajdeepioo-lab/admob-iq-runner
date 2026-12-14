@@ -25,8 +25,7 @@ the First open store reads 15 days a call and on the busiest apps GA4 SAMPLES ev
 events and scales them: "sample"; measured: every day of a few big apps, on some of them a small share of the events,
 the day well off either way), while the country store (fetch.ga4_firstopen_cc) reads the SAME funnel one day at a
 time and mostly gets it whole. A day the First open store read sampled whose country store record is whole and
-unsampled — not held ("ho"), read once the day was final here (EX_AGE days after it or later; or kept as final by the
-country store under the lag in force then, of a day final here: EX_AGE0), with the screens that
+unsampled — not held ("ho"), read EX_AGE days after it or later, with the screens that
 day's First open read had (its last read: _day_sig, from "steps_changed"), with first opens and a Splash, no step much
 in no named country, not collapsed against the First open store's count of the day or the store's own days around it
 (exact_days) — takes first_open / splash /
@@ -37,8 +36,9 @@ of the 7 days whose three are still sampled, "sample_other" the lowest of the 7 
 2026 the same three come from the country store, under the same checks, on two more kinds of sampled days: (1) a day GA4
 sampled there too, but reading a larger share of its events (the busiest apps: 2 % here, 18 – 49 % there; the two reads'
 Home ÷ Splash were up to 24 points apart on a day, 11 on 7 days) — x is then that share, the day keeps its ≈; (2) a day
-not final yet, once the country store read it after the day was over (both stores read such days again every few hours)
-— so yesterday's number is the one the country table shows. Switch FIRSTOPEN_EXACT (s["firstopen_exact"]; off: every
+not final yet, once the country store read it after the day was over (both stores read such days again every few hours;
+measured on 137 reads of yesterday: Home ÷ Splash 0.2 points off its later final value there, 1.9 here; first opens 3 %
+and 7 %) — so yesterday's number is the one the country table shows. Switch FIRSTOPEN_EXACT (s["firstopen_exact"]; off: every
 row and the summary exactly as before — no x, no sample_other). The log line: "exact days" (all the days that took the
 country store's three); a failure: "first open exact skipped: <kind>" (the rows as before). Known limit: the First
 open store checks its screens and refreshes its last 15 days on clocks of their own, so for up to one refresh after a
@@ -133,20 +133,19 @@ def _share(r):
 FIN_LAG = ga4_final.page_lag(2, gf.FINAL_LAG)    # a day is final from this many days old on (GA4_FINAL_DAYS: the
 #                                     First open store's final lag, == fetch.ga4_firstopen_cc's; at the rollback the
 #                                     page's edge before the knob, 2): final till = today − FIN_LAG
-EX_AGE = FIN_LAG                    # a country read counts once made this many property days after its day (once the
-#                                     day is final: the First open store's reads of the page's final days are no newer)
-EX_AGE0 = 2                         # … or, of a day final here, a read the country store kept as FINAL under the lag
-#                                     in force then (its "fin": the reads made before GA4_FINAL_DAYS, at D+3, are never
-#                                     read again) made this many days after it — EX_AGE before the knob
+EX_AGE = 2                          # a country read of a final day counts when made this many property days after it or
+#                                     later (measured on 160 reads made then: first opens 0.3 % off their later final
+#                                     value, a sampled read 5 %) — never only the reads made once it was final: the day
+#                                     would drop back to the sampled read from its property's midnight to the next one
 EDGES = not ga4_final.rollback()    # the app's "td" in the file; at the rollback the file as before the knob
 EX_NB = 7                           # the country store's own whole days within ± this many of a day judge it …
 EX_NB_MIN = 3                       # … when there are at least this many of them (same screens)
-EX_LOW = 0.2                        # first opens under this × their median: an answer GA4 collapsed
 EX_STEP = 0.5                       # Splash ÷ first opens, or Home ÷ Splash, under this × its median: collapsed too
 EX_FLOOR = 0.2                      # … and first opens under this × the First open store's own (sampled) count of the
 #                                     day (REF_MIN or more): collapsed (measured: a whole day never far under it)
 EX_HALF = 0.5                       # first opens under this × EVERY reference there is (that count, the days around):
-#                                     partly collapsed (one reference alone may be off: a sampled count, a real drop)
+#                                     collapsed (one reference alone may be off: a sampled count, a real drop — both
+#                                     reads low is the day itself, its spend cut: used)
 
 
 def _day_sig(store, d, sig):
@@ -189,12 +188,11 @@ def exact_days(data_dir, store, counts=None, till=None):
     better (module doc: EXACT COUNTS) → {D: [first_open, splash, home, x]}, x = 1 (exact) or the larger share of the
     events GA4 read there. A record counts when it is whole (not "none", not held "ho", "t" three ints), unsampled
     ("smp" null) or read with a larger share than the day's First open read, read EX_AGE property days or more after its
-    day — or, a day ≤ till (the app's final till), kept by the country store as final ("fin": under the lag in force when
-    it was read) and read EX_AGE0 days or more after it; or, a day after till (not final yet), read after the day —, with the
+    day — a day after till (the app's final till: not final yet) any time after it —, with the
     screens that day's First open read had (_day_sig), with first opens and a Splash, no step much in no named country
     (the country store's own NONAME / REF_MIN rule), and not collapsed: first opens under EX_FLOOR × the First open
-    store's own count of the day (REF_MIN or more) or EX_LOW × the median of the store's own whole same-screens days
-    within EX_NB (at least EX_NB_MIN of them), or under EX_HALF × every one of those two there is; Splash ÷ first opens
+    store's own count of the day (REF_MIN or more), or under EX_HALF × every one there is of that count and the median of
+    the store's own whole same-screens days within EX_NB (at least EX_NB_MIN of them); Splash ÷ first opens
     or Home ÷ Splash under EX_STEP × every one there is of the days' median rate and the First open read's own rate
     (each only with REF_MIN or more users under it). {} when there are none; on a failure {} and its kind in
     counts["exact_err"] (the build prints its skipped line). Never raises."""
@@ -212,8 +210,7 @@ def exact_days(data_dir, store, counts=None, till=None):
                 continue
             rd = _pday(c.get("at"), tz)
             age = None if rd is None else (rd - date.fromisoformat(d)).days
-            if age is not None and (age >= EX_AGE or till is not None and (age >= 1 if d > till else
-                                                                           c.get("fin") is True and age >= EX_AGE0)):
+            if age is not None and age >= (1 if till is not None and d > till else EX_AGE):
                 good[d] = c
         out = {}
         for d, rec in (store.get("days") or {}).items():
@@ -241,8 +238,7 @@ def exact_days(data_dir, store, counts=None, till=None):
             f, sp_, h = (int((rec or {}).get(k) or 0) for k in ("first_open", "splash", "home"))
             so = sp_ / f if sp_ >= fc.REF_MIN and f > 0 else None      # … and the First open read's own rates
             sh = h / sp_ if h >= fc.REF_MIN and sp_ > 0 else None
-            if m0 is not None and t[0] < EX_LOW * m0 \
-                    or _low_all(t[0], [ref if ref >= fc.REF_MIN else None, m0], EX_HALF) \
+            if _low_all(t[0], [ref if ref >= fc.REF_MIN else None, m0], EX_HALF) \
                     or _low_all(t[1] / t[0], [mo, so], EX_STEP) or _low_all(t[2] / t[1], [ms, sh], EX_STEP):
                 continue
             out[d] = list(t) + [x]

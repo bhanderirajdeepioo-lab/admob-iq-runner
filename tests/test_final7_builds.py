@@ -60,7 +60,7 @@ def test_every_build_edge_is_its_stores_lag_at_3_and_7(final_days):
     assert be3.LAG == gco3.FINAL_LAG == gcu3.FINAL_LAG
     # the page edges at the pin, the rollback: each page's own edge before the knob (td − 2; no "td" / "rw" / source
     # final till; day 1 not final while the first-session store reads it again) — the stores' lags as before (3 / 4 / 5)
-    assert (fb3.FIN_LAG, fb3.EX_AGE, fb3.EX_AGE0, fb3.EDGES) == (2, 2, 2, False)
+    assert (fb3.FIN_LAG, fb3.EX_AGE, fb3.EDGES) == (2, 2, False)
     assert gf3.FINAL_LAG == gfc3.FINAL_LAG == 3
     assert (nb3.FIN_LAG, nb3.EDGES) == (2, False) and gv3.FINAL_LAG == gnc3.FINAL_LAG == 4
     assert nb3._rw() == gv3.RECENT_DAYS == gnc3.RECENT_DAYS == 5 and bec3.P1_AGE == gv3.RECENT_DAYS
@@ -74,7 +74,7 @@ def test_every_build_edge_is_its_stores_lag_at_3_and_7(final_days):
     assert be7.LAG0 == be3.LAG0 and be7.PROV0 == be3.PROV0                     # (the old values, at every F)
     assert bec7.bb is be7 and bec7.stamp() != stamp3                          # the eCPM benchmark: made again too
     assert bec7.P1_AGE == gv7.FINAL_LAG == 7
-    assert fb7.FIN_LAG == fb7.EX_AGE == gf7.FINAL_LAG == gfc7.FINAL_LAG == 7 and fb7.EX_AGE0 == 2 and fb7.EDGES
+    assert fb7.FIN_LAG == gf7.FINAL_LAG == gfc7.FINAL_LAG == 7 and fb7.EX_AGE == 2 and fb7.EDGES
     assert nb7.FIN_LAG == gv7.FINAL_LAG == gnc7.FINAL_LAG == 7 and nb7.EDGES
     assert nb7._rw() == gv7.RECENT_DAYS == gnc7.RECENT_DAYS == 8
     assert scb7.FT_LAG == scb7.ST_LAG == gs7.FINAL_LAG == 7 and scb7.PE_LAG == gs7.PU_LAG == 2
@@ -142,39 +142,25 @@ def _cc_reads(data, ages, lag):
     write_json_gz_stable(gfc.store_path(data, TX.AID), {"v": gfc.STORE_V, "app_id": TX.AID, "days": recs})
 
 
-def test_exact_counts_come_only_from_a_country_read_made_once_the_day_is_final(tmp_path, final_days):
-    gf3, gfc3, fb3 = final_days.pin(gf, gfc, fb)
-    data = str(tmp_path / "data")
-    os.makedirs(os.path.join(data, gf.DIR))
-    os.makedirs(os.path.join(data, gfc.DIR))
-    TX._main(data)                                                  # Oct 1 … 11 read sampled by the First open store
-    _cc_reads(data, {d: (7 if d <= "2026-10-04" else 6) for d in TX.SAMPLED}, lag=7)    # the store's reads at 7
-    store = gf.load_store(gf.store_path(data, TX.AID))
-    assert sorted(fb3.exact_days(data, store)) == TX.SAMPLED       # at 3: every read 2+ days after its day counts
-    gf7, gfc7, fb7 = final_days(7, gf, gfc, fb)
-    ex = fb7.exact_days(data, store, till="2026-10-11")             # at 7: only the reads made once the day was final
-    assert sorted(ex) == TX.SAMPLED[:4] and all(v == TX.EXACT + [1] for v in ex.values())   # (one at 6: not final)
-
-
-def test_exact_counts_keep_the_reads_the_country_store_kept_final_before_the_knob(tmp_path, final_days):
-    """The deploy: the country store's records read final at D+3 before GA4_FINAL_DAYS (fin: never read again) stay
-    exact for every day final here; a day after the final till takes any read made after it (14 Dec 2026), a day final
-    here never one made at 5 under 7 (fin false: a not-final read). At the pin: every read 2+ days on, as before the
-    knob."""
+def test_a_day_keeps_its_country_read_when_it_turns_final(tmp_path, final_days):
+    """A day takes the country read made 2+ days after it, whatever the lag — also one that was not final yet when it was
+    read (fin false), so the number does not drop back to the sampled read from the midnight the day turns final to the
+    country store's next read; one made the day after it only while the day is not final. The pin: the same."""
     gf3, gfc3, fb3 = final_days.pin(gf, gfc, fb)
     data = str(tmp_path / "data")
     os.makedirs(os.path.join(data, gf.DIR))
     os.makedirs(os.path.join(data, gfc.DIR))
     TX._main(data)
-    _cc_reads(data, {d: 3 for d in TX.SAMPLED}, lag=3)             # the pin's reads: final at D+3
     store = gf.load_store(gf.store_path(data, TX.AID))
     gf7, gfc7, fb7 = final_days(7, gf, gfc, fb)
-    ex = fb7.exact_days(data, store, till="2026-10-08")
-    assert sorted(ex) == TX.SAMPLED and all(v == TX.EXACT + [1] for v in ex.values())     # 1 … 8 final, 9 … 11 not yet
-    assert fb7.exact_days(data, store) == {}                        # (no final till given: only reads made at 7+)
-    _cc_reads(data, {d: 5 for d in TX.SAMPLED}, lag=7)             # read at 5 under 7: not final when read
-    assert fb7.exact_days(data, store, till="2026-10-11") == {}
-    assert sorted(fb3.exact_days(data, store)) == TX.SAMPLED       # the pin: 2+ days on, as before the knob
+    for f in (fb7, fb3):
+        for age, lag in ((2, 7), (6, 7), (3, 3)):                   # (read at 6, not final under 7; the pin's D+3 reads)
+            _cc_reads(data, {d: age for d in TX.SAMPLED}, lag=lag)
+            for till in ("2026-10-10", "2026-10-11"):               # 11 Oct: not final yet, then final
+                ex = f.exact_days(data, store, till=till)
+                assert sorted(ex) == TX.SAMPLED and all(v == TX.EXACT + [1] for v in ex.values())
+        _cc_reads(data, {d: 1 for d in TX.SAMPLED}, lag=7)
+        assert sorted(f.exact_days(data, store, till="2026-10-08")) == TX.SAMPLED[8:]     # 9 … 11 Oct: not final yet
     # through the build at 7 (final till 11 Oct): the pin's D+3 reads of the final days are the rows' exact counts
     _cc_reads(data, {d: 3 for d in TX.SAMPLED}, lag=3)
     out = str(tmp_path / "site")
