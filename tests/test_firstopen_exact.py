@@ -1,8 +1,9 @@
 """🆕 First open tab — EXACT COUNTS (admob_iq.firstopen_build; 17 Nov 2026), on made-up stores: a day the First open store
 read SAMPLED takes first_open / splash / home from the country store's exact day (final, unsampled, not held, not short,
-the same screens) and says so (x = 1) — the status then from exact numbers; the summary's "sample" from the days still
-sampled, "sample_other" for the steps that stay sampled; every other day as before (an unsampled day, a country day not
-final / sampled / held / gone / collapsed / with other screens / malformed); no or a broken country store: the rows as
+the same screens) and says so (x = 1) — the status then from exact numbers; since 14 Dec 2026 also from a country day GA4
+read a larger share of (x = that share) and, for a day not final yet, from one read after the day; the summary's "sample"
+from the days still sampled, "sample_other" for the steps that stay sampled; every other day as before (an unsampled day,
+a country day not final / sampled more / held / gone / collapsed / with other screens / malformed); no or a broken country store: the rows as
 before; the switch off: every row and the summary exactly as before; the log line; the settings and the workflow."""
 import gzip
 import importlib
@@ -93,11 +94,11 @@ def test_without_the_swap_the_sampled_estimate_would_rule_the_status(tmp_path, d
     assert abs(x["s2h"] - 0.9) < 1e-9 and x["status"] == "Better" and x["sample"] == 0.2
 
 
-@pytest.mark.parametrize("kw", [{"age": 1}, {"smp": 0.5}, {"ho": 1}, {"sg": "other"}, {"none": True},
+@pytest.mark.parametrize("kw", [{"age": 1}, {"smp": 0.2}, {"smp": 0.1}, {"ho": 1}, {"sg": "other"}, {"none": True},
                                 {"t": [1020, 1000]}, {"t": "x"}, {"t": [40, 30, 20], "c": {"XA": [40, 30, 20]}},
                                 {"c": {"XA": [500, 500, 300]}}])
 def test_only_a_final_unsampled_whole_country_day_with_the_same_screens(tmp_path, data, kw):
-    """Read before the day was final here / sampled / held (an earlier read kept) / other screens / gone / malformed /
+    """Read before the day was final here / sampled as much or more / held (an earlier read kept) / other screens / gone / malformed /
     collapsed (far under the First open store's count) / half the first opens in no named country: the row as GA4's
     sampled read had it."""
     _main(data)
@@ -106,6 +107,28 @@ def test_only_a_final_unsampled_whole_country_day_with_the_same_screens(tmp_path
     for d in SAMPLED:
         assert rows[d][1:4] == [1100, 1000, 900] and rows[d][fb.XI] == 0
     assert x["sample"] == 0.2 and line.endswith(", exact days 0")
+
+
+def test_a_country_day_read_with_a_larger_share_is_used_and_says_its_share(tmp_path, data):
+    _main(data)
+    _cc(data, smp=0.5)
+    x, rows, line = _run(tmp_path)
+    assert all(rows[d][1:4] == EXACT and rows[d][fb.XI] == 0.5 and rows[d][fb.SX] == 0.2 for d in SAMPLED)
+    assert x["status"] == "Normal" and abs(x["s2h"] - 0.6) < 1e-9        # (from the 0.2 read: 0.9, "Better")
+    assert x["sample"] == 0.5 and x["sample_other"] == 0.2 and line.endswith(", exact days 11")
+
+
+def test_a_day_not_final_yet_takes_the_country_read_made_after_it(tmp_path, data):
+    """13 Oct = today, final till 11 Oct. Yesterday's country read: made today, after the day was over: used. Read while
+    the day still ran (yesterday's read of yesterday, today's of today): the row as GA4's sampled read had it."""
+    days = ["2026-10-12", "2026-10-13"]
+    _main(data, sampled=days)
+    _cc(data, days=days, age=1)                                     # (never after NOW: 13 Oct was read on 13 Oct)
+    x, rows, line = _run(tmp_path)
+    assert rows[days[0]][1:4] == EXACT and [rows[d][fb.XI] for d in days] == [1, 0] and rows[days[1]][3] == 900
+    _cc(data, days=days, age=0)
+    x, rows, line = _run(tmp_path)
+    assert [rows[d][fb.XI] for d in days] == [0, 0] and rows[days[0]][1:4] == [1100, 1000, 900]
 
 
 def test_an_unsampled_day_is_never_swapped(tmp_path, data):

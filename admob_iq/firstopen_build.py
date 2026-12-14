@@ -9,11 +9,12 @@ ONE lazy file, site/firstopen.json.gz:
                   rollback, final till is today − 2 and no td: the file as before the knob),
                   days: [[YYYY-MM-DD, first_open, splash, home, splash_any, home_any, language, permission, intro,
                           sample (GA4 read only this share of the events: the numbers are estimates) | null,
-                          x (1: first_open / splash / home are the country store's exact ones — EXACT COUNTS below;
-                          only with FIRSTOPEN_EXACT on)], …]}],
+                          x (first_open / splash / home are the country store's — EXACT COUNTS below: 1 = exact, under 1
+                          = the share of the events GA4 read for them; 0 = this read's own; only with FIRSTOPEN_EXACT
+                          on)], …]}],
    "summary": [{key, app, status, why, s2h, usual, change, s2h_any, opened, opened_usual, fo_day, fo_day_usual,
                 steps {language|permission|intro: [share of Splash, last 7 days], usual}, final_days,
-                sample (the lowest of the 7 days whose first_open / splash / home are GA4's sampled ones, or null),
+                sample (the lowest share first_open / splash / home were read with in the 7 days; null: all exact),
                 sample_other (the lowest of the 7 days, for the steps that stay sampled: splash_any, home_any,
                 language, permission, intro — only with FIRSTOPEN_EXACT on)}]}
 and the pointer dashboard["firstopen"] = {"file", "v", "apps": {app: {status, s2h, usual, change, fo_day, id}}} (the hub's
@@ -32,9 +33,14 @@ in no named country, not collapsed against the First open store's count of the d
 home from that record's day total, exact, and its row says so (x = 1); its other steps (splash_any, home_any, language,
 permission, intro) stay GA4's sampled estimates (the page marks those cells ≈, the day itself not), and a step's share
 of Splash stays that read's own (summarize: sp). Every other day as before. The summary's "sample" is then the lowest
-of the 7 days whose three are still sampled, "sample_other" the lowest of the 7 days for the other steps. Switch
-FIRSTOPEN_EXACT (s["firstopen_exact"]; off: every row and the summary exactly as before — no x, no sample_other). The
-log line: "exact days"; a failure: "first open exact skipped: <kind>" (the rows as before). Known limit: the First
+of the 7 days whose three are still sampled, "sample_other" the lowest of the 7 days for the other steps. Since 14 Dec
+2026 the same three come from the country store, under the same checks, on two more kinds of sampled days: (1) a day GA4
+sampled there too, but reading a larger share of its events (the busiest apps: 2 % here, 18 – 49 % there; the two reads'
+Home ÷ Splash were up to 24 points apart on a day, 11 on 7 days) — x is then that share, the day keeps its ≈; (2) a day
+not final yet, once the country store read it after the day was over (both stores read such days again every few hours)
+— so yesterday's number is the one the country table shows. Switch FIRSTOPEN_EXACT (s["firstopen_exact"]; off: every
+row and the summary exactly as before — no x, no sample_other). The log line: "exact days" (all the days that took the
+country store's three); a failure: "first open exact skipped: <kind>" (the rows as before). Known limit: the First
 open store checks its screens and refreshes its last 15 days on clocks of their own, so for up to one refresh after a
 screens change its newest days may still hold the old screens' reads while _day_sig already names the new ones (a
 country day read with the new screens can be paired with such a row until that refresh reads it again).
@@ -118,8 +124,10 @@ def exact_on(s):
     return bool((s or {}).get("firstopen_exact", True))
 
 
-def _x(r):
-    return len(r) > XI and bool(r[XI])
+def _share(r):
+    """The share of the events a row's first_open / splash / home were read with; None: exact."""
+    x = r[XI] if len(r) > XI else 0
+    return None if x == 1 else x or r[SX]
 
 
 FIN_LAG = ga4_final.page_lag(2, gf.FINAL_LAG)    # a day is final from this many days old on (GA4_FINAL_DAYS: the
@@ -178,10 +186,11 @@ def _med(v):
 
 def exact_days(data_dir, store, counts=None, till=None):
     """The days of an app's First open store GA4 read SAMPLED whose country store record holds the same funnel's day
-    exact (module doc: EXACT COUNTS) → {D: [first_open, splash, home]}. A record counts when it is whole and unsampled
-    (not "none", "smp" null, not held "ho", "t" three ints), read EX_AGE property days or more after its day — or, a day
-    ≤ till (the app's final till), kept by the country store as final ("fin": under the lag in force when it was read)
-    and read EX_AGE0 days or more after it —, with the
+    better (module doc: EXACT COUNTS) → {D: [first_open, splash, home, x]}, x = 1 (exact) or the larger share of the
+    events GA4 read there. A record counts when it is whole (not "none", not held "ho", "t" three ints), unsampled
+    ("smp" null) or read with a larger share than the day's First open read, read EX_AGE property days or more after its
+    day — or, a day ≤ till (the app's final till), kept by the country store as final ("fin": under the lag in force when
+    it was read) and read EX_AGE0 days or more after it; or, a day after till (not final yet), read after the day —, with the
     screens that day's First open read had (_day_sig), with first opens and a Splash, no step much in no named country
     (the country store's own NONAME / REF_MIN rule), and not collapsed: first opens under EX_FLOOR × the First open
     store's own count of the day (REF_MIN or more) or EX_LOW × the median of the store's own whole same-screens days
@@ -199,18 +208,21 @@ def exact_days(data_dir, store, counts=None, till=None):
         for d, c in ccd.items():
             t = c.get("t") if isinstance(c, dict) else None
             if not (isinstance(t, list) and len(t) == 3 and all(type(v) is int and v >= 0 for v in t)) \
-                    or c.get("none") or c.get("smp") is not None or c.get("ho"):
+                    or c.get("none") or c.get("ho"):
                 continue
             rd = _pday(c.get("at"), tz)
             age = None if rd is None else (rd - date.fromisoformat(d)).days
-            if age is not None and (age >= EX_AGE or (c.get("fin") is True and age >= EX_AGE0 and till is not None
-                                                      and d <= till)):
+            if age is not None and (age >= EX_AGE or till is not None and (age >= 1 if d > till else
+                                                                           c.get("fin") is True and age >= EX_AGE0)):
                 good[d] = c
         out = {}
         for d, rec in (store.get("days") or {}).items():
             smp = (rec or {}).get("sample")
             c = good.get(d)
             if c is None or type(smp) not in (int, float) or not smp < 1 or c.get("sg") != _day_sig(store, d, fc.sig):
+                continue
+            x = 1 if c.get("smp") is None else round(float(c["smp"]), 4)
+            if not x > smp:
                 continue
             t, p, ref = c["t"], fc._parts(c), int((rec or {}).get("first_open") or 0)
             if t[0] <= 0 or t[1] <= 0 or any(p[j] - p[j + 3] >= max(fc.REF_MIN, fc.NONAME * p[j]) for j in range(3)) \
@@ -233,7 +245,7 @@ def exact_days(data_dir, store, counts=None, till=None):
                     or _low_all(t[0], [ref if ref >= fc.REF_MIN else None, m0], EX_HALF) \
                     or _low_all(t[1] / t[0], [mo, so], EX_STEP) or _low_all(t[2] / t[1], [ms, sh], EX_STEP):
                 continue
-            out[d] = list(t)
+            out[d] = list(t) + [x]
         return out
     except Exception as e:
         if counts is not None:
@@ -303,7 +315,7 @@ def summarize(app, key, rows, final_till, sp=None):
             "opened_usual": r6(s28 / f28) if f28 else None, "fo_day": r6(f7 / len(w7)) if w7 else 0,
             "fo_day_usual": r6(f28 / len(p28)) if p28 else None,
             "steps": {k: [r6(a), r6(b)] for k, (a, b) in steps.items()}, "final_days": len(fin),
-            "sample": min([r[SX] for r in w7 if r[SX] is not None and not _x(r)], default=None)}
+            "sample": min([v for v in map(_share, w7) if v is not None], default=None)}
     if any(len(r) > XI for r in rows):                  # EXACT COUNTS on: the steps that stay sampled
         out["sample_other"] = min([r[SX] for r in w7 if r[SX] is not None], default=None)
     return out
@@ -336,8 +348,8 @@ def build_data(dashboard, data_dir, now, counts, exact=False):
                 e = ex.get(day)
                 if e is not None:
                     sp[day] = row[2]                    # (the steps' own read's Splash: summarize)
-                    row[1:4] = e
-                row.append(1 if e is not None else 0)
+                    row[1:4] = e[:3]
+                row.append(e[3] if e is not None else 0)
             rows.append(row)
         counts["exact"] = counts.get("exact", 0) + len(ex)
         if store.get("package"):

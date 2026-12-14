@@ -45,7 +45,16 @@ def test_the_apps_note_says_which_numbers_are_exact(out):
     assert out["note_pct"] and out["note_exact"]
 
 
+def test_a_day_read_with_a_larger_share_says_that_share(out):
+    assert out["b_marks"] == "sirf ~50% data,sirf ~20% data,sirf ~20% data" and out["note_share"]
+
+
+def test_today_and_yesterday_are_the_propertys_own_days(out):
+    """Also in the morning, before the new day's first read: Today "—", Yesterday the last day read (not the one before)."""
+    assert (out["mini_read"], out["mini_morning"], out["mini_old_file"]) == ("59%,58%", "—,59%", "59%,58%")
+
+
 def test_the_charts_tip_never_calls_an_exact_day_sampled():
     with open(PAGE, encoding="utf-8") as f:
         page = f.read()
-    assert "${d[IX.sample]!=null&&d[IX.sample]<1&&!d[IX.x]?`<br>≈ GA4 sampling:" in page
+    assert "const SHR=r=>r[IX.x]||r[IX.sample];" in page and "${(SHR(d)??1)<1?`<br>≈ GA4 sampling:" in page

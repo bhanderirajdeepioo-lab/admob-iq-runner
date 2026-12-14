@@ -7699,8 +7699,9 @@ function renderAudience(){ return AU.render(); }
 // month, every day. The top bar's App picker drives it (setApp), as on every tab.
 const FO=(()=>{
 let RAW=null, VER=null, LOADING=false, ERR=false, EL=null, SORT={k:'rank',dir:1}, TIP=null;
-const IX={first_open:1,splash:2,home:3,splash_any:4,home_any:5,language:6,permission:7,intro:8,sample:9,x:10};   // x: 1 = First opens / Splash / Home from the country read (exact; firstopen_build EXACT COUNTS) — then only the other steps carry GA4's sampling
+const IX={first_open:1,splash:2,home:3,splash_any:4,home_any:5,language:6,permission:7,intro:8,sample:9,x:10};   // x: First opens / Splash / Home from the country read (firstopen_build EXACT COUNTS): 1 = exact, under 1 = the share GA4 read for them; the other steps carry "sample"
 const SMP=v=>v!=null&&v<1?`<span class="fo-smp" title="GA4 ne sirf ~${Math.max(1,Math.round(v*100))}% data padha (sampling): numbers lagbhag hain">≈</span>`:'';
+const SHR=r=>r[IX.x]||r[IX.sample];   // the share of the events a row's First opens / Splash / Home were read with (1 or null: all of them)
 const smpLow=x=>{ const v=[x&&x.sample,x&&x.sample_other].filter(s=>s!=null&&s<1); return v.length?Math.min(...v):null; };   // the summary's lowest GA4 sampling (its three, or the other steps)
 const STEP_NAME={splash:'Splash',intro:'Intro',language:'Language',permission:'Permission',home:'Home'};
 const ST_KEY={Worse:'bigda',Watch:'dhyan',Better:'behtar',Normal:'normal','Too early':'jaldi','N/A':'lagu'};
@@ -7890,7 +7891,7 @@ function stepBars(a,x){ const out=[]; for(const k of ['intro','language','permis
     const v=k==='home'?[x.s2h,x.usual]:((x.steps||{})[k]||[null,null]);
     out.push(`<div class="fo-bar"><span class="fo-bl">${STEP_NAME[k]}</span><span class="fo-bt"><i style="width:${Math.max(0,Math.min(100,(v[0]||0)*100))}%"${k==='home'?' class="h"':''}></i><u style="width:${Math.max(0,Math.min(100,(v[1]||0)*100))}%"></u></span><span class="fo-bv"><b>${P(v[0])}</b> <small>usual ${P(v[1])}</small></span></div>`); }
   return out.join(''); }
-function appHtml(a,x,top,board,inM,inD){ const rows=a.days||[], fin=rows.filter(r=>r[0]<=a.final_till), t=rows[rows.length-1], y=rows[rows.length-2];
+function appHtml(a,x,top,board,inM,inD){ const rows=a.days||[], T=isD(a.td)?a.td:addD(a.final_till,2), t=rows.find(r=>r[0]===T), y=rows.find(r=>r[0]===addD(T,-1));   // the property's today and yesterday — never just the last two rows: in the morning the new day is not read yet
   const cell=(r,f)=>r?f(r):'—', op=r=>P(rate(+r[IX.splash],+r[IX.first_open])), sh=r=>P(rate(+r[IX.home],+r[IX.splash])), sa=r=>P(rate(+r[IX.home_any],+r[IX.splash_any]));
   const scr=Object.entries(a.steps||{}).map(([k,c])=>`<b>${STEP_NAME[k]||k}</b> = ${E(c)}`).join(' · ');
   const mini=`<div class="fo-tw"><table class="fo-t fo-mini"><thead><tr><th></th><th>Today</th><th>Yesterday</th><th>Last 7 days</th><th>Usual<span class="fo-wide"> (4 weeks before)</span></th></tr></thead><tbody>`
@@ -7898,7 +7899,7 @@ function appHtml(a,x,top,board,inM,inD){ const rows=a.days||[], fin=rows.filter(
     +`<tr><td>Opened app</td><td>${cell(t,op)}</td><td>${cell(y,op)}</td><td>${P(x.opened)}</td><td>${P(x.opened_usual)}</td></tr>`
     +`<tr><td>Splash → Home</td><td>${cell(t,sh)}</td><td>${cell(y,sh)}</td><td><b>${P(x.s2h)}</b></td><td>${P(x.usual)}</td></tr>`
     +`<tr><td>Incl. late open</td><td>${cell(t,sa)}</td><td>${cell(y,sa)}</td><td>${P(x.s2h_any)}</td><td>—</td></tr></tbody></table></div>`
-    +`<p class="fo-note">${foNfW(foNfN(a),a.final_till)} Screens counted: ${scr}.${smpLow(x)!=null?` <span class="fo-smp">≈</span> = GA4 ne is app ke funnel me sirf ~${Math.max(1,Math.round(smpLow(x)*100))}% data padha (sampling): users ki ginti lagbhag hai, % ka direction sahi.${x.sample==null&&x.sample_other!=null?' First opens · Splash · Home is hafte exact hain (country wale padhne se); ≈ sirf baaki steps par.':''}`:''}</p>`;
+    +`<p class="fo-note">${foNfW(foNfN(a),a.final_till)} Screens counted: ${scr}.${smpLow(x)!=null?` <span class="fo-smp">≈</span> = GA4 ne is app ke funnel me sirf ~${Math.max(1,Math.round(smpLow(x)*100))}% data padha (sampling): users ki ginti lagbhag hai, % ka direction sahi.${x.sample_other!=null&&x.sample==null?' First opens · Splash · Home is hafte exact hain (country wale padhne se); ≈ sirf baaki steps par.':x.sample_other!=null&&x.sample>x.sample_other?` First opens · Splash · Home ~${Math.round(x.sample*100)}% data se hain (country wale padhne se), baaki steps kam se.`:''}`:''}</p>`;
   return `<div class="fo-crumb"><button type="button" class="fo-back" data-fo-all="1">← All apps</button><span>${chip(x.status)}${x.why?` <small>${E(x.why)}</small>`:''} · history ${fmtD(a.first_day)} ${a.first_day.slice(0,4)} se${(a.steps_changed||[]).length?' · screens badle '+(a.steps_changed||[]).map(c=>fmtDY(c.at)).join(', '):''}</span></div>`
     +(top||'')+`<div class="card fo-card"><div class="ct"><h3>Today · Yesterday · last 7 days · usual</h3></div>${mini}</div>`
     +`<div class="fo-grid"><div class="card fo-card"><div class="ct"><h3>Steps · last 7 days vs usual</h3><span class="faint" style="font-size:11.5px">Splash dekhne walon me se kitne kram me aage aaye · patli bar = usual</span></div>${stepBars(a,x)}</div>`
@@ -7927,7 +7928,7 @@ function dayTable(a){ const rows=a.days||[], am=adsDays(adsData(a),''), has=STEP
   return `<div class="fo-tw fo-tall"><table class="fo-t"><thead><tr><th>Day</th><th>First opens</th>${adsThs(a)}<th>Splash</th>${has.map(k=>`<th>${STEP_NAME[k]}</th>`).join('')}<th>Home</th><th>Splash → Home</th><th>Incl. late open</th></tr></thead><tbody>`
     +ds.map(k=>{ const r=by[k], v=am[k]?[[k,am[k]]]:[];
       if(!r) return `<tr class="fo-old"><td class="fo-nm">${fmtD(k)} ${k.slice(0,4)} <small class="fo-mx">· funnel ${k<a.first_day?'se pehle':'abhi nahi'}</small></td><td>${N(nsum(v.map(x=>x[1]),3))}</td>${adsTds(a,v)}${dash}</tr>`;
-      return `<tr><td class="fo-nm${k>a.final_till?' fo-nf':''}">${r[IX.x]?'':SMP(r[IX.sample])}${fmtD(k)} ${k.slice(0,4)}${k>a.final_till?' · not final':''}</td><td>${N(r[IX.first_open])}</td>${adsTds(a,v)}<td>${N(r[IX.splash])}</td>${has.map(kk=>`<td>${r[IX[kk]]==null?'—':(r[IX.x]?SMP(r[IX.sample]):'')+N(r[IX[kk]])}</td>`).join('')}<td>${N(r[IX.home])}</td><td><b>${sh(r)}</b></td><td>${r[IX.x]?SMP(r[IX.sample]):''}${sa(r)}</td></tr>`; }).join('')
+      return `<tr><td class="fo-nm${k>a.final_till?' fo-nf':''}">${SMP(SHR(r))}${fmtD(k)} ${k.slice(0,4)}${k>a.final_till?' · not final':''}</td><td>${N(r[IX.first_open])}</td>${adsTds(a,v)}<td>${N(r[IX.splash])}</td>${has.map(kk=>`<td>${r[IX[kk]]==null?'—':(r[IX.x]?SMP(r[IX.sample]):'')+N(r[IX[kk]])}</td>`).join('')}<td>${N(r[IX.home])}</td><td><b>${sh(r)}</b></td><td>${r[IX.x]?SMP(r[IX.sample]):''}${sa(r)}</td></tr>`; }).join('')
     +`</tbody></table></div>`; }
 // ---- one app, by country ----
 // the Country control (inside #fo-cc): "All countries" + the top 6 (flag + code) + a native <select> of EVERY country
@@ -8138,7 +8139,7 @@ function drawChart(a){ const box=document.getElementById('fo-chart'); if(!box) r
   const svg=box.querySelector('svg'), tip=box.querySelector('.fo-tip'), rule=svg.querySelector('.rule');
   const at=ev=>{ const r=svg.getBoundingClientRect(); if(!r.width) return; const x=(ev.clientX-r.left)*W/r.width, i=Math.max(0,Math.min(n-1,Math.round((x-m.l)/(W-m.l-m.r)*(n-1)))), d=rows[i];
     rule.setAttribute('x1',X(i)); rule.setAttribute('x2',X(i)); rule.setAttribute('visibility','visible');
-    tip.innerHTML=d[IX.first_open]==null?`<b>${fmtD(d[0])} ${d[0].slice(0,4)}</b><br>${noneTip(a,d[0])}`:`<b>${fmtD(d[0])} ${d[0].slice(0,4)}</b>${d[0]>a.final_till?' · not final':''}<br>Splash → Home <b>${P(rate(+d[IX.home],+d[IX.splash]))}</b> (${N(d[IX.home])} of ${N(d[IX.splash])})<br>Opened app ${P(rate(+d[IX.splash],+d[IX.first_open]))} · first opens ${N(d[IX.first_open])}${d[IX.sample]!=null&&d[IX.sample]<1&&!d[IX.x]?`<br>≈ GA4 sampling: ~${Math.max(1,Math.round(d[IX.sample]*100))}% data padha`:''}`;
+    tip.innerHTML=d[IX.first_open]==null?`<b>${fmtD(d[0])} ${d[0].slice(0,4)}</b><br>${noneTip(a,d[0])}`:`<b>${fmtD(d[0])} ${d[0].slice(0,4)}</b>${d[0]>a.final_till?' · not final':''}<br>Splash → Home <b>${P(rate(+d[IX.home],+d[IX.splash]))}</b> (${N(d[IX.home])} of ${N(d[IX.splash])})<br>Opened app ${P(rate(+d[IX.splash],+d[IX.first_open]))} · first opens ${N(d[IX.first_open])}${(SHR(d)??1)<1?`<br>≈ GA4 sampling: ~${Math.max(1,Math.round(SHR(d)*100))}% data padha`:''}`;
     tip.hidden=false; const px=X(i)*r.width/W; tip.style.left=Math.max(0,Math.min(r.width-tip.offsetWidth,px-tip.offsetWidth/2))+'px'; };
   svg.addEventListener('pointermove',at); svg.addEventListener('click',at);
   svg.addEventListener('pointerleave',()=>{ tip.hidden=true; rule.setAttribute('visibility','hidden'); }); }

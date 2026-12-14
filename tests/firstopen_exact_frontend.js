@@ -2,7 +2,8 @@
 // for real in a node vm (the same stubs as tests/firstopen_frontend.js) on SYNTHETIC data made up here: a row whose
 // First opens / Splash / Home came from the country store's exact read (x = 1) carries no "≈" on its day, only on the
 // steps that stay GA4's sampled ones (Language … and Incl. late open); a sampled row (x = 0) keeps its day "≈"; an
-// unsampled row none; All apps: Splash → Home "≈" only from the summary's "sample", Incl. late open and the steps from
+// unsampled row none; a row whose three were read with a larger share (x = that share) says THAT share on its day; "Today"
+// and "Yesterday" are the property's own days also before the new day's first read (the file's "td"); All apps: Splash → Home "≈" only from the summary's "sample", Incl. late open and the steps from
 // "sample_other"; the app's note says which numbers are exact. Prints ONE JSON report (tests/test_firstopen_exact_frontend.py).
 'use strict';
 const fs = require('fs'), vm = require('vm');
@@ -49,8 +50,9 @@ const ctx = {
 vm.createContext(ctx);
 
 const day = i => { const d = new Date(Date.UTC(2026, 7, 1 + i)); return d.toISOString().slice(0, 10); };
-// 60 days: 0 … 39 unsampled, 40 … 49 sampled (x 0), 50 … 59 sampled but exact three (x 1)
-const row = i => [day(i), 120, 100, 60, 101, 61, 50, null, null, i >= 40 ? 0.2 : null, i >= 50 ? 1 : 0];
+// 60 days: 0 … 39 unsampled, 40 … 49 sampled (x 0; day 42: the three from a read of half the events), 50 … 59 sampled
+// but exact three (x 1); Home 58 … 59 on the newest two
+const row = i => [day(i), 120, 100, i >= 58 ? i : 60, 101, 61, 50, null, null, i >= 40 ? 0.2 : null, i >= 50 ? 1 : i === 42 ? 0.5 : 0];
 const FILE = { v: 1,
   apps: [{ key: 'kx', app: 'Xact', app_id: 'id-x', steps: { splash: 'S', home: 'H', language: 'L' }, steps_changed: [],
            first_day: day(0), final_till: day(57), days: Array.from({ length: 60 }, (_, i) => row(i)) }],
@@ -75,7 +77,8 @@ const SM = '<span class="fo-smp"[^>]*>≈</span>';
     const p = SCREEN.innerHTML;
     const tr = k => { const m = p.match(new RegExp('<tr><td class="fo-nm[^"]*">(?:' + SM + ')?' + k + '[\\s\\S]*?</tr>')); return m ? m[0] : ''; };
     const fmt = i => { const d = day(i).split('-'); return (+d[2]) + ' ' + ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][+d[1] - 1] + ' 2026'; };
-    const rx = tr(fmt(55)), rs = tr(fmt(45)), ru = tr(fmt(10));
+    const rx = tr(fmt(55)), rs = tr(fmt(45)), ru = tr(fmt(10)), rb = tr(fmt(42));
+    out.b_marks = (rb.match(/sirf ~\d+% data/g) || []).join();               // the day, then Language and Incl. late open
     out.x_row = rx; out.s_row = rs; out.u_row = ru;
     out.x_day_plain = !!rx && !new RegExp('fo-nm[^"]*">' + SM).test(rx);
     out.x_smp_cells = (rx.match(new RegExp(SM, 'g')) || []).length;           // Language + Incl. late open
@@ -84,6 +87,13 @@ const SM = '<span class="fo-smp"[^>]*>≈</span>';
     out.u_none = !!ru && !ru.includes('fo-smp');
     out.note_pct = p.includes('sirf ~20% data padha');
     out.note_exact = p.includes('First opens · Splash · Home is hafte exact hain');
+    Object.assign(FILE.summary[0], { sample: 0.5 }); FO.paint();
+    out.note_share = SCREEN.innerHTML.includes('First opens · Splash · Home ~50% data se hain') && !SCREEN.innerHTML.includes('exact hain');
+    const mini = () => SCREEN.innerHTML.match(/<tr><td>Splash → Home<\/td><td>([^<]*)<\/td><td>([^<]*)<\/td>/).slice(1).join();
+    const A = FILE.apps[0];
+    A.td = day(59); FO.paint(); out.mini_read = mini();                       // both days read
+    A.td = day(60); FO.paint(); out.mini_morning = mini();                    // the new day not read yet
+    delete A.td; FO.paint(); out.mini_old_file = mini();                      // a file before "td": final till + 2
   } catch (e) { errors.push(String(e && e.stack || e)); }
   out.errors = errors;
   console.log(JSON.stringify(out));

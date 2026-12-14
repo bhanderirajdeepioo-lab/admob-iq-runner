@@ -153,13 +153,14 @@ def test_exact_counts_come_only_from_a_country_read_made_once_the_day_is_final(t
     assert sorted(fb3.exact_days(data, store)) == TX.SAMPLED       # at 3: every read 2+ days after its day counts
     gf7, gfc7, fb7 = final_days(7, gf, gfc, fb)
     ex = fb7.exact_days(data, store, till="2026-10-11")             # at 7: only the reads made once the day was final
-    assert sorted(ex) == TX.SAMPLED[:4] and all(v == TX.EXACT for v in ex.values())   # (one at 6: a not-final read)
+    assert sorted(ex) == TX.SAMPLED[:4] and all(v == TX.EXACT + [1] for v in ex.values())   # (one at 6: not final)
 
 
 def test_exact_counts_keep_the_reads_the_country_store_kept_final_before_the_knob(tmp_path, final_days):
     """The deploy: the country store's records read final at D+3 before GA4_FINAL_DAYS (fin: never read again) stay
-    exact for every day final here — never for a day after the final till; a read made at 5 under 7 (fin false: a
-    not-final read) never counts. At the pin: every read 2+ days on, as before the knob."""
+    exact for every day final here; a day after the final till takes any read made after it (14 Dec 2026), a day final
+    here never one made at 5 under 7 (fin false: a not-final read). At the pin: every read 2+ days on, as before the
+    knob."""
     gf3, gfc3, fb3 = final_days.pin(gf, gfc, fb)
     data = str(tmp_path / "data")
     os.makedirs(os.path.join(data, gf.DIR))
@@ -169,7 +170,7 @@ def test_exact_counts_keep_the_reads_the_country_store_kept_final_before_the_kno
     store = gf.load_store(gf.store_path(data, TX.AID))
     gf7, gfc7, fb7 = final_days(7, gf, gfc, fb)
     ex = fb7.exact_days(data, store, till="2026-10-08")
-    assert sorted(ex) == TX.SAMPLED[:8] and all(v == TX.EXACT for v in ex.values())   # ≤ final till only
+    assert sorted(ex) == TX.SAMPLED and all(v == TX.EXACT + [1] for v in ex.values())     # 1 … 8 final, 9 … 11 not yet
     assert fb7.exact_days(data, store) == {}                        # (no final till given: only reads made at 7+)
     _cc_reads(data, {d: 5 for d in TX.SAMPLED}, lag=7)             # read at 5 under 7: not final when read
     assert fb7.exact_days(data, store, till="2026-10-11") == {}
