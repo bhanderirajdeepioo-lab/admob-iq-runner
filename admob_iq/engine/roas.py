@@ -66,9 +66,13 @@ def build_roas(spend, app_store_ids, apps_catalog, aliases=None, daily_dated=Non
         return {"configured": False, "error": spend["error"], "by_app": {}, "currency_src": "USD",
                 "fx": {}, "unmatched_spend_usd": 0}
     by_store_app = store_owner(app_store_ids, apps_catalog, aliases)
-    # D26: a campaign read through the owner's Google Ads shows as the Owner MCC (its account id / name never reach the page)
-    camps_by_sid = {sid: [dict(c, account="owner-mcc", account_name="Owner MCC") if c.get("via") else c for c in cc]
-                    for sid, cc in (spend.get("campaigns") or {}).items()}
+    # D26: a campaign read through the owner's Google Ads shows its Ads account's name (owner, 14 Dec 2026), never the
+    # account's id: "owner-1", "owner-2" … keep two accounts of one app apart
+    camps_by_sid = spend.get("campaigns") or {}
+    via = sorted({str(c.get("account")) for cc in camps_by_sid.values() for c in cc if c.get("via")})
+    camps_by_sid = {sid: [dict(c, account="owner-%d" % (via.index(str(c.get("account"))) + 1),
+                               account_name=c.get("account_name") or "Google Ads (no name)") if c.get("via") else c
+                          for c in cc] for sid, cc in camps_by_sid.items()}
     installs_by_sid = spend.get("installs") or {}        # store_id -> {date: campaign-attributed installs}
     convval_by_sid = spend.get("convval") or {}          # store_id -> {date: Google Ads conversion value (USD)}
     convval_d1_by_sid = spend.get("convval_day1") or {}  # store_id -> {date: D0 conversion value (USD), fixed once complete}

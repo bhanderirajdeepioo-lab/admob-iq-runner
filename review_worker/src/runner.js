@@ -269,7 +269,7 @@ async function hManifest(c) {
   // D16: every own Ads login whose app campaigns (its own or a child account's) match the AdMob apps, each login id once
   // (the first row that reads it). `ads` stays the first one (the build's one-login settings); the build asks every
   // customer through the first login that lists it, so an account under an MCC and also direct is counted once.
-  // D31: such a login of an owner line (owner-made) goes the owner road (ads_owner: only these apps' rows, no name or id)
+  // D31: such a login of an owner line (owner-made) goes the owner road (ads_owner: only these apps' rows, no account id)
   const adsLogins = [], adsOwner = [];
   for (const r of rows) {
     const e = products(r).includes("ads") && okEntry(r, "ads");
@@ -283,7 +283,7 @@ async function hManifest(c) {
   // D26: the owner's Google Ads lines — the owner's Connect on the root company's line (the owner host: owner-made; a line
   // the root company's own admin connects on its partner host is its own, never an owner line): every login of theirs goes to
   // every partner with apps; the build reads its accounts that run these apps (asked once a day: the owner's MCCs grow)
-  // and keeps only these apps' rows, with no account name or id (ads_apps = its filter). A login one of the partner's own
+  // and keeps only these apps' rows, with no account id on the page (ads_apps = its filter). A login one of the partner's own
   // lines gives stays theirs (read once, through it, as before). An app another company's AdMob lists too (the root's
   // build, another partner's scans) is nobody's on this road (whose campaigns they are can't be told): left out, its count
   // in ads_apps_left (the build's line). Another company's apps not known this run: no owner line (ads_apps_unread).

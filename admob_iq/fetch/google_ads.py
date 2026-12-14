@@ -199,6 +199,7 @@ def owner_health(s):
 
 OWNER_HOLD_DAYS = 14   # D26: the most days a partner build holds the stores of an owner account it reads no more
 ASKED = set()          # this process: every account the latest spend read asked (fetch_app_spend; owner_hold)
+NAMES = {}             # this process: the name each of them has in Google Ads now
 
 
 def owner_hold(s, cached, fresh, today, ok_till):
@@ -228,7 +229,9 @@ def owner_hold(s, cached, fresh, today, ok_till):
     shortcut: an account let go comes back over the usual window: its stores' days before it keep the numbers they
     had while it was let go (both without its part), so their D0 ROAS stays as it was; a read from the start if a
     partner ever needs those days.
-    Every account the cache read through the owner joins OWNER_SEEN (the site guard), read this run or not.
+    Every account the cache read through the owner joins OWNER_SEEN (the site guard), read this run or not, and its
+    cached campaigns take the name it has now (NAMES; by _blank, as the partner's own login gives it raw): merge_spend
+    keeps them for a store this read has no campaign of.
     Every other build, a cache without such campaigns or record, a failed read: (cached, fresh) as they are."""
     if not s.get("partner_build") or not isinstance(cached, dict):
         return cached, fresh
@@ -238,6 +241,7 @@ def owner_hold(s, cached, fresh, today, ok_till):
         for c in _d0_list(cc):
             if isinstance(c, dict) and c.get("via") and c.get("account"):
                 road.setdefault(str(c["account"]), set()).add(sid)
+                c["account_name"] = _blank({"name": NAMES.get(str(c["account"])) or c.get("account_name") or ""})["name"]
     OWNER_SEEN.update(road)                              # the site guard looks for them too (a partner's own aside)
     if (fresh or {}).get("error"):
         return cached, fresh
@@ -338,11 +342,19 @@ def _is_manager(it):
     return bool(it.get("manager") or (it.get("customerClient") or {}).get("manager"))
 
 
+def _no_ids(text):
+    """`text` with "…" for every Google Ads id in it: 10 digits, plain or grouped (123-456-7890, 123 456 7890 …)."""
+    import re
+    return re.sub(r"(?<![0-9])[0-9]{3}[\W_]{0,3}[0-9]{3}[\W_]{0,3}[0-9]{4}(?![0-9])", "…", text)
+
+
 def _blank(it):
-    """A roster item without its account name (a partner never sees the name of an owner account)."""
+    """An owner account's roster item: the spend read's keeps the account's name, which the partner's page shows (owner,
+    14 Dec 2026), without an id written in it (the site guard would fail the build); a raw customer_client row (the
+    country and archive rosters, which need no name) loses it."""
     if "customerClient" in it:
         return dict(it, customerClient={k: v for k, v in (it["customerClient"] or {}).items() if k != "descriptiveName"})
-    return dict(it, name="") if "name" in it else it
+    return dict(it, name=_no_ids(it["name"]).strip(" -_…")) if "name" in it else it
 
 
 def _keep(d, keys):
@@ -351,7 +363,7 @@ def _keep(d, keys):
 
 class Owner:
     """D26: the owner's logins of a partner build (Routes asks them after the partner's own). Their rosters keep only the
-    accounts with a campaign of the partner's apps (names left out); every row an owner login's query returns passes
+    accounts with a campaign of the partner's apps (each by _blank); every row an owner login's query returns passes
     rows() — the partner's campaigns only, fail closed. A campaign's apps come from its account's own answer
     (Q_OWNER_CAMPS, once a process). Holds no token."""
 
@@ -382,7 +394,7 @@ class Owner:
 
     def roster(self, login, tok, items, key, seen, search):
         """An owner login's roster → its managers (a login another lists is not read again) + the accounts not `seen`
-        (a partner's own login lists it: theirs) with a campaign of the partner's apps, names left out; order kept. An
+        (a partner's own login lists it: theirs) with a campaign of the partner's apps, each by _blank; order kept. An
         account is asked once a day (the partner's cache: self.known); the answers so far are kept even when one fails."""
         OWNER_SEEN.add(login)
         ask = []
@@ -434,10 +446,9 @@ class Owner:
 def owner_leaks(out_dir, roas):
     """D26 site guard → the site files (plain or .gz, read in pieces) that hold an id of the owner's this process saw
     (OWNER_SEEN: a login, an account its roster listed): any 10-digit run that is the id, or dashed. A partner's own
-    account (its own login listed it, or a campaign it read carries it) is no leak. Names are not looked for: Google
-    gives an account's name only in a row with its id, every owner row loses it (Owner.rows, roster), and a name may
-    rightly be on the site as the partner's own (an AdMob account or campaign named alike: a guard on names would fail
-    every build). [] when none, or no owner login ran."""
+    account (its own login listed it, or a campaign it read carries it) is no leak. Names are not looked for: the page
+    shows the name of the owner's account that runs the partner's app (roas; owner, 14 Dec 2026), no other account's
+    name is kept (Owner.roster, rows). [] when none, or no owner login ran."""
     import gzip
     import re
     roas = roas or {}
@@ -487,7 +498,7 @@ class Routes:
         self.raw = None         # the search wrap() was given (an owner roster asks its accounts through it)
 
     def is_owner(self, customer_id):
-        """D26: the customer is asked through an owner login (its rows are the partner's only; the page never shows it)."""
+        """D26: the customer is asked through an owner login (its rows: the partner's only; its id: never on the page)."""
         return self.owner is not None and self.by.get(str(customer_id), (None,))[0] in self.owner.ids
 
     def roster(self, ask, key, fatal=lambda e: False):
@@ -997,7 +1008,7 @@ def fetch_campaign_accounts(s, *, mode="live"):
                 if cid_:
                     cmap[cid_] = {"account": a["id"], "account_name": a.get("name") or ""}
                     if routes is not None and routes.is_owner(a["id"]):
-                        cmap[cid_]["via"] = "owner"            # D26: the page shows the Owner MCC (roas)
+                        cmap[cid_]["via"] = "owner"            # D26: the page never shows the account's id (roas)
         except Exception as e:
             import sys; print(f"campaign roster skipped for {a.get('id')}: {str(e)[:160]}", file=sys.stderr)
     return cmap
@@ -1345,6 +1356,7 @@ def fetch_app_spend(s, start, end, *, mode="live", now=None, base=None):
             hint = ""
         return _hide(s, {"error": "MCC accounts nahi mile (dev token approval / MCC id / access): %s%s" % (em, hint)})
     ASKED.update(str(a["id"]) for a in accounts)
+    NAMES.update((str(a["id"]), a.get("name")) for a in accounts)
     # Each of the three queries goes to the accounts side by side (_per_account); the answers are taken in account
     # order, so every row, error and log line is in the same order as when asked one account after another.
     workers = _spend_workers()
@@ -1551,8 +1563,7 @@ def fetch_recent_spend(s, cached, today):
 def _hide(s, out):
     """D26: an error a partner page shows, with no 10-digit id in it when the build read the owner's Google Ads."""
     if owner_on(s) and out.get("error"):
-        import re
-        out["error"] = re.sub(r"(?<![0-9])[0-9]{3}-?[0-9]{3}-?[0-9]{4}(?![0-9])", "…", out["error"])
+        out["error"] = _no_ids(out["error"])
     return out
 
 

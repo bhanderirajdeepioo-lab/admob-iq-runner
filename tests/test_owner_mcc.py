@@ -1,8 +1,9 @@
 """D26 (plan checks C-P15 / C-P16): the owner's Google Ads (MCC) lines in a partner build — read only, after the
 partner's own logins. Only the partner's apps' campaigns are kept (every row an owner login returns is filtered, fail
-closed), an account the partner's own login lists stays theirs (counted once), the owner's account ids / names never
-reach the partner's page (Owner MCC; an error without ids; the site guard fails the build), an owner failure keeps
-the partner's own data with a health line, and every other build asks exactly what it asked before. Synthetic only."""
+closed), an account the partner's own login lists stays theirs (counted once), the partner's page names the Ads account
+that runs its app but never holds an id of the owner's (an error without ids; the site guard fails the build), an owner
+failure keeps the partner's own data with a health line, and every other build asks exactly what it asked before.
+Synthetic only."""
 
 import gzip
 import inspect
@@ -29,6 +30,9 @@ TREE = {OWN: [OWN, A1], M1: [M1, A1, B1, MX, X1, N1], M2: [M2, B2]}
 CAMPS = {A1: [("71111", "com.synth.beta")], B1: [("79111", "com.synth.beta2")],
          MX: [("79221", "com.synth.beta3"), ("79222", "com.other.y")], X1: [("79331", "com.other.x")],
          B2: [("78111", "com.synth.beta4")], N1: []}
+NAME = {B1: "Beta Ads", MX: "Shared_987-650-0922", B2: "",    # an account's name: plain, with its id in it, none set
+        X1: "Other Ads", N1: "Gone Ads"}                     # accounts that run none of the partner's apps
+acct = lambda c: NAME.get(c, "Acct " + c)
 MINE = ["com.synth.beta", "com.synth.beta2", "com.synth.beta3", "com.synth.beta4"]
 START, END = "2026-01-01", "2026-01-03"
 RT = {OWN: "cn_OWNAAAAAAAAAAAAA", M1: "cn_OW1BBBBBBBBBBBBB", M2: "cn_OW2CCCCCCCCCCCCC"}
@@ -84,7 +88,7 @@ class Ads:
         if customer_id == N1:
             raise RuntimeError(NOT_ENABLED)
         if k == "roster":
-            return [{"customerClient": {"id": c, "manager": c in TREE, "currencyCode": "USD", "descriptiveName": "Acct " + c,
+            return [{"customerClient": {"id": c, "manager": c in TREE, "currencyCode": "USD", "descriptiveName": acct(c),
                                         "timeZone": "Asia/Calcutta", "status": "ENABLED"}} for c in TREE[login]]
         if customer_id in TREE:
             return []                                        # a manager has no campaigns
@@ -109,7 +113,7 @@ class Ads:
             return [{"campaign": {"id": c}} for c, _a in camps]
         if k == "customer":
             return [{"customer": {"resourceName": "customers/" + customer_id, "id": customer_id, "currencyCode": "USD",
-                                  "descriptiveName": "Acct " + customer_id, "timeZone": "Asia/Calcutta", "status": "ENABLED",
+                                  "descriptiveName": acct(customer_id), "timeZone": "Asia/Calcutta", "status": "ENABLED",
                                   "testAccount": False}}]
         if k == "conv":
             return [{"conversionAction": {"resourceName": "customers/%s/conversionActions/5%s" % (customer_id, c), "id": "5" + c,
@@ -134,6 +138,7 @@ def _fresh(monkeypatch, tmp_path):
     monkeypatch.setattr(google_ads, "OWN_SEEN", set())
     monkeypatch.setattr(google_ads, "_OWNER_CAMPS", {})
     monkeypatch.setattr(google_ads, "ASKED", set())
+    monkeypatch.setattr(google_ads, "NAMES", {})
     monkeypatch.setenv("GADS_OWNER_CACHE", str(tmp_path / "gads_owner.json"))
 
 
@@ -196,25 +201,26 @@ def test_owner_spend_keeps_only_the_partners_apps_and_counts_a_shared_account_on
     assert c["com.synth.beta"] == [{"id": "71111", "name": "Camp 71111", "status": "ENABLED", "cost_micros": 1_000_000,
                                     "account": A1, "account_name": "Acct " + A1}], "the partner's own: as before"
     assert c["com.synth.beta3"] == [{"id": "79221", "name": "Camp 79221", "status": "ENABLED", "cost_micros": 1_000_000,
-                                     "account": MX, "account_name": None, "via": "owner"}], "no name (as a nameless account)"
+                                     "account": MX, "account_name": "Shared", "via": "owner"}], "the id in it left out"
+    assert c["com.synth.beta2"][0]["account_name"] == "Beta Ads" and not c["com.synth.beta4"][0]["account_name"], "none set"
     assert {c[p][0]["via"] for p in MINE[1:]} == {"owner"}
     assert set(out["installs"]) == set(out["convval"]) == set(out["convval_day1"]) == set(MINE)
     assert out["logins"]["all"] == sorted([OWN, M1, M2]) and out["logins"]["ok"] == sorted([OWN, M1, M2])
     text = json.dumps(out)
-    assert all(x not in text for x in ("com.other", "Acct " + B1, "Acct " + MX, "Acct " + B2, X1, N1, "79222", "79331"))
+    assert all(x not in text for x in ("com.other", "987-650-0922", X1, N1, "Other Ads", "Gone Ads", "79222", "79331"))
     assert google_ads.OWNER_SEEN == {M1, B1, MX, X1, N1, M2, B2} and A1 in google_ads.OWN_SEEN
     assert "skipped" not in capsys.readouterr().err
     # the campaign → account map: the owner's carry the mark, the shared account is the partner's
     cmap = google_ads.fetch_campaign_accounts(S)
     assert cmap == {"71111": {"account": A1, "account_name": "Acct " + A1},
-                    "79111": {"account": B1, "account_name": "", "via": "owner"},
-                    "79221": {"account": MX, "account_name": "", "via": "owner"},
+                    "79111": {"account": B1, "account_name": "Beta Ads", "via": "owner"},
+                    "79221": {"account": MX, "account_name": "Shared", "via": "owner"},
                     "78111": {"account": B2, "account_name": "", "via": "owner"}}
     assert fake.asked("camps").count((MX, M1, "at-m1")) == 1, "an account's apps are asked once a build"
     spend = {"campaigns": {"com.synth.beta2": [{"id": "79111", "name": "old"}], "com.synth.beta": [{"id": "71111"}]}}
     google_ads.apply_campaign_accounts(spend, cmap)
-    assert spend["campaigns"]["com.synth.beta2"][0] == {"id": "79111", "name": "old", "account": B1, "account_name": "",
-                                                        "via": "owner"}
+    assert spend["campaigns"]["com.synth.beta2"][0] == {"id": "79111", "name": "old", "account": B1,
+                                                        "account_name": "Beta Ads", "via": "owner"}
     assert "via" not in spend["campaigns"]["com.synth.beta"][0]
 
 
@@ -806,34 +812,82 @@ def test_geo_and_archive_steps_ask_only_the_partners_accounts_and_rows(monkeypat
     assert all("name" not in r["conversionAction"] and "appId" not in r["conversionAction"] for r in got["conv"])
     # the partner's own account: its rows as Google gives them (D16, untouched)
     assert gads_store.robust(sess, A1, "cust", "customer", ("customer.id",), ())[0][0]["customer"]["descriptiveName"] == "Acct " + A1
-    assert "Acct " + MX not in json.dumps([ctx.ccy, sess.accounts, got])
+    assert not any(n in json.dumps([ctx.ccy, sess.accounts, got]) for n in ("Shared", "Beta Ads")), "no name needed here"
 
 
-# ── the page: Owner MCC, and the site guard ─────────────────────────────────────────────────────────────────────────
+# ── the page: the Ads account's name, and the site guard ─────────────────────────────────────────────────────────────────────────
 
 def _spend():
     camp = lambda i, acct, name, via=None: dict({"id": i, "name": "Camp " + i, "status": "ENABLED", "cost_micros": 1,
                                                  "account": acct, "account_name": name}, **({"via": via} if via else {}))
     return {"daily": {"com.synth.beta": {START: 1}, "com.synth.beta2": {START: 1}, "com.synth.lost": {START: 1}},
             "campaigns": {"com.synth.beta": [camp("71111", A1, "Acct " + A1)],
-                          "com.synth.beta2": [camp("79111", B1, "", "owner")],
+                          "com.synth.beta2": [camp("79111", B1, "Beta Ads", "owner")],
                           "com.synth.lost": [camp("79444", MX, "", "owner")]}}
 
 
 @pytest.mark.check("C-P16")
-def test_roas_shows_an_owner_campaigns_account_as_the_owner_mcc_by_copy():
+def test_roas_shows_an_owner_campaigns_ads_account_by_its_name_never_its_id():
     spend = _spend()
     before = json.dumps(spend, sort_keys=True)
     cat = [{"app_id": "a1", "app_name": "Beta", "rev": 2}, {"app_id": "a2", "app_name": "Beta Two", "rev": 1}]
     r = build_roas(spend, {"a1": "com.synth.beta", "a2": "com.synth.beta2"}, cat)
     assert r["by_app"]["Beta"]["campaigns"] == spend["campaigns"]["com.synth.beta"], "the partner's own: unchanged"
-    assert [(c["account"], c["account_name"]) for c in r["by_app"]["Beta Two"]["campaigns"]] == [("owner-mcc", "Owner MCC")]
-    assert [(c["account"], c["account_name"]) for c in r["unmatched_apps"][0]["campaigns"]] == [("owner-mcc", "Owner MCC")]
+    shown = lambda e: [(c["account"], c["account_name"]) for c in e["campaigns"]]
+    assert shown(r["by_app"]["Beta Two"]) == [("owner-1", "Beta Ads")]
+    assert shown(r["unmatched_apps"][0]) == [("owner-2", "Google Ads (no name)")], "no name set in Google Ads: said so"
     assert json.dumps(spend, sort_keys=True) == before, "the cache's campaigns keep their account (by copy)"
-    assert B1 not in json.dumps(r) and MX not in json.dumps(r)
+    assert not any(x in json.dumps(r) for x in (B1, MX, "Owner MCC"))
+    # two accounts on one app stay two, even named alike (the page's "2 adwords accounts" line counts them)
+    spend["campaigns"]["com.synth.beta2"].append(dict(spend["campaigns"]["com.synth.beta2"][0], id="79112", account=B2))
+    two = build_roas(spend, {"a1": "com.synth.beta", "a2": "com.synth.beta2"}, cat)["by_app"]["Beta Two"]
+    assert shown(two) == [("owner-2", "Beta Ads"), ("owner-1", "Beta Ads")], "B2's id sorts first"
     # no campaign with the mark (the root tenant, every build before D26): the payload exactly as before
     plain = {"daily": {"com.synth.beta": {START: 1}}, "campaigns": {"com.synth.beta": _spend()["campaigns"]["com.synth.beta"]}}
     assert build_roas(plain, {"a1": "com.synth.beta"}, cat)["by_app"]["Beta"]["campaigns"][0] is plain["campaigns"]["com.synth.beta"][0]
+
+
+@pytest.mark.check("C-P16")
+def test_an_id_written_in_an_ads_accounts_name_never_reaches_the_site(monkeypatch, tmp_path):
+    """From Google's answers to the site: each app shows its account's name; the guard finds no id, so the build ends."""
+    _patch(monkeypatch, Ads())
+    ids = {"a%d" % i: p for i, p in enumerate(MINE)}
+    cat = [{"app_id": a, "app_name": p, "rev": 1} for a, p in ids.items()]
+    r = build_roas(google_ads.fetch_app_spend(S, START, END), ids, cat)
+    assert {p: [c["account_name"] for c in r["by_app"][p]["campaigns"]] for p in MINE} == {
+        "com.synth.beta": ["Acct " + A1], "com.synth.beta2": ["Beta Ads"], "com.synth.beta3": ["Shared"],
+        "com.synth.beta4": ["Google Ads (no name)"]}
+    site = tmp_path / "site"
+    site.mkdir()
+    (site / "dashboard.json").write_text(json.dumps({"roas": r}))
+    assert MX in google_ads.OWNER_SEEN and google_ads.owner_leaks(str(site), r) == []
+    name = lambda n: google_ads._blank({"id": MX, "name": n})["name"]
+    for n in ("9876500922", "987 650 0922", "987.650.0922", "987_650_0922", "987\u2013650\u20130922", "(987-650-0922"):
+        assert not any(d in name("Shared " + n) for d in ("987", "650", "0922")) and name("Shared " + n).startswith("Shared"), n
+    assert name("Photos 2026-12-14 (v100) 24/7") == "Photos 2026-12-14 (v100) 24/7", "a date or a number is no id"
+
+
+@pytest.mark.check("C-P16")
+def test_an_app_whose_ads_stopped_long_ago_shows_its_accounts_name_too(monkeypatch):
+    """This read has no campaign of the app (its ads ran before the read's window): the cached one, from before the
+    names or before the account was renamed, takes the name the account has now. Google gives none: the cache's stays."""
+    fake = Ads()
+    _patch(monkeypatch, fake)
+    c1 = google_ads.merge_spend(None, google_ads.fetch_app_spend(S, START, END), START)
+    for p, old in zip(MINE[1:], (None, "Renamed since", "Old name")):
+        c1["campaigns"][p][0]["account_name"] = old
+    _patch(monkeypatch, lambda cid, login, dev, token, q: [] if cid != A1 and kind(q) in ("spend", "inst", "d1")
+           else fake(cid, login, dev, token, q))
+    f = google_ads.fetch_app_spend(S, "2026-01-02", END)
+    assert set(f["campaigns"]) == {"com.synth.beta"}
+    out = google_ads.merge_spend(*google_ads.owner_hold(S, c1, f, D3, "2026-01-02"), "2026-01-02", ok_till="2026-01-02")
+    assert [out["campaigns"][p][0]["account_name"] for p in MINE] == ["Acct " + A1, "Beta Ads", "Shared", "Old name"]
+    # the account is in the partner's own login now, the owner's line gone: its name comes raw, the id in it left out too
+    monkeypatch.setitem(TREE, OWN, [OWN, A1, MX])
+    f = google_ads.fetch_app_spend(OWN_S, "2026-01-02", END)
+    assert google_ads.NAMES[MX] == NAME[MX]
+    out = google_ads.merge_spend(*google_ads.owner_hold(OWN_S, out, f, D3, "2026-01-02"), "2026-01-02", ok_till="2026-01-02")
+    assert out["campaigns"]["com.synth.beta3"][0]["account_name"] == "Shared"
 
 
 @pytest.mark.check("C-P15")
@@ -851,8 +905,7 @@ def test_the_site_guard_finds_an_owner_id_in_any_file_and_fails_the_build(tmp_pa
     with gzip.open(site / "dashboard.json.gz", "wt", encoding="utf-8") as f:
         json.dump({"roas": roas, "n": [98765009331, 19876500911]}, f)       # longer digit runs are no id
     (site / "index.html").write_text('<p>"%s" %s</p>' % (mine, A1))      # the partner's own accounts
-    # an owner account's NAME is no leak: the partner's own AdMob account or campaign may be named alike (a guard on
-    # names would fail its every build); every owner row loses its name (test_owner_rows_are_the_partners_only_fail_closed)
+    # an owner account's NAME is no leak: the page shows the one that runs the partner's app (the test above)
     (site / "t" / "own.json").write_text(json.dumps({"account_name": "Acct B", "label": "Café Ads"}, ensure_ascii=False))
     assert google_ads.owner_leaks(str(site), roas) == [], "A1 is the partner's own (its campaign carries it)"
     assert build_static._owner_guard_step(str(site), roas) is None and capsys.readouterr().err == ""
