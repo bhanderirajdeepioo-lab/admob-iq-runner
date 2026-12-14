@@ -88,9 +88,12 @@ const SM = '<span class="fo-smp"[^>]*>≈</span>';
     out.note_pct = p.includes('sirf ~20% data padha');
     out.note_exact = p.includes('First opens · Splash · Home is hafte exact hain');
     const late = () => { const m = SCREEN.innerHTML.match(/<tr><td>Incl\. late open<\/td>([\s\S]*?)<\/tr>/)[1]; return [...m.matchAll(/<td>([\s\S]*?)<\/td>/g)].map(x => x[1].includes('fo-smp') ? '≈' : '').join(); };
-    out.mini_late = late();                                                   // today, yesterday, 7 days: from the sampled read
-    FILE.apps[0].days[58][10] = 0; FILE.summary[0].sample_other = null; FO.paint(); out.mini_late0 = late();   // yesterday all one read, the week whole
-    FILE.apps[0].days[58][10] = 1; FILE.summary[0].sample_other = 0.2;
+    const head = () => [...SCREEN.innerHTML.match(/fo-mini"><thead>([\s\S]*?)<\/thead>/)[1].matchAll(/<th>([\s\S]*?)<\/th>/g)].slice(1, 4).map(x => (x[1].match(/~\d+%/) || [''])[0]).join();
+    const D = FILE.apps[0].days;
+    out.mini_late = late(); out.mini_head = head();                           // today, yesterday, 7 days: the three exact, late open from the sampled read
+    D[59][10] = 0; D[58][10] = 0.5; Object.assign(FILE.summary[0], { sample: 0.5 }); FO.paint();
+    out.mini_late2 = late(); out.mini_head2 = head();                         // today all one sampled read, yesterday's three from half the events
+    D[59][10] = D[58][10] = 1; Object.assign(FILE.summary[0], { sample: null });
     Object.assign(FILE.summary[0], { sample: 0.5 }); FO.paint();
     out.note_share = SCREEN.innerHTML.includes('First opens · Splash · Home is hafte ~50% data se hain') && !SCREEN.innerHTML.includes('exact hain');
     const mini = () => SCREEN.innerHTML.match(/<tr><td>Splash → Home<\/td><td>([^<]*)<\/td><td>([^<]*)<\/td>/).slice(1).join();

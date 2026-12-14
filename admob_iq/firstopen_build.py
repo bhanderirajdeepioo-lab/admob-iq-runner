@@ -38,7 +38,7 @@ sampled there too, but reading a larger share of its events (the busiest apps: 2
 Home ÷ Splash were up to 24 points apart on a day, 11 on 7 days) — x is then that share, the day keeps its ≈; (2) a day
 not final yet, once the country store read it after the day was over (both stores read such days again every few hours;
 measured on 137 reads of yesterday: Home ÷ Splash 0.2 points off its later final value there, 1.9 here; first opens 3 %
-and 7 %) — so yesterday's number is the one the country table shows. Switch FIRSTOPEN_EXACT (s["firstopen_exact"]; off: every
+and 7 %) — so yesterday's number is the one the country table shows (not at the GA4_FINAL_DAYS rollback). Switch FIRSTOPEN_EXACT (s["firstopen_exact"]; off: every
 row and the summary exactly as before — no x, no sample_other). The log line: "exact days" (all the days that took the
 country store's three); a failure: "first open exact skipped: <kind>" (the rows as before). Known limit: the First
 open store checks its screens and refreshes its last 15 days on clocks of their own, so for up to one refresh after a
@@ -335,7 +335,8 @@ def build_data(dashboard, data_dir, now, counts, exact=False):
         key = gu.file_key(aid)
         td = _today(store, now)
         final_till = (td - timedelta(days=FIN_LAG)).isoformat()
-        rows, sp, ex = [], {}, exact_days(data_dir, store, counts, till=final_till) if exact else {}
+        # (at the rollback no till: only days read EX_AGE days after them, as before the knob)
+        rows, sp, ex = [], {}, exact_days(data_dir, store, counts, till=final_till if EDGES else None) if exact else {}
         for day in sorted(store["days"]):
             rec = store["days"][day] or {}
             row = [day] + [rec.get(f) if rec.get(f) is not None else (0 if f in ("first_open", "splash", "home")

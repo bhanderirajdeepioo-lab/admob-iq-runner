@@ -55,14 +55,14 @@ def _cc(data, days=SAMPLED, t=EXACT, age=3, odd=None, **kw):
     write_json_gz_stable(fc.store_path(data, AID), {"v": fc.STORE_V, "app_id": AID, "days": recs})
 
 
-def _run(tmp_path, s=None):
+def _run(tmp_path, s=None, b=fb):
     data, out = str(tmp_path / "data"), str(tmp_path / "site")
     os.makedirs(out, exist_ok=True)
-    assert fb.run({}, data, out, {} if s is None else s, now=NOW) == ["/firstopen*"]
+    assert b.run({}, data, out, {} if s is None else s, now=NOW) == ["/firstopen*"]
     with gzip.open(os.path.join(out, fb.FILE), "rt", encoding="utf-8") as f:
         body = json.load(f)
     rows = {r[0]: r for r in body["apps"][0]["days"]}
-    return body["summary"][0], rows, fb.pop_line()
+    return body["summary"][0], rows, b.pop_line()
 
 
 @pytest.fixture
@@ -118,16 +118,20 @@ def test_a_country_day_read_with_a_larger_share_is_used_and_says_its_share(tmp_p
     assert x["sample"] == 0.5 and x["sample_other"] == 0.2 and line.endswith(", exact days 11")
 
 
-def test_a_day_not_final_yet_takes_the_country_read_made_after_it(tmp_path, data):
-    """13 Oct = today, final till 11 Oct. Yesterday's country read: made today, after the day was over: used. Read while
-    the day still ran (yesterday's read of yesterday, today's of today): the row as GA4's sampled read had it."""
+def test_a_day_not_final_yet_takes_the_country_read_made_after_it(tmp_path, data, final_days):
+    """13 Oct = today, final till 6 Oct. Yesterday's country read: made today, after the day was over: used. Read while
+    the day still ran (yesterday's read of yesterday, today's of today), or at the rollback (as before the knob: the day
+    would drop back once it turns final): the row as GA4's sampled read had it."""
+    b, pin = final_days(7, gf, fc, fb)[2], final_days.pin(gf, fc, fb)[2]
     days = ["2026-10-12", "2026-10-13"]
     _main(data, sampled=days)
     _cc(data, days=days, age=1)                                     # (never after NOW: 13 Oct was read on 13 Oct)
-    x, rows, line = _run(tmp_path)
+    x, rows, line = _run(tmp_path, b=b)
     assert rows[days[0]][1:4] == EXACT and [rows[d][fb.XI] for d in days] == [1, 0] and rows[days[1]][3] == 900
+    x, rows, line = _run(tmp_path, b=pin)
+    assert [rows[d][fb.XI] for d in days] == [0, 0]
     _cc(data, days=days, age=0)
-    x, rows, line = _run(tmp_path)
+    x, rows, line = _run(tmp_path, b=b)
     assert [rows[d][fb.XI] for d in days] == [0, 0] and rows[days[0]][1:4] == [1100, 1000, 900]
 
 

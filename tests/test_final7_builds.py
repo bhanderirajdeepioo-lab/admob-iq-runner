@@ -145,7 +145,7 @@ def _cc_reads(data, ages, lag):
 def test_a_day_keeps_its_country_read_when_it_turns_final(tmp_path, final_days):
     """A day takes the country read made 2+ days after it, whatever the lag — also one that was not final yet when it was
     read (fin false), so the number does not drop back to the sampled read from the midnight the day turns final to the
-    country store's next read; one made the day after it only while the day is not final. The pin: the same."""
+    country store's next read; one made the day after it only while the day is not final."""
     gf3, gfc3, fb3 = final_days.pin(gf, gfc, fb)
     data = str(tmp_path / "data")
     os.makedirs(os.path.join(data, gf.DIR))

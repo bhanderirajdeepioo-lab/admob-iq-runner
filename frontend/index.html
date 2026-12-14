@@ -7891,10 +7891,12 @@ function stepBars(a,x){ const out=[]; for(const k of ['intro','language','permis
     const v=k==='home'?[x.s2h,x.usual]:((x.steps||{})[k]||[null,null]);
     out.push(`<div class="fo-bar"><span class="fo-bl">${STEP_NAME[k]}</span><span class="fo-bt"><i style="width:${Math.max(0,Math.min(100,(v[0]||0)*100))}%"${k==='home'?' class="h"':''}></i><u style="width:${Math.max(0,Math.min(100,(v[1]||0)*100))}%"></u></span><span class="fo-bv"><b>${P(v[0])}</b> <small>usual ${P(v[1])}</small></span></div>`); }
   return out.join(''); }
+// the small table's head (an app's, and one of its countries'): ≈ on a column = its First opens / Splash / Home were read with a share of the events, as on a day's row (<wbr>: on a phone the mark may take a line of its own, the table stays inside its card)
+const miniHead=(t,y,x)=>`<div class="fo-tw"><table class="fo-t fo-mini"><thead><tr><th></th><th>${t?SMP(SHR(t)):''}<wbr>Today</th><th>${y?SMP(SHR(y)):''}<wbr>Yesterday</th><th>${SMP(x.sample)}<wbr>Last 7 days</th><th>Usual<span class="fo-wide"> (4 weeks before)</span></th></tr></thead><tbody>`;
 function appHtml(a,x,top,board,inM,inD){ const rows=a.days||[], T=isD(a.td)?a.td:addD(a.final_till,2), t=rows.find(r=>r[0]===T), y=rows.find(r=>r[0]===addD(T,-1));   // the property's today and yesterday — never just the last two rows: in the morning the new day is not read yet
   const cell=(r,f)=>r?f(r):'—', op=r=>P(rate(+r[IX.splash],+r[IX.first_open])), sh=r=>P(rate(+r[IX.home],+r[IX.splash])), sa=r=>(r[IX.x]?SMP(r[IX.sample]):'')+P(rate(+r[IX.home_any],+r[IX.splash_any]));
   const scr=Object.entries(a.steps||{}).map(([k,c])=>`<b>${STEP_NAME[k]||k}</b> = ${E(c)}`).join(' · ');
-  const mini=`<div class="fo-tw"><table class="fo-t fo-mini"><thead><tr><th></th><th>Today</th><th>Yesterday</th><th>Last 7 days</th><th>Usual<span class="fo-wide"> (4 weeks before)</span></th></tr></thead><tbody>`
+  const mini=miniHead(t,y,x)
     +`<tr><td>First opens <small class="faint">/ day</small></td><td>${cell(t,r=>N(r[IX.first_open]))}</td><td>${cell(y,r=>N(r[IX.first_open]))}</td><td>${N(x.fo_day)}</td><td>${N(x.fo_day_usual)}</td></tr>`
     +`<tr><td>Opened app</td><td>${cell(t,op)}</td><td>${cell(y,op)}</td><td>${P(x.opened)}</td><td>${P(x.opened_usual)}</td></tr>`
     +`<tr><td>Splash → Home</td><td>${cell(t,sh)}</td><td>${cell(y,sh)}</td><td><b>${P(x.s2h)}</b></td><td>${P(x.usual)}</td></tr>`
@@ -8050,7 +8052,7 @@ function ccAppHtml(a,x,d,c){ const rows=c.days, ft=c.final_till, T=isD(a.td)?a.t
   const by={}; for(const r of rows) by[r[0]]=r; const t=by[T], y=by[addD(T,-1)];
   const cell=(r,f)=>r?f(r):'—', op=r=>P(rate(+r[IX.splash],+r[IX.first_open])), sh=r=>P(rate(+r[IX.home],+r[IX.splash]));
   const low=rs=>{ const v=rs.map(r=>r[IX.sample]).filter(s=>s!=null); return v.length?Math.min(...v):null; };
-  const mini=`<div class="fo-tw"><table class="fo-t fo-mini"><thead><tr><th></th><th>Today</th><th>Yesterday</th><th>Last 7 days</th><th>Usual<span class="fo-wide"> (4 weeks before)</span></th></tr></thead><tbody>`
+  const mini=miniHead(t,y,x)
     +`<tr><td>First opens <small class="faint">/ day</small></td><td>${cell(t,r=>N(r[IX.first_open]))}</td><td>${cell(y,r=>N(r[IX.first_open]))}</td><td>${FD(x.fo_day)}</td><td>${FD(x.fo_day_usual)}</td></tr>`
     +`<tr><td>Opened app</td><td>${cell(t,op)}</td><td>${cell(y,op)}</td><td>${P(x.opened)}</td><td>${P(x.opened_usual)}</td></tr>`
     +`<tr><td>Splash → Home</td><td>${cell(t,sh)}</td><td>${cell(y,sh)}</td><td><b>${P(x.s2h)}</b></td><td>${P(x.usual)}</td></tr></tbody></table></div>`

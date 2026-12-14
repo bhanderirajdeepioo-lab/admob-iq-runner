@@ -49,9 +49,11 @@ def test_a_day_read_with_a_larger_share_says_that_share(out):
     assert out["b_marks"] == "sirf ~50% data,sirf ~20% data,sirf ~20% data" and out["note_share"]
 
 
-def test_the_small_tables_late_open_row_is_marked_like_the_day_rows(out):
-    """Splash → Home from the country read, Incl. late open from the sampled one: the second may be the lower one — ≈."""
-    assert (out["mini_late"], out["mini_late0"]) == ("≈,≈,≈,", "≈,,,")
+def test_the_small_tables_columns_are_marked_like_the_day_rows(out):
+    """≈ on a column: its First opens / Splash / Home were read with that share of the events; on Incl. late open: that
+    number alone comes from the weaker read (it may be the lower one of the two)."""
+    assert (out["mini_head"], out["mini_late"]) == (",,", "≈,≈,≈,")
+    assert (out["mini_head2"], out["mini_late2"]) == ("~20%,~50%,~50%", ",≈,≈,")
 
 
 def test_today_and_yesterday_are_the_propertys_own_days(out):
