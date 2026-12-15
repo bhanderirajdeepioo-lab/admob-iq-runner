@@ -1,0 +1,45 @@
+# One-off (owner, 15 Dec 2026): each Android app's GA4 ad revenue by day as ONE plain read (date → totalAdRevenue,
+# nothing else split) for the owner's portal mirror ("Darpan"). See admob_iq/fetch/darpan_ga4.py. Read-only against GA4
+# (the SAME GA4 secrets the build's GA4 fetches use); the only write is darpan/ga4_day.json in the PRIVATE repo. This
+# repo's Actions log is PUBLIC: stage words only (no ids, names, counts or money); stderr is hidden.
+name: darpan-ga4
+
+on:
+  workflow_dispatch:
+    inputs:
+      days:
+        description: "days to read, today included (1-3000)"
+        required: false
+        default: "400"
+
+permissions:
+  contents: read                 # this repo is never written to
+
+concurrency:
+  group: darpan-ga4
+  cancel-in-progress: false
+
+jobs:
+  read:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40          # the read starts no GA4 call after 25 min and then writes what it has
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install
+        run: pip install -q -r requirements.txt
+      - name: Run
+        env:
+          GA4_REFRESH_TOKENS: ${{ secrets.GA4_REFRESH_TOKENS }}
+          GA4_REFRESH_TOKEN: ${{ secrets.GA4_REFRESH_TOKEN }}
+          GA4_CLIENT_ID: ${{ secrets.GA4_CLIENT_ID }}
+          GA4_CLIENT_SECRET: ${{ secrets.GA4_CLIENT_SECRET }}
+          DATA_REPO: ${{ secrets.DATA_REPO }}
+          DATA_REPO_TOKEN: ${{ secrets.DATA_REPO_TOKEN }}
+          DARPAN_DAYS: ${{ github.event.inputs.days }}
+          PYTHONUNBUFFERED: "1"
+        run: python -m admob_iq.fetch.darpan_ga4 2>/tmp/darpan_ga4.err || { echo "::error::darpan ga4 read failed (details kept off the public log)"; exit 1; }
