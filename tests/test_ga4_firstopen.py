@@ -141,3 +141,91 @@ def test_refresh_all_keeps_the_store_and_logs_counts_only(monkeypatch, tmp_path)
     assert st["v"] == gf.STORE_V and st["package"] == "com.example.alpha" and min(st["days"]) == "2026-09-20"
     line = gf.log_line(out)
     assert line.startswith("ga4 first open: apps 2, with GA4 1, fetched 1") and "example" not in line and "Activity" not in line
+
+
+DISC = [["(not set)", 70], ["AdActivity", 70], ["WarmupActivity", 72], ["HubHomeActivity", 71],
+        ["FilesAskActivity", 68], ["SettingsHomeActivity", 22], ["LocalePickActivity", 13]]
+
+
+def test_a_splash_with_its_own_name_is_the_screen_new_users_see_first():
+    """Owner 15 Dec 2026: an app's first screen called e.g. "Warmup…" left its First open tab empty (no splash-like name):
+    GA4's own order of first screens names it; ads, caller-ID screens and "(not set)" before it are skipped."""
+    assert gf.pick_steps(DISC) == {"home": "HubHomeActivity"}                                  # names alone: none
+    entry = [["(not set)", 400], ["AdActivity", 300], ["CallerCadActivity", 200], ["WarmupActivity", 150],
+             ["HubHomeActivity", 9]]
+    assert gf.pick_steps(DISC, entry) == {"home": "HubHomeActivity", "splash": "WarmupActivity"}
+
+
+def test_no_splash_is_made_up_when_the_first_screen_is_a_step_or_the_home_is_unknown():
+    assert gf.pick_steps(DISC, [["HubHomeActivity", 90], ["WarmupActivity", 5]]) == {"home": "HubHomeActivity"}
+    assert "splash" not in gf.pick_steps(DISC, [["LanguagePickActivity", 90]])                  # a step's screen
+    assert "splash" not in gf.pick_steps(DISC, [["(not set)", 90], ["AdActivity", 9]])           # nothing named
+    odd = [["WarmupActivity", 72], ["HubBoardActivity", 71]]                              # no Home by name
+    assert gf.pick_steps(odd, [["WarmupActivity", 99]]) == {"home": "WarmupActivity"}   # as before: no Splash
+
+
+def test_a_splash_found_by_its_name_never_asks_the_order():
+    disc = [["SplashActivity", 100], ["MainActivity", 90]]
+    assert gf.pick_steps(disc, [["OtherActivity", 999]]) == gf.pick_steps(disc) == \
+        {"splash": "SplashActivity", "home": "MainActivity"}
+
+
+class EntryGA(FakeGA):
+    """An app whose first screen has no splash-like name: discovery finds only its Home by name; the first-screen read
+    (one any-screen step, first sessions only, by screen class) names "WarmupActivity"."""
+
+    def report_all(self, body, event=None, events=None, extra=None):
+        self.calls += 1
+        self.asked.append(("disc", body, event, extra))
+        return [{"unifiedScreenClass": c, "activeUsers": n} for c, n in DISC]
+
+    def funnel(self, body, extra=None):
+        steps = body["funnel"]["steps"]
+        if len(steps) > 1:
+            return super().funnel(body)
+        self.calls += 1
+        self.asked.append(("entry", body, extra))
+        rows = [{"dimensionValues": [{"value": "1. screen"}, {"value": c}], "metricValues": [{"value": str(n)}]}
+                for c, n in (("RESERVED_TOTAL", 1000), ("(not set)", 600), ("AdActivity", 500), ("WarmupActivity", 380),
+                             ("HubHomeActivity", 9))]
+        return {"funnelTable": {"dimensionHeaders": [{"name": "funnelStepName"}, {"name": "unifiedScreenClass"}],
+                                "metricHeaders": [{"name": "activeUsers"}], "rows": rows}}
+
+
+def test_the_fetch_asks_the_first_screens_only_when_no_screen_has_a_splash_like_name():
+    ga, store = EntryGA(), {"v": gf.STORE_V}
+    assert gf.step_app(ga, store, TODAY, date(2026, 9, 1), NOW) == "fetched"
+    assert store["steps"] == {"home": "HubHomeActivity", "splash": "WarmupActivity"}
+    (_, body, extra), = [x for x in ga.asked if x[0] == "entry"]
+    assert extra == gf.NEW_USERS and body["funnelBreakdown"]["breakdownDimension"]["name"] == "unifiedScreenClass"
+    assert body["dateRanges"] == [{"startDate": "2026-09-15", "endDate": "2026-10-13"}]          # discovery's 28 days
+    assert store["days"]["2026-10-01"]["home"] == 60                                             # the funnel was read
+    ga2 = FakeGA()
+    gf.step_app(ga2, {"v": gf.STORE_V}, TODAY, date(2026, 9, 1), NOW)
+    assert not [x for x in ga2.asked if x[0] == "entry"]                                          # a named Splash: never
+
+
+def test_no_first_screen_read_when_the_home_has_no_home_like_name_either():
+    class OddGA(EntryGA):
+        def report_all(self, body, event=None, events=None, extra=None):
+            self.calls += 1
+            self.asked.append(("disc", body, event, extra))
+            return [{"unifiedScreenClass": c, "activeUsers": n} for c, n in (("WarmupActivity", 72), ("HubBoardActivity", 71))]
+    ga, store = OddGA(), {"v": gf.STORE_V}
+    assert gf.step_app(ga, store, TODAY, date(2026, 9, 1), NOW) == "no_steps"
+    assert ga.calls == 1 and "steps" not in store                                                # discovery only
+
+
+def test_the_first_screen_read_keeps_the_stream_filter_and_adds_first_sessions_only():
+    app = gf.App("tok", "1", "2", {})
+    ex = app._funnel_body({"funnel": {}}, gf.NEW_USERS)["dimensionFilter"]["andGroup"]["expressions"]
+    names = [e["filter"]["fieldName"] for e in ex]
+    assert names == ["platform", "streamId", "newVsReturning"]
+    assert [e["filter"]["fieldName"] for e in app._funnel_body({})["dimensionFilter"]["andGroup"]["expressions"]] == \
+        ["platform", "streamId"]                                                          # every other funnel: unchanged
+
+
+def test_a_launcher_called_welcome_is_the_splash_not_a_few_users_opening_a_file():
+    disc = [["WelcomeActivity", 95], ["HubHomeActivity", 90], ["FileOpenRedirectActivity", 4]]
+    entry = [["WelcomeActivity", 95], ["FileOpenRedirectActivity", 4], ["HubHomeActivity", 1]]
+    assert gf.pick_steps(disc, entry) == {"home": "HubHomeActivity", "splash": "WelcomeActivity"}

@@ -8,7 +8,7 @@ from admob_iq.fetch import ga4_entry_probe as ep
 UNIT = {"package": "p.one", "property_id": "1", "stream_id": "2", "app_ids": ["a"], "tz": "UTC"}
 TABLE = {"dimensionHeaders": [{"name": "funnelStepName"}, {"name": "unifiedScreenClass"}],
          "metricHeaders": [{"name": "activeUsers"}],
-         "rows": [{"dimensionValues": [{"value": "1. first_screen"}, {"value": "BootScreenActivity"}],
+         "rows": [{"dimensionValues": [{"value": "1. first_screen"}, {"value": "WarmupActivity"}],
                    "metricValues": [{"value": "90"}]}]}
 
 
@@ -39,7 +39,7 @@ def _run(monkeypatch, stop_at=None):
 def test_every_read_is_kept_and_a_refused_read_never_stops_the_rest(monkeypatch):
     r = _run(monkeypatch)
     assert r["complete"] and r["C2"]["err"] == {"http": 400, "status": "INVALID_ARGUMENT"} and "not supported" in r["C2"]["msg"]
-    assert r["F"]["table"]["rows"][0] == [["1. first_screen", "BootScreenActivity"], ["90"]]
+    assert r["F"]["table"]["rows"][0] == [["1. first_screen", "WarmupActivity"], ["90"]]
     new = lambda b: any(e.get("filter", {}).get("fieldName") == "newVsReturning"
                         for e in b["dimensionFilter"]["andGroup"]["expressions"])
     assert [new(b) for b in Fake.bodies[:3]] == [True, True, False]                    # F, F2 new users only; G all

@@ -11,7 +11,8 @@ GA4 keeps event data only as long as the property's retention (2 months by defau
 data — so this store is the history: each app's days are kept here for good (data/ga4_firstopen/<key>.json.gz in the
 private repo, never trimmed). Per app and run (at most MAX_CALLS calls; a property under its quota floors waits):
   * the screens: first-session users by screen class over the last 28 days (screen_view, newVsReturning == new) →
-    pick_steps (generic: no app names or classes are fixed), looked at again every STEPS_DAYS days;
+    pick_steps (generic: no app names or classes are fixed), looked at again every STEPS_DAYS days; when no screen has a
+    splash-like name, one more read (entry_screens) asks GA4 which screen new users saw first;
   * a one-time backfill of what GA4 still has (BACKFILL_DAYS back, 15-day chunks broken down by date, resumable), and
     the same for the days a longer break (a login that died) left before the window, unread or not final;
   * every REFRESH_HOURS the last RECENT_DAYS (15) days again (a day younger than FINAL_LAG still changes in GA4; the
@@ -51,8 +52,13 @@ SPLASH_WITHIN = "600s"
 STEP_WITHIN = "3600s"
 FUNNELS = ("home", "home_any", "language", "permission", "intro")
 FIELDS = ("first_open", "splash", "home", "splash_any", "home_any", "language", "permission", "intro")
+NEW_USERS = [{"filter": {"fieldName": "newVsReturning", "stringFilter": {"matchType": "EXACT", "value": "new"}}}]
 _NOT_HOME = re.compile(r"callercad|caller|audiencenetwork|adactivity|^ad[a-z]*activity$|fullscreenwebview|playcore|"
                        r"interstitial|welcome|proxy|license|about|hint|dexter|tedpermission", re.I)
+# a first screen that is not the app's own: an ad, an after-call caller-ID screen, a Play dialog (a launcher may well be
+# called "Welcome…", so _NOT_HOME's other words stay out)
+_NOT_ENTRY = re.compile(r"callercad|caller|audiencenetwork|adactivity|^ad[a-z]*activity$|fullscreenwebview|playcore|"
+                        r"interstitial", re.I)
 
 
 class Stop(Exception):
@@ -79,14 +85,23 @@ def kind(c):
     return None
 
 
-def pick_steps(disc):
+def pick_steps(disc, entry=None):
     """disc = [[class, first-session users], …] → {step: class}: the most-seen class of each step; Home with its own
-    name (no main/home in it) = the most-seen screen that is no step, ad or caller-ID screen."""
+    name (no main/home in it) = the most-seen screen that is no step, ad or caller-ID screen. A Splash with its own name
+    (no splash / launch / start / gateway in it, owner 15 Dec 2026: "permanant solution kro"): `entry` = [[class, new
+    users], …], the screen new users saw first after first_open (entry_screens) — its top class that is no ad or
+    caller-ID screen, when that is no step's screen (an app with no screen of its own before its Home has no Splash).
+    Only next to a Home found by its name: with both names unknown nothing tells the Home from the first screen."""
     best = {}
     for c, n in disc:
         k = kind(c)
         if k and (k not in best or n > best[k][1]):
             best[k] = (c, n)
+    if "splash" not in best and "home" in best and entry:
+        top = next(((c, n) for c, n in sorted(entry, key=lambda x: -x[1])
+                    if c and c != "(not set)" and not _NOT_ENTRY.search(c)), None)
+        if top and not kind(top[0]):
+            best["splash"] = top
     if "home" not in best:
         rest = [(c, n) for c, n in disc if c and c != "(not set)" and not kind(c) and not _NOT_HOME.search(c)]
         if rest:
@@ -186,12 +201,13 @@ class App(ga4.Ga4App):
             self.tok += gaud._int((q.get("tokensPerDay") or {}).get("consumed"))
         return j
 
-    def funnel(self, body, measure=False):
-        """measure: a call of the shape funnel_many asks (its seconds and tokens size batch_ok's margin)."""
-        return self._post("runFunnelReport", self._funnel_body(body), measure)
+    def funnel(self, body, measure=False, extra=None):
+        """measure: a call of the shape funnel_many asks (its seconds and tokens size batch_ok's margin); extra: more
+        filters next to the stream's (entry_screens: first sessions only)."""
+        return self._post("runFunnelReport", self._funnel_body(body, extra), measure)
 
-    def _funnel_body(self, body):
-        return dict(body, dimensionFilter=ga4.stream_filter(self.stream_id), returnPropertyQuota=True)
+    def _funnel_body(self, body, extra=None):
+        return dict(body, dimensionFilter=ga4.stream_filter(self.stream_id, extra=extra), returnPropertyQuota=True)
 
     def _measured(self, sec, q):
         self.f_sec = sec if self.f_sec is None else max(self.f_sec, sec)
@@ -276,9 +292,21 @@ def discover(ga, today):
                                           "endDate": today.isoformat()}],
                           "dimensions": [{"name": "unifiedScreenClass"}], "metrics": [{"name": "activeUsers"}],
                           "orderBys": [{"metric": {"metricName": "activeUsers"}, "desc": True}]},
-                         event="screen_view",
-                         extra=[{"filter": {"fieldName": "newVsReturning", "stringFilter": {"matchType": "EXACT", "value": "new"}}}])
+                         event="screen_view", extra=NEW_USERS)
     return [[r.get("unifiedScreenClass"), int(r.get("activeUsers") or 0)] for r in rows]
+
+
+def entry_screens(ga, today):
+    """[[class, new users], …]: the screen each new user saw FIRST. A funnel whose one step is any screen_view, first
+    sessions only, broken down by screen class: GA4 gives each user the breakdown value of the event that took them into
+    the funnel's first step — their first screen (measured 15 Dec 2026 on 28 apps: the Splash every time)."""
+    j = ga.funnel({"dateRanges": [{"startDate": (today - timedelta(days=DISC_DAYS)).isoformat(),
+                                   "endDate": today.isoformat()}],
+                   "funnel": {"isOpenFunnel": False, "steps": [
+                       {"name": "screen", "filterExpression": {"funnelEventFilter": {"eventName": "screen_view"}}}]},
+                   "funnelBreakdown": {"breakdownDimension": {"name": "unifiedScreenClass"}, "limit": str(CHUNK)}},
+                  extra=NEW_USERS)
+    return [[c, n] for c, n in (parse_table(j).get("screen") or {}).items() if c != "RESERVED_TOTAL"]
 
 
 def read_chunk(ga, steps, a, b):
@@ -315,7 +343,10 @@ def step_app(ga, store, today, hs, now):
     """One app's run on its store → "fetched" (something read), "fresh" (nothing due) or "no_steps". Raises Stop."""
     did, now_iso = False, gu._now_iso(now)
     if not store.get("steps") or gu._hours_since(store.get("steps_at"), now) >= STEPS_DAYS * 24:
-        steps = pick_steps(discover(ga, today))
+        disc = discover(ga, today)
+        steps = pick_steps(disc)
+        if "splash" not in steps and kind(steps.get("home")) == "home":   # a first screen with no splash-like name
+            steps = pick_steps(disc, entry_screens(ga, today))
         if "splash" in steps and "home" in steps:
             if store.get("steps") and store["steps"] != steps:
                 store.setdefault("steps_changed", []).append({"at": today.isoformat(), "from": store["steps"]})
