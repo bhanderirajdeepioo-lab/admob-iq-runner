@@ -2,13 +2,14 @@
 First open tab stayed empty: "ye kyu nahi he data? permanant solution kro". The First open fetch finds the Splash only by
 its class NAME (splash / launch / start / gateway): an app whose first screen has another name gets no funnel at all.
 This asks GA4 which read names an app's FIRST screen — the one a new user sees right after first_open — whatever it is
-called. Per GA4 app, over the last DAYS days, five reads, each kept as its top rows (the known Splash / Home are joined
-offline from the First open stores):
-  A  first_open events by screen class
-  B  session_start users by screen class, new users only
-  C  funnel [first_open] with the next action = screen class (Data API v1alpha)
-  D  funnel [first_open → any screen_view within 10 min] broken down by screen class
-  E  screen_view users by screen class, new users only (the First open fetch's own discover read)
+called. Per GA4 app, over the last DAYS days (round 2: round 1's first_open / session_start carry no screen, the
+next action of a one-step funnel was refused and a breakdown takes the FIRST step's value for every step):
+  F  funnel [any screen_view], new users only, broken down by screen class: each user's first screen
+  F2 funnel [any screen_view → any screen_view within 60 min], new users only, the same breakdown
+  G  F without the new-users filter
+  C2 funnel [first_open → any screen_view within 10 min], next action = screen class
+  C3 the same with screen name
+An answer GA4 refuses keeps its error class and message (private report only).
 Read-only against GA4; the only write is ga4/entry_probe.json in the PRIVATE repo. This repo's Actions log is PUBLIC: one
 line of counts only (stderr hidden by the workflow step).
 """
@@ -35,6 +36,9 @@ NEW = [{"filter": {"fieldName": "newVsReturning", "stringFilter": {"matchType": 
 FIRST = {"name": "first_open", "filterExpression": {"funnelEventFilter": {"eventName": "first_open"}}}
 ANY_SCREEN = {"name": "screen", "withinDurationFromPriorStep": "600s",
               "filterExpression": {"funnelEventFilter": {"eventName": "screen_view"}}}
+SCREEN1 = {"name": "first_screen", "filterExpression": {"funnelEventFilter": {"eventName": "screen_view"}}}
+LATER = {"name": "later", "withinDurationFromPriorStep": "3600s",
+         "filterExpression": {"funnelEventFilter": {"eventName": "screen_view"}}}
 
 
 def _sub(t):
@@ -56,24 +60,18 @@ def probe_unit(run, unit, token, prop, now=None):
     dr = [{"startDate": (today - timedelta(days=DAYS)).isoformat(), "endDate": today.isoformat()}]
     app = App(token, unit["property_id"], unit["stream_id"], run, prop)
 
-    def rep(metric, event, extra=None):
-        return app.report({"dateRanges": dr, "dimensions": [{"name": "unifiedScreenClass"}],
-                           "metrics": [{"name": metric}], "orderBys": [{"metric": {"metricName": metric}, "desc": True}],
-                           "limit": TOP}, event=event, extra=extra)
-
-    def fun(body):
-        j = app.funnel(dict(body, dateRanges=dr))
+    def fun(body, new=False):
+        j = app._post("runFunnelReport", dict(body, dateRanges=dr, returnPropertyQuota=True,
+                                              dimensionFilter=ga4.stream_filter(unit["stream_id"], extra=NEW if new else None)))
         return {"table": _sub(j.get("funnelTable")), "viz": _sub(j.get("funnelVisualization"))}
 
-    tests = (("A", lambda: rep("eventCount", "first_open")),
-             ("B", lambda: rep("activeUsers", "session_start", NEW)),
-             ("C", lambda: fun({"funnel": {"isOpenFunnel": False, "steps": [FIRST]},
-                                "funnelNextAction": {"nextActionDimension": {"name": "unifiedScreenClass"},
-                                                     "limit": str(TOP)}})),
-             ("D", lambda: fun({"funnel": {"isOpenFunnel": False, "steps": [FIRST, ANY_SCREEN]},
-                                "funnelBreakdown": {"breakdownDimension": {"name": "unifiedScreenClass"},
-                                                    "limit": str(TOP)}})),
-             ("E", lambda: rep("activeUsers", "screen_view", NEW)))
+    by_screen = {"funnelBreakdown": {"breakdownDimension": {"name": "unifiedScreenClass"}, "limit": str(TOP)}}
+    nxt = lambda d: {"funnelNextAction": {"nextActionDimension": {"name": d}, "limit": str(TOP)}}
+    tests = (("F", lambda: fun(dict(by_screen, funnel={"isOpenFunnel": False, "steps": [SCREEN1]}), new=True)),
+             ("F2", lambda: fun(dict(by_screen, funnel={"isOpenFunnel": False, "steps": [SCREEN1, LATER]}), new=True)),
+             ("G", lambda: fun(dict(by_screen, funnel={"isOpenFunnel": False, "steps": [SCREEN1]}))),
+             ("C2", lambda: fun(dict(nxt("unifiedScreenClass"), funnel={"isOpenFunnel": False, "steps": [FIRST, ANY_SCREEN]}))),
+             ("C3", lambda: fun(dict(nxt("unifiedScreenName"), funnel={"isOpenFunnel": False, "steps": [FIRST, ANY_SCREEN]}))))
     try:
         for k, f in tests:
             try:
@@ -81,7 +79,7 @@ def probe_unit(run, unit, token, prop, now=None):
             except pr.Stop:
                 raise
             except Exception as e:
-                res[k] = {"err": pr._err(e)}
+                res[k] = {"err": pr._err(e), "msg": str(e)[:400]}
         res["complete"] = True
     except pr.Stop as e:
         res["stopped"] = str(e)
@@ -92,7 +90,7 @@ def probe_unit(run, unit, token, prop, now=None):
 def counts(apps):
     a = list(apps.values())
     return {"apps": len(a), "complete": sum(1 for x in a if x.get("complete")),
-            "test_errors": sum(1 for x in a for k in "ABCDE" if isinstance(x.get(k), dict) and x[k].get("err")),
+            "test_errors": sum(1 for x in a for k in ("F", "F2", "G", "C2", "C3") if isinstance(x.get(k), dict) and x[k].get("err")),
             "calls": sum(int(x.get("calls") or 0) for x in a)}
 
 
