@@ -331,6 +331,55 @@ def test_country_file_lists_the_days_ga4_no_longer_has():
     assert [d[0] for d in body["days"]] == ["2026-08-10"]               # never a row of zeros for them
 
 
+
+def test_a_day_nobody_opened_the_app_is_a_country_day_of_zeros():
+    """GA4 names no country on a day nobody opened the app ({"none": true}): when the app's own funnel has 0 first opens
+    that day, the country file counts it as a real day of zeros — no hole, not in "nobody", "missing" 0, the status and
+    the 7-day values over 7 calendar days — never "abhi nahi padhe". A none day the app's funnel has users for stays a
+    hole, and a day GA4 no longer has ("why": "ga4") is never made zero."""
+    ft = "2026-10-18"
+    z = fb.build_cc(_gap_store(lambda k: False, k_none=(3,)), "k", "a", ft, zero={"2026-10-15"})
+    assert z["missing"] == 0 and z["nobody"] == [] and len(z["days"]) == 65
+    assert [d for d in z["days"] if d[0] == "2026-10-15"] == [["2026-10-15", 0, 0, 0, None, {}]]
+    aa = z["summary"][0]
+    assert aa["cc"] == "AA" and aa["status"] == "Watch" and abs(aa["fo_day"] - 6 * 1200 / 7) < 1e-5
+    nn = fb.build_cc(_gap_store(lambda k: False, k_none=(3,)), "k", "a", ft)
+    assert nn["missing"] == 1 and nn["nobody"] == ["2026-10-15"]
+    s = _gap_store(lambda k: False, k_none=(3,))
+    s["days"]["2026-10-15"]["why"] = "ga4"
+    g = fb.build_cc(s, "k", "a", ft, zero={"2026-10-15"})
+    assert g["missing"] == 1 and g["gone"] == ["2026-10-15"] and g["nobody"] == []
+
+
+def test_the_country_file_takes_the_zero_days_from_the_app_s_own_funnel(tmp_path):
+    """A day the app's funnel left out that GA4's own daily report read as nobody is a row of zeros in the page file — the
+    7-day values over 7 calendar days — and the country file's day of zeros, not "nobody" (the build step:
+    fill_zero_days, then attach_cc); a left-out day that report has users on stays out."""
+    data, out = _dirs(tmp_path)
+    _store(data, "a~1", 60, 0.50, 0.60)
+    from admob_iq.fetch import ga4_newusers as gn
+    s = gf.load_store(gf.store_path(data, "a~1"))
+    del s["days"]["2026-10-08"]                       # GA4's funnel left the day out: nobody opened the app
+    del s["days"]["2026-10-02"]                       # left out too, but GA4's daily report has users: never a 0
+    write_json_gz_stable(gf.store_path(data, "a~1"), s)
+    write_json_gz_stable(gn.store_path(data, "a~1"), {"v": gn.STORE_V, "app_id": "a~1", "days": {
+        "2026-10-08": {"a": {}, "p": {}}, "2026-10-02": {"a": {"US": 40}, "p": {}}}})
+    recs = _cc_store(data, "a~1")
+    recs["2026-10-08"] = {"none": True, "at": "x"}
+    c = fc.load_store(fc.store_path(data, "a~1"))
+    c["days"] = recs
+    write_json_gz_stable(fc.store_path(data, "a~1"), c)
+    fb.run({}, data, out, {}, now=NOW)
+    body = _read(os.path.join(out, fb.cc_file(gu.file_key("a~1"))))
+    assert ["2026-10-08", 0, 0, 0, None, {}] in body["days"]
+    assert body["nobody"] == sorted(k for k, v in recs.items() if v.get("none") and k != "2026-10-08")    # (the older one)
+    page = _read(os.path.join(out, fb.FILE))
+    app = page["apps"][0]
+    assert [r[:4] for r in app["days"] if r[0] == "2026-10-08"] == [["2026-10-08", 0, 0, 0]] and len(app["days"]) == 59
+    assert "2026-10-02" not in {r[0] for r in app["days"]}
+    assert page["summary"][0]["fo_day"] == round(6 * 1020 / 7, 6)      # 5 … 11 Oct, the 0 day one of them (not 4 Oct)
+
+
 def test_installs_file_joins_google_ads_and_ga4_by_package(tmp_path):
     """INSTALLED BUT NEVER OPENED (owner, 2 Nov 2026): the app's Google Ads store-days (by its Play package) and its GA4
     first opens by country in one lazy file — every day either source has, a source not read for a day = null (never 0),

@@ -128,6 +128,14 @@ def load_store(path):
     return s if isinstance(s, dict) and s.get("v") == STORE_V else None
 
 
+def zero_days(store):
+    """The days this store READ and found nobody's first open, not from a sampled or thresholded read (the proof that a
+    day the First open funnel left out is a 0: gf.fill_zero_days). A day never read is not in it."""
+    mark = (store or {}).get("mark") or {}
+    return {d for d, v in ((store or {}).get("days") or {}).items()
+            if isinstance(v, dict) and d not in mark and not sum((v.get("a") or {}).values())}
+
+
 def load_state(data_dir):
     try:
         with open(os.path.join(data_dir, DIR, "state.json"), encoding="utf-8") as f:

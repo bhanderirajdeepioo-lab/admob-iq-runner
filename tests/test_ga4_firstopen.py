@@ -229,3 +229,43 @@ def test_a_launcher_called_welcome_is_the_splash_not_a_few_users_opening_a_file(
     disc = [["WelcomeActivity", 95], ["HubHomeActivity", 90], ["FileOpenRedirectActivity", 4]]
     entry = [["WelcomeActivity", 95], ["FileOpenRedirectActivity", 4], ["HubHomeActivity", 1]]
     assert gf.pick_steps(disc, entry) == {"home": "HubHomeActivity", "splash": "WelcomeActivity"}
+
+
+class GapGA(FakeGA):
+    """FakeGA whose funnels leave out the `gone` days — GA4 drops a day nobody opened the app."""
+
+    def __init__(self, gone, **kw):
+        super().__init__(**kw)
+        self.gone = {d.replace("-", "") for d in gone}
+
+    def funnel(self, body):
+        j = super().funnel(body)
+        j["funnelTable"]["rows"] = [r for r in j["funnelTable"]["rows"] if r["dimensionValues"][1]["value"] not in self.gone]
+        return j
+
+
+ZERO = {"first_open": 0, "splash": 0, "home": 0, "splash_any": 0, "home_any": 0, "language": 0}
+
+
+def test_a_day_nobody_opened_the_app_is_filled_with_zeros_never_made_up():
+    """GA4's funnel leaves out a day nobody opened the app; the store keeps GA4's answers as they are. fill_zero_days
+    (the build step's) makes such a day zeros — every field of the app's funnels — only when GA4's own daily report read
+    it as nobody (zero): "last 7 days" is 7 calendar days and the page never says "funnel abhi nahi". A left-out day
+    that report has users on (the funnel's days lost after a long fetch break) and days before the first or after the
+    newest answered day (today: not in GA4 yet) are never made up."""
+    hs = date(2026, 9, 1)
+    gone = ["2026-09-01", "2026-09-10", "2026-09-20", "2026-10-05", "2026-10-12", "2026-10-13"]
+    ga, store = GapGA(gone), {"v": gf.STORE_V}
+    assert gf.step_app(ga, store, TODAY, hs, NOW) == "fetched"
+    days = store["days"]
+    assert not set(gone) & set(days) and len(days) == 37                                      # the fetch: GA4's answers
+    zero = {"2026-09-01", "2026-09-10", "2026-09-15", "2026-10-05", "2026-10-12", "2026-10-13"}     # no 09-20: users
+    seen = dict(days["2026-09-15"])
+    assert gf.fill_zero_days(days, store["steps"], zero) == 2 and gf.fill_zero_days(days, store["steps"], zero) == 0
+    assert days["2026-09-10"] == ZERO and days["2026-10-05"] == ZERO          # one in the backfill, one in the recent read
+    assert "2026-09-20" not in days and days["2026-09-15"] == seen != ZERO     # never a made-up 0, a read day untouched
+    assert min(days) == "2026-09-02" and max(days) == "2026-10-11" and len(days) == 39
+    assert gf.zero_day({"splash": "S", "home": "H", "permission": "P"}) == {
+        "first_open": 0, "splash": 0, "splash_any": 0, "home": 0, "home_any": 0, "permission": 0}
+    assert gf.fill_zero_days({}, {"splash": "S", "home": "H"}, zero) == 0
+    assert gf.fill_zero_days(dict(days), store["steps"], set()) == 0                # no GA4 daily report: nothing filled

@@ -73,3 +73,13 @@ def test_history_resumes_after_a_stop_and_marks_sampled_days():
 def test_log_line_is_counts_only():
     line = gn.log_line({"counts": {"selected": 3, "with_ga4": 2, "fetched": 1, "fresh": 1, "calls": 4, "tokens": 9}})
     assert line == "ga4 newusers: apps 3, with GA4 2, fetched 1, fresh 1, failed 0, deferred 0, waiting 0, calls 4, tokens 9"
+
+
+def test_zero_days_are_only_days_read_with_nobody_and_not_sampled():
+    """The proof a day the First open funnel left out is a 0 (gf.fill_zero_days): read, nobody, a whole read."""
+    s = {"v": gn.STORE_V, "days": {"2026-10-01": {"a": {}, "p": {}}, "2026-10-02": {"a": {"US": 3}, "p": {}},
+                                   "2026-10-03": {"a": {"--": 0}, "p": {"IN": 2}}, "2026-10-04": {"a": {}, "p": {}},
+                                   "2026-10-05": {"a": {}, "p": {}}, "2026-10-06": "x"},
+         "mark": {"2026-10-04": "s", "2026-10-05": "t"}}
+    assert gn.zero_days(s) == {"2026-10-01", "2026-10-03"}
+    assert gn.zero_days(None) == set() and gn.zero_days({}) == set()

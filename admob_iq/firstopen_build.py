@@ -318,6 +318,7 @@ def summarize(app, key, rows, final_till, sp=None):
 
 
 def build_data(dashboard, data_dir, now, counts, exact=False):
+    from .fetch import ga4_newusers as gn
     names = _names(dashboard)
     d = os.path.join(data_dir, gf.DIR)
     if not os.path.isdir(d):
@@ -331,6 +332,8 @@ def build_data(dashboard, data_dir, now, counts, exact=False):
             counts["skipped"] = counts.get("skipped", 0) + 1
             continue
         aid = str(store.get("app_id") or "")
+        # a day nobody opened the app (GA4's own daily report: 0): 0, not "funnel abhi nahi"
+        gf.fill_zero_days(store["days"], store["steps"], gn.zero_days(gn.load_store(gn.store_path(data_dir, aid))))
         app = names.get(aid) or store.get("package") or aid
         key = gu.file_key(aid)
         td = _today(store, now)
@@ -375,9 +378,11 @@ def cc_file(key):
     return "%s%s.json.gz" % (CC_PREFIX, key)
 
 
-def cc_days(store):
+def cc_days(store, zero=()):
     """The country store's real days, ascending → [[D, first_open, splash, home, sample | null, {cc: [three]}], …]. A day
-    that is neither {"none": true} nor a whole record raises (that app's country part fails, nothing else)."""
+    that is neither {"none": true} nor a whole record raises (that app's country part fails, nothing else). zero: the
+    days the app's own funnel has 0 first opens — GA4 named no country those days because nobody opened the app, so
+    they are real days of zeros, never a day still to be read."""
     out = []
     days = store.get("days") or {}
     for d in sorted(days):
@@ -385,6 +390,8 @@ def cc_days(store):
         if not isinstance(rec, dict):
             raise ValueError("day")
         if rec.get("none"):
+            if d in zero and rec.get("why") != "ga4":
+                out.append([d, 0, 0, 0, None, {}])
             continue
         date.fromisoformat(d)
         t, c, smp = rec.get("t"), rec.get("c"), rec.get("smp")
@@ -418,7 +425,7 @@ def cc_window(days, final_till):
     return run, missing
 
 
-def build_cc(store, key, aid, final_till):
+def build_cc(store, key, aid, final_till, zero=()):
     """One app's country store → its country file's body, or None (no real day). Every country GA4 named is kept; its
     status is the app's own rule (summarize() on rows in the app's row layout: first_open / splash / home filled, the
     other steps None) fed ONLY the unbroken calendar run ending at final_till (cc_window) — a hole or a lag inside the
@@ -428,7 +435,7 @@ def build_cc(store, key, aid, final_till):
     the days the status window lacks (0 = whole); "gone" = the days GA4's funnel no longer has, "gone_fo" = their first
     opens by country from GA4's report (no funnel step: the page shows "—" there), "nobody" = the days GA4 named no
     country — so the page tells every day from the app's day 1 apart from a day still to be read."""
-    days = cc_days(store)
+    days = cc_days(store, zero)
     if not days:
         return None
     ccs = sorted(set().union(*(set(d[5]) for d in days)))
@@ -461,7 +468,7 @@ def build_cc(store, key, aid, final_till):
     gone = sorted(k for k, v in nones.items() if v.get("why") == "ga4")   # GA4's funnel has nothing left for the day
     gone_fo = {k: {str(c): int(n) for c, n in nones[k]["fo"].items()}  # … its report's first opens by country
                for k in gone if isinstance(nones[k].get("fo"), dict)}
-    nobody = sorted(k for k, v in nones.items() if v.get("why") != "ga4")  # GA4 named no country that day
+    nobody = sorted(k for k, v in nones.items() if v.get("why") != "ga4" and k not in zero)  # GA4 named no country
     return {"v": V, "key": key, "app_id": aid, "final_till": final_till, "first_day": days[0][0],
             "last_day": days[-1][0], "missing": missing, "days": days, "gone": gone, "gone_fo": gone_fo,
             "nobody": nobody, "summary": [z[3] for z in order], "unnamed": {"summary": unnamed}}
@@ -493,7 +500,7 @@ def attach_cc(apps, data_dir, out_dir, counts):
                 store = fc.load_store(fc.store_path(data_dir, a["app_id"]))
                 if not store:
                     continue
-                body = build_cc(store, a["key"], a["app_id"], a["final_till"])
+                body = build_cc(store, a["key"], a["app_id"], a["final_till"], {r[0] for r in a["days"] if r[1] == 0})
                 if body is None:
                     continue
                 raw = json.dumps(body, ensure_ascii=False, separators=(",", ":"), sort_keys=True).encode("utf-8")

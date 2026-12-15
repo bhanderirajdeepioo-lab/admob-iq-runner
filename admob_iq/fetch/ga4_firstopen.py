@@ -339,6 +339,31 @@ def read_chunk(ga, steps, a, b):
     return days
 
 
+def zero_day(steps):
+    """The record of a day nobody opened the app: every field read_chunk writes for these steps, at 0."""
+    z = {"first_open": 0, "splash": 0, "splash_any": 0}
+    z.update((f, 0) for f in FUNNELS if ("home" if f == "home_any" else f) in steps)
+    return z
+
+
+def fill_zero_days(days, steps, zero):
+    """Every day strictly between the store's first and newest day that GA4's funnel left out AND GA4's own daily
+    first-open report read as nobody (zero: fetch.ga4_newusers.zero_days) → zero_day (in place; the build step calls it
+    on the store it read). GA4's funnel drops a day nobody opened the app; left out, such a day showed "funnel abhi
+    nahi" and stretched "last 7 days" over 8 calendar days (owner, 15 Dec 2026: "permanant solution kro"; all 105 such
+    days in 9 apps: 0 in that report). A left-out day that report did not read, or read with users (the funnel's old
+    days are gone from GA4 after a fetch break longer than its retention), stays out: never a made-up 0. → how many."""
+    # shortcut: 0 days after the newest day with users (an app nobody opens any more) stay out until a later day has
+    # users; fill up to the final edge if such an app's page matters
+    if not days:
+        return 0
+    lo, hi = min(days), max(days)
+    new = [d for d in zero if lo < d < hi and d not in days]
+    for d in new:
+        days[d] = zero_day(steps)
+    return len(new)
+
+
 def step_app(ga, store, today, hs, now):
     """One app's run on its store → "fetched" (something read), "fresh" (nothing due) or "no_steps". Raises Stop."""
     did, now_iso = False, gu._now_iso(now)
