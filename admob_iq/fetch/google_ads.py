@@ -14,6 +14,8 @@ apples-to-apples; the source currency + FX used are reported for transparency.
 import os
 import sys
 
+from . import connect_root
+
 # Google Ads API version. Google sunsets each version ~1 year after release; after that EVERY call
 # 404s (empty body). If ROAS suddenly starts 404-ing, bump this to a current version — see
 # https://developers.google.com/google-ads/api/docs/release-notes
@@ -34,7 +36,10 @@ def _norm_store(app_id):
     return s
 
 
-def _access_token(client_id, client_secret, refresh_token):
+def _access_token(client_id, client_secret, refresh_token, product="ads"):
+    got = connect_root.access(product, refresh_token)       # the root build on Connect (connect_root); None: as before
+    if got:
+        return got[0]
     from google.oauth2.credentials import Credentials
     from google.auth.transport.requests import Request
     creds = Credentials(token=None, refresh_token=refresh_token,
@@ -66,12 +71,17 @@ def _ads_err(r):
 def _search(customer_id, login_customer_id, dev_token, access_token, query):
     """POST googleAds:searchStream → flat list of result rows."""
     import requests
+    access_token = connect_root.live(access_token)          # after an Ads fall-back: the GitHub token
     url = "%s/customers/%s/googleAds:searchStream" % (_BASE, customer_id)
     headers = {"Authorization": "Bearer %s" % access_token, "developer-token": dev_token,
                "login-customer-id": login_customer_id, "Content-Type": "application/json"}
-    if not dev_token:                               # a partner build has none (LD9): the header is left out
+    if not dev_token or connect_root.ours("ads", access_token):   # a partner build / a Connect token: none (LD9)
         del headers["developer-token"]
     r = requests.post(url, headers=headers, json={"query": query}, timeout=60)
+    if r.status_code in (401, 429):                 # a Connect token refused (gone, the project's quota): GitHub now
+        alt = connect_root.drop("ads", access_token)
+        if alt:
+            return _search(customer_id, login_customer_id, dev_token, alt, query)
     if not r.ok:                                    # surface the SPECIFIC Google Ads error (helps diagnose)
         raise RuntimeError("HTTP %s: %s" % (r.status_code, _ads_err(r)))
     out = []

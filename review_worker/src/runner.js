@@ -4,6 +4,8 @@
 // build step's stage clock and the run's end, for the partner's lock page; the same ticket (that step has no OIDC). Refresh tokens
 // never leave the vault: the job gets 1-hour access tokens for its own tenant's live rows only — and (D26) for the owner's
 // Google Ads lines (the root company's) its run's manifest gave, Google Ads scope only. FAILS CLOSED.
+// root (16 Dec 2026): the root build (refresh.yml / numbers.yml OIDC) on the root company's own owner lines — row ids per
+// product + a root ticket; /token then mints one product of such a line a request (the build falls back to its GitHub tokens).
 // link (D33 / D34): Darpan's one-Connect link, every company's lines (link.js; its own HMAC proof, no OIDC).
 // Nothing here logs a token, ticket, row id, claim, email or a Google body (error type only).
 //
@@ -18,12 +20,13 @@ import { linkApi } from "./link.js";
 import { json, readCapped } from "./index.js";
 
 export const RUNNER = { AUD: "helsy-runner", CLIENT: "helsy-runner", ISS: "https://token.actions.githubusercontent.com",
-                        WORKFLOW: "/.github/workflows/partner.yml@refs/heads/main", TICKET_S: 20400, TOKEN_S: 3500 };
+                        WORKFLOW: "/.github/workflows/partner.yml@refs/heads/main", TICKET_S: 20400, TOKEN_S: 3500,
+                        ROOT_WORKFLOWS: ["/.github/workflows/refresh.yml@refs/heads/main", "/.github/workflows/numbers.yml@refs/heads/main"] };
 export const FEEDS = ["admob", "ga4", "ads"];
 
 const GH_JWKS = RUNNER.ISS + "/.well-known/jwks";
 const PREFIX = "/api/runner/";
-const ROUTES = { tenants: "POST", manifest: "POST", token: "POST", rescan: "POST", progress: "POST", link: "POST" };
+const ROUTES = { tenants: "POST", manifest: "POST", token: "POST", rescan: "POST", progress: "POST", link: "POST", root: "POST" };
 const JWKS_TTL_MS = 10 * 60 * 1000;
 const REFETCH_MIN_MS = 30 * 1000;
 const SKEW_S = 60;
@@ -91,8 +94,8 @@ async function ghKey(kid) {
   return (e.key ||= await importJwk(e.jwk));
 }
 
-/** The partner job's own GitHub OIDC token (Authorization: Bearer), else 401 / 503; no D1 read. */
-async function verifyOidc(request, env) {
+/** The job's own GitHub OIDC token (Authorization: Bearer) from one of `files` (default partner.yml), else 401 / 503; no D1 read. */
+async function verifyOidc(request, env, files = [RUNNER.WORKFLOW]) {
   const m = /^Bearer ([^\s]+)$/.exec(request.headers.get("Authorization") || "");
   const tok = m ? m[1] : "";
   if (!tok || tok.length > MAX_TOKEN_LEN) throw unauthorized();
@@ -114,7 +117,7 @@ async function verifyOidc(request, env) {
   // another repo or fork (repository_id), a branch or PR (ref), another workflow file or a caller of one (workflow_ref)
   if (c.iss !== RUNNER.ISS || c.aud !== RUNNER.AUD || typeof c.exp !== "number" || !(c.exp > now - SKEW_S)
     || typeof c.nbf !== "number" || !(c.nbf <= now + SKEW_S) || c.repository_id !== env.RUNNER_REPO_ID
-    || typeof c.repository !== "string" || c.workflow_ref !== c.repository + RUNNER.WORKFLOW || c.ref !== "refs/heads/main") {
+    || typeof c.repository !== "string" || !files.some((f) => c.workflow_ref === c.repository + f) || c.ref !== "refs/heads/main") {
     throw unauthorized();
   }
 }
@@ -123,9 +126,10 @@ async function verifyOidc(request, env) {
 
 const keyOf = (env, t) => sign(env, "rk1", t);   // 43 chars, no tenant id inside
 
-async function ticketOf(env, t, x, o = []) {
-  // o (D26): the owner's Google Ads lines this run reads — only then in the ticket (a ticket without them is as before)
-  const q = b64url(JSON.stringify(o.length ? { v: 1, t, x, o } : { v: 1, t, x }));
+async function ticketOf(env, t, x, o = [], root = false) {
+  // o (D26): the owner's Google Ads lines this run reads — only then in the ticket (a ticket without them is as before);
+  // r (root build): /token mints one product of the root company's owner lines, nothing else
+  const q = b64url(JSON.stringify(root ? { v: 1, t, x, r: 1 } : o.length ? { v: 1, t, x, o } : { v: 1, t, x }));
   return q + "." + (await sign(env, "rt1", q));
 }
 
@@ -366,6 +370,18 @@ async function hManifest(c) {
   });
 }
 
+/** Root build on Connect (owner, 16 Dec 2026): the root company's live, confirmed owner-made lines per product they grant
+ * (row ids only, created order) + a root ticket for /token (one product a request). OIDC: refresh.yml / numbers.yml. */
+async function hRoot(c) {
+  const root = await d1(() => rootTenant(c.env, c.url));
+  if (!root) throw new ApiError(503, "root_unavailable");
+  const db = await dbReady(c.env);
+  const rows = (await d1(() => db.prepare("SELECT id, products, granted FROM connections WHERE tenant_id = ? AND owner_made = 1 "
+    + "AND disconnected = 0 AND pending = 0 ORDER BY created_at, id").bind(root).all())).results;
+  const lines = Object.fromEntries(FEEDS.map((p) => [p, rows.filter((r) => products(r).includes(p) && refreshScopes(r, p).length).map((r) => r.id)]));
+  return json(200, { ok: true, ticket: await ticketOf(c.env, root, nowS() + RUNNER.TICKET_S, [], true), lines });
+}
+
 // ── token (google-auth's token_uri; RFC 6749 §5.2 error bodies) ────────────────────────────────
 
 async function hToken(c) {
@@ -379,13 +395,16 @@ async function hToken(c) {
   const tk = f.get("client_id") === RUNNER.CLIENT ? await ticketOpen(env, f.get("client_secret")) : null;
   const tenant = tk ? tk.t : null;
   if (!tenant) return fail(401, "invalid_client");
+  const p = tk.r ? f.get("product") : null;     // a root ticket: one product a request (a partner ticket ignores the field)
+  if (tk.r && !FEEDS.includes(p)) return fail(400, "invalid_scope");
   const id = f.get("refresh_token");
   if (!ROW_RE.test(id || "")) return fail(400, "invalid_grant");
   let db, row, owner = false;
   try {
     db = await dbReady(env);
     // D28: never a waiting line's token — the company's own line, nor the owner's line D26 lends it
-    row = await db.prepare("SELECT * FROM connections WHERE id = ? AND tenant_id = ? AND disconnected = 0 AND pending = 0").bind(id, tenant).first();
+    row = await db.prepare("SELECT * FROM connections WHERE id = ? AND tenant_id = ? AND disconnected = 0 AND pending = 0"
+      + (tk.r ? " AND owner_made = 1" : "")).bind(id, tenant).first();
     if (!row && Array.isArray(tk.o) && tk.o.includes(id)) {   // D26: an owner line (the owner's, on the root company) this run's manifest gave
       const root = await rootTenant(env, c.url);
       row = root && root !== tenant
@@ -400,7 +419,7 @@ async function hToken(c) {
   // an owner line of the root company a partner reads (D26) feeds Google Ads only; a row of the company's own — the owner's
   // Connect on its line too (D31: the manifest gives that row's GA4 / Ads only through the owner road's filter) — every
   // product it holds; a refresh asks only for granted ∩ registry scopes
-  const feeds = owner ? ["ads"] : FEEDS;
+  const feeds = owner ? ["ads"] : p ? [p] : FEEDS;   // a root ticket: that product's scopes only (none granted → invalid_scope)
   const scopes = [...new Set(products(row).filter((p) => feeds.includes(p)).flatMap((p) => refreshScopes(row, p)))];
   if (!scopes.length) return fail(400, "invalid_scope");
   if (!configOk(env)) return fail(503, "temporarily_unavailable");
@@ -431,7 +450,7 @@ async function hProgress(c) {
   const { env, request } = c;
   const a = request.headers.get("Authorization") || "";
   const tk = a.startsWith("Bearer ") ? await ticketOpen(env, a.slice(7)) : null;
-  if (!tk) throw unauthorized();
+  if (!tk || tk.r) throw unauthorized();   // a root ticket is never a partner run
   if (ctOf(request) !== "application/x-www-form-urlencoded") throw new ApiError(415, "unsupported_media_type");
   const buf = await readCapped(request, 256);
   if (buf === null) throw new ApiError(413, "payload_too_large");
@@ -450,9 +469,9 @@ async function hProgress(c) {
   return json(200, { ok: true });
 }
 
-const HANDLERS = { tenants: hTenants, manifest: hManifest, token: hToken, rescan: hRescan, progress: hProgress, link: linkApi };
+const HANDLERS = { tenants: hTenants, manifest: hManifest, token: hToken, rescan: hRescan, progress: hProgress, link: linkApi, root: hRoot };
 
-/** /api/runner/{tenants,manifest,token,rescan,progress,link} POST — the owner host only (a partner host classifies it owner → 404). */
+/** /api/runner/{tenants,manifest,token,rescan,progress,link,root} POST — the owner host only (a partner host classifies it owner → 404). */
 export async function runnerApi(request, env, url, rc, ctx) {
   if (rc.site.mode !== "owner") throw new ApiError(404, "not_found");   // before any D1 or env read
   const name = url.pathname.slice(PREFIX.length);
@@ -460,7 +479,7 @@ export async function runnerApi(request, env, url, rc, ctx) {
   if (request.method !== ROUTES[name]) throw new ApiError(405, "method_not_allowed", { allow: ROUTES[name] });
   if (name !== "token" && name !== "progress" && name !== "link") {
     if (typeof env.RUNNER_REPO_ID !== "string" || !REPO_ID_RE.test(env.RUNNER_REPO_ID) || !keyOk(env)) throw new ApiError(500, "misconfigured");
-    await verifyOidc(request, env);
+    await verifyOidc(request, env, name === "root" ? RUNNER.ROOT_WORKFLOWS : undefined);   // root: refresh.yml / numbers.yml only
   }
   return HANDLERS[name]({ request, env, url, ctx });
 }

@@ -13,6 +13,7 @@ import json
 import re
 import sys
 
+TOKENS = {}          # the root build's token source per product (fetch.connect_root): fixed words only
 FAULTS = {}          # this build's failed steps: {step name: error TYPE, or "error" when the line has no type}
 CHECK = "DataWarning"   # a step that reports a DATA CHECK (a guard doubts some inputs or answers; nothing stopped):
 #                         the page's amber line and the public log's plain "data check" line, never a failure
@@ -22,6 +23,7 @@ CHECK = "DataWarning"   # a step that reports a DATA CHECK (a guard doubts some 
 SKIP = re.compile(r"(?:^|; |\| |· )([A-Za-z][A-Za-z0-9 _./-]{0,60}?) skipped: (\S*)")
 NAME = re.compile(r"[A-Za-z][A-Za-z0-9 _./-]{0,60}")
 TYPE = re.compile(r"[A-Z][A-Za-z0-9_]*(?:Error|Exception|Exit|Interrupt|Warning|Timeout)")
+WORD = re.compile(r"connect|none|github:[a-z_]{1,16}")
 
 
 def scan(line):
@@ -94,7 +96,7 @@ def write_public(path):
         if path:
             with open(path, "w", encoding="utf-8") as f:
                 json.dump({"steps": sorted(n for n, e in FAULTS.items() if e != CHECK),
-                           "checks": sorted(n for n, e in FAULTS.items() if e == CHECK)}, f)
+                           "checks": sorted(n for n, e in FAULTS.items() if e == CHECK), **({"tokens": TOKENS} if TOKENS else {})}, f)
     except Exception:
         pass
 
@@ -108,6 +110,7 @@ def public(path):
             res = json.load(f) or {}
         steps = [str(s) for s in res.get("steps") or []]
         checks = [str(s) for s in res.get("checks") or []]
+        tokens = res.get("tokens") if isinstance(res.get("tokens"), dict) else {}
     except Exception:
         print("health: no result (the build did not reach it)")
         return
@@ -118,6 +121,10 @@ def public(path):
         print("health: every build step ran")
     if checks:
         print("health: data check — %s (amber line on the page)" % ", ".join(checks))
+    words = [(p, tokens.get(p)) for p in ("admob", "ga4", "ads")]
+    words = [(p, w) for p, w in words if isinstance(w, str) and WORD.fullmatch(w)]   # fixed words only, never data
+    if words:
+        print("health: tokens — %s" % " · ".join("%s %s" % pw for pw in words))
 
 
 if __name__ == "__main__":

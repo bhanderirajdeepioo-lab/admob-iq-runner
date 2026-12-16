@@ -16,9 +16,9 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 @pytest.fixture(autouse=True)
 def clean():
-    health.FAULTS.clear()
+    health.FAULTS.clear(); health.TOKENS.clear()   # an earlier build test's connect_root.start fills TOKENS
     yield
-    health.FAULTS.clear()
+    health.FAULTS.clear(); health.TOKENS.clear()
 
 
 def test_the_lines_the_codebase_prints_count_as_failed_steps():

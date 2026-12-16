@@ -21,6 +21,7 @@ on:
 
 permissions:
   contents: read                 # this repo is never written to
+  id-token: write                # the root build's Connect tokens (admob_iq/fetch/connect_root.py): GitHub OIDC; the Worker checks repo id, workflow file, branch
 
 concurrency:
   group: admob-iq-numbers
@@ -85,6 +86,11 @@ jobs:
           GOOGLE_ADS_REFRESH_TOKEN:     ${{ secrets.GOOGLE_ADS_REFRESH_TOKEN }}
           GOOGLE_ADS_CLIENT_ID:         ${{ secrets.GOOGLE_ADS_CLIENT_ID }}
           GOOGLE_ADS_CLIENT_SECRET:     ${{ secrets.GOOGLE_ADS_CLIENT_SECRET }}
+          # Root build on Connect (admob_iq/fetch/connect_root.py): per product the root company's Connect line stands in for the
+          # GitHub token when it reads all that token reads; else, or on any failure, the GitHub token as before. ROOT_CONNECT=false
+          # (repo variable) stops it; the default (admob,ga4) keeps Google Ads on GitHub until the repo variable says true
+          ROOT_CONNECT:         ${{ vars.ROOT_CONNECT || 'admob,ga4' }}
+          ROOT_CONNECT_TOML:    ${{ github.workspace }}/_private/wrangler.toml   # its host: OWNER_HOSTS, as partner.yml reads it
           GADS_SPEND_WORKERS:   ${{ vars.GADS_SPEND_WORKERS }}
           VERSION_FETCH:        ${{ vars.VERSION_FETCH }}
           VERSION_FILL_DAYS: "1"                       # (the history is the full build's to fill)

@@ -669,7 +669,7 @@ def test_the_numbers_job_starts_at_every_request_of_the_refresh():
     wf = load(NUMBERS)
     on = wf[True]
     assert on["workflow_run"] == {"workflows": [load(REFRESH)["name"]], "types": ["requested"], "branches": ["main"]}
-    assert set(on) == {"workflow_run", "workflow_dispatch"} and wf["permissions"] == {"contents": "read"}
+    assert set(on) == {"workflow_run", "workflow_dispatch"} and wf["permissions"] == {"contents": "read", "id-token": "write"}
     assert wf["concurrency"] == {"group": "admob-iq-numbers", "cancel-in-progress": False}
     job = wf["jobs"]["numbers"]
     assert job["runs-on"] == load(REFRESH)["jobs"]["refresh"]["runs-on"] and job["if"] == "github.ref == 'refs/heads/main'"

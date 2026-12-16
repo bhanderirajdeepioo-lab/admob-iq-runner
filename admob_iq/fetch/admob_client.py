@@ -10,7 +10,7 @@ computed in fetcher.py so the two clients stay interchangeable.
 
 import itertools
 import os
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 from typing import Dict, Iterator, List
 
 NETWORK_DIMENSIONS = ["DATE", "APP", "AD_UNIT", "FORMAT", "PLATFORM"]
@@ -340,7 +340,16 @@ class AdMobClient:
             # admob.readonly — both permit the read/report calls we make). Passing a fixed scope
             # that doesn't match the token's own grant is exactly what raises
             # 'invalid_scope: Bad Request' on refresh (e.g. a readonly-granted token + report scope).
-            creds = Credentials(
+            from . import connect_root
+
+            class _Creds(Credentials):          # made here: tests swap Credentials for a fake
+                def refresh(self, request):     # the root build on Connect; a 401 on a fresh Connect token: GitHub from now on
+                    got = connect_root.access("admob", self.refresh_token, refused=None if self.expired else self.token)
+                    if not got:
+                        return super().refresh(request)
+                    self.token, self.expiry = got[0], datetime.fromtimestamp(got[1], timezone.utc).replace(tzinfo=None)
+
+            creds = _Creds(
                 token=None, refresh_token=self._refresh_token,
                 token_uri=os.getenv("GOOGLE_TOKEN_URI") or "https://oauth2.googleapis.com/token",
                 client_id=self._client_id, client_secret=self._client_secret)

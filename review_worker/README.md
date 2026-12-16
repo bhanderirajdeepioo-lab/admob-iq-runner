@@ -230,6 +230,14 @@ Google secret ever reaches the runner: they stay in the vault, the job gets 1-ho
   (Everyone); the host-wide application stays as it is. Every other owner path still needs the Access login.
 - Rotating `SESSION_KEY` kills every runner ticket and every vault token: every connection must then Reconnect; the
   last-resort answer to a leaked ticket.
+- **Root build on Connect (`POST /api/runner/root`, 16 Dec 2026):** GitHub OIDC of `refresh.yml` or `numbers.yml` (on
+  main; partner.yml is refused there, and they stay refused on tenants / manifest / rescan) → `{ok, ticket, lines}`:
+  `lines` = per product (`admob`, `ga4`, `ads`) the row ids of the root company's live, confirmed, owner-made lines that
+  grant it, created order. A root ticket (`r: 1`) on `/token` needs `product=<one of them>` and mints only that product's
+  scopes of such a line (else `invalid_scope` / `invalid_grant`); `progress` refuses it. The build
+  (`admob_iq/fetch/connect_root.py`) switches a product only when a line reads all its GitHub token reads, and falls back
+  to its GitHub tokens on any failure. Repo variable `ROOT_CONNECT`: unset = `admob,ga4` (Google Ads stays on GitHub),
+  `true` = all three, `false` = off.
 
 ### D33 Darpan link (`POST /api/runner/link`, `src/link.js`)
 

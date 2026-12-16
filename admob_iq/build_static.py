@@ -2114,6 +2114,9 @@ def build(out_dir="site", data_dir="data", today=None, mode=None, quick=None):
         if s["partner_build"]:
             raise SystemExit("partner build: no accounts")   # a partner dashboard never shows demo data
         mode = "mock"
+    if mode == "live":
+        from .fetch import connect_root
+        connect_root.start(s, accounts)   # the root build on Connect, per product (owner, 16 Dec 2026); a partner build: nothing
 
     # Reporting timezone: an explicit REPORT_TIMEZONE env wins; otherwise read the
     # ACCOUNT's own reporting timezone from the AdMob API so "today"/"yesterday" and

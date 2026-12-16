@@ -28,7 +28,8 @@ ROOT_SECRETS = ["GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "ADMOB_ACCOUNTS_JSON
                 "GA4_REFRESH_TOKEN", "CLOUDFLARE_API_TOKEN", "CLOUDFLARE_ACCOUNT_ID", "FIN_D1_ID"]
 # REPORT_TIMEZONE: the root's own AdMob time zone (audit fix 4) — a partner build reads its own account's zone (LP31)
 ROOT_ONLY_ENV = set(ROOT_SECRETS) | {"NOTIFY_DRY_RUN", "NUMBERS_MARK", "DEVICE_STAGED_DIR", "SCREENS_STAGED_DIR", "ZONE_CHECK_OUT",
-                                     "HEALTH_OUT", "STAGE_NOW_FILE", "REPORT_TIMEZONE"}
+                                     "HEALTH_OUT", "STAGE_NOW_FILE", "REPORT_TIMEZONE",
+                                     "ROOT_CONNECT", "ROOT_CONNECT_TOML"}   # the root build on Connect (connect_root)
 BUILD_CMD = "python -m admob_iq.build_static > /tmp/build.log 2>&1"
 
 
@@ -1103,7 +1104,7 @@ def _step_block(text, name):
 
 def _vars_lines(block):
     return [ln.strip() for ln in block if re.match(r"\s+[A-Z0-9_]+:\s+\$\{\{ vars\.", ln)
-            and not ln.strip().startswith(("NOTIFY_DRY_RUN:", "REPORT_TIMEZONE:"))]
+            and not ln.strip().startswith(("NOTIFY_DRY_RUN:", "REPORT_TIMEZONE:", "ROOT_CONNECT:"))]
 
 
 MIRRORED = {"Install": "Install", "Pull data + config from the PRIVATE repo": "Pull this partner's data",

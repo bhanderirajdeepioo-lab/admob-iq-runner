@@ -53,7 +53,7 @@ def _sleep(s):
 def access_token(client_id, client_secret, refresh_token):
     """Same OAuth refresh as the Google Ads fetch (returns the bearer token string)."""
     from .google_ads import _access_token
-    return _access_token(client_id, client_secret, refresh_token)
+    return _access_token(client_id, client_secret, refresh_token, product="ga4")
 
 
 class _Pairs(list):
@@ -100,6 +100,8 @@ def _err(r):
 
 def _call(method, url, token, body=None, params=None):
     """One HTTP call; retried ONCE on 429/5xx after a short backoff. Raises RuntimeError on failure."""
+    from . import connect_root
+    token = connect_root.live(token)                  # after a GA4 fall-back: the GitHub token
     headers = {"Authorization": "Bearer %s" % token}
     for attempt in (1, 2):
         if method == "GET":
@@ -110,6 +112,10 @@ def _call(method, url, token, body=None, params=None):
             _sleep(3.0)
             continue
         break
+    if r.status_code in (401, 429):                   # a Connect token refused (gone, the project's quota): GitHub now
+        alt = connect_root.drop("ga4", token)
+        if alt:
+            return _call(method, url, alt, body, params)
     if not r.ok:
         raise RuntimeError("HTTP %s: %s" % (r.status_code, _err(r)))
     return r.json() or {}
@@ -154,7 +160,8 @@ def list_properties(token, info=None):
             if pid:
                 out.append({"property_id": pid, "account": acc.get("account"),
                             "display_name": p.get("displayName")})
-    out = [p for p in out if prop_allowed(p["property_id"])]
+    from . import connect_root
+    out = [p for p in out if prop_allowed(p["property_id"]) and connect_root.shows(token, p["property_id"])]
     return out
 
 
