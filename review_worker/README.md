@@ -250,6 +250,8 @@ One Google Allow serves helsy and Darpan (admanager), which use the same OAuth w
   its own token: `same`) · `del {email}` → that Gmail's lines deleted and audited, **never a revoke at Google** ·
   `pull {have: {gmail: consent_at}}` → `put` (confirmed live lines Darpan lacks, sealed, ≤ 20), `gone` (Gmails of
   `have` with no line), `wait` (Gmails waiting for their Haan).
+- **If the key leaks:** with it and the OAuth client secret (Darpan's `secrets.json` holds both) anyone can pull every
+  confirmed root owner token (Google Ads, Play Console) and delete those lines; set a new key on both sides at once.
 
 ## Database
 

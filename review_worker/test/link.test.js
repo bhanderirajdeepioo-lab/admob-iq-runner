@@ -214,7 +214,19 @@ test("D33 pull: the confirmed live root owner lines Darpan lacks (sealed for it)
   const r2 = await link(t, { op: "pull", have: { [mail("a")]: row(t, ids.a).consent_at, [mail("d")]: "older" } });
   assert.deepEqual(r2.json.put.map((x) => x.email), [mail("d")]);
   assert.equal(await open({ DARPAN_LINK_KEY: KEY }, mail("d"), r2.json.put[0].tok), rtD);
+  // a stored Gmail that is not lower case never goes out (Darpan would send it back as have, and every pull would be 400)
+  gmailOf(t, await seedRow(t, { tenant: "alpha", owner_made: true }), { sub: "3000000000000000099", email: "Odd.Case@example.test" });
+  const r3 = await link(t, { op: "pull", have: {} });
+  assert.deepEqual(r3.json.put.map((x) => x.email).sort(), [mail("a"), mail("d")].sort());
   assert.deepEqual(g.calls, []);
+});
+
+test("D33 a broken helsy setup (short SESSION_KEY) is told only to a caller who proved the key: 401 without, 500 misconfigured with", async () => {
+  const t = await world();
+  t.env.SESSION_KEY = "short";
+  assert.equal((await link(t, { op: "pull", have: {} }, { sig: "AAAA" })).status, 401);
+  const r = await link(t, { op: "pull", have: {} });
+  assert.deepEqual([r.status, r.json.error], [500, "misconfigured"]);
 });
 
 test("D33 the owner's Connect on the root company asks helsy's and Darpan's permissions whatever was ticked, and joins only the ticked products; another company and a partner host ask as before", async (tc) => {

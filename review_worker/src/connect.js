@@ -150,11 +150,14 @@ const tokenForm = (env, fields) => ({
   body: new URLSearchParams({ ...fields, client_id: env.GOOGLE_SIGNIN_CLIENT_ID, client_secret: env.GOOGLE_SIGNIN_CLIENT_SECRET }).toString(),
 });
 
-/** {token, scope, idToken} | {dead: true} (invalid_grant / unauthorized_client) | {err: code}. No `scopes` array: every granted scope (D33). */
+/** `scopes` = ALL_SCOPES (only importLine, D33): Google's answer holds every granted scope; anything else must be an array. */
+export const ALL_SCOPES = null;
+
+/** {token, scope, idToken} | {dead: true} (invalid_grant / unauthorized_client) | {err: code}. */
 export async function refresh(env, rt, scopes) {
   let res;
   try {
-    res = await gfetch(GOOGLE.TOKEN_URL, tokenForm(env, { grant_type: "refresh_token", refresh_token: rt, ...(Array.isArray(scopes) ? { scope: scopes.join(" ") } : {}) }));
+    res = await gfetch(GOOGLE.TOKEN_URL, tokenForm(env, { grant_type: "refresh_token", refresh_token: rt, ...(scopes === ALL_SCOPES ? {} : { scope: scopes.join(" ") }) }));
   } catch (e) {
     console.error("connect: refresh", errType(e));
     return { err: "google" };
@@ -734,7 +737,7 @@ async function keepConsent(c, t, row, ticked, rt, gid, granted) {
  * holds them keeps its own token (nothing written). → {result: new | updated | same | none, pending}, else an ApiError.
  */
 export async function importLine(cx, root, gmail, rt) {
-  const r = await refresh(cx.env, rt);
+  const r = await refresh(cx.env, rt, ALL_SCOPES);
   if (r.dead) throw new ApiError(409, "dead");
   if (r.err) throw r.err === "google" ? new ApiError(503, "google") : new ApiError(409, r.err);
   const gid = await connectIdentity(r.idToken, cx.env);

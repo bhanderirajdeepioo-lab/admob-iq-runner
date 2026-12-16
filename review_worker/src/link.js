@@ -119,7 +119,7 @@ async function pull(cx, root, b) {
   const out = [], done = new Set();
   for (const r of rows) {
     const g = r.google_email;
-    if (r.pending || r.disconnected || done.has(g) || out.length >= PUT_MAX) continue;
+    if (r.pending || r.disconnected || done.has(g) || out.length >= PUT_MAX || mail(g) !== g) continue;   // an odd stored Gmail would break Darpan's next have
     done.add(g);   // the first live confirmed line of a Gmail (one per Google account, D17)
     if (Object.hasOwn(have, g) && have[g] === r.consent_at) continue;
     try {
@@ -138,11 +138,11 @@ const OPS = { put, del, pull };
 /** POST /api/runner/link — Darpan only (HMAC); runner.js routes it here without GitHub OIDC. */
 export async function linkApi({ request, env, url }) {
   if (!linkOn(env)) throw new ApiError(404, "not_found");   // before any D1 or other env read
-  if (!configOk(env)) throw new ApiError(500, "misconfigured");
   if ((request.headers.get("Content-Type") || "").split(";")[0].trim().toLowerCase() !== "application/json") throw new ApiError(415, "unsupported_media_type");
   const buf = await readCapped(request, BODY_MAX);
   if (buf === null) throw new ApiError(413, "payload_too_large");
   const ts = await verified(env, request, buf);
+  if (!configOk(env)) throw new ApiError(500, "misconfigured");   // told only to a caller who proved the key
   let b;
   try {
     b = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(buf));
