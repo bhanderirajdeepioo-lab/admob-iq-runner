@@ -28,6 +28,10 @@
 //     with a country picked whose country file loads / fails: All countries at once + one line for the pick, the three
 //     controls with loading / Try again (never a crumb alone); pick() from an in-card control on a layout model built from
 //     the page's own html at 375 and 1280 px: that control's top moves ≤ 1 px although everything above it is redrawn.
+//   * BY APP VERSION (step C): the App version row (option texts, the note), a pick → the Version card in its own slot only,
+//     All versions → no card, no row without `vers` (an old file / a partner build), the row in both views, the pick kept per
+//     app and dropped when the version is gone, and the select's top moving <= 1 px on a pick at 375 and 1280 px (a layout
+//     model of the blocks, the real change handler, hold()).
 // Prints ONE JSON report; tests/test_firstopen_frontend.py asserts on it.   usage: node firstopen_frontend.js <index.html>
 'use strict';
 const fs = require('fs'), vm = require('vm');
@@ -163,6 +167,7 @@ const tick = () => new Promise(r => setTimeout(r, 0));
   try { out.ads = await byAds(); } catch (e) { errors.push(String(e && e.stack || e)); }
   try { out.chk = await byChecks(); } catch (e) { errors.push(String(e && e.stack || e)); }
   try { out.nullhome = await byNullHome(); } catch (e) { errors.push(String(e && e.stack || e)); }
+  try { out.ver = await byVersions(); } catch (e) { errors.push(String(e && e.stack || e)); }
   console.log(JSON.stringify({ errors, out }));
 })();
 
@@ -947,5 +952,140 @@ async function byNullHome() {
   const bd = { days: cd.days, final_till: '2026-09-02', first_day: '2026-08-01', summary: [{ cc: 'XA', status: 'Normal', why: '', s2h: 0.5, usual: 0.5, change: 0, opened: 0.8, opened_usual: 0.8, fo_day: 10, fo_day_usual: 10, final_days: 1, sample: null, share: 1 }] };
   const tb = FO._.ccTable(app, bd), cell = (re) => { const m = tb.match(re); return m ? (m[0].match(/<td[^>]*>.*?<\/td>/g) || []).map(T) : null; };
   R.board = { all: cell(/<tr class="fo-tot">.*?<\/tr>/), xa: cell(/<tr class="clk"[^>]*data-fo-ccr="XA".*?<\/tr>/), un: cell(/<tr class="fo-un">.*?<\/tr>/) };
+  return R;
+}
+
+// ── BY APP VERSION (step C, BUILD_SPEC §4.2): apps[i].vers from the owner build, SYNTHETIC values made up here (no real app,
+// version or number). Home % = Home ÷ Splash. ──
+async function byVersions() {
+  const T = h => String(h).replace(/<[^>]+>/g, ' ').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/\s+/g, ' ').trim();
+  const days = Array.from({ length: 5 }, (_, i) => ['2026-03-' + String(10 + i), 120, 100, 60, 101, 61, 50, null, null, null]);
+  const VERS = { from: '2026-01-05', to: '2026-03-18', rows: [
+    { v: '2.1.0', on: '2026-03-09', last: '2026-03-18', days: 7, f: 12345, s: 11000, h: 7000, st: { language: [11000, 5500] }, cc: { XA: [5000, 4500, 3000], XB: [3000, 2700, 1500] },
+      rest: [4345, 3800, 2500], cdays: 5, fin: true, smp: null },
+    { v: '2.0.0', on: '2026-02-20', last: '2026-03-08', days: 14, f: 20000, s: 18000, h: 10800, st: { language: [18000, 10800], intro: [18000, 9000] }, cc: { XA: [8000, 7200, 4800], XC: [2000, 1800, 900] },
+      rest: [10000, 9000, 5100], cdays: 14, fin: true, smp: null },
+    { v: '1.9', on: '2026-02-01', last: '2026-02-19', days: 10, f: 5000, s: 4500, h: 2250, st: {}, cc: {}, rest: null, cdays: 0, fin: false, smp: 0.4 }] };
+  const mk = (key, name, more, sum) => ({ app: { key, app: name, app_id: 'id-' + key, steps: { splash: 'S', home: 'H', language: 'L', intro: 'I' }, steps_changed: [], first_day: '2026-01-05', final_till: '2026-03-17', td: '2026-03-20', days, ...more },
+    sum: { key, app: name, status: 'Normal', why: '', s2h: 0.6, usual: 0.6, change: 0, s2h_any: 0.6, opened: 0.83, opened_usual: 0.83, fo_day: 120, fo_day_usual: 120, steps: {}, final_days: 58, sample: null, ...sum } });
+  const CHK = { td: '2026-03-20', wk: '2026-03-09', w: { res: 'theek', np: 60, wp: 59.6, drop: 0.4, mix: 0.1, tr: 1.02, ag: 0.5, nb: 4, ud: 300, se: 0.04, n: 0, st: null, std: null, cc: null, ccd: null }, upd: null, day: null };
+  const SETS = [mk('ka', 'Alpha', { vers: JSON.parse(JSON.stringify(VERS)), cc: { file: 'firstopen_cc_0123456789ab.json.gz', v: 'k1', from: '2026-03-10', last: '2026-03-14', n: 5, days: 5 } }, { chk: CHK }),
+    mk('kb', 'Beta', { vers: JSON.parse(JSON.stringify(VERS)) }, {}), mk('kc', 'Gamma', {}, {}), mk('kd', 'Delta', { vers: { from: '2026-01-05', to: '2026-03-18', rows: [] } }, {})];
+  const CCF = { v: 1, key: 'ka', app_id: 'id-ka', first_day: '2026-03-10', last_day: '2026-03-14', final_till: '2026-03-17', missing: 0, days: [['2026-03-10', 100, 90, 50, null, { XA: [100, 90, 50] }]],
+    summary: [{ cc: 'XA', status: 'Normal', why: '', s2h: 0.55, usual: 0.55, change: 0, opened: 0.9, opened_usual: 0.9, fo_day: 100, fo_day_usual: 100, final_days: 5, sample: null, share: 1 }] };
+  let FILE = { v: 1, apps: SETS.map(z => z.app), summary: SETS.map(z => z.sum) };
+  const S = el('firstopen'), IDS = {}; let html2 = '', SETS_N = 0, LOADS = [];
+  Object.defineProperty(S, 'innerHTML', { get: () => html2, set: v => { html2 = String(v); SETS_N++; for (const k of Object.keys(IDS)) delete IDS[k]; } });
+  const live = () => html2 + Object.values(IDS).map(e => e._html).join('');
+  const c = { ...ctx, DATA: { firstopen: { file: 'firstopen.json.gz', v: 'v1', apps: {} }, apps_catalog: [] }, APP: 'Alpha',
+    document: { querySelector: q => q === '.screen.on' ? { dataset: { screen: 'firstopen' } } : (q === '.screen[data-screen=firstopen]' ? S : null),
+      getElementById: id => id !== 'fo-chart' && live().includes('id="' + id + '"') ? (IDS[id] || (IDS[id] = el())) : null },
+    screenDiv: () => S, setApp: () => {}, valFlag: cc => '[' + cc + ']', valCtyName: cc => 'Name ' + cc,
+    fetchGzJson: u => { const f = String(u).split('?')[0]; LOADS.push(f); return Promise.resolve(JSON.parse(JSON.stringify(f === 'firstopen.json.gz' ? FILE : CCF))); } };
+  vm.createContext(c); vm.runInContext(src, c);
+  const FO = c.FO, R = {};
+  const sel = () => (html2.match(/<select data-fo-ver="1"[\s\S]*?<\/select>/) || [''])[0];
+  const opts = () => [...sel().matchAll(/<option value="([^"]*)"( selected)?>([^<]*)<\/option>/g)].map(m => [m[1], !!m[2], T(m[3])]);
+  const slot = () => (IDS['fo-ver-card'] ? IDS['fo-ver-card']._html : (html2.match(/<div id="fo-ver-card">([\s\S]*?)<\/div><div class="fo-cc"/) || ['', ''])[1]);
+  const pickV = v => S.onchange({ target: { closest: q => q === '[data-fo-ver]' ? { value: v } : null } });
+  const tables = h => (h.match(/<table[\s\S]*?<\/table>/g) || []).map(t => [...t.matchAll(/<tr>([\s\S]*?)<\/tr>/g)].map(r => [...r[1].matchAll(/<t[dh][^>]*>([\s\S]*?)<\/t[dh]>/g)].map(x => T(x[1]))));
+  FO.render(); FO.paint(); await tick(); await tick();
+  // one app, All countries: the row sits between the Checks card and the Country control; no card until a pick
+  const h0 = html2;
+  R.order_all = [h0.indexOf('class="fo-crumb"'), h0.indexOf('id="fo-chk"'), h0.indexOf('id="fo-ver-row"'), h0.indexOf('id="fo-cc"'), h0.indexOf('Today · Yesterday')].every((x, i, a) => x >= 0 && (!i || a[i - 1] < x));
+  R.label = T((h0.match(/<label class="verpk">[\s\S]*?<\/label>/) || [''])[0].split('<select')[0]);
+  R.aria = sel().includes('aria-label="App version"');
+  R.opts = opts();
+  R.note = T((h0.match(/<div class="verln">[\s\S]*?<\/div>/) || [''])[0]);
+  R.card_none = slot() === '';
+  R.once = (h0.match(/id="fo-ver-row"/g) || []).length;
+  // a pick → the Version card in its own slot only (the screen is not drawn again, the select stays)
+  const sets0 = SETS_N; pickV('2.1.0');
+  const c1 = slot();
+  R.pick_slot_only = SETS_N === sets0 && sel() === (h0.match(/<select data-fo-ver="1"[\s\S]*?<\/select>/) || [''])[0];
+  R.card1_title = T((c1.match(/<h3>[\s\S]*?<\/h3>/) || [''])[0]);
+  R.card1_came = T((c1.match(/<p class="fo-note" style="margin:0 0 8px">[\s\S]*?<\/p>/) || [''])[0]);
+  R.card1_tables = tables(c1);
+  R.card1_note = T((c1.match(/<p class="fo-note" style="margin:10px 0 0">[^]*?<\/p>/g) || []).slice(-1)[0] || '');
+  R.card1_big = T((c1.match(/<p class="fo-note" style="margin:12px 0 4px">[\s\S]*?<\/p>/) || [''])[0]);
+  R.card1_sure = !c1.includes('abhi pakka nahi') && !c1.includes('lagbhag');
+  // another version: the oldest has no previous one, unsure (not final, sampled), no country, no extra step
+  pickV('1.9');
+  const c3 = slot();
+  R.card3_came = T((c3.match(/<p class="fo-note" style="margin:0 0 8px">[\s\S]*?<\/p>/) || [''])[0]);
+  R.card3_tables = tables(c3); R.card3_big = c3.includes('Big countries');
+  pickV('2.0.0');
+  R.card2_big = T((slot().match(/<p class="fo-note" style="margin:12px 0 4px">[\s\S]*?<\/p>/) || [''])[0]);
+  R.card2_tables = tables(slot()); R.card2_came = T((slot().match(/<p class="fo-note" style="margin:0 0 8px">[\s\S]*?<\/p>/) || [''])[0]);
+  // All versions → no card
+  pickV('');
+  R.back_none = slot() === '' && IDS['fo-ver-card']._html === '';
+  // the pick is kept (the same app again after a full redraw) and per app; a country view carries the same row + card
+  pickV('2.1.0'); FO.paint();
+  R.kept = opts().filter(o => o[1]).map(o => o[0]);
+  R.kept_card = tables(slot()).length === 2 || tables(slot()).length;
+  c.APP = 'Beta'; FO.paint(); R.other_app = opts().filter(o => o[1]).map(o => o[0]);       // Beta never picked: All versions
+  pickV('1.9'); c.APP = 'Alpha'; FO.paint(); R.alpha_after = opts().filter(o => o[1]).map(o => o[0]);
+  c.APP = 'Alpha'; FO.paint(); await tick(); await tick();
+  const allH = html2; FO._.pick('XA'); const ccH = html2;
+  const rowOf = h => { const i = h.indexOf('<div class="verbox"'); return h.slice(i, h.indexOf('<div class="fo-cc"', i)); };
+  R.cc_view = { picked: ccH.includes('fo-cct'), same: rowOf(allH) === rowOf(ccH) && rowOf(allH).length > 200, selected: opts().filter(o => o[1]).map(o => o[0]),
+    order: ccH.indexOf('class="fo-crumb"') < ccH.indexOf('id="fo-chk"') && ccH.indexOf('id="fo-chk"') < ccH.indexOf('id="fo-ver-row"') && ccH.indexOf('id="fo-ver-row"') < ccH.indexOf('id="fo-cc"'),
+    card: tables(slot()).length > 0, once: (ccH.match(/id="fo-ver-row"/g) || []).length };
+  FO._.pick('');
+  // no `vers` (an old file, a partner build), an empty list: no row, no slot, no error, no extra load
+  for (const n of ['Gamma', 'Delta']) { c.APP = n; FO.paint(); R['none_' + n] = !html2.includes('fo-ver') && !html2.includes('App version') && !html2.includes('verbox'); }
+  c.APP = ''; FO.paint(); R.all_apps_none = !html2.includes('fo-ver') && !html2.includes('App version');
+  R.loads = LOADS.filter(f => f !== 'firstopen.json.gz');     // only Alpha's country file, nothing for versions
+  // a version gone after a refresh → All versions (no card); the stale pick is dropped, not shown
+  c.APP = 'Alpha'; FO.paint(); pickV('2.1.0');
+  const F3 = JSON.parse(JSON.stringify(FILE)); F3.apps[0].vers.rows.shift(); F3.apps[0].vers.rows = F3.apps[0].vers.rows.slice(0);
+  FILE = F3; c.DATA = { ...c.DATA, firstopen: { file: 'firstopen.json.gz', v: 'v2', apps: {} } }; FO.paint(); await tick(); await tick();
+  R.gone = { selected: opts().filter(o => o[1]).map(o => o[0]), n_opts: opts().length, card: slot() };
+  FILE = { v: 1, apps: SETS.map(z => z.app), summary: SETS.map(z => z.sum) };
+  c.DATA = { ...c.DATA, firstopen: { file: 'firstopen.json.gz', v: 'v3', apps: {} } }; FO.paint(); await tick(); await tick();
+  R.back = opts().filter(o => o[1]).map(o => o[0]);          // the dropped pick does not come back with the version
+  // a version whose number needs escaping / a one-version list: the select and the card stay well formed
+  const F4 = JSON.parse(JSON.stringify(FILE)); F4.apps[0].vers.rows = [{ ...F4.apps[0].vers.rows[0], v: '3.0<b>' }]; FILE = F4;
+  c.DATA = { ...c.DATA, firstopen: { file: 'firstopen.json.gz', v: 'v4', apps: {} } }; FO.paint(); await tick(); await tick();
+  pickV('3.0<b>'); R.esc = !html2.includes('3.0<b>') && !live().includes('<b>3.0<b>') && tables(slot())[0][0].length === 2;
+  // a test version of a few users: never the "previous" of another, its own Change = data kam (so is a small country's); a version
+  // that is there on the first day of the data came "on or before" it
+  const F5 = JSON.parse(JSON.stringify(FILE)), V5 = F5.apps[0].vers.rows[0];
+  F5.apps[0].vers.rows = [{ ...V5, v: '4.0', cc: { XA: [5000, 4500, 3000], XB: [230, 199, 100] } }, { ...V5, v: '3.9', on: '2026-03-08', f: 30, s: 26, h: 13, smp: 0.3, st: { language: [26, 13] }, cc: {}, rest: null },
+    { ...V5, v: '3.8', on: '2026-01-05', pre: true, fin: false, f: 20000, s: 200, h: 120, st: { language: [200, 90] }, cc: { XA: [12000, 10000, 6604], XB: [300, 250, 100], XC: [2000, 1000, 900] }, rest: [1000, 1000, 100] }]; FILE = F5;
+  c.DATA = { ...c.DATA, firstopen: { file: 'firstopen.json.gz', v: 'v4b', apps: {} } }; FO.paint(); await tick(); await tick();
+  R.small = { opts: opts().slice(1).map(o => o[2]) };
+  c.window = { innerWidth: 760, innerHeight: 812, scrollY: 0, scrollBy() {} }; FO.paint(); R.small.phone = opts()[1][2]; c.window.innerWidth = 761; FO.paint(); R.small.wide = opts()[1][2]; delete c.window; FO.paint();
+  for (const v of ['4.0', '3.9', '3.8']) { pickV(v); R.small[v] = { t: tables(slot()), came: T((slot().match(/<p class="fo-note" style="margin:0 0 8px">[\s\S]*?<\/p>/) || [''])[0]), tall: (slot().match(/fo-tw fo-tall/g) || []).length, big: T((slot().match(/<p class="fo-note" style="margin:12px 0 4px">[\s\S]*?<\/p>/) || [''])[0]) }; }
+  // the select's top moves <= 1 px on a pick: a layout model of the screen's blocks at 375 and 1280 px, the page's real change handler,
+  // hold() given the ROW (so what is below the select is what moves, never the select)
+  FILE = { v: 1, apps: SETS.map(z => z.app), summary: SETS.map(z => z.sum) };
+  c.DATA = { ...c.DATA, firstopen: { file: 'firstopen.json.gz', v: 'v5', apps: {} } }; FO.paint(); await tick(); await tick();
+  R.layout = {};
+  const sizes = { 375: { vh: 812, tb: 73, row: 96, blocks: [['', 150], ['fo-chk', 300]] }, 1280: { vh: 900, tb: 68, row: 56, blocks: [['', 60], ['fo-chk', 140]] } };
+  const GE = c.document.getElementById, QS = c.document.querySelector;
+  for (const w of [375, 1280]) {
+    const Z = sizes[w], run = (place, steps) => {
+      const W = { scrollY: 0, innerHeight: Z.vh, scrollBy(x, y) { W.scrollY += y; } };
+      const els = [...Z.blocks, ['fo-ver-row', Z.row], ['fo-ver-card', 0], ['fo-cc', w === 375 ? 92 : 48], ['mini', 400], ['grid', 900], ['day', 700]].map(([id, h]) => ({ id, h, isConnected: true }));
+      const topOf = i => Z.tb + els.slice(0, i).reduce((t, e) => t + e.h, 0) - W.scrollY, at = id => topOf(els.findIndex(e => e.id === id));
+      els.forEach((e, i) => { e.getBoundingClientRect = () => ({ top: topOf(i), bottom: topOf(i) + e.h, height: e.h }); e.nextElementSibling = els[i + 1] || null; });
+      const card = els.find(e => e.id === 'fo-ver-card');
+      Object.defineProperty(card, 'innerHTML', { get: () => card._html || '', set: v => { card._html = String(v); card.h = v ? 150 + 37 * ((String(v).match(/<tr>/g) || []).length) : 0; } });
+      c.window = W; S.children = els; c.document.getElementById = id => els.find(e => e.id === id) || null;
+      c.document.querySelector = q => q === '.topbar' ? { getBoundingClientRect: () => ({ bottom: Z.tb }) } : QS(q);
+      const [id, y] = place; W.scrollY = id ? Math.max(0, at(id) - y) : 0;
+      const r0 = at('fo-ver-row'), m0 = at('mini'), res = [];
+      for (const v of steps) { pickV(v); res.push({ v, row: Math.round((at('fo-ver-row') - r0) * 10) / 10, h: card.h }); }
+      return { rows: res, mini_moved: Math.round((at('mini') - m0) * 10) / 10 };
+    };
+    R.layout[w] = {
+      upper: run(['fo-ver-row', 150], ['2.1.0', '1.9', '2.0.0', '']),       // the select in the upper half
+      lower: run(['fo-ver-row', Z.vh - 180], ['2.1.0', '1.9', '']),         // in the lower half
+      top: run(['', 0], ['2.1.0', ''])                                      // the top of the page: nothing scrolls
+    };
+  }
+  delete c.window; S.children = undefined; c.document.getElementById = GE; c.document.querySelector = QS;
   return R;
 }

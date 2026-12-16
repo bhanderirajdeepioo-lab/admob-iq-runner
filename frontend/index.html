@@ -3110,6 +3110,9 @@ body[data-screen="firstopen"] #rangectl,body[data-screen="firstopen"] #rangecust
 @media (max-width:480px){.fo-t.fo-chk,.fo-chk tbody,.fo-chk tr,.fo-t.fo-chk td{display:block;width:100%}
   .fo-chk tr{padding:8px 0;border-top:1px solid var(--line)}.fo-chk tr:first-child{border-top:0}
   .fo-t.fo-chk td{padding:2px 8px;border:0}.fo-t.fo-chk td:first-child{position:static;box-shadow:none;background:none;min-width:0;max-width:none;font-size:10.5px;text-transform:uppercase;letter-spacing:.04em;color:var(--muted)}}
+/* the App version row (one app): the existing .verbox/.verpk/.verln look; ONE height (the select never changes size); on a phone the label sits above a full-width select; the Version card below it is redrawn alone */
+.screen[data-screen="firstopen"] .verbox{margin:0 0 12px}.screen[data-screen="firstopen"] #fo-ver-card:empty{display:none}
+@media (max-width:760px){.screen[data-screen="firstopen"] .verpk{display:flex;flex-direction:column;align-items:stretch;gap:4px;width:100%}.screen[data-screen="firstopen"] .verpk select{width:100%;min-height:40px;font-weight:500}#fo-ver-bx .fo-mini td.fo-nm{max-width:130px}}
 /* 📈 eCPM · first session vs returning (the eCPM tab's app page, #nvr-root): the period strip one row (sideways on a phone),
    the custom dates, the chart's two lines (first session = cyan, returning = amber) with their values printed */
 #nvr-root{margin-top:16px}
@@ -7938,8 +7941,8 @@ function ccRows(d,cc){ return (d.days||[]).map(r=>{ const v=(r[5]&&r[5][cc])||[0
 //    the first one with a pixel on screen (a thin strip of the chart over the card being read), never a slot being filled;
 //  * at the very top of the page (scrollY 0) nothing scrolls (the reader is at the start; the Country control keeps ONE
 //    height in every state, so nothing above the first card grows).
-function hold(fn,slot){ const s=EL; let an=null, y0=0;
-  try{ if((+window.scrollY||0)>0){ const tb=document.querySelector('.topbar'), H=+window.innerHeight||0, top=Math.max(0,tb?tb.getBoundingClientRect().bottom:0);
+function hold(fn,slot,keep){ const s=EL; let an=null, y0=0;   // keep: a control the reader just used (it is ABOVE the slot): it stays, whatever the slot does
+  try{ if(keep&&keep.getBoundingClientRect){ an=keep; y0=keep.getBoundingClientRect().top; } else if((+window.scrollY||0)>0){ const tb=document.querySelector('.topbar'), H=+window.innerHeight||0, top=Math.max(0,tb?tb.getBoundingClientRect().bottom:0);
     const sr=slot&&slot.isConnected!==false&&slot.getBoundingClientRect?slot.getBoundingClientRect():null;
     if(sr&&sr.top<(top+H)/2) for(let c=slot.nextElementSibling;c;c=c.nextElementSibling){ const r=c.getBoundingClientRect(); if(r.height>0){ an=c; y0=r.top; break; } }
     if(!an) for(const c of Array.from((s&&s.children)||[])){ if(c.id==='fo-cc'||c.id==='fo-ccbx') continue; const r=c.getBoundingClientRect(); if(r.height>0&&r.bottom>Math.max(top,H*0.3)){ an=c; y0=r.top; break; } } } }catch(e){}
@@ -7980,7 +7983,7 @@ function chkRows(){ const byk={}; ((RAW&&RAW.apps)||[]).forEach(a=>{ byk[a.key]=
   return ((RAW&&RAW.summary)||[]).filter(x=>x&&byk[x.key]&&vis(byk[x.key].app_id)).map(x=>({x,a:byk[x.key],c:x.chk||null})); }
 const chkOn=()=>chkRows().some(r=>r.c);
 const dRange=(a,b)=>a.slice(0,7)===b.slice(0,7)?`${+a.slice(8)} – ${fmtDY(b)}`:fmtRange(a,b,' – ');
-const ccNm=cc=>cc==='--'?'Other countries':[FL(cc),E(CN(cc))].filter(Boolean).join(' ');
+const ccNm=cc=>cc==='--'?'Other countries':[FL(cc),E(CN(cc))].filter(Boolean).join('\u00a0');   // the flag never stays alone on a line
 const chkAp=a=>{ const nm=nameOf(a); return `<span class="ap"><span class="fo-an">${appIconId(a.app_id,nm,22)}<span title="${E(nm)}">${E(nm)}</span></span></span>`; };
 const chkRow=(a,inner)=>`<div class="uni-upd" data-fo-app="${E(nameOf(a))}">${chkAp(a)}${inner}<span class="lnk go">›</span></div>`;
 const MORE=5;   // a card shows its first 5 lines; the rest sit in a <details>, its summary ABOVE them, so the tapped control stays put
@@ -8079,6 +8082,46 @@ function allHtml(){ const ok=new Set((RAW.apps||[]).filter(a=>vis(a.app_id)).map
     +`<div class="card fo-card"><div class="ct"><h3>All apps · last 7 days${TV?'':' vs usual'}</h3><span class="faint" style="font-size:11.5px">app pe tap = us app ka poora funnel · column pe tap = sort${TV?'':' · status chip pe tap = sirf wo apps'}</span></div>`
     +`<div id="fo-tb">${tableHtml()}</div></div>`
     +`<p class="fo-note">Final till ${fmtDY(till)} (aakhri ${ta?foNfN(ta):2} din GA4 me abhi badalte hain).${TV?'':' Status = Splash → Home pichhle 7 final din vs usse pehle ke 28 din: 5 pts gira Worse, 2 pts Watch, 5 pts badha Better. 200 se kam Splash users (7 din) = N/A, 35 din se kam history = Too early.'}</p>`; }
+// ---- one app, by app version (BUILD_SPEC §4.2, step C): apps[i].vers from the main file (no lazy file, no loading state). One
+// row between the Checks card and the Country control (both views): the App version select; a pick draws the Version card
+// right under it (only that slot, through hold(): the select never moves). The pick is kept per app (FV); a version that is
+// gone after a refresh = All versions. Home % = Home ÷ Splash, as everywhere on this tab.
+let FV={};   // app key → the picked version ('' / missing = All versions)
+const fvRows=a=>{ const v=a&&a.vers; return v&&Array.isArray(v.rows)&&v.rows.length?v.rows:null; };
+const FVMIN=200;   // the Splash users a % needs before it is compared (the tab's own N/A limit): a test version of a few users says nothing
+const fvHm=r=>r?[r.s,r.h]:null, fvSt=(r,k)=>(r&&r.st&&r.st[k])||null, fvCc=c=>c?[c[1],c[2]]:null;   // → [Splash users, reached]
+const fvP=x=>x&&x[0]>0?Math.round(1000*x[1]/x[0])/10:null;   // as shown (0.1), so Change = the two numbers the reader sees
+const fvChg=(c,p)=>fvP(c)==null||fvP(p)==null?'—':Math.min(c[0],p[0])<FVMIN?'<small class="faint">data kam</small>':PT1(fvP(c)-fvP(p));
+function fvCur(a){ const rows=fvRows(a), p=FV[a.key]; if(!p) return null; const i=rows?rows.findIndex(r=>r.v===p):-1; if(i<0){ delete FV[a.key]; return null; } return i; }
+const fvPh=()=>typeof window!=='undefined'&&(+window.innerWidth||1280)<=760;   // a phone: the line without the word "users", so Home % is not cut in the closed select
+const fvOpt=(r,ph)=>`${r.v} · ${r.pre?'by ':''}${fmtD(r.on)} · ${N(r.f)}${ph?'':' users'} · Home ${P1(fvP(fvHm(r)))}`;   // pre: already there on the first day we have
+function fvRow(a){ const rows=fvRows(a); if(!rows) return ''; const i=fvCur(a), ph=fvPh();
+  return `<div class="verbox" id="fo-ver-row"><label class="verpk"><span>App version</span><select data-fo-ver="1" aria-label="App version"><option value=""${i==null?' selected':''}>All versions</option>`
+    +rows.map((r,j)=>`<option value="${E(r.v)}"${j===i?' selected':''}>${E(fvOpt(r,ph))}</option>`).join('')+`</select></label>`
+    +`<div class="verln">Version data: ${dRange(a.vers.from,a.vers.to)} (GA4 se, roz save hota hai)</div></div><div id="fo-ver-card">${fvCard(a)}</div>`; }
+function fvCard(a){ const rows=fvRows(a), i=rows?fvCur(a):null; if(i==null) return '';
+  const r=rows[i], q=rows.slice(i+1).find(z=>z.s>=FVMIN)||null, cell=(c,p)=>`<td>${P1(fvP(c))}</td>${q?`<td>${P1(fvP(p))}</td><td>${fvChg(c,p)}</td>`:''}`;
+  const nf='<span class="fo-smp" title="aakhri din GA4 me abhi badal sakte hain">≈</span>', ap=SMP(r.smp);   // read in part = lagbhag; last days not final = abhi pakka nahi
+  const mk=[ap&&ap+' lagbhag',r.fin?'':(ap?'':nf+' ')+'abhi pakka nahi'].filter(Boolean).map(t=>` · <span style="white-space:nowrap">${t}</span>`).join('');
+  const qh=q?`<th>${SMP(q.smp)||(q.fin?'':nf)}${E(q.v)} (previous)</th><th>Change</th>`:'';
+  const mini=`<div class="fo-tw"><table class="fo-t fo-mini"><thead><tr><th></th><th>${E(r.v)}</th>${qh}</tr></thead><tbody>`
+    +[['Splash → Home',fvHm(r),fvHm(q)]].concat(['language','permission','intro'].filter(k=>(a.steps||{})[k]).map(k=>[STEP_NAME[k],fvSt(r,k),fvSt(q,k)]).filter(z=>fvP(z[1])!=null||fvP(z[2])!=null))
+      .map(z=>`<tr><td>${z[0]}</td>${cell(z[1],z[2])}</tr>`).join('')+'</tbody></table></div>';
+  const ccs=Object.keys(r.cc||{}).sort((x,y)=>r.cc[y][0]-r.cc[x][0]||(x<y?-1:1)), hm=c=>P1(fvP(fvCc(c)));
+  const cc=(c,p)=>`<td><b>${hm(c)}</b> <small>${N(c[0])}</small></td>${q?`<td>${p?hm(p)+' <small>'+N(p[0])+'</small>':'—'}</td><td>${fvChg(fvCc(c),fvCc(p))}</td>`:''}</tr>`;
+  // the previous version's "Other countries" = all but the countries THIS card names (the two lists differ: the ones only it names are added back); no count for one of them = another group, no number
+  const qr=q&&q.rest&&ccs.every(k=>q.cc[k])?Object.keys(q.cc).filter(k=>!r.cc[k]).reduce((t,k)=>t.map((v,j)=>v+q.cc[k][j]),q.rest):null;
+  const dn=[r,q].filter(z=>z&&z.cdays<z.days).map(z=>`${z.cdays} of ${z.days} days (${E(z.v)})`).join(', ');
+  const tab=ccs.length?`<p class="fo-note" style="margin:12px 0 4px"><b>Big countries</b>${dn?' · countries from '+dn:''}</p><div class="fo-tw fo-tall"><table class="fo-t fo-mini"><thead><tr><th>Country</th><th>Home % · users</th>${qh}</tr></thead><tbody>`
+    +ccs.map(k=>`<tr><td class="fo-nm">${ccNm(k)}</td>${cc(r.cc[k],q&&q.cc&&q.cc[k])}`).join('')
+    +(r.rest?`<tr><td class="fo-nm">Other countries</td>${cc(r.rest,qr)}`:'')+'</tbody></table></div>':'';
+  return `<div class="card fo-card" id="fo-ver-bx"><div class="ct"><h3>Version ${E(r.v)}</h3>${chkHint('naye users, sirf is version ke')}</div>`
+    +`<p class="fo-note" style="margin:0 0 8px">Came on ${r.pre?'or before ':''}${fmtDY(r.on)} · ${r.days} ${r.days===1?'day':'days'} · ${N(r.f)} new users${mk}</p>`
+    +mini+tab+`<p class="fo-note" style="margin:10px 0 0">sirf un dino ke naye user jab is version pe 5%+ naye user the · countries: jahan app ke roz 100+ naye user the · compare sirf 200+ Splash users pe, warna data kam · neeche ke cards sab versions ke hain</p></div>`; }
+// a pick: only the Version card's slot is drawn again; hold() keeps the ROW (the select the reader just used) where it is: hold's own anchor (what is below the slot) would move it
+function fvSet(v){ const a=APP&&RAW?appOf(APP):null; if(!a||!fvRows(a)) return; if(v) FV[a.key]=String(v); else delete FV[a.key];
+  const slot=document.getElementById('fo-ver-card'), row=document.getElementById('fo-ver-row'); if(!slot){ paint(); return; }
+  hold(()=>{ slot.innerHTML=fvCard(a); },slot,row); }
 // ---- one app ----
 function months(rows){ const m=new Map(); for(const r of rows){ const k=r[0].slice(0,7); if(!m.has(k)) m.set(k,[]); m.get(k).push(r); } return [...m.entries()].reverse(); }
 function stepBars(a,x){ const out=[]; for(const k of ['intro','language','permission','home']){ if(k!=='home'&&!(a.steps||{})[k]) continue;
@@ -8097,7 +8140,7 @@ function appHtml(a,x,top,board,inM,inD){ const rows=a.days||[], T=isD(a.td)?a.td
     +`<tr><td>Incl. late open</td><td>${cell(t,sa)}</td><td>${cell(y,sa)}</td><td>${SMP(x.sample_other)}${P(x.s2h_any)}</td><td>—</td></tr>${a.ev?evMini(a.ev.d,a.ev.n,T,a.final_till):''}</tbody></table></div>`
     +`<p class="fo-note">${foNfW(foNfN(a),a.final_till)} Screens counted: ${scr}.${smpLow(x)!=null?` <span class="fo-smp">≈</span> = GA4 ne is app ke funnel me sirf ~${Math.max(1,Math.round(smpLow(x)*100))}% data padha (sampling): users ki ginti lagbhag hai, % ka direction sahi.${x.sample_other!=null&&x.sample==null?' First opens · Splash · Home is hafte exact hain (country wale padhne se); ≈ sirf baaki steps par.':x.sample_other!=null&&x.sample>x.sample_other?` First opens · Splash · Home is hafte ~${Math.round(x.sample*100)}% data se hain (country wale padhne se), baaki steps kam se.`:''}`:''}</p>`+(a.ev?evNote(a.ev.n,a.ev.ch):'');
   return `<div class="fo-crumb"><button type="button" class="fo-back" data-fo-all="1">← All apps</button><span>${TV?'History':`${chip(x.status)}${x.why?` <small>${E(x.why)}</small>`:''} · history`} ${fmtD(a.first_day)} ${a.first_day.slice(0,4)} se${(a.steps_changed||[]).length?' · screens badle '+(a.steps_changed||[]).map(c=>fmtDY(c.at)).join(', '):''}</span></div>`
-    +chkCard(a)+(top||'')+`<div class="card fo-card"><div class="ct"><h3>Today · Yesterday · last 7 days · usual</h3></div>${mini}</div>`
+    +chkCard(a)+fvRow(a)+(top||'')+`<div class="card fo-card"><div class="ct"><h3>Today · Yesterday · last 7 days · usual</h3></div>${mini}</div>`
     +`<div class="fo-grid"><div class="card fo-card"><div class="ct"><h3>Steps · last 7 days vs usual</h3><span class="faint" style="font-size:11.5px">Splash dekhne walon me se kitne kram me aage aaye · patli bar = usual</span></div>${stepBars(a,x)}</div>`
     +`<div class="card fo-card"><div class="ct"><h3>Every day · full history</h3><span class="faint" style="font-size:11.5px">hover / tap = us din ke numbers</span></div><div class="fo-chart" id="fo-chart"></div>`
     +`<div class="fo-lg"><span class="a">Splash → Home</span><span class="b">Opened app</span><span class="c">not final (last ${foNfN(a)} days)</span></div></div></div>`
@@ -8293,7 +8336,7 @@ function ccAppHtml(a,x,d,c){ const rows=c.days, ft=c.final_till, T=isD(a.td)?a.t
   const goneNote=nGone?`<p class="fo-note">⌛ <b>First opens only</b> wale ${nGone} din: GA4 ne un dino ka event data hata diya, isliye Splash → Home ka funnel country-wise ab nahi padh sakte. First opens GA4 ke normal report se hain (funnel ke First opens se thoda alag ho sakte hain).</p>`:'';
   const dt=goneNote+`<div class="fo-tw fo-tall"><table class="fo-t"><thead><tr><th>Day</th><th>First opens</th>${adsThs(a)}<th>Splash</th><th>Home</th><th>Splash → Home</th><th>Opened app</th></tr></thead><tbody>`
     +body+`</tbody></table></div>`;
-  return ccCrumb(a,x)+chkCard(a)+ccTop(a)
+  return ccCrumb(a,x)+chkCard(a)+fvRow(a)+ccTop(a)
     +`<p class="fo-note">🌍 Country data <b>${ccWhen(d)}</b> ka hai (${NO.old?'usse purane dino ke country-wise sirf First opens milte hain':'usse purana country-wise nahi milta'}).</p>`
     +ccGapNote(d)
     +`<div class="card fo-card"><div class="ct"><h3>Today · Yesterday · last 7 days · usual</h3></div>${mini}</div>`
@@ -8372,7 +8415,8 @@ function wire(){ const s=EL; if(!s||s.dataset.foWired) return; s.dataset.foWired
       ensureCC(a,()=>ccArrive(a)); let n=0; CCW.forEach(id=>{ const w=document.getElementById(id); if(w){ w.innerHTML=ccCtl(a,ccData(a)); n++; } }); if(!n) paint(); return; }
     if(t.closest('[data-fo-all]')){ setApp(''); return; }
     const row=t.closest('[data-fo-app]'); if(row){ setApp(row.dataset.foApp); } });
-  s.addEventListener('change',e=>{ const t=e.target, se=t&&t.closest&&t.closest('[data-fo-ccsel]'); if(se&&se.value){ pick(se.value,ccFrom(t)); return; }
+  s.addEventListener('change',e=>{ const t=e.target, fv=t&&t.closest&&t.closest('[data-fo-ver]'); if(fv){ fvSet(fv.value); return; }
+    const se=t&&t.closest&&t.closest('[data-fo-ccsel]'); if(se&&se.value){ pick(se.value,ccFrom(t)); return; }
     if(t&&t.closest&&t.closest('[data-fo-pf]')) per('cus',String(t.value||''),null);
     else if(t&&t.closest&&t.closest('[data-fo-pto]')) per('cus',null,String(t.value||'')); }); }
 // a period (button) or a custom date: only the board's slot is drawn again; the tapped control stays where it was (the page

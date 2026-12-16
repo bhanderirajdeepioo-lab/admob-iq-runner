@@ -206,7 +206,7 @@ def test_country_part_never_changes_the_app_data(tmp_path, monkeypatch):
     assert "firstopen_cc_" not in json.dumps(refm) and not any(f.startswith("firstopen_cc_") for f in os.listdir(out0))
     line0 = fb.pop_line()
     assert re.sub(r", team: apps \d+, kb \d+, no account name \d+, leak \d+, failed \d+", "", line0).endswith(", by country: apps 0, countries 0, kb 0, installs: apps 0, kb 0, checks: apps 0, worse 0, update worse 0, "
-                            "update better 0, failed 0, exact days 0")
+                            "update better 0, failed 0, versions: apps 0, rows 0, failed 0, exact days 0")
     # an empty country folder and a store with only "none" days change nothing
     os.makedirs(os.path.join(base, fc.DIR))
     write_json_gz_stable(fc.store_path(base, "a~3"), {"v": fc.STORE_V, "app_id": "a~3", "days": {"2026-10-01": {"none": True}}})

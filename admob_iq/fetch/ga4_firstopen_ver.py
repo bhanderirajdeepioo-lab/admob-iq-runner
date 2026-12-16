@@ -118,6 +118,11 @@ def _int(v):
     return fc._int(v)
 
 
+def kgroup(steps, k):
+    """The short fingerprint of step k's screen class a day's `kg` holds (step C compares it with today's)."""
+    return hashlib.sha1(str(steps[k]).encode("utf-8")).hexdigest()[:6]
+
+
 def _funnel(rec):
     return isinstance(rec, dict) and not rec.get("none") and any(_parts(rec))
 
@@ -254,7 +259,7 @@ def read_day(ga, prop, steps, day, ks, big, today, now_iso, prev=None, first=Fal
     for k in ks:
         x, _, s = split(m.call(version_body(steps, k, day)))
         st[k] = {v: [r[1], r[2]] for v, r in x.items()}
-        kg[k] = hashlib.sha1(str(steps[k]).encode("utf-8")).hexdigest()[:6]
+        kg[k] = kgroup(steps, k)
         smp = _min(smp, s)
     if c is not None:
         for v in mains:

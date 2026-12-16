@@ -103,6 +103,18 @@ the owner's build only (partner builds: none); no new top-level key, the pointer
 app or of the step prints ONE "first open check skipped: <Type>" line (the red banner) and the file is written without
 those chk. The log line adds counts only: ", checks: apps N, worse N, update worse N, update better N, failed N".
 
+BY APP VERSION (owner, 16 Dec 2026, step C): per app with a country store AND a version store (fetch.ga4_firstopen_ver) the
+app's entry in firstopen.json.gz gets "vers" = {"from", "to" (the oldest and newest usable day), "rows": [{v, on (its release
+day, else its first main day), pre (already there on the first day we have: it came on or before `on`), last, days (main days), f / s / h (first opens, Splash, Home, pooled over those days), st
+{language|permission|intro: [Splash, step]} (only when every main day holds it), cc {country: [f, s, h]} (the countries
+big on EVERY day with a country read), cdays (how many days that is), rest ("Other countries": the version's own sums over
+those days minus the shown countries; null unless 0 <= Home <= Splash), fin, smp}], newest release first} — the owner's
+build only (partner builds and site/team/: none); an app with no such store: no key. Only days under today's screens and
+the page's own Home (HOME PAST THE STEPS: a day still read the old way is left out, and an app in OLD mode has no "vers"), not
+marked short, count. Output check: where both stores are whole and settled, Σ versions' first opens within max(20, 2 %) of the country
+store's, else the day is left out and ONE "first open version skipped: DataWarning" line prints (amber); an error:
+"first open version skipped: <Type>". The log line adds ", versions: apps N, rows N, failed N".
+
 Status, per app: Splash → Home (Home ÷ Splash of the strict funnel) over the last 7 FINAL days (≤ final till: the
 property's today − FIN_LAG, GA4_FINAL_DAYS) vs the 28 final days before: down ≥ 5 points Worse, ≥ 2 Watch, up ≥ 5
 Better, else Normal; fewer than 35 final days Too early; fewer than 200 Splash users in the 7 days (or 400 in the 28)
@@ -807,8 +819,11 @@ def attach_checks(data, data_dir, counts, now):
                 key, first = a["key"], min(store["days"])
                 since = (fck.today(store.get("time_zone"), now) - timedelta(days=46)).isoformat()   # S5 reads a day as old as td − 17 with its 28-day median
                 scr, ver = (os.path.join(data_dir, "ga4_screens", key), os.path.join(data_dir, "version", key))
+                vv = fck.read_versions(scr, first)
+                rl = fck._iso_keys(vv)
+                counts.setdefault("_rel", {})[key] = (fck.releases(rl), (min(rl), rl[min(rl)])) if rl else ((), None)   # (attach_vers)
                 A = fck.build_ctx(store, rows=a["days"], steps=a.get("steps"), steps_changed=a.get("steps_changed"),
-                                  sp=sp_all.get(key), ins=ins_all.get(key), vv=fck.read_versions(scr, first),
+                                  sp=sp_all.get(key), ins=ins_all.get(key), vv=vv,
                                   ev=fck.read_events(scr, since), req=fck.read_requests(ver, since),
                                   after=(counts.get("_after") or {}).get(key, False),
                                   old=(counts.get("_old") or {}).get(key, False))
@@ -842,6 +857,55 @@ def attach_checks(data, data_dir, counts, now):
         counts.setdefault("chk_err", type(e).__name__)
     if counts.get("chk_err"):
         print("first open check skipped: %s" % counts["chk_err"], file=sys.stderr)
+
+
+# ── by app version (step C): apps[i]["vers"] ─────────────────────────────────────────────────────────────────────────
+def attach_vers(data, data_dir, counts):
+    """Every app with a country store AND a version store (fetch.ga4_firstopen_ver): its "vers" on its entry
+    (firstopen_check.vers). One app's failure costs only that app's vers; a failure of the whole step costs every vers.
+    Either prints ONE "first open version skipped: <Type>" line (an error type name, never a message: the log is public);
+    a day whose versions do not add up to the country store's prints ONE "first open version skipped: DataWarning" (that
+    day is left out of the pooling). Needs the releases attach_checks stashed (counts["_rel"]): a missing one fails that app
+    loudly (a KeyError line), never a wrong "on". Counts only; never raises."""
+    counts.update(vers_apps=0, vers_rows=0, vers_failed=0, vers_bad=0)
+    try:
+        from . import firstopen_check as fck
+        from .fetch import ga4_firstopen_cc as fc
+        from .fetch import ga4_firstopen_ver as gfv
+        for a in data["apps"]:
+            try:
+                store, vp = fc.load_store(fc.store_path(data_dir, a["app_id"])), gfv.store_path(data_dir, a["app_id"])
+                vs = gfv.load_store(vp)
+                if vs is None and os.path.exists(vp):
+                    raise ValueError("unreadable")              # never a silent "no versions" for a damaged file
+                if not store or not store.get("days") or not vs or (counts.get("_old") or {}).get(a["key"]):
+                    continue                                    # (_old: the page still shows the old Home count)
+                rels, first = counts["_rel"][a["key"]]          # the releases and the first day attach_checks read
+                v, _, bad = fck.vers(vs, store, a.get("steps"), rels, store.get("time_zone"),
+                                     after=(counts.get("_after") or {}).get(a["key"], False), first=first)
+                counts["vers_bad"] += bad
+                if v is None:
+                    continue
+                json.dumps(v, allow_nan=False)                  # the output check: only plain numbers, dates, strings
+                a["vers"] = v
+                counts["vers_apps"] += 1
+                counts["vers_rows"] += len(v["rows"])
+            except Exception as e:
+                a.pop("vers", None)
+                counts["vers_failed"] += 1
+                counts.setdefault("vers_err", type(e).__name__)
+    except Exception as e:
+        apps = data.get("apps") if isinstance(data, dict) else None
+        for a in apps if isinstance(apps, list) else ():
+            if isinstance(a, dict):
+                a.pop("vers", None)
+        counts.update(vers_apps=0, vers_rows=0)
+        counts["vers_failed"] += 1
+        counts.setdefault("vers_err", type(e).__name__)
+    if counts.get("vers_err"):
+        print("first open version skipped: %s" % counts["vers_err"], file=sys.stderr)
+    if counts["vers_bad"]:
+        print("first open version skipped: DataWarning", file=sys.stderr)
 
 
 # ── team files (T1): the owner build's money-free per-app view, site/team/ ────────────────────────────────────────────
@@ -922,7 +986,7 @@ def write_team(data, dashboard, data_dir, out_dir, counts, pkgs=None, names=None
             sm = {kk: v for kk, v in sums[k].items() if kk not in TEAM_STRIP}
             sm["app"] = disp
             fo = {"v": 1, "key": k, "td": a.get("td"), "tz": tz.get(k), "id": ident,
-                  "app": dict(a, app_id=k, app=disp), "sum": sm}
+                  "app": dict({kk: v for kk, v in a.items() if kk != "vers"}, app_id=k, app=disp), "sum": sm}   # (vers: the owner's page only)
             if (counts.get("_wks") or {}).get(k):
                 fo["wks"] = counts["_wks"][k]          # S1: the 3 check weeks before sum.chk.wk (the Worker's line window)
             mine = {"fo_%s.json.gz" % k: fo}
@@ -996,7 +1060,8 @@ def run(dashboard, data_dir, out_dir, s=None, now=None, names=None):
         checks = not (s or {}).get("partner_build")         # the owner's build only (BUILD_SPEC §0 decision 1)
         if checks:
             attach_checks(data, data_dir, counts, now)
-        counts.pop("_sp", None), counts.pop("_ins", None), counts.pop("_after", None), counts.pop("_old", None)
+            attach_vers(data, data_dir, counts)
+        counts.pop("_sp", None), counts.pop("_ins", None), counts.pop("_after", None), counts.pop("_old", None), counts.pop("_rel", None)
         team = isinstance(s, dict) and not s.get("partner_build")       # fail closed (S12): only the explicit owner build
         body = dict(data, v=V)
         raw = json.dumps(body, ensure_ascii=False, separators=(",", ":"), sort_keys=True).encode("utf-8")
@@ -1034,6 +1099,7 @@ def run(dashboard, data_dir, out_dir, s=None, now=None, names=None):
         if checks:                                          # counts only: no name, date or number of a user
             LINE += ", checks: apps %d, worse %d, update worse %d, update better %d, failed %d" % tuple(
                 counts[k] for k in ("chk_apps", "chk_worse", "chk_updw", "chk_updb", "chk_failed"))
+            LINE += ", versions: apps %d, rows %d, failed %d" % tuple(counts[k] for k in ("vers_apps", "vers_rows", "vers_failed"))
         if team:
             LINE += ", team: apps %d, kb %d, no account name %d, leak %d, failed %d" % tuple(
                 counts[k] // (1024 if k == "team_kb" else 1) for k in ("team_apps", "team_kb", "team_noacct", "team_leak", "team_failed"))

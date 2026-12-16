@@ -15,7 +15,8 @@ An app's context `A` (build_ctx) holds what the rules read:
   ins {date: [play, ads_fo, ga4_paid, ga4_all]}  installs per day (None = not read)
   vv {date: {version: views}}  the screens store's views per version     ev / req {date: n}  GA4 all events / AdMob requests
 The public functions (a private repro calls them one by one): settled_day, check_week, week_result, weekly, releases,
-update_check, daily_status, compose. Readers that take a path: read_versions, read_events, read_requests.
+update_check, daily_status, compose, vers (step C: the version store pooled per version). Readers that take a path:
+read_versions, read_events, read_requests.
 No I/O elsewhere; nothing here prints. Python stdlib only."""
 import gzip
 import json
@@ -27,6 +28,8 @@ from datetime import date, datetime, time, timedelta, timezone
 from zoneinfo import ZoneInfo
 
 from .fetch import ga4_firstopen as gf
+from .fetch import ga4_firstopen_cc as fc
+from .fetch import ga4_firstopen_ver as gfv
 from .fetch import ga4_uninstall as gu
 
 DAY = timedelta(days=1)
@@ -543,6 +546,108 @@ def compose(A, now):
     nv = next(((d, v) for d, v in reversed(rels or ()) if d >= td - 7 * DAY), None)
     day.update(nv=nv[1] if nv else None, nd=nv[0].isoformat() if nv else None)
     return {"td": td.isoformat(), "wk": m.isoformat(), "w": weekly(A, m), "upd": upd, "day": day}
+
+
+# ── First open BY APP VERSION (step C, BUILD_SPEC §4.1 + §8): the version store pooled per version ───────────────────
+def _tri(x):
+    """[first opens, Splash, Home] as three ints (zeros for anything else)."""
+    return [gfv._int(x[i]) for i in range(3)] if isinstance(x, (list, tuple)) and len(x) >= 3 else [0, 0, 0]
+
+
+def _vsum(rows):
+    return [sum(r[i] for r in rows) for i in range(3)]
+
+
+def _vdays(vs, cc, sg, tz):
+    """The USABLE days of the version store → ({date: record}, checked, bad). Usable = a data day (no none / young / gone
+    stub) read under the current screens `sg`, not marked short (held, or Σ versions' first opens under SHORT × the country
+    store's count). Output check: on a day both stores hold whole (unsampled) and settled, |Σ versions' first opens − the
+    country store's| ≤ max(20, 2 %); a day that fails is left out and counted in `bad`."""
+    ccd = (cc or {}).get("days") or {}
+    ref = {k: gfv._int(v["t"][0]) for k, v in ccd.items()
+           if isinstance(v, dict) and not v.get("none") and isinstance(v.get("t"), list) and v["t"]}
+    use, checked, bad = {}, 0, 0
+    for k, rec in ((vs or {}).get("days") or {}).items():
+        try:
+            d = date.fromisoformat(k)
+        except (TypeError, ValueError):
+            continue
+        if not (isinstance(rec, dict) and not rec.get("none") and isinstance(rec.get("h"), dict) and gfv._funnel(rec)):
+            continue
+        if rec.get("sg") != sg or gfv.is_short(rec, ref.get(k)):
+            continue
+        c = ccd.get(k)
+        t = c.get("t") if isinstance(c, dict) else None
+        if (isinstance(t, list) and len(t) == 3 and all(type(x) is int for x in t) and settled_day(c, d, tz)
+                and settled_day(rec, d, tz) and not fc._sampled(c) and not fc._sampled(rec)):
+            checked += 1
+            if abs(gfv._parts(rec)[0] - t[0]) > max(20, 0.02 * t[0]):
+                bad += 1
+                continue
+        use[d] = rec
+    return use, checked, bad
+
+
+def vers(vs, cc, steps, rels=(), tz=None, after=False, first=None):
+    """One app's version store → ({"from", "to", "rows": [...]} | None, checked days, bad days). Rows newest `on` first (ties:
+    the higher version first); every number is pooled over the version's MAIN days (≥ 5 % of the day's valid first opens and
+    20+, gfv.main_versions) that are usable (_vdays):
+      f, s, h = Σ first opens / Splash / Home (the Home funnel by appVersion)   days, last = main days, the newest one
+      on = the version's D12-R release day (`rels` [(day, version)], matched as numbers), else its first main day. No release
+           and already seen on the screens' first day (`first` (day, versions)) = that day; pre = there on the first day we
+           have, so it came ON OR BEFORE `on` (a version that was big, went small and came back is not new)
+      st {step: [Splash, step users]} only when EVERY main day holds that step under today's screen class, else absent
+      cc {country: [f, s, h]} = the countries that were big on EVERY day with a country read (Dc), summed over Dc; cdays = |Dc|
+      rest = the same sums over Dc of the version minus the shown countries ("Other countries"), only with 0 ≤ h ≤ s
+      fin = every main day settled-final; smp = the lowest share GA4 read, null = all
+    after: the app has step screens — its Home is the page's (HOME_V 2: past Language / Permission); that method is in `sg`, so
+    a day still read the old way is never mixed in"""
+    sg = fc.sig(steps or {}, after)
+    use, checked, bad = _vdays(vs, cc, sg, tz)
+    by = {}
+    for d in sorted(use):
+        for v in gfv.main_versions(use[d]["h"]):
+            by.setdefault(v, []).append(d)
+    rel = {}
+    for d, v in rels:
+        try:
+            rel.setdefault(vt(v), d)
+        except ValueError:
+            pass
+    d0, old = first or (None, ())
+    old = {vt(v) for v in old}
+    kcl = {k: gfv.kgroup(steps, k) for k in STEPS if (steps or {}).get(k)}
+    rows = []
+    for v, ds in by.items():
+        recs = [use[d] for d in ds]
+        f, s, h = _vsum([_tri(r["h"].get(v)) for r in recs])
+        st = {}
+        for k, cl in kcl.items():
+            if all(isinstance(r.get("st"), dict) and isinstance(r["st"].get(k), dict) and (r.get("kg") or {}).get(k) == cl for r in recs):
+                xs = [r["st"][k].get(v) for r in recs]
+                st[k] = [sum(gfv._int(x[0]) for x in xs if isinstance(x, (list, tuple)) and len(x) >= 2),
+                         sum(gfv._int(x[1]) for x in xs if isinstance(x, (list, tuple)) and len(x) >= 2)]
+        dc = [r for r in recs if isinstance(r.get("c"), dict) and isinstance(r["c"].get(v), dict)]
+        shown = {}
+        if dc:
+            big = set.intersection(*[set(r.get("big") or ()) for r in dc])
+            shown = {c: _vsum([_tri(r["c"][v].get(c)) for r in dc]) for c in sorted(big)}
+        rest = None
+        if shown:
+            tot = _vsum([_tri(r["h"].get(v)) for r in dc])
+            rest = [tot[i] - sum(x[i] for x in shown.values()) for i in range(3)]
+            rest = rest if 0 <= rest[2] <= rest[1] else None
+        smp = [float(r["smp"]) for r in recs if r.get("smp") is not None]
+        on, pre = rel.get(vt(v)), False                      # v is a gfv.VALID name: vt cannot raise
+        if on is None:
+            on, pre = (d0, True) if vt(v) in old and d0 <= ds[0] else (ds[0], ds[0] == min(use))
+        rows.append({"v": v, "on": on.isoformat(), "pre": pre, "last": ds[-1].isoformat(), "days": len(ds), "f": f, "s": s, "h": h,
+                     "st": st, "cc": shown, "rest": rest, "cdays": len(dc), "fin": all(r.get("fin") is True for r in recs),
+                     "smp": min(smp) if smp else None})
+    if not rows:
+        return None, checked, bad
+    rows.sort(key=lambda r: (r["on"], vt(r["v"]), r["v"]), reverse=True)
+    return {"from": min(use).isoformat(), "to": max(use).isoformat(), "rows": rows}, checked, bad
 
 
 # ── readers (take paths) ─────────────────────────────────────────────────────────────────────────────────────────────

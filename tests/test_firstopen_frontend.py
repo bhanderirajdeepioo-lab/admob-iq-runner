@@ -450,3 +450,95 @@ def test_a_null_home_is_a_dash_a_gap_and_never_a_zero(out):
     # the period board: a country's Splash → Home = Σ Home ÷ Σ Splash of the days IT has a Home (4 ÷ 8, never 4 ÷ 16); users no
     # country is named for on days that have no Home: "—"
     assert n["board"]["all"][7] == "50%" and n["board"]["xa"][7] == "50%" and n["board"]["un"][7] == "—"
+
+
+# ── BY APP VERSION (step C, BUILD_SPEC §4.2): the App version row + the Version card (SYNTHETIC data, see firstopen_frontend.js) ──
+def test_version_row_options_note_and_order(out):
+    v = out["ver"]
+    assert v["order_all"] and v["label"] == "App version" and v["aria"] and v["once"] == 1
+    assert v["opts"] == [["", True, "All versions"],
+                         ["2.1.0", False, "2.1.0 · 9 Mar · 12,345 users · Home 63.6%"],
+                         ["2.0.0", False, "2.0.0 · 20 Feb · 20,000 users · Home 60.0%"],
+                         ["1.9", False, "1.9 · 1 Feb · 5,000 users · Home 50.0%"]]       # newest first; Home % = Home ÷ Splash
+    assert v["note"] == "Version data: 5 Jan – 18 Mar (GA4 se, roz save hota hai)"
+    assert v["card_none"]                                                                  # no card before a pick
+
+
+def test_version_pick_draws_the_card_in_its_own_slot_only(out):
+    v = out["ver"]
+    assert v["pick_slot_only"]                                                             # the screen is not drawn again, the select stays
+    assert v["card1_title"] == "Version 2.1.0"
+    assert v["card1_came"] == "Came on 9 Mar · 7 days · 12,345 new users" and v["card1_sure"]
+    mini, big = v["card1_tables"]
+    assert mini == [["", "2.1.0", "2.0.0 (previous)", "Change"], ["Splash → Home", "63.6%", "60.0%", "+3.6 pts"],
+                    ["Language", "50.0%", "60.0%", "−10.0 pts"], ["Intro", "—", "50.0%", "—"]]   # an app step only when one side has it; Permission: the app has none
+    assert big == [["Country", "Home % · users", "2.0.0 (previous)", "Change"], ["[XA] Name XA", "66.7% 5,000", "66.7% 8,000", "0.0 pts"],
+                   ["[XB] Name XB", "55.6% 3,000", "—", "—"], ["Other countries", "65.8% 4,345", "—", "—"]]   # 2.0.0 has no XB of its own: its rest is another group
+    assert v["card1_big"] == "Big countries · countries from 5 of 7 days (2.1.0)"          # N of M only when N < M
+    assert v["card1_note"] == "sirf un dino ke naye user jab is version pe 5%+ naye user the · countries: jahan app ke roz 100+ naye user the · compare sirf 200+ Splash users pe, warna data kam · neeche ke cards sab versions ke hain"
+    assert v["card2_big"] == "Big countries · countries from 0 of 10 days (1.9)"             # its own 14 of 14: no word; 1.9 has no country data: why its column is empty
+    assert v["card2_came"] == "Came on 20 Feb · 14 days · 20,000 new users"                # 14 of 14: no "countries from" part
+    assert [r[0] for r in v["card2_tables"][1]] == ["Country", "[XA] Name XA", "[XC] Name XC", "Other countries"]
+    assert v["card2_tables"][0][1] == ["Splash → Home", "60.0%", "50.0%", "+10.0 pts"]
+
+
+def test_version_oldest_has_no_previous_column_and_unsure_is_marked(out):
+    v = out["ver"]
+    assert v["card3_came"] == "Came on 1 Feb · 10 days · 5,000 new users · ≈ lagbhag · abhi pakka nahi"     # read in part + not final
+    assert v["card3_tables"] == [[["", "1.9"], ["Splash → Home", "50.0%"]]] and not v["card3_big"]   # no previous, no step, no country table
+
+
+def test_version_few_users_are_not_compared_and_the_first_day_is_on_or_before(out):
+    v = out["ver"]["small"]
+    assert v["opts"] == ["4.0 · 9 Mar · 12,345 users · Home 63.6%", "3.9 · 8 Mar · 30 users · Home 50.0%",
+                         "3.8 · by 5 Jan · 20,000 users · Home 60.0%"]                       # there on the data's first day: "by"
+    mini, big = v["4.0"]["t"]
+    assert mini == [["", "4.0", "≈ 3.8 (previous)", "Change"], ["Splash → Home", "63.6%", "60.0%", "+3.6 pts"],       # ≈: 3.8 is not final
+                    ["Language", "50.0%", "45.0%", "+5.0 pts"]]                                 # 3.9 (26 Splash users) is stepped over; 200 is enough
+    assert big[2] == ["[XB] Name XB", "50.3% 230", "40.0% 300", "data kam"]                 # a country with 199 Splash users
+    assert big[1] == ["[XA] Name XA", "66.7% 5,000", "66.0% 12,000", "+0.7 pts"]            # Change = the two shown numbers (66.67 − 66.04 would say +0.6)
+    assert big[3:] == [["Other countries", "65.8% 4,345", "50.0% 3,000", "+15.8 pts"]]        # 3.8's rest + its XC, which this card does not name: the same group
+    assert v["4.0"]["big"] == "Big countries · countries from 5 of 7 days (4.0), 5 of 7 days (3.8)"
+    assert v["4.0"]["tall"] == 1                                                              # a long country list scrolls inside the card
+    assert v["3.9"]["t"][0][1:] == [["Splash → Home", "50.0%", "60.0%", "data kam"], ["Language", "50.0%", "45.0%", "data kam"]]
+    assert v["3.8"]["t"][0][0] == ["", "3.8"] and v["3.8"]["came"] == "Came on or before 5 Jan · 7 days · 20,000 new users · ≈ abhi pakka nahi"
+    assert v["3.9"]["came"] == "Came on 8 Mar · 7 days · 30 new users · ≈ lagbhag"         # final but read in part: about, never "not sure yet"
+    assert v["4.0"]["came"] == "Came on 9 Mar · 7 days · 12,345 new users"
+    assert v["phone"] == "4.0 · 9 Mar · 12,345 · Home 63.6%" and v["wide"] == v["opts"][0]    # a phone's closed select has no room for "users"
+
+
+def test_version_all_versions_removes_the_card_and_the_pick_is_kept_per_app(out):
+    v = out["ver"]
+    assert v["back_none"]
+    assert v["kept"] == ["2.1.0"] and v["kept_card"]                                       # after a full redraw
+    assert v["other_app"] == [""] and v["alpha_after"] == ["2.1.0"]                        # per app key
+    assert v["gone"] == {"selected": [""], "n_opts": 3, "card": ""}                        # a version gone after a refresh → All versions
+    assert v["back"] == [""] and v["esc"]                                                  # and it does not come back by itself; names are escaped
+
+
+def test_version_row_in_both_views_and_not_without_vers(out):
+    v = out["ver"]
+    assert v["cc_view"] == {"picked": True, "same": True, "selected": ["2.1.0"], "order": True, "card": True, "once": 1}   # the same row + card with a country picked
+    assert v["none_Gamma"] and v["none_Delta"] and v["all_apps_none"]                       # no vers / no rows / All apps: no row, no error
+    assert v["loads"] == ["firstopen_cc_0123456789ab.json.gz"]                              # versions ride in the main file: no extra load
+
+
+def test_version_select_moves_at_most_1px_on_a_pick(out):
+    L = out["ver"]["layout"]
+    for w in ("375", "1280"):
+        for place, r in L[w].items():
+            assert all(abs(x["row"]) <= 1 for x in r["rows"]), (w, place, r)              # the select's top, every pick
+            assert any(x["h"] > 0 for x in r["rows"]) and r["rows"][-1]["h"] == 0           # the card really grew / shrank in the model
+
+
+def test_version_code_rules():
+    p = _page()
+    a, b = p.index("const FO=(()=>{"), p.index("function renderFirstOpen(){")
+    fo = p[a:b]
+    assert "data-fo-ver" in fo and "fvSet(fv.value)" in fo and "id=\"fo-ver-row\"" in fo and "id=\"fo-ver-card\"" in fo
+    fv = fo[fo.index("let FV={};"):fo.index("// ---- one app ----")]
+    assert "fetchGzJson" not in fv and "ver-sel" not in fv and "verSet" not in fv and "DATA.ver" not in fv   # own code, nothing of the AdMob version filter
+    assert "hold(()=>{ slot.innerHTML=fvCard(a); },slot,row)" in fv                         # only the card's slot, the select kept
+    assert fo.count("fvRow(a)") == 3                                                         # defined once, drawn in both views
+    css = re.sub(r"/\*.*?\*/", "", p[p.index("<style>"):p.index("</style>")], flags=re.S)
+    assert '.screen[data-screen="firstopen"] #fo-ver-card:empty{display:none}' in css
