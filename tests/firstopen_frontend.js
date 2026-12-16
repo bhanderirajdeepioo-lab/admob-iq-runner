@@ -133,7 +133,7 @@ const tick = () => new Promise(r => setTimeout(r, 0));
     SCREEN.onclick({ target: { closest: s => s === '[data-fo-filt]' ? { dataset: { foFilt: 'Too early' } } : null } });
     out.filt_off_rows = (TB.innerHTML.match(/data-fo-app=/g) || []).length;
     // a row tap = the picker's name
-    SCREEN.onclick({ target: { closest: s => s === 'tr[data-fo-app]' ? { dataset: { foApp: 'Alpha Pick' } } : null } });
+    SCREEN.onclick({ target: { closest: s => s === '[data-fo-app]' ? { dataset: { foApp: 'Alpha Pick' } } : null } });
     out.row_tap = APPSET.slice();
     // one app (by the picker's name → id)
     ctx.APP = 'Beta Pick'; FO.paint();
@@ -161,6 +161,7 @@ const tick = () => new Promise(r => setTimeout(r, 0));
   } catch (e) { errors.push(String(e && e.stack || e)); }
   try { await byCountry(); } catch (e) { errors.push(String(e && e.stack || e)); }
   try { out.ads = await byAds(); } catch (e) { errors.push(String(e && e.stack || e)); }
+  try { out.chk = await byChecks(); } catch (e) { errors.push(String(e && e.stack || e)); }
   console.log(JSON.stringify({ errors, out }));
 })();
 
@@ -695,5 +696,135 @@ async function byAds() {
   R.fail_line = board().includes('⚠️ Google Ads installs load nahi hue. <button type="button" class="fo-lnkb" data-fo-adsretry="1">Try again</button>') && rowOf(board(), 'XA').includes('<td>—</td><td>—</td><td>—</td>');
   click('[data-fo-adsretry]', {}); await tick(); hold(); await tick(); await tick();
   R.retry_ok = /<td>700<\/td><td class="down"[^>]*>70<small class="fo-np">10%<\/small><\/td><td>630<\/td><td>595<\/td>/.test(rowOf(board(), 'XA')) && !board().includes('data-fo-adsretry');
+  return R;
+}
+
+// ── CHECKS (step A): summary[i].chk from the owner build, SYNTHETIC values made up here (no real app, version or number). A
+// fresh page context per file. td = a Friday (20 Mar 2026), the check week 9 – 15 Mar. The cards, the Yesterday column and the
+// Checks card (one app) are read as plain text (tags dropped, a status pill as "[Label]") and compared to exact strings. ──
+async function byChecks() {
+  const LBL = { bigda: 'Worse', dhyan: 'Watch', behtar: 'Better', normal: 'Normal', jaldi: 'Too early', lagu: 'N/A' };
+  const T = h => String(h).replace(/<span class="hub-st st-(\w+)">\w+<\/span>/g, (m, k) => `[${LBL[k]}]`).replace(/<[^>]+>/g, ' ').replace(/&lt;/g, '<').replace(/\s+/g, ' ').trim();
+  const mk = (key, name, sum) => ({ app: { key, app: name, app_id: 'id-' + key, steps: { splash: 'S', home: 'H' }, steps_changed: [], first_day: '2026-01-05', final_till: '2026-03-17', td: '2026-03-20',
+      days: Array.from({ length: 5 }, (_, i) => ['2026-03-' + String(10 + i), 120, 100, 60, 101, 61, null, null, null, null]) },
+    sum: { key, app: name, status: 'Normal', why: '', s2h: 0.6, usual: 0.6, change: 0, s2h_any: 0.6, opened: 0.83, opened_usual: 0.83, fo_day: 120, fo_day_usual: 120, steps: {}, final_days: 58, sample: null, ...sum } });
+  const W = { td: '2026-03-20', wk: '2026-03-09' };
+  const gira = (np, wp, drop, ud, more) => ({ res: 'gira', np, wp, drop, mix: drop - 1.2, tr: 1.07, ag: 0.6667, nb: 6, ud, se: 0.43, n: 1, st: null, std: null, cc: null, ccd: null, ...more });
+  const noUpd = []; 
+  const SETS = [
+    mk('ka', 'Alpha', { chk: { ...W, w: gira(58.4, 51.9, 6.5, 900, { n: 2, st: 'permission', std: 9.1, cc: 'XA', ccd: 12.5 }), upd: [{ v: '5.2.0', d: '2026-03-03', res: 'rose', b: 52, a: 57.5, dl: 5.5, tr: 1.04, ag: 1, nb: 3, fin: true }],
+      day: { d: '2026-03-19', res: 'ok', f: 1234, mf: 1200, rf: 1.03, ri: 0.98, src: 'play', nv: '5.2.0', nd: '2026-03-18' } } }),
+    mk('kb', 'Beta', { chk: { ...W, w: gira(70, 66.95, 3.05, 5000, { cc: '--' }), upd: [
+        { v: '3.0.0', d: '2026-03-12', res: 'fell', b: 70.04, a: 62.2, dl: -7.84, tr: 1.08, ag: 0.8889, nb: 9, fin: true },
+        { v: '2.9', d: '2026-02-01', res: 'rose', b: 55, a: 61, dl: 6, tr: 1, ag: 1, nb: 3, fin: true }],
+      day: { d: '2026-03-19', res: 'fell', f: 412, mf: 1050, rf: 0.39, ri: 0.42, src: 'play', nv: null, nd: null } } }),
+    mk('kc', 'Gamma', { chk: { ...W, w: { res: 'theek', np: 60, wp: 59.6, drop: 0.4, mix: 0.1, tr: 1.02, ag: 0.5, nb: 4, ud: 300, se: 0.04, n: 0, st: null, std: null, cc: null, ccd: null }, upd: [
+        { v: '1.5', d: '2026-03-18', res: 'wait' },
+        { v: '1.4', d: '2026-03-10', res: 'normal', b: 41.3, a: 41.9, dl: 0.6, tr: 1.08, ag: 0.1111, nb: 9, fin: false }],
+      day: { d: '2026-03-19', res: 'nodata', why: 'late', f: null, mf: 800, rf: null, ri: null, src: null, nv: '1.5', nd: '2026-03-18' } } }),
+    mk('kd', 'Delta', { chk: { ...W, w: { res: 'small', np: 50, wp: 50, drop: 0, mix: null, tr: 1, ag: null, nb: 0, ud: 73.4, se: 1.2, n: 0, st: null, std: null, cc: null, ccd: null }, upd: null,
+      day: { d: '2026-03-19', res: 'small', f: 15, mf: 18, rf: 0.83, ri: null, src: null, nv: null, nd: null } } }),
+    mk('ke', 'Epsilon', { chk: { ...W, w: { res: 'new' }, upd: [{ v: '1.0.1', d: '2026-03-08', res: 'na', why: 'before' }, { v: '1.1', d: '2026-03-07', res: 'na', why: 'traffic', tr: 3.4 }],
+      day: { d: '2026-03-19', res: 'new' } } }),
+    mk('kf', 'Zeta', { chk: { ...W, w: { res: 'data' }, upd: [{ v: '4.0', d: '2026-03-14', res: 'na', why: 'after' }, { v: '3.9', d: '2026-03-13', res: 'na', why: 'screens' }],
+      day: { d: '2026-03-19', res: 'nodata', why: 'ga4', f: 40, mf: 1000, rf: 0.04, ri: 1, src: 'play', nv: null, nd: null } } }),
+    mk('kg', 'Eta', { chk: { ...W, w: { res: 'fell' }, upd: noUpd,
+      day: { d: '2026-03-19', res: 'high', f: 2300, mf: 1000, rf: 2.3, ri: 1.9, src: 'play', nv: null, nd: null } } }),
+    mk('ki', 'Theta', { chk: { ...W, w: { res: 'screens' }, upd: noUpd, day: { d: '2026-03-19', res: 'nodata', why: 'rule', f: 30, mf: 900, rf: 0.03, ri: 0.98, src: 'play', nv: null, nd: null } } }),
+    mk('kj', 'Iota', { chk: { ...W, w: { res: 'traffic', tr: 2.3, np: 50, wp: 49, drop: 1, mix: null, ag: null, nb: 0, ud: 500, se: 1, n: 0 }, upd: [{ v: '7.1', d: '2026-03-16', res: 'rose', b: 50, a: 57, dl: 7, tr: 1.05, ag: 0.6667, nb: 3, fin: true }], day: { d: '2026-03-19', res: 'wait', f: null, mf: 700 } } }),
+    mk('kk', 'Kappa', { chk: { td: '2026-03-20', wk: '2026-03-02', w: gira(60, 50, 10, 900), upd: noUpd, day: { d: '2026-03-19', res: 'nodata', why: 'base', f: null, mf: null } } }),
+    mk('kl', 'Lambda', {}),
+    mk('hidden', 'Hidden', { chk: { ...W, w: gira(60, 40, 20, 900), upd: [{ v: '9.9', d: '2026-03-19', res: 'fell', b: 60, a: 40, dl: -20, tr: 1, ag: 1, nb: 3, fin: true }], day: null } }),
+  ];
+  SETS[0].app.cc = { file: 'firstopen_cc_0123456789ab.json.gz', v: 'k1', from: '2026-03-10', last: '2026-03-14', n: 5, days: 5 };   // Alpha has a country file (its Country control follows the Checks card)
+  const CCF = { v: 1, key: 'ka', app_id: 'id-ka', first_day: '2026-03-10', last_day: '2026-03-14', final_till: '2026-03-17', missing: 0,
+    days: [['2026-03-10', 100, 90, 50, null, { XA: [100, 90, 50] }]],
+    summary: [{ cc: 'XA', status: 'Normal', why: '', s2h: 0.55, usual: 0.55, change: 0, opened: 0.9, opened_usual: 0.9, fo_day: 100, fo_day_usual: 100, final_days: 5, sample: null, share: 1 }] };
+  const FILE = { v: 1, apps: SETS.map(z => z.app), summary: SETS.map(z => z.sum) };
+  const S = el('firstopen'); let LOADS = 0, OTHER = 0;
+  const c = { ...ctx, DATA: { firstopen: { file: 'firstopen.json.gz', v: 'c1', apps: {} }, apps_catalog: [] }, APP: '',
+    document: { querySelector: s => s === '.screen.on' ? { dataset: { screen: 'firstopen' } } : (s === '.screen[data-screen=firstopen]' ? S : null), getElementById: id => id === 'fo-tb' ? TB : null },
+    screenDiv: () => S, setApp: n => { c._app = n; }, valFlag: cc => '[' + cc + ']', valCtyName: cc => 'Name ' + cc,
+    fetchGzJson: u => { const f = String(u).split('?')[0]; if (f !== 'firstopen.json.gz') { OTHER++; return Promise.resolve(JSON.parse(JSON.stringify(CCF))); } LOADS++; return Promise.resolve(JSON.parse(JSON.stringify(FILE))); } };
+  vm.createContext(c); vm.runInContext(src, c);
+  const FO = c.FO, R = {};
+  const card = (h, id) => { const i = h.indexOf(`id="${id}"`); const j = h.indexOf('<div class="card fo-card"', i + 1); return h.slice(i, j < 0 ? undefined : j); };
+  const lines = h => h.split('<div class="uni-upd"').slice(1).map(z => T('<div class="uni-upd"' + z.split('</div>')[0] + '</div>'));
+  FO.render(); FO.paint(); await tick(); await tick();
+  const all = S.innerHTML, wk = card(all, 'fo-wk'), up = card(all, 'fo-up');
+  R.loads = LOADS;
+  R.all_order = all.indexOf('id="fo-wk"') < all.indexOf('id="fo-up"') && all.indexOf('id="fo-up"') < all.indexOf('class="fo-chips"');
+  R.wk_title = T(wk.match(/<h3>.*?<\/h3>/)[0]);
+  R.wk_hint = T(wk.match(/<span class="faint"[^>]*>.*?<\/span>/)[0]);
+  R.wk_lines = lines(wk);
+  R.wk_tap = [...wk.matchAll(/<div class="uni-upd" data-fo-app="([^"]+)"/g)].map(m => m[1]);
+  R.wk_icons = [...wk.matchAll(/<span class="aicon" data-iid="([^"]+)" data-ian="([^"]+)" data-sz="22">/g)].map(m => m[1] + ':' + m[2]);
+  R.wk_count = T(wk.match(/<p class="fo-note" style="margin:8px 0 0">.*?<\/p>/)[0]);
+  R.up_title = T(up.match(/<h3>.*?<\/h3>/)[0]);
+  R.up_hint = T(up.match(/<span class="faint"[^>]*>.*?<\/span>/)[0]);
+  R.up_lines = lines(up);
+  R.up_more = { n: (up.match(/<details/g) || []).length, summary: T(up.match(/<summary>(.*?)<\/summary>/)[1]), before: [...up.slice(0, up.indexOf('<details')).matchAll(/data-fo-app="([^"]+)"/g)].length,
+    inside: lines(up.slice(up.indexOf('<details'))), sum_first: up.indexOf('<summary>') < up.indexOf('data-fo-app', up.indexOf('<details')) };
+  R.up_unsure = /<span class="fo-smp" title="numbers abhi pakke nahi">≈<\/span>7 days before 41\.3%/.test(up);
+  R.hidden_out = !all.includes('Hidden') && !all.includes('9.9');
+  // the Yesterday column: head right after App (not sortable), a cell per app in the same place, its title, the colspan
+  R.th = (all.match(/<thead><tr>(.*?)<\/tr><\/thead>/)[1].match(/<th[^>]*>.*?<\/th>/g) || []).slice(0, 3).map(T);
+  R.th_title = /<th class="fo-yd" title="kal ka haal, sirf jaankari, alarm nahi">Yesterday<\/th>/.test(all) && !/data-fo-sort="yday"/.test(all) && all.includes('<table class="fo-t fo-yt">');
+  const cell = n => { const m = all.match(new RegExp('data-fo-app="' + n + '"><td class="fo-nm">.*?</td><td class="fo-stc">.*?</td><td class="fo-stc fo-yd"( title="([^"]*)")?>(.*?)</td>')); return m ? [T(m[3]), m[2] || ''] : null; };
+  R.stat_cells = Object.fromEntries(['Alpha', 'Beta'].map(n => [n, T(all.match(new RegExp('data-fo-app="' + n + '"><td class="fo-nm">.*?</td><td class="fo-stc">(.*?)</td>'))[1])]));   // the Status cell sits right after App
+  R.wk_nodet = !wk.includes('<details');
+  R.cells = Object.fromEntries(['Alpha', 'Beta', 'Gamma', 'Delta', 'Epsilon', 'Zeta', 'Eta', 'Theta', 'Iota', 'Kappa', 'Lambda'].map(n => [n, cell(n)]));
+  R.cols = (all.match(/<tr class="clk" data-fo-app="Alpha">.*?<\/tr>/)[0].match(/<td/g) || []).length;
+  R.loads_all = [LOADS, OTHER];   // the main file once, no per-app file on All apps (Alpha has a pointer)
+  // a status chip with no app (nobody is Too early): the empty row spans every column, the new one too
+  S.onclick({ target: { closest: s => s === '[data-fo-filt]' ? { dataset: { foFilt: 'Too early' } } : null } });
+  R.empty_colspan = /<td colspan="10" class="faint">Is status me koi app nahi/.test(TB.innerHTML);
+  S.onclick({ target: { closest: s => s === '[data-fo-filt]' ? { dataset: { foFilt: 'Too early' } } : null } });
+  S.onclick({ target: { closest: s => s === '[data-fo-sort]' ? { dataset: { foSort: 's2h' } } : null } });
+  R.sort_keeps_col = TB.innerHTML.includes('>Yesterday</th>') && /data-fo-app="Alpha"><td class="fo-nm">.*?<\/td><td class="fo-stc">.*?<\/td><td class="fo-stc fo-yd" title="kal 1,234/.test(TB.innerHTML);
+  // a tap on a check line = that app (the widened handler)
+  S.onclick({ target: { closest: s => s === '[data-fo-app]' ? { dataset: { foApp: 'Alpha' } } : null } }); R.tap = c._app;
+  // one app, All countries: the Checks card between the crumb and the Country control (a country file is not there: no Country control, the card still after the crumb)
+  const one = n => { c.APP = n; FO.paint(); const h = S.innerHTML; const i = h.indexOf('id="fo-chk"'); const j = h.indexOf('<div class="card fo-card"', i + 1);
+    return { h, rows: i < 0 ? null : (h.slice(i, j < 0 ? undefined : j).match(/<tr>.*?<\/tr>/g) || []).map(r => { const m = r.match(/<td>(.*?)<\/td><td class="fo-ck">(.*?)<\/td>/); return [T(m[1]), T(m[2].replace(/<small>/, ' | '))]; }),
+      pos: [h.indexOf('class="fo-crumb"'), i, h.indexOf('Today · Yesterday')], hint: i < 0 ? null : T(h.slice(i).match(/<span class="faint"[^>]*>.*?<\/span>/)[0]) }; };
+  R.one_hint = one('Alpha').hint;
+  R.one_alpha = one('Alpha').rows; R.one_alpha_pos = one('Alpha').pos;
+  R.one = {}; for (const n of ['Beta', 'Gamma', 'Delta', 'Epsilon', 'Zeta', 'Eta', 'Theta', 'Iota']) R.one[n] = one(n).rows;
+  R.one_nochk = one('Lambda').rows;
+  // Alpha with its country file: the Checks card stays between the crumb and the Country control; a picked country draws the same card
+  c.APP = 'Alpha'; FO.paint(); await tick(); await tick();
+  const allH = S.innerHTML; FO._.pick('XA'); const ccH = S.innerHTML;
+  const chkOf = h => { const i = h.indexOf('<div class="card fo-card" id="fo-chk">'); return h.slice(i, h.indexOf('</table></div></div>', i) + 20); };
+  R.cc_view = { picked: ccH.includes('fo-cct'), same: chkOf(allH) === chkOf(ccH) && chkOf(allH).length > 100, order_all: allH.indexOf('class="fo-crumb"') < allH.indexOf('id="fo-chk"') && allH.indexOf('id="fo-chk"') < allH.indexOf('id="fo-cc"'),
+    order_cc: ccH.indexOf('class="fo-crumb"') < ccH.indexOf('id="fo-chk"') && ccH.indexOf('id="fo-chk"') < ccH.indexOf('id="fo-cc"'), once: (ccH.match(/id="fo-chk"/g) || []).length === 1, loads: OTHER };
+  FO._.pick('');
+  // a file with no chk anywhere (a partner build / an old file): no card, no column, no error — and the page is as before
+  const F2 = JSON.parse(JSON.stringify(FILE)); F2.summary.forEach(x => { delete x.chk; });
+  c.APP = ''; c.fetchGzJson = () => Promise.resolve(JSON.parse(JSON.stringify(F2)));
+  c.DATA = { ...c.DATA, firstopen: { file: 'firstopen.json.gz', v: 'c2', apps: {} } }; FO.paint(); await tick(); await tick();
+  const h2 = S.innerHTML;
+  R.nochk = { cards: h2.includes('id="fo-wk"') || h2.includes('id="fo-up"') || h2.includes('uni-upd'), col: h2.includes('Yesterday'), yt: h2.includes('fo-yt'), ths: (h2.match(/<th[ >]/g) || []).length, colspan_no: !h2.includes('colspan="10"'), first: h2.startsWith('<p class="fo-note fo-lead">') && h2.includes('<div class="fo-chips"') };
+  c.APP = 'Alpha'; FO.paint(); R.nochk_one = !S.innerHTML.includes('id="fo-chk"');
+  // the same empty row without chk keeps colspan 9
+  c.APP = ''; FO.paint(); S.onclick({ target: { closest: s => s === '[data-fo-filt]' ? { dataset: { foFilt: 'Too early' } } : null } });
+  R.empty9 = /<td colspan="9" class="faint">Is status me koi app nahi/.test(TB.innerHTML);
+  // more than 5 fallen apps: the first 5 as lines, then ONE <details> whose summary "Show N more" sits above the hidden lines
+  const F3 = { v: 1, apps: [], summary: [] };
+  for (let i = 1; i <= 7; i++) { const z = mk('w' + i, 'Wk' + i, { chk: { ...W, w: gira(60, 50, i, 900), upd: noUpd, day: null } }); F3.apps.push(z.app); F3.summary.push(z.sum); }
+  c.fetchGzJson = () => Promise.resolve(JSON.parse(JSON.stringify(F3)));
+  c.DATA = { ...c.DATA, firstopen: { file: 'firstopen.json.gz', v: 'c3', apps: {} } }; c.APP = ''; FO.paint(); await tick(); await tick();
+  const wk3 = card(S.innerHTML, 'fo-wk'), d3 = wk3.indexOf('<details class="fo-more">'), names = h => [...h.matchAll(/data-fo-app="([^"]+)"/g)].map(m => m[1]);
+  R.wk_more = { n: (wk3.match(/<details/g) || []).length, summary: T(wk3.match(/<summary>(.*?)<\/summary>/)[1]), before: names(wk3.slice(0, d3)), inside: names(wk3.slice(d3)),
+    sum_first: wk3.indexOf('<summary>') > d3 && wk3.indexOf('<summary>') < wk3.indexOf('data-fo-app', d3), count: T(wk3.match(/<p class="fo-note" style="margin:8px 0 0">.*?<\/p>/)[0]) };
+  // a weekly 'small' week with no user number (ud missing): "Small app (needs 100+)", no "/day" part; a name carries its full title
+  const F4 = { v: 1, apps: [], summary: [] }; { const z = mk('mu', 'Mu', { chk: { ...W, w: { res: 'small' }, upd: noUpd, day: null } }); F4.apps.push(z.app); F4.summary.push(z.sum); }
+  c.fetchGzJson = () => Promise.resolve(JSON.parse(JSON.stringify(F4)));
+  c.DATA = { ...c.DATA, firstopen: { file: 'firstopen.json.gz', v: 'c4', apps: {} } }; c.APP = ''; FO.paint(); await tick(); await tick();
+  R.small_nou = one('Mu').rows; c.APP = ''; FO.paint(); R.small_nou_all = card(S.innerHTML, 'fo-wk').includes('small app 1');
+  const FW = { v: 1, apps: [], summary: [] }; { const z = mk('kw', 'Nu', { chk: { ...W, w: gira(60, 50, 10, 900), upd: noUpd, day: null } }); FW.apps.push(z.app); FW.summary.push(z.sum); }
+  c.fetchGzJson = () => Promise.resolve(JSON.parse(JSON.stringify(FW)));
+  c.DATA = { ...c.DATA, firstopen: { file: 'firstopen.json.gz', v: 'c5', apps: {} } }; FO.paint(); await tick(); await tick();
+  R.name_title = card(S.innerHTML, 'fo-wk').includes('<span title="Nu">Nu</span>');
   return R;
 }

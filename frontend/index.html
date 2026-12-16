@@ -3052,6 +3052,26 @@ body[data-screen="firstopen"] #rangectl,body[data-screen="firstopen"] #rangecust
 .fo-t tbody tr.on td{background:var(--raise)}.fo-t tbody tr.on td:first-child{box-shadow:inset 3px 0 0 var(--cyan),1px 0 0 var(--line)}
 .fo-t tr.fo-un td{color:var(--faint)}.fo-t tr.fo-un td.fo-nm{color:var(--muted);font-weight:600}
 .fo-ccm{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px}.fo-ccm .fo-note{margin:0}
+/* the Checks card (one app): a .fo-mini table whose text cells wrap; All apps' check lines are .uni-upd rows */
+.fo-t.fo-chk{width:100%}.fo-t td.fo-ck{white-space:normal;text-align:left;line-height:1.45}.fo-chk td:first-child{color:var(--ink2);font-weight:600}
+/* check lines: the name column fits ~40 characters on a wide screen (no wrap); "Show N more" sits above the hidden lines; on a phone each Checks row = label above value */
+.fo-more>summary{cursor:pointer;list-style:none;display:flex;align-items:center;gap:6px;min-height:40px;padding:6px 2px;border-top:1px solid var(--line);font-size:12.5px;font-weight:650;color:var(--cyan)}
+.fo-more>summary::-webkit-details-marker{display:none}.fo-more>summary::before{content:'▸';font-size:11px}.fo-more[open]>summary::before{content:'▾'}
+@media (min-width:700px){.fo-card .uni-upd .ap{flex:0 0 340px;max-width:340px}}
+/* All apps with the Yesterday column (.fo-yt): Yesterday is one fixed 96 px; from 1100 px the cells lose side padding and the headers + Steps wrap, so the table fits its box at 1470 and 1280; on a phone the App + Status columns are narrower so Yesterday shows whole */
+.fo-t.fo-yt th.fo-yd,.fo-t.fo-yt td.fo-yd{width:96px;min-width:96px;white-space:nowrap;padding-left:8px;padding-right:8px}
+@media (min-width:1100px){.fo-t.fo-yt td,.fo-t.fo-yt th:not(:has(button)){padding-left:6px;padding-right:6px}.fo-t.fo-yt th button{padding-left:6px;padding-right:6px;white-space:normal;line-height:1.2}
+  .fo-t.fo-yt td:last-child{white-space:normal;min-width:120px}}
+@media (max-width:480px){.fo-t.fo-yt th:first-child,.fo-t.fo-yt td:first-child{min-width:120px;max-width:120px}.fo-t.fo-yt td.fo-stc:not(.fo-yd){white-space:normal;min-width:80px;max-width:100px}.fo-t.fo-yt th.fo-yd,.fo-t.fo-yt td.fo-yd{width:88px;min-width:88px;max-width:88px}.fo-t.fo-yt td.fo-yd{white-space:normal}}
+/* the check lines (.uni-upd): the name never wraps, it ends in "…" (the full name is its title); at <= 480 px the › sits at the line's top right */
+.fo-card .uni-upd .ap .fo-an{max-width:100%}.fo-card .uni-upd .ap .fo-an>span:last-child{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+@media (min-width:1300px){.fo-card .uni-upd .ap{flex:0 0 400px;max-width:400px}}
+@media (max-width:480px){.fo-card .uni-upd{position:relative;padding-right:22px}.fo-card .uni-upd .go{position:absolute;right:0;top:12px;margin:0}}
+/* the one-app Checks card: a fixed 260 px label column from 700 px, so the value column starts at the same x for every app */
+@media (min-width:700px){#fo-chk .fo-t.fo-chk{table-layout:fixed}#fo-chk .fo-t.fo-chk td:first-child{width:260px;min-width:260px;max-width:260px}}
+@media (max-width:480px){.fo-t.fo-chk,.fo-chk tbody,.fo-chk tr,.fo-t.fo-chk td{display:block;width:100%}
+  .fo-chk tr{padding:8px 0;border-top:1px solid var(--line)}.fo-chk tr:first-child{border-top:0}
+  .fo-t.fo-chk td{padding:2px 8px;border:0}.fo-t.fo-chk td:first-child{position:static;box-shadow:none;background:none;min-width:0;max-width:none;font-size:10.5px;text-transform:uppercase;letter-spacing:.04em;color:var(--muted)}}
 /* 📈 eCPM · first session vs returning (the eCPM tab's app page, #nvr-root): the period strip one row (sideways on a phone),
    the custom dates, the chart's two lines (first session = cyan, returning = amber) with their values printed */
 #nvr-root{margin-top:16px}
@@ -7864,6 +7884,92 @@ function card(name){ const p=ptr(), id=appIdOf(name), x=p&&p.apps?((id&&Object.v
   if(!x) return {st:'lagu',line:'Is app ka GA4 funnel nahi'};
   return {st:ST_KEY[x.status]||'lagu',line:`Splash → Home <b>${P(x.s2h)}</b> · usual ${P(x.usual)}${x.change!=null?' ('+PT(x.change)+')':''}`}; }
 function chip(st){ return hubStChip(ST_KEY[st]||'lagu'); }
+// ---- checks (BUILD_SPEC §2.2, step A): summary[i].chk = {td, wk, w, upd, day} from the owner build: the Weekly check and the
+// Update check cards + the Yesterday column (All apps), the Checks card (one app). A file with no chk anywhere (partner
+// build, old file) draws none of it: the page stays as it was. Numbers in chk are percent POINTS; P1 / PT1 print one decimal.
+const P1=v=>v==null||!isFinite(v)?'—':(Math.round(v*10)/10).toFixed(1)+'%';
+const PT1=v=>{ if(v==null||!isFinite(v)) return '—'; const r=Math.round(Math.abs(v)*10); return r===0?'0.0 pts':(v>0?'+':'−')+(r/10).toFixed(1)+' pts'; };
+const XR=(v,k)=>v==null||!isFinite(v)?'—':(+v).toFixed(k==null?2:k)+'×';
+const neg=v=>v==null?null:-v;
+function chkRows(){ const byk={}; ((RAW&&RAW.apps)||[]).forEach(a=>{ byk[a.key]=a; });
+  return ((RAW&&RAW.summary)||[]).filter(x=>x&&byk[x.key]&&vis(byk[x.key].app_id)).map(x=>({x,a:byk[x.key],c:x.chk||null})); }
+const chkOn=()=>chkRows().some(r=>r.c);
+const dRange=(a,b)=>a.slice(0,7)===b.slice(0,7)?`${+a.slice(8)} – ${fmtDY(b)}`:fmtRange(a,b,' – ');
+const ccNm=cc=>cc==='--'?'Other countries':[FL(cc),E(CN(cc))].filter(Boolean).join(' ');
+const chkAp=a=>{ const nm=nameOf(a); return `<span class="ap"><span class="fo-an">${appIconId(a.app_id,nm,22)}<span title="${E(nm)}">${E(nm)}</span></span></span>`; };
+const chkRow=(a,inner)=>`<div class="uni-upd" data-fo-app="${E(nameOf(a))}">${chkAp(a)}${inner}<span class="lnk go">›</span></div>`;
+const MORE=5;   // a card shows its first 5 lines; the rest sit in a <details>, its summary ABOVE them, so the tapped control stays put
+const moreLines=L=>L.length>MORE?L.slice(0,MORE).join('')+`<details class="fo-more"><summary>Show ${L.length-MORE} more</summary>${L.slice(MORE).join('')}</details>`:L.join('');
+const nxFri=td=>td?addD(td,((5-new Date(td+'T00:00:00Z').getUTCDay()+7)%7)||7):'';   // the next Friday after td (a Friday: a week on)
+const chkHint=t=>`<span class="faint" style="font-size:11.5px">${t}</span>`;
+// weekly: "Usual 58.4% → this week 51.9% (−6.5 pts)" + "for 2 weeks · Biggest drop: Permission · Most in: <country>" (a part that is null is left out)
+const wkHead=w=>`Usual ${P1(w.np)} → this week ${P1(w.wp)} (${PT1(neg(w.drop))})`;
+const wkTail=w=>[w.n>0?`for ${w.n} week${w.n>1?'s':''}`:'',w.st?`Biggest drop: ${E(STEP_NAME[w.st]||w.st)}`:'',w.cc?`Most in: ${ccNm(w.cc)}`:''].filter(Boolean).join(' · ');
+const WK_NC={small:'small app',new:'new app',data:'data missing',fell:'users fell',screens:'screens changed',traffic:'traffic changed',none:'no check data'};
+const wkWhy=w=>({small:`Small app (${w.ud!=null?N(w.ud)+'/day, ':''}needs 100+)`,data:'Data missing',screens:'Screens changed',traffic:`Traffic changed${w.tr!=null?' ('+XR(w.tr,1)+')':''}`,fell:'Users fell (installs too)',new:'New app (needs 2 weeks)'})[w.res]||'Data missing';
+const wkNums=w=>[w.tr!=null?`Traffic ${XR(w.tr)}`:'',w.mix!=null?`without country mix ${PT1(neg(w.mix))}`:'',w.nb>0&&w.ag!=null?`${Math.round(w.ag*w.nb)} of ${w.nb} big countries down`:'',w.se!=null?`noise ±${(Math.round(w.se*10)/10).toFixed(1)} pts`:''].filter(Boolean).join(' · ');
+function wkCard(R){ const wk=R.reduce((m,r)=>r.c&&r.c.wk&&r.c.wk>m?r.c.wk:m,''), td=R.reduce((m,r)=>r.c&&r.c.td&&r.c.td>m?r.c.td:m,'');
+  const cnt={}, bad=[]; let ok=0;
+  for(const r of R){ const w=r.c&&r.c.wk===wk?r.c.w:null; let k;
+    if(!r.c) k='none'; else if(!w) k='data'; else if(w.res==='gira'){ ok++; bad.push(r); continue; } else if(w.res==='theek'){ ok++; continue; } else k=WK_NC[w.res]&&w.res!=='none'?w.res:'data';
+    cnt[k]=(cnt[k]||0)+1; }
+  bad.sort((p,q)=>(+q.c.w.drop||0)*(+q.c.w.ud||0)-(+p.c.w.drop||0)*(+p.c.w.ud||0));
+  const nx=nxFri(td);
+  const lines=moreLines(bad.map(r=>chkRow(r.a,`<span class="hl down">${wkHead(r.c.w)}</span>${wkTail(r.c.w)?`<span class="faint">${wkTail(r.c.w)}</span>`:''}`)));
+  const nc=Object.keys(WK_NC).filter(k=>cnt[k]).map(k=>`${WK_NC[k]} ${cnt[k]}`);
+  const line=ok?`${ok} ${ok===1?'app':'apps'} checked`+(bad.length?` · ${bad.length} worse`:'')+(nc.length?' · not checked: '+nc.join(' · '):''):(nc.length?'not checked: '+nc.join(' · '):'');
+  return `<div class="card fo-card" id="fo-wk"><div class="ct"><h3>Weekly check${wk?' · '+dRange(wk,addD(wk,6)):''}</h3>`
+    +chkHint('har Friday, pichhle Mon–Sun ka · Worse tab: 2+ pts gira (country mix hata ke bhi), traffic 0.5–2×, badi countries ka 60%+ bhi gira, data poora, roz 100+ naye user · line pe tap = app'+(nx?` · agla check Fri ${fmtDY(nx)}`:''))+`</div>`
+    +(lines||`<p class="fo-note">${ok?'✅ No app fell this week':'⏳ This week\'s check is not ready yet'}</p>`)
+    +(line?`<p class="fo-note" style="margin:8px 0 0">${line}</p>`:'')+`</div>`; }
+// update check: one line per release of the last 14 days, newest first
+const UP_CHIP={fell:'Worse',rose:'Better',normal:'Normal',wait:'Too early',na:'N/A'};
+const UP_NA={before:'not enough days before',after:'a day after has no data',screens:'screens changed'};
+const upNa=u=>u.why==='traffic'?`traffic changed${u.tr!=null?' ('+XR(u.tr,1)+')':''}`:(UP_NA[u.why]||'not enough data');
+const upNums=u=>`7 days before ${P1(u.b)} → first 3 days ${P1(u.a)} (${PT1(u.dl)})`;
+const upRes=u=>UP_CHIP[u.res]?u.res:'na';
+function upLine(a,u){ const r=upRes(u), nm=r==='wait'?`${chip('Too early')}<span class="faint">check on ${fmtDY(addD(u.d,3))}</span>`:r==='na'?`${chip('N/A')}<span class="faint">${upNa(u)}</span>`
+    :`<span class="hl">${u.fin===false?'<span class="fo-smp" title="numbers abhi pakke nahi">≈</span>':''}${upNums(u)}</span>${chip(UP_CHIP[r])}`;
+  return chkRow(a,`<span class="rl">${E(u.v)} · ${fmtDY(u.d)}</span>${nm}`); }
+function upCard(R){ const td=R.reduce((m,r)=>r.c&&r.c.td&&r.c.td>m?r.c.td:m,''), lo=td?addD(td,-14):'', L=[]; let nov=0;
+  for(const r of R){ const u=r.c&&r.c.upd; if(r.c&&u==null){ nov++; continue; } if(Array.isArray(u)) for(const z of u) if(z&&z.d&&(!lo||z.d>=lo)) L.push({a:r.a,u:z}); }
+  const rk={fell:0,rose:1,wait:2,normal:3,na:4};   // Worse, Better, Too early, Normal, N/A; newest first inside each
+  L.sort((p,q)=>(rk[upRes(p.u)]-rk[upRes(q.u)])||(p.u.d<q.u.d?1:p.u.d>q.u.d?-1:0)||nameOf(p.a).localeCompare(nameOf(q.a)));
+  return `<div class="card fo-card" id="fo-up"><div class="ct"><h3>Update check · last 14 days</h3>`
+    +chkHint('naya version aane ke 3 din baad: pehle 3 din vs usse pehle ke 7 din · 5+ pts kam ya zyada, traffic 0.5–2×, badi countries ka 60%+ usi taraf'+(nov?` · ${nov} ${nov===1?'app':'apps'}: version data nahi`:''))+`</div>`
+    +(moreLines(L.map(z=>upLine(z.a,z.u)))||`<p class="fo-note">pichhle 14 din me koi naya version nahi aaya</p>`)+`</div>`; }
+// yesterday: one mark per app (plain text, no red) + the numbers in its title
+const DAY_MARK={ok:'✅',wait:'⏳',nodata:'No data',fell:'Users fell',small:'—',new:'New app'};
+const dayMark=d=>d.res==='high'?`Traffic ${XR(d.rf,1)}`:(DAY_MARK[d.res]||'—');
+const dayNums=d=>d.f!=null&&d.mf!=null?`kal ${N(d.f)} naye user, aam ${N(d.mf)}${d.ri!=null&&d.why!=='rule'?` · installs ${XR(d.ri)}`:''}`:'';
+function dayNote(d){ if(d.res==='wait') return 'kal ka data GA4 se aa raha hai (aam taur pe 09:30–11:30 IST)';
+  if(d.res==='nodata') return d.why==='rule'?`${d.ri!=null?`installs theek (${XR(d.ri)}), par `:''}GA4 me kal ke naye user bahut kam: data poora nahi aaya`:d.why==='ga4'?'GA4 ke saare events kam, AdMob theek: GA4 ka data nahi aaya':d.why==='base'?'pichhle 28 din me GA4 ka data kam din aaya: aam din pata nahi':'GA4 se kal ka data abhi tak nahi aaya';
+  if(d.res==='fell') return d.ri!=null&&d.ri<0.5?'installs bhi gire: kal sach me kam users aaye':'';
+  if(d.res==='high') return 'aam din se 2× se zyada users'; if(d.res==='small') return 'chhota app: roz 20 se kam naye user'; if(d.res==='new') return 'naya app: 14 din ka data chahiye'; return ''; }
+function yCell(x){ const d=x.chk&&x.chk.day; if(!d) return '<td class="fo-stc fo-yd">—</td>';
+  const t=[dayNums(d),dayNote(d)].filter(Boolean).join(' · ');
+  return `<td class="fo-stc fo-yd"${t?` title="${E(t)}"`:''}>${dayMark(d)}${d.nv?` · 📦 ${E(d.nv)}`:''}</td>`; }
+// one app: the Checks card (a .fo-mini table, 3 rows) between the crumb and the Country control — in both views, so that control never moves
+function chkCard(a){ const x=((RAW&&RAW.summary)||[]).find(z=>z.key===a.key), c=x&&x.chk; if(!c) return '';
+  const row=(l,m,s)=>`<tr><td>${l}</td><td class="fo-ck">${m}${s?`<small>${s}</small>`:''}</td></tr>`, d=c.day;
+  let dm, ds='';
+  if(!d) dm='—';
+  else if(d.res==='ok') dm=`✅ ${N(d.f)} new users (usual ${N(d.mf)})`;
+  else { dm=d.res==='wait'?'⏳ Too early':d.res==='small'?'— Small app':dayMark(d); ds=[dayNums(d),dayNote(d)].filter(Boolean).join(' · '); }
+  if(d&&d.nv) dm+=` · 📦 ${E(d.nv)}${d.nd?' ('+fmtDY(d.nd)+')':''}`;
+  const w=c.w||{res:'data'}; let wm, ws='';
+  if(w.res==='gira') wm=`${chip('Worse')} ${wkHead(w)}${wkTail(w)?' · '+wkTail(w):''}`;
+  else if(w.res==='theek') wm=`${chip('Normal')} ${PT1(neg(w.drop))}`;
+  else wm=`${chip(w.res==='new'?'Too early':'N/A')} ${wkWhy(w)}`;
+  if(w.res!=='new'&&w.res!=='data') ws=wkNums(w);
+  const U=c.upd; let um, us='', ul='Update check';
+  if(U==null) um='No version data';
+  else if(!U.length) um=`No new version since ${fmtDY(a.first_day)}`;
+  else { const u=U[0], r=upRes(u); ul=`Update check · ${E(u.v)} (${fmtDY(u.d)})`;
+    um=r==='wait'?`${chip('Too early')} check on ${fmtDY(addD(u.d,3))}`:r==='na'?`${chip('N/A')} ${upNa(u)}`:`${chip(UP_CHIP[r])} ${upNums(u)}`;
+    if(r!=='wait'&&r!=='na'){ us=[u.tr!=null?`Traffic ${XR(u.tr)}`:'',(r==='normal'||!(u.nb>0&&u.ag!=null))?'':`${Math.round(u.ag*u.nb)} of ${u.nb} big countries also ${r==='fell'?'fell':'rose'}`,u.fin===false?'≈ numbers abhi pakke nahi':''].filter(Boolean).join(' · '); } }
+  return `<div class="card fo-card" id="fo-chk"><div class="ct"><h3>Checks</h3>${chkHint(`kal ka haal · ${c.td?`agla weekly check Fri ${fmtDY(nxFri(c.td))}`:'har Friday ka weekly check'} · naye version ka check`)}</div><div class="fo-tw"><table class="fo-t fo-mini fo-chk"><tbody>`
+    +row(`Yesterday${d&&d.d?' · '+fmtDY(d.d):''}`,dm,ds)+row(`Weekly check${c.wk?' · '+dRange(c.wk,addD(c.wk,6)):''}`,wm,ws)+row(ul,um,us)+`</tbody></table></div></div>`; }
 // ---- all apps ----
 function sortRows(rows){ const k=SORT.k; return rows.slice().sort((a,b)=>{ const va=k==='rank'?RANK[a.status]:a[k], vb=k==='rank'?RANK[b.status]:b[k];
   if(va==null&&vb==null) return (b.fo_day||0)-(a.fo_day||0); if(va==null) return 1; if(vb==null) return -1;
@@ -7872,16 +7978,19 @@ function sortRows(rows){ const k=SORT.k; return rows.slice().sort((a,b)=>{ const
 function stepsText(x){ return Object.entries(x.steps||{}).map(([k,v])=>({language:'Lang',permission:'Perm',intro:'Intro'}[k]||k)+' '+P(v[0])).join(' · ')||'—'; }
 function tableHtml(){ const cols=[['app','App'],['rank','Status'],['s2h','Splash → Home'],['usual','Usual'],['change','Change'],['s2h_any','Incl. late open'],
     ['opened','Opened app'],['fo_day','First opens / day']];
-  const head=cols.map(([k,l])=>`<th aria-sort="${SORT.k===k?(SORT.dir>0?'ascending':'descending'):'none'}"><button type="button" data-fo-sort="${k}">${l}</button></th>`).join('')+'<th>Steps (of Splash)</th>';
+  const CK=chkOn(), hs=cols.map(([k,l])=>`<th aria-sort="${SORT.k===k?(SORT.dir>0?'ascending':'descending'):'none'}"><button type="button" data-fo-sort="${k}">${l}</button></th>`);
+  if(CK) hs.splice(2,0,'<th class="fo-yd" title="kal ka haal, sirf jaankari, alarm nahi">Yesterday</th>');   // not sortable
+  const head=hs.join('')+'<th>Steps (of Splash)</th>';
   const byk={}; (RAW.apps||[]).forEach(a=>{ byk[a.key]=a; });
   const rows=sortRows((RAW.summary||[]).filter(x=>byk[x.key]&&vis(byk[x.key].app_id)&&(!FILT||x.status===FILT)));
-  const body=rows.map(x=>{ const a=byk[x.key], nm=nameOf(a); return `<tr class="clk" data-fo-app="${E(nm)}"><td class="fo-nm"><span class="fo-an">${appIconId(a.app_id,nm,22)}<span>${E(nm)}</span></span></td><td class="fo-stc">${chip(x.status)}${x.why?`<small>${E(x.why)}</small>`:''}</td>`
+  const body=rows.map(x=>{ const a=byk[x.key], nm=nameOf(a); return `<tr class="clk" data-fo-app="${E(nm)}"><td class="fo-nm"><span class="fo-an">${appIconId(a.app_id,nm,22)}<span>${E(nm)}</span></span></td><td class="fo-stc">${chip(x.status)}${x.why?`<small>${E(x.why)}</small>`:''}</td>${CK?yCell(x):''}`
     +`<td>${SMP(x.sample)}<b>${P(x.s2h)}</b></td><td>${P(x.usual)}</td><td class="${x.change!=null&&x.change<=-0.02?'down':x.change!=null&&x.change>=0.05?'up':''}">${PT(x.change)}</td>`
-    +`<td>${SMP(x.sample_other)}${P(x.s2h_any)}</td><td>${P(x.opened)}</td><td>${N(x.fo_day)}</td><td>${Object.keys(x.steps||{}).length?SMP(x.sample_other):''}${E(stepsText(x))}</td></tr>`; }).join('')||`<tr><td colspan="9" class="faint">Is status me koi app nahi</td></tr>`;
-  return `<div class="fo-tw"><table class="fo-t"><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div>`; }
+    +`<td>${SMP(x.sample_other)}${P(x.s2h_any)}</td><td>${P(x.opened)}</td><td>${N(x.fo_day)}</td><td>${Object.keys(x.steps||{}).length?SMP(x.sample_other):''}${E(stepsText(x))}</td></tr>`; }).join('')||`<tr><td colspan="${CK?10:9}" class="faint">Is status me koi app nahi</td></tr>`;
+  return `<div class="fo-tw"><table class="fo-t${CK?' fo-yt':''}"><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div>`; }
 function allHtml(){ const ok=new Set((RAW.apps||[]).filter(a=>vis(a.app_id)).map(a=>a.key)), S=(RAW.summary||[]).filter(x=>ok.has(x.key)), c=k=>S.filter(x=>x.status===k).length;
   const till=(RAW.apps||[]).reduce((m,a)=>a.final_till>m?a.final_till:m,''), ta=(RAW.apps||[]).find(a=>a.final_till===till);
-  return `<div class="fo-chips" role="group" aria-label="Filter by status">${['Worse','Watch','Better','Normal','Too early','N/A'].map(k=>`<button type="button" class="fo-chip st-${ST_KEY[k]}" data-fo-filt="${k}" aria-pressed="${FILT===k}"><span>${WD.sti[ST_KEY[k]]}</span> <b>${c(k)}</b></button>`).join('')}</div>`
+  const R=chkRows(), ck=R.some(r=>r.c)?wkCard(R)+upCard(R):'';
+  return ck+`<div class="fo-chips" role="group" aria-label="Filter by status">${['Worse','Watch','Better','Normal','Too early','N/A'].map(k=>`<button type="button" class="fo-chip st-${ST_KEY[k]}" data-fo-filt="${k}" aria-pressed="${FILT===k}"><span>${WD.sti[ST_KEY[k]]}</span> <b>${c(k)}</b></button>`).join('')}</div>`
     +`<div class="card fo-card"><div class="ct"><h3>All apps · last 7 days vs usual</h3><span class="faint" style="font-size:11.5px">app pe tap = us app ka poora funnel · column pe tap = sort · status chip pe tap = sirf wo apps</span></div>`
     +`<div id="fo-tb">${tableHtml()}</div></div>`
     +`<p class="fo-note">Final till ${fmtDY(till)} (aakhri ${ta?foNfN(ta):2} din GA4 me abhi badalte hain). Status = Splash → Home pichhle 7 final din vs usse pehle ke 28 din: 5 pts gira Worse, 2 pts Watch, 5 pts badha Better. 200 se kam Splash users (7 din) = N/A, 35 din se kam history = Too early.</p>`; }
@@ -7903,7 +8012,7 @@ function appHtml(a,x,top,board,inM,inD){ const rows=a.days||[], T=isD(a.td)?a.td
     +`<tr><td>Incl. late open</td><td>${cell(t,sa)}</td><td>${cell(y,sa)}</td><td>${SMP(x.sample_other)}${P(x.s2h_any)}</td><td>—</td></tr></tbody></table></div>`
     +`<p class="fo-note">${foNfW(foNfN(a),a.final_till)} Screens counted: ${scr}.${smpLow(x)!=null?` <span class="fo-smp">≈</span> = GA4 ne is app ke funnel me sirf ~${Math.max(1,Math.round(smpLow(x)*100))}% data padha (sampling): users ki ginti lagbhag hai, % ka direction sahi.${x.sample_other!=null&&x.sample==null?' First opens · Splash · Home is hafte exact hain (country wale padhne se); ≈ sirf baaki steps par.':x.sample_other!=null&&x.sample>x.sample_other?` First opens · Splash · Home is hafte ~${Math.round(x.sample*100)}% data se hain (country wale padhne se), baaki steps kam se.`:''}`:''}</p>`;
   return `<div class="fo-crumb"><button type="button" class="fo-back" data-fo-all="1">← All apps</button><span>${chip(x.status)}${x.why?` <small>${E(x.why)}</small>`:''} · history ${fmtD(a.first_day)} ${a.first_day.slice(0,4)} se${(a.steps_changed||[]).length?' · screens badle '+(a.steps_changed||[]).map(c=>fmtDY(c.at)).join(', '):''}</span></div>`
-    +(top||'')+`<div class="card fo-card"><div class="ct"><h3>Today · Yesterday · last 7 days · usual</h3></div>${mini}</div>`
+    +chkCard(a)+(top||'')+`<div class="card fo-card"><div class="ct"><h3>Today · Yesterday · last 7 days · usual</h3></div>${mini}</div>`
     +`<div class="fo-grid"><div class="card fo-card"><div class="ct"><h3>Steps · last 7 days vs usual</h3><span class="faint" style="font-size:11.5px">Splash dekhne walon me se kitne kram me aage aaye · patli bar = usual</span></div>${stepBars(a,x)}</div>`
     +`<div class="card fo-card"><div class="ct"><h3>Every day · full history</h3><span class="faint" style="font-size:11.5px">hover / tap = us din ke numbers</span></div><div class="fo-chart" id="fo-chart"></div>`
     +`<div class="fo-lg"><span class="a">Splash → Home</span><span class="b">Opened app</span><span class="c">not final (last ${foNfN(a)} days)</span></div></div></div>`
@@ -8091,7 +8200,7 @@ function ccAppHtml(a,x,d,c){ const rows=c.days, ft=c.final_till, T=isD(a.td)?a.t
   const goneNote=nGone?`<p class="fo-note">⌛ <b>First opens only</b> wale ${nGone} din: GA4 ne un dino ka event data hata diya (wo sirf ~2 mahine rakhta hai), isliye Splash → Home ka funnel country-wise ab nahi padh sakte. First opens GA4 ke normal report se hain (funnel ke First opens se thoda alag ho sakte hain).</p>`:'';
   const dt=goneNote+`<div class="fo-tw fo-tall"><table class="fo-t"><thead><tr><th>Day</th><th>First opens</th>${adsThs(a)}<th>Splash</th><th>Home</th><th>Splash → Home</th><th>Opened app</th></tr></thead><tbody>`
     +body+`</tbody></table></div>`;
-  return ccCrumb(a,x)+ccTop(a)
+  return ccCrumb(a,x)+chkCard(a)+ccTop(a)
     +`<p class="fo-note">🌍 Country data <b>${ccWhen(d)}</b> ka hai (GA4 sirf ~2 mahine ka data rakhta hai, ${NO.any?'usse purane dino ke country-wise sirf First opens milte hain':'usse purana country-wise nahi milta'}).</p>`
     +ccGapNote(d)
     +`<div class="card fo-card"><div class="ct"><h3>Today · Yesterday · last 7 days · usual</h3></div>${mini}</div>`
@@ -8169,7 +8278,7 @@ function wire(){ const s=EL; if(!s||s.dataset.foWired) return; s.dataset.foWired
     if(t.closest('[data-fo-ccretry]')){ const a=APP&&RAW?appOf(APP):null, c=ccPtr(a); if(!c) return; const st=CCS[c.file]||(CCS[c.file]={}); st.err=false; st.v=null;
       ensureCC(a,()=>ccArrive(a)); let n=0; CCW.forEach(id=>{ const w=document.getElementById(id); if(w){ w.innerHTML=ccCtl(a,ccData(a)); n++; } }); if(!n) paint(); return; }
     if(t.closest('[data-fo-all]')){ setApp(''); return; }
-    const row=t.closest('tr[data-fo-app]'); if(row){ setApp(row.dataset.foApp); } });
+    const row=t.closest('[data-fo-app]'); if(row){ setApp(row.dataset.foApp); } });
   s.addEventListener('change',e=>{ const t=e.target, se=t&&t.closest&&t.closest('[data-fo-ccsel]'); if(se&&se.value){ pick(se.value,ccFrom(t)); return; }
     if(t&&t.closest&&t.closest('[data-fo-pf]')) per('cus',String(t.value||''),null);
     else if(t&&t.closest&&t.closest('[data-fo-pto]')) per('cus',null,String(t.value||'')); }); }

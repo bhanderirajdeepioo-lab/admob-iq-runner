@@ -75,6 +75,13 @@ site/firstopen_ads_<key>.json.gz:
            (Google Ads' unmapped ids and GA4's "(not set)"). Every day either source has, nothing trimmed.
 and the app's entry gets "ads": {file, v, from, last, ads_from, ga4_from} — only when that file was written.
 
+CHECKS (owner, 16 Dec 2026: the weekly check, the update check and yesterday's status; rules and numbers in
+firstopen_check): per app with a country store the summary entry gets "chk" = {td, wk (the checked week's Monday), w
+(the weekly result), upd (every release of the First open span, newest first; null: no version data), day (yesterday)} —
+the owner's build only (partner builds: none); no new top-level key, the pointer stays {file, v, apps}. A failure of one
+app or of the step prints ONE "first open check skipped: <Type>" line (the red banner) and the file is written without
+those chk. The log line adds counts only: ", checks: apps N, worse N, update worse N, update better N, failed N".
+
 Status, per app: Splash → Home (Home ÷ Splash of the strict funnel) over the last 7 FINAL days (≤ final till: the
 property's today − FIN_LAG, GA4_FINAL_DAYS) vs the 28 final days before: down ≥ 5 points Worse, ≥ 2 Watch, up ≥ 5
 Better, else Normal; fewer than 35 final days Too early; fewer than 200 Splash users in the 7 days (or 400 in the 28)
@@ -354,6 +361,7 @@ def build_data(dashboard, data_dir, now, counts, exact=False):
         counts["exact"] = counts.get("exact", 0) + len(ex)
         if store.get("package"):
             counts.setdefault("_pkg", {})[key] = str(store["package"])
+        counts.setdefault("_sp", {})[key] = sp              # the main-read Splash of the exact rows (attach_checks)
         apps.append({"key": key, "app": app, "app_id": aid, "steps": store.get("steps"),
                      "steps_changed": store.get("steps_changed") or [], "first_day": rows[0][0], "final_till": final_till,
                      "days": rows})
@@ -598,6 +606,7 @@ def attach_ads(apps, pkgs, data_dir, out_dir, counts):
                 body = build_ads(a["key"], a["app_id"], ads_all.get((pkgs or {}).get(a["key"]) or ""), nu)
                 if body is None:
                     continue
+                counts.setdefault("_ins", {})[a["key"]] = {r[0]: r[1] for r in body["days"]}   # (attach_checks)
                 raw = json.dumps(body, ensure_ascii=False, separators=(",", ":"), sort_keys=True).encode("utf-8")
                 gz = len(gzip.compress(raw, 9, mtime=0))
                 if gz > CC_MAX_GZ:
@@ -621,6 +630,54 @@ def attach_ads(apps, pkgs, data_dir, out_dir, counts):
     _ads_clean(out_dir, keep)
 
 
+# ── the checks: the daily status, the weekly check, the update check ─────────────────────────────────────────────────
+def attach_checks(data, data_dir, counts, now):
+    """Every app with a country store: its "chk" (firstopen_check.compose) on its summary entry. One app's failure costs
+    only that app's chk; a failure of the whole step costs every chk. Either prints ONE "first open check skipped: <Type>"
+    line (an error type name, never a message: the log is public) and counts only; the file is written without them.
+    Never raises."""
+    counts.update(chk_apps=0, chk_worse=0, chk_updw=0, chk_updb=0, chk_failed=0)
+    try:
+        from . import firstopen_check as fck
+        from .fetch import ga4_firstopen_cc as fc
+        by = {x["key"]: x for x in data["summary"]}
+        sp_all, ins_all = counts.get("_sp") or {}, counts.get("_ins") or {}
+        for a in data["apps"]:
+            try:
+                store = fc.load_store(fc.store_path(data_dir, a["app_id"]))
+                if not store or not store.get("days"):
+                    continue
+                key, first = a["key"], min(store["days"])
+                since = (fck.today(store.get("time_zone"), now) - timedelta(days=46)).isoformat()   # S5 reads a day as old as td − 17 with its 28-day median
+                scr, ver = (os.path.join(data_dir, "ga4_screens", key), os.path.join(data_dir, "version", key))
+                A = fck.build_ctx(store, rows=a["days"], steps=a.get("steps"), steps_changed=a.get("steps_changed"),
+                                  sp=sp_all.get(key), ins=ins_all.get(key), vv=fck.read_versions(scr, first),
+                                  ev=fck.read_events(scr, since), req=fck.read_requests(ver, since))
+                chk = fck.compose(A, now)
+                json.dumps(chk, allow_nan=False)            # the output check: only plain numbers, dates, strings
+                by[key]["chk"] = chk
+                counts["chk_apps"] += 1
+                counts["chk_worse"] += chk["w"]["res"] == "gira"
+                lim = (fck.today(store.get("time_zone"), now) - timedelta(days=14)).isoformat()
+                for u in chk["upd"] or ():
+                    if u["d"] >= lim:
+                        counts["chk_updw"] += u["res"] == "fell"
+                        counts["chk_updb"] += u["res"] == "rose"
+            except Exception as e:
+                by.get(a.get("key"), {}).pop("chk", None)
+                counts["chk_failed"] += 1
+                counts.setdefault("chk_err", type(e).__name__)
+    except Exception as e:
+        for x in (data.get("summary") if isinstance(data, dict) else None) or ():
+            if isinstance(x, dict):
+                x.pop("chk", None)
+        counts.update(chk_apps=0, chk_worse=0, chk_updw=0, chk_updb=0)
+        counts["chk_failed"] += 1
+        counts.setdefault("chk_err", type(e).__name__)
+    if counts.get("chk_err"):
+        print("first open check skipped: %s" % counts["chk_err"], file=sys.stderr)
+
+
 def _remove(out_dir):
     try:
         os.remove(os.path.join(out_dir, FILE))
@@ -640,13 +697,18 @@ def run(dashboard, data_dir, out_dir, s=None, now=None):
     dashboard.pop("firstopen", None)
     try:
         counts = {}
-        data = build_data(dashboard, data_dir, now or datetime.now(timezone.utc), counts, exact=exact_on(s))
+        now = now or datetime.now(timezone.utc)
+        data = build_data(dashboard, data_dir, now, counts, exact=exact_on(s))
         if data is None:
             _remove(out_dir)
             LINE = "first open: apps 0, skipped %d" % counts.get("skipped", 0)
             return []
         attach_cc(data["apps"], data_dir, out_dir, counts)
         attach_ads(data["apps"], counts.pop("_pkg", {}), data_dir, out_dir, counts)
+        checks = not (s or {}).get("partner_build")         # the owner's build only (BUILD_SPEC §0 decision 1)
+        if checks:
+            attach_checks(data, data_dir, counts, now)
+        counts.pop("_sp", None), counts.pop("_ins", None)
         body = dict(data, v=V)
         raw = json.dumps(body, ensure_ascii=False, separators=(",", ":"), sort_keys=True).encode("utf-8")
         gz = len(gzip.compress(raw, 9, mtime=0))
@@ -669,6 +731,9 @@ def run(dashboard, data_dir, out_dir, s=None, now=None):
         LINE += ", installs: apps %d, kb %d" % (counts["ads_apps"], counts["ads_kb"] // 1024)
         if counts["ads_failed"] or counts["ads_big"]:
             LINE += ", failed %d, too big %d" % (counts["ads_failed"], counts["ads_big"])
+        if checks:                                          # counts only: no name, date or number of a user
+            LINE += ", checks: apps %d, worse %d, update worse %d, update better %d, failed %d" % tuple(
+                counts[k] for k in ("chk_apps", "chk_worse", "chk_updw", "chk_updb", "chk_failed"))
         if exact_on(s):
             LINE += ", exact days %d" % counts.get("exact", 0)
             if counts.get("exact_err"):                 # never silent: the health banner's shape

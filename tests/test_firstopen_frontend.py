@@ -288,3 +288,134 @@ def test_installs_never_opened_and_the_period(out):
 def test_dates_carry_their_year_when_not_in_the_reference_year(out):
     assert out["yr_changed"]                                                            # "screens badle 20 Jun 2025, 31 Aug": an earlier year keeps its year
     assert out["yr_gap"] == ["7 Dec 2025 – 10 Jan 2026", "22 Feb – 28 Mar"]            # the 35-day status window over New Year: both years; inside the year: short
+
+
+def test_checks_all_apps_cards_and_yesterday_column(out):
+    """Step A (BUILD_SPEC §2.2 + §8), SYNTHETIC chk data: the Weekly check card (one line per fallen app, sorted by drop x
+    users, the count line with the not-checked reasons, an older week / no chk counted, hidden apps left out), the Update
+    check card (14 days, newest first, every state), the Yesterday column right after App, the widened row tap, no
+    per-app file load, the empty row spanning the new column."""
+    c = out["chk"]
+    assert c["all_order"] and c["hidden_out"]                                           # the cards sit above the chips; a hidden app is in none of them
+    assert c["wk_title"] == "Weekly check · 9 – 15 Mar"
+    assert c["wk_hint"] == ("har Friday, pichhle Mon–Sun ka · Worse tab: 2+ pts gira (country mix hata ke bhi), traffic 0.5–2×, badi countries ka "
+                            "60%+ bhi gira, data poora, roz 100+ naye user · line pe tap = app · agla check Fri 27 Mar")
+    assert c["wk_lines"] == [
+        "Beta Usual 70.0% → this week 67.0% (−3.1 pts) for 1 week · Most in: Other countries ›",                                   # 3.05 x 5000 beats 6.5 x 900
+        "Alpha Usual 58.4% → this week 51.9% (−6.5 pts) for 2 weeks · Biggest drop: Permission · Most in: [XA] Name XA ›"]
+    assert c["wk_nodet"]                                                                                                        # 2 lines: no "Show more"
+    assert c["wk_tap"] == ["Beta", "Alpha"] and c["wk_icons"] == ["id-kb:Beta", "id-ka:Alpha"]                                       # a logo on every line
+    assert c["wk_count"] == ("3 apps checked · 2 worse · not checked: small app 1 · new app 1 · data missing 2 · users fell 1 · "
+                             "screens changed 1 · traffic changed 1 · no check data 1")
+    assert c["up_title"] == "Update check · last 14 days"
+    assert c["up_hint"].endswith("badi countries ka 60%+ usi taraf · 1 app: version data nahi")
+    # D3 + D4: Worse, Better, Too early, Normal, N/A (newest first inside each); the first 5 as lines, the rest after "Show 3 more"
+    assert c["up_lines"] == [
+        "Beta 3.0.0 · 12 Mar 7 days before 70.0% → first 3 days 62.2% (−7.8 pts) [Worse] ›",
+        "Iota 7.1 · 16 Mar 7 days before 50.0% → first 3 days 57.0% (+7.0 pts) [Better] ›",
+        "Gamma 1.5 · 18 Mar [Too early] check on 21 Mar ›",
+        "Gamma 1.4 · 10 Mar ≈ 7 days before 41.3% → first 3 days 41.9% (+0.6 pts) [Normal] ›",                                  # ≈ = fin false
+        "Zeta 4.0 · 14 Mar [N/A] a day after has no data ›",
+        "Zeta 3.9 · 13 Mar [N/A] screens changed ›",
+        "Epsilon 1.0.1 · 8 Mar [N/A] not enough days before ›",
+        "Epsilon 1.1 · 7 Mar [N/A] traffic changed (3.4×) ›"]                                                                    # a 3 Mar release is older than 14 days: not listed
+    m = c["up_more"]
+    assert m["n"] == 1 and m["summary"] == "Show 3 more" and m["before"] == 5 and m["sum_first"]                                # one <details>, its summary above the hidden lines
+    assert m["inside"] == ["Zeta 3.9 · 13 Mar [N/A] screens changed ›", "Epsilon 1.0.1 · 8 Mar [N/A] not enough days before ›",
+                           "Epsilon 1.1 · 7 Mar [N/A] traffic changed (3.4×) ›"]
+    w = c["wk_more"]                                                                                                            # 7 fallen apps: 5 lines + "Show 2 more" + the 2 smallest
+    assert w["n"] == 1 and w["summary"] == "Show 2 more" and w["sum_first"]
+    assert w["before"] == ["Wk7", "Wk6", "Wk5", "Wk4", "Wk3"] and w["inside"] == ["Wk2", "Wk1"] and w["count"] == "7 apps checked · 7 worse"
+    assert c["up_unsure"]
+    assert c["th"] == ["App", "Status", "Yesterday"] and c["th_title"] and c["cols"] == 10                                       # D1: Status stays 2nd (visible at 375), Yesterday 3rd
+    assert c["stat_cells"] == {"Alpha": "[Normal]", "Beta": "[Normal]"}                                                          # the Status cell is the 2nd one
+    assert c["cells"] == {
+        "Alpha": ["✅ · 📦 5.2.0", "kal 1,234 naye user, aam 1,200 · installs 0.98×"],
+        "Beta": ["Users fell", "kal 412 naye user, aam 1,050 · installs 0.42× · installs bhi gire: kal sach me kam users aaye"],
+        "Gamma": ["No data · 📦 1.5", "GA4 se kal ka data abhi tak nahi aaya"],
+        "Delta": ["—", "kal 15 naye user, aam 18 · chhota app: roz 20 se kam naye user"],
+        "Epsilon": ["New app", "naya app: 14 din ka data chahiye"],
+        "Zeta": ["No data", "kal 40 naye user, aam 1,000 · installs 1.00× · GA4 ke saare events kam, AdMob theek: GA4 ka data nahi aaya"],
+        "Eta": ["Traffic 2.3×", "kal 2,300 naye user, aam 1,000 · installs 1.90× · aam din se 2× se zyada users"],
+        "Theta": ["No data", "kal 30 naye user, aam 900 · installs theek (0.98×), par GA4 me kal ke naye user bahut kam: data poora nahi aaya"],
+        "Iota": ["⏳", "kal ka data GA4 se aa raha hai (aam taur pe 09:30–11:30 IST)"],
+        "Kappa": ["No data", "pichhle 28 din me GA4 ka data kam din aaya: aam din pata nahi"], "Lambda": ["—", ""]}            # why base: the 28-day note; an app without chk: "—"
+    assert c["tap"] == "Alpha"                                                                                                    # the row handler is [data-fo-app] now
+    assert c["loads_all"] == [1, 0]                                                                                               # the main file once; Alpha has a country file but All apps never loads it
+    assert c["empty_colspan"] and c["sort_keeps_col"] and c["empty9"]                                                             # colspan 10 with the column, 9 without
+
+
+def test_checks_one_app_card(out):
+    """One app: the Checks card (Yesterday / Weekly check / Update check) between the crumb and the Country control, the
+    SAME card in a picked country's view, every state's exact line."""
+    c = out["chk"]
+    assert c["one_alpha"] == [
+        ["Yesterday · 19 Mar", "✅ 1,234 new users (usual 1,200) · 📦 5.2.0 (18 Mar)"],
+        ["Weekly check · 9 – 15 Mar", "[Worse] Usual 58.4% → this week 51.9% (−6.5 pts) · for 2 weeks · Biggest drop: Permission · Most in: [XA] Name XA"
+                                      " | Traffic 1.07× · without country mix −5.3 pts · 4 of 6 big countries down · noise ±0.4 pts"],
+        ["Update check · 5.2.0 (3 Mar)", "[Better] 7 days before 52.0% → first 3 days 57.5% (+5.5 pts) | Traffic 1.04× · 3 of 3 big countries also rose"]]
+    assert c["one_hint"] == "kal ka haal · agla weekly check Fri 27 Mar · naye version ka check"                                 # D6: the next Friday after the Friday build date
+    o = c["one"]
+    assert o["Beta"][0] == ["Yesterday · 19 Mar", "Users fell | kal 412 naye user, aam 1,050 · installs 0.42× · installs bhi gire: kal sach me kam users aaye"]
+    assert o["Beta"][2] == ["Update check · 3.0.0 (12 Mar)", "[Worse] 7 days before 70.0% → first 3 days 62.2% (−7.8 pts) | Traffic 1.08× · 8 of 9 big countries also fell"]
+    assert o["Gamma"] == [
+        ["Yesterday · 19 Mar", "No data · 📦 1.5 (18 Mar) | GA4 se kal ka data abhi tak nahi aaya"],
+        ["Weekly check · 9 – 15 Mar", "[Normal] −0.4 pts | Traffic 1.02× · without country mix −0.1 pts · 2 of 4 big countries down · noise ±0.0 pts"],
+        ["Update check · 1.5 (18 Mar)", "[Too early] check on 21 Mar"]]
+    assert o["Delta"] == [
+        ["Yesterday · 19 Mar", "— Small app | kal 15 naye user, aam 18 · chhota app: roz 20 se kam naye user"],
+        ["Weekly check · 9 – 15 Mar", "[N/A] Small app (73/day, needs 100+) | Traffic 1.00× · noise ±1.2 pts"],
+        ["Update check", "No version data"]]
+    assert o["Epsilon"] == [
+        ["Yesterday · 19 Mar", "New app | naya app: 14 din ka data chahiye"],
+        ["Weekly check · 9 – 15 Mar", "[Too early] New app (needs 2 weeks)"],
+        ["Update check · 1.0.1 (8 Mar)", "[N/A] not enough days before"]]
+    assert o["Zeta"][1:] == [["Weekly check · 9 – 15 Mar", "[N/A] Data missing"], ["Update check · 4.0 (14 Mar)", "[N/A] a day after has no data"]]
+    assert o["Eta"] == [
+        ["Yesterday · 19 Mar", "Traffic 2.3× | kal 2,300 naye user, aam 1,000 · installs 1.90× · aam din se 2× se zyada users"],
+        ["Weekly check · 9 – 15 Mar", "[N/A] Users fell (installs too)"],
+        ["Update check", "No new version since 5 Jan"]]                                                                            # upd [] = the app's history start
+    assert o["Theta"][1] == ["Weekly check · 9 – 15 Mar", "[N/A] Screens changed"]
+    assert o["Iota"][0] == ["Yesterday · 19 Mar", "⏳ Too early | kal ka data GA4 se aa raha hai (aam taur pe 09:30–11:30 IST)"]
+    assert o["Iota"][1] == ["Weekly check · 9 – 15 Mar", "[N/A] Traffic changed (2.3×) | Traffic 2.30× · noise ±1.0 pts"]
+    assert c["small_nou"][1] == ["Weekly check · 9 – 15 Mar", "[N/A] Small app (needs 100+)"] and c["small_nou_all"] and c["name_title"]   # a small week without ud: no "/day" part, clean
+    assert c["one_nochk"] is None                                                                                                 # an app without chk: no card
+    pos = c["one_alpha_pos"]
+    assert pos[0] < pos[1] < pos[2]                                                                                               # crumb, Checks, then the rest
+    v = c["cc_view"]
+    assert v["picked"] and v["same"] and v["order_all"] and v["order_cc"] and v["once"]                                           # the Country control never moves: same card, same place
+
+
+def test_checks_missing_chk_changes_nothing(out):
+    """M4: a file with no chk anywhere (a partner build / an old file) draws no card, no Yesterday column (9 heads, colspan
+    9), no error; one app has no Checks card."""
+    n = out["chk"]["nochk"]
+    assert n == {"cards": False, "col": False, "yt": False, "ths": 9, "colspan_no": True, "first": True}
+    assert out["chk"]["nochk_one"]
+
+
+def test_checks_code_rules():
+    p = _page()
+    a, b = p.index("const FO=(()=>{"), p.index("function renderFirstOpen(){")
+    fo = p[a:b]
+    assert "const row=t.closest('[data-fo-app]'); if(row){" in fo and "tr[data-fo-app]" not in fo       # the widened tap handler
+    assert "chkOn()" in fo and "const CK=chkOn()" in fo                                                  # M4: the column / cards only when a chk exists
+    assert "fetchGzJson" not in fo[fo.index("function chkRows"):fo.index("// ---- all apps ----")]       # the checks read only the main file
+    css = re.sub(r"/\*.*?\*/", "", p[p.index("<style>"):p.index("</style>")], flags=re.S)
+    assert ".fo-t.fo-chk{width:100%}.fo-t td.fo-ck{white-space:normal;text-align:left;line-height:1.45}" in css
+    # D5: the check lines' name column holds ~40 characters on a wide screen; D3: the "Show N more" summary is a tap target >= 40 px
+    assert "@media (min-width:700px){.fo-card .uni-upd .ap{flex:0 0 340px;max-width:340px}}" in css and ".fo-more>summary{" in css and "min-height:40px" in css
+    # U2: the Yesterday column is a fixed 96 px (88 on a phone); from 1100 px tighter number columns + wrapping headers/Steps; on a phone App 120 + Status <= 92 so Yesterday shows whole
+    assert ".fo-t.fo-yt th.fo-yd,.fo-t.fo-yt td.fo-yd{width:96px;min-width:96px;white-space:nowrap;padding-left:8px;padding-right:8px}" in css
+    assert "@media (min-width:1100px){.fo-t.fo-yt td,.fo-t.fo-yt th:not(:has(button)){padding-left:6px;padding-right:6px}.fo-t.fo-yt th button{padding-left:6px;padding-right:6px;white-space:normal;line-height:1.2}" in css
+    assert ".fo-t.fo-yt td:last-child{white-space:normal;min-width:120px}}" in css
+    assert ".fo-t.fo-yt th:first-child,.fo-t.fo-yt td:first-child{min-width:120px;max-width:120px}.fo-t.fo-yt td.fo-stc:not(.fo-yd){white-space:normal;min-width:80px;max-width:100px}" in css
+    assert ".fo-t.fo-yt th.fo-yd,.fo-t.fo-yt td.fo-yd{width:88px;min-width:88px;max-width:88px}.fo-t.fo-yt td.fo-yd{white-space:normal}}" in css
+    # U1: names 340 px from 700, 400 px from 1300; nowrap + ellipsis (the title = the full name); U4: the chevron top right at <= 480; U5: fixed 260 px label column
+    assert ".fo-card .uni-upd .ap .fo-an>span:last-child{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}" in css
+    assert "@media (min-width:1300px){.fo-card .uni-upd .ap{flex:0 0 400px;max-width:400px}}" in css
+    assert "@media (max-width:480px){.fo-card .uni-upd{position:relative;padding-right:22px}.fo-card .uni-upd .go{position:absolute;right:0;top:12px;margin:0}}" in css
+    assert "@media (min-width:700px){#fo-chk .fo-t.fo-chk{table-layout:fixed}#fo-chk .fo-t.fo-chk td:first-child{width:260px;min-width:260px;max-width:260px}}" in css
+    # D7: at <= 480 px the Checks card puts each row's label above its value (rows, cells and the table are blocks)
+    i = css.index("@media (max-width:480px){.fo-t.fo-chk")
+    assert ".fo-t.fo-chk,.fo-chk tbody,.fo-chk tr,.fo-t.fo-chk td{display:block;width:100%}" in css[i:i + 200]
