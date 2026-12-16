@@ -147,6 +147,7 @@ jobs:
           GA4_FIRSTOPEN_BUDGET_SEC: ${{ vars.GA4_FIRSTOPEN_BUDGET_SEC }}
           GA4_FIRSTOPEN_CC:     ${{ vars.GA4_FIRSTOPEN_CC || 'true' }}
           GA4_FIRSTOPEN_CC_BUDGET_SEC: ${{ vars.GA4_FIRSTOPEN_CC_BUDGET_SEC }}
+          GA4_FIRSTOPEN_VER:    ${{ vars.GA4_FIRSTOPEN_VER || 'true' }}
           GA4_SOURCE:           ${{ vars.GA4_SOURCE || 'true' }}
           GA4_SOURCE_BUDGET_SEC: ${{ vars.GA4_SOURCE_BUDGET_SEC }}
           GA4_SOURCE_CTY:       ${{ vars.GA4_SOURCE_CTY || 'true' }}

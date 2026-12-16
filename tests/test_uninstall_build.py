@@ -490,6 +490,98 @@ def test_the_direct_split_runs_right_after_revenue_by_source_with_its_switch(sit
         assert len(dash["uninstall"]["apps"]) == 3                      # the tab as always
 
 
+def test_first_open_by_version_is_off_with_its_switch_the_first_open_switch_and_in_a_partner_build(site, monkeypatch, capsys):
+    """Nothing of it is imported, read, written or printed unless GA4_FIRSTOPEN and GA4_FIRSTOPEN_VER are on and it is the
+    owner's build."""
+    import sys
+    import admob_iq.fetch as fetch_pkg
+    from admob_iq.fetch import ga4_firstopen as gfo
+    from admob_iq.fetch import ga4_firstopen_cc as gfc
+    name = "admob_iq.fetch.ga4_firstopen_ver"
+    data, out, _ = site
+    monkeypatch.setattr(gfo, "refresh_all", lambda *a, **k: {"counts": {}, "apps": {}})
+    monkeypatch.setattr(gfc, "refresh_all", lambda *a, **k: {"counts": {}, "apps": {}})
+    for kw in ({}, dict(ga4_firstopen=True, ga4_firstopen_ver=False), dict(ga4_firstopen=False, ga4_firstopen_ver=True),
+               dict(ga4_firstopen=True, ga4_firstopen_ver=True, partner_build=True)):
+        monkeypatch.delitem(sys.modules, name, raising=False)
+        monkeypatch.delattr(fetch_pkg, "ga4_firstopen_ver", raising=False)
+        run(data, out, ga4_settings(**kw))
+        assert name not in sys.modules, kw
+        assert "by version" not in capsys.readouterr().err, kw
+        assert not os.path.exists(os.path.join(data, "ga4_firstopen_ver")), kw
+
+
+def test_first_open_by_version_runs_after_the_country_step_with_its_line_and_its_health_lines(site, monkeypatch, capsys):
+    """On (owner build): after First open by country, with its counts line; its own bug, an app failing run after run or an
+    exception prints its health line and costs that step only."""
+    from admob_iq import health
+    from admob_iq.fetch import ga4_firstopen as gfo
+    from admob_iq.fetch import ga4_firstopen_cc as gfc
+    from admob_iq.fetch import ga4_firstopen_ver as gfv
+    data, out, _ = site
+    order, line = [], gfv.log_line({"counts": {}})
+    monkeypatch.setattr(gfo, "refresh_all", lambda *a, **k: order.append("fo") or {"counts": {}, "apps": {}})
+    monkeypatch.setattr(gfc, "refresh_all", lambda *a, **k: order.append("cc") or {"counts": {}, "apps": {}})
+
+    def step(status):
+        def refresh_all(cfg, d, apps, now, clock, budget=None):
+            order.append("ver")
+            return copy.deepcopy(status)
+        return refresh_all
+    state = os.path.join(data, "ga4_firstopen_ver")
+    os.makedirs(state)
+    with open(os.path.join(state, "state.json"), "w") as f:
+        json.dump({"v": 1, "fetch": {A1: {"last_try": gu._now_iso(NOW), "fails": 2}}}, f)
+    ok = {"counts": {}, "apps": {}}
+    for status, said in ((ok, [line]), (dict(ok, error="KeyError"), [line + ", error KeyError", "ga4 first open by version skipped: KeyError"]),
+                         ({"counts": {}, "apps": {A1: "failed"}}, [line, "ga4 first open by version skipped: StuckAppError"]),
+                         (None, ["ga4 first open by version skipped: ZeroDivisionError"])):
+        order.clear()
+        monkeypatch.setattr(gfv, "refresh_all", step(status) if status else lambda *a, **k: 1 / 0)
+        dash, _ = run(data, out, ga4_settings(ga4_firstopen=True, ga4_firstopen_cc=True, ga4_firstopen_ver=True))
+        assert order == (["fo", "cc", "ver"] if status else ["fo", "cc"])
+        assert [ln for ln in capsys.readouterr().err.splitlines() if "by version" in ln] == said
+        assert len(dash["uninstall"]["apps"]) == 3                      # the tab as always
+        health.FAULTS.clear()
+        try:
+            for ln in said:
+                health.scan(ln)
+            assert health.FAULTS == ({} if said == [line] else {"ga4 first open by version": said[-1].split(": ")[1]})
+        finally:
+            health.FAULTS.clear()
+
+
+def test_first_open_by_version_runs_in_its_own_stage_and_is_given_the_builds_clock_day(site, monkeypatch):
+    """The stage clock records `ga4_firstopen_ver` (not the country step's) around it, and refresh_all gets the build's `now`."""
+    from admob_iq.fetch import ga4_firstopen as gfo
+    from admob_iq.fetch import ga4_firstopen_cc as gfc
+    from admob_iq.fetch import ga4_firstopen_ver as gfv
+    data, out, _ = site
+    stack, seen = [], {}
+
+    class Stage:
+        def __init__(self, name):
+            self.name = name
+
+        def __enter__(self):
+            stack.append(self.name)
+
+        def __exit__(self, *a):
+            stack.pop()
+            return False
+
+    def refresh_all(cfg, d, apps, now, clock, budget=None):
+        seen.update(stage=list(stack), now=now)
+        return {"counts": {}, "apps": {}}
+    monkeypatch.setattr(ub._sc, "stage", Stage)
+    monkeypatch.setattr(gfo, "refresh_all", lambda *a, **k: {"counts": {}, "apps": {}})
+    monkeypatch.setattr(gfc, "refresh_all", lambda *a, **k: {"counts": {}, "apps": {}})
+    monkeypatch.setattr(gfv, "refresh_all", refresh_all)
+    later = NOW + timedelta(hours=7)
+    run(data, out, ga4_settings(ga4_firstopen=True, ga4_firstopen_cc=True, ga4_firstopen_ver=True), now=later)
+    assert seen["stage"] == ["ga4_firstopen_ver"] and seen["now"] == later
+
+
 # ── privacy + determinism ────────────────────────────────────────────────────────────────────────
 
 def test_the_log_line_counts_the_update_windows_that_crashed_and_only_then(site, capsys, monkeypatch):

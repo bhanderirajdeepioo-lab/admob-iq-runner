@@ -1151,7 +1151,7 @@ def _vars_guard(refresh_text, partner_text):
 
 def test_partner_vars_lines_equal_refresh():
     rt, pt = REFRESH.read_text(encoding="utf-8"), PARTNER.read_text(encoding="utf-8")
-    assert len(_vars_lines(_step_block(pt, build_step()["name"]))) == 118
+    assert len(_vars_lines(_step_block(pt, build_step()["name"]))) == 119
     _vars_guard(rt, pt)
     anchor = '          REPORT_CURRENCY: "USD"\n'
     assert rt.count(anchor) == 1

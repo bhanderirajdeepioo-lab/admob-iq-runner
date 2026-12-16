@@ -275,6 +275,19 @@ def run_uninstall(dashboard, data_dir, out_dir, s, now=None, clock=None, revenue
                       file=sys.stderr)
         except Exception as e:
             print("ga4 first open by country skipped: %s" % type(e).__name__, file=sys.stderr)
+    if s.get("ga4_firstopen") and s.get("ga4_firstopen_ver") and not s.get("partner_build"):
+        try:                                            # 🆕 … by app version (GA4_FIRSTOPEN_VER): owner build only, after
+            from .fetch import ga4_firstopen_ver as gfv     # the country step (its store sets the days), own store
+            from .fetch import ga4_paid
+            with _sc.stage("ga4_firstopen_ver"):
+                st_v = ga4_paid.streak(gfv, data_dir, gfv.refresh_all(cfg, data_dir, apps, now, clock or time.monotonic), now)
+                print(gfv.log_line(st_v), file=sys.stderr)
+                if st_v.get("error"):                   # its own bug: the health banner's line too
+                    print("ga4 first open by version skipped: %s" % st_v["error"], file=sys.stderr)
+                elif (st_v.get("counts") or {}).get("stuck"):       # an app failing run after run: the banner too
+                    print("ga4 first open by version skipped: StuckAppError", file=sys.stderr)
+        except Exception as e:
+            print("ga4 first open by version skipped: %s" % type(e).__name__, file=sys.stderr)
     if s.get("ga4_source"):                             # 💰 Revenue by source (GA4_SOURCE): GA4 Traffic acquisition by
         try:                                            # session channel per app per day — own store, a failure costs
             from .fetch import ga4_source as gsr        # that step only

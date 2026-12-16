@@ -32,42 +32,19 @@ from admob_iq.fetch import ga4
 from admob_iq.fetch import ga4_d1d7_probe as pr
 from admob_iq.fetch import ga4_firstopen as gf
 from admob_iq.fetch import ga4_firstopen_cc as fc
+from admob_iq.fetch.ga4_firstopen_ver import DIM, EXTRA, RT, country_group_body, split, version_body  # the fetch's own
 from admob_iq.fetch import ga4_uninstall as gu
 
 OUT_PATH = "ga4/firstopen_ver_probe.json"
 DATA_DIR = "_private"
 BUDGET_SEC = 22 * 60
 DAYS_BACK = (3, 30)                   # property-tz days before today; the oldest cc-store day is added per app
-DIM = "appVersion"
-RT = "RESERVED_TOTAL"
-EXTRA = ("language", "permission", "intro")
 TOK_MAX = 100                         # P5: tokens per call
 MAX_CALLS = 60                        # per app: 3 days x (2 + 1 + 1 + a few) is far below
 
 
 def tol(total):
     return max(20, 0.02 * total)
-
-
-def version_body(steps, k, day):
-    """splash → step k funnel (k = "home" or an extra step) for ONE day, by appVersion."""
-    return gf.funnel_body(steps["splash"], steps[k], day, day, DIM)
-
-
-def country_group_body(steps, day, ccs, version):
-    """The cc fetch's group call + step 1 limited to one appVersion (EXACT)."""
-    b = fc.group_body(steps["splash"], steps["home"], day, ccs)
-    b["funnel"]["steps"][0]["filterExpression"]["andGroup"]["expressions"].append(
-        {"funnelFieldFilter": {"fieldName": DIM, "stringFilter": {"matchType": "EXACT", "value": version}}})
-    return b
-
-
-def split(j):
-    """A funnel answer → ({value: [first_open, splash, step]} without RT, RT row [3], sampling)."""
-    t = gf.parse_table(j)
-    keys = (set(t.get("first_open") or {}) | set(t.get("splash") or {}) | set(t.get("step") or {}))
-    row = lambda v: [(t.get(s) or {}).get(v, 0) for s in ("first_open", "splash", "step")]
-    return {v: row(v) for v in keys - {RT}}, row(RT), gf.sampling(j)
 
 
 class Calls:
