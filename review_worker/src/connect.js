@@ -752,6 +752,8 @@ export async function importLine(cx, t, gmail, rt) {
   if (cur && !cur.disconnected && !needsUpdate(cur).length && ticked.every((p) => parse(cur.products, []).includes(p))) {
     return { result: "same", pending: !!cur.pending };
   }
+  // a narrower token (e.g. an older Darpan login without AdMob) never downgrades a live line's products
+  if (cur && !cur.disconnected && !scopeUnion(parse(cur.products, [])).every((s) => granted.has(s))) return { result: "same", pending: !!cur.pending };
   const k = await keepConsent({ ...cx, partner: false }, t, null, ticked, rt, gid, granted);
   if (k.err) throw new ApiError(409, k.err);
   const now = await cx.db.prepare("SELECT pending FROM connections WHERE id = ?").bind(k.id).first();

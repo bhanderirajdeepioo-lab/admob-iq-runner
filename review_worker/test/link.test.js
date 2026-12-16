@@ -172,6 +172,38 @@ test("D33 put to a Gmail that has a root owner line: covered → same (its own t
   assert.equal(connRows(t.db).length, 2);
 });
 
+test("D34 review: a narrower token (an older Darpan login: Ads + GA4, no AdMob) never downgrades a live owner line → same, its token and products kept", async (tc) => {
+  const t = await world();
+  google(tc, A, [...REG.connect.ga4.scopes, ...REG.connect.ads.scopes, "openid", "email"].join(" "));
+  const mine = await seedRow(t, { tenant: "alpha", owner_made: true, products: ["admob", "ads"] });
+  gmailOf(t, mine, A);
+  const before = row(t, mine);
+  const r = await link(t, { op: "put", email: A.email, tok: await seal({ DARPAN_LINK_KEY: KEY }, A.email, fakeToken("rt")) });
+  assert.deepEqual(r.json, { ok: true, result: "same", pending: false });
+  assert.deepEqual(row(t, mine), before, "nothing written");
+});
+
+test("D34 review: a partner-made AdMob-only line is listed but sends no token (D34f); the Gmail's next line still can; a line that fails to open lets the next one go", async (tc) => {
+  const t = await world();
+  mockGoogle(tc);
+  const rtP = fakeToken("rt");
+  const adm = await seedRow(t, { tenant: "alpha", products: ["admob"] });
+  const ga = await seedRow(t, { tenant: "beta", products: ["ga4"], token: rtP });
+  for (const id of [adm, ga]) gmailOf(t, id, A);
+  const r = await link(t, { op: "pull", have: {} });
+  assert.deepEqual(r.json.lines[A.email].map((l) => l.tenant), ["alpha", "beta"]);
+  assert.equal(r.json.put.length, 1);
+  assert.equal(await open({ DARPAN_LINK_KEY: KEY }, A.email, r.json.put[0].tok), rtP);
+  gmailOf(t, await seedRow(t, { tenant: "beta", products: ["admob"] }), B);
+  assert.deepEqual((await link(t, { op: "pull", have: {} })).json.put.map((x) => x.email), [A.email], "AdMob-only: no token");
+  // a broken first line (its token cannot open) does not hide the Gmail's other live line
+  t.db.sqlite.prepare("UPDATE connections SET products = '[\"ads\"]', granted = ?, iv = ? WHERE id = ?").run(REG.connect.ads.scopes.join(" "), "AAAAAAAAAAAAAAAA", adm);
+  const tc2 = tc.mock.method(console, "error", () => {});
+  const b = await link(t, { op: "pull", have: {} });
+  assert.equal(await open({ DARPAN_LINK_KEY: KEY }, A.email, b.json.put.find((x) => x.email === A.email).tok), rtP);
+  assert.equal(tc2.mock.calls.length, 1);
+});
+
 test("D33 del: the root company's owner lines of that Gmail go (waiting or confirmed), each audited; a partner company's and a partner-made line stay; no call to Google", async (tc) => {
   const t = await world();
   const g = mockGoogle(tc);

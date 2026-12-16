@@ -17,6 +17,7 @@ import { b64url } from "./google.js";
 import { buildAccounts, dbReady, isLocked, tenantBases } from "./tenant.js";
 import { configOk, importLine, openToken, rootOf } from "./connect.js";
 import { json, readCapped } from "./index.js";
+import { REG } from "./sections.js";
 
 // the two permissions only Darpan uses (Cloud Storage reports, Play Console); the registry's own are sections.json's
 export const LINK_SCOPES = ["https://www.googleapis.com/auth/devstorage.read_only", "https://www.googleapis.com/auth/androidpublisher"];
@@ -35,6 +36,8 @@ const errType = (e) => (e && e.constructor && e.constructor.name) || typeof e;
 const bad = (field) => new ApiError(400, "bad_request", { field });
 const mail = (v) => (typeof v === "string" && MAIL_RE.test(v) ? v.toLowerCase() : null);
 // D34: a company the owner host knows (tenantBases leaves out the reserved "all"); none named → the root, as before
+// D34f: a partner-made line goes to Darpan only with Ads or GA4 (an AdMob-only one is no use there)
+const DARPAN_SCOPES = [...REG.connect.ads.scopes, ...REG.connect.ga4.scopes];
 const companyOf = async (cx, root, v) => {
   if (v === undefined) return root;
   if (typeof v !== "string" || !(await tenantBases(cx.env, cx.url)).some((t) => t.id === v)) throw bad("tenant");
@@ -124,7 +127,7 @@ async function pull(cx, root, b) {
   if (!have || typeof have !== "object" || Array.isArray(have) || Object.keys(have).length > HAVE_MAX
     || Object.entries(have).some(([g, at]) => mail(g) !== g || typeof at !== "string" || at.length > 64)) throw bad("have");
   const bases = await tenantBases(cx.env, cx.url), known = new Set(bases.map((t) => t.id));
-  const rows = (await cx.db.prepare("SELECT id, tenant_id, owner_made, enc_token, iv, google_email, consent_at, pending, disconnected "
+  const rows = (await cx.db.prepare("SELECT id, tenant_id, owner_made, enc_token, iv, google_email, consent_at, pending, disconnected, granted "
     + "FROM connections WHERE google_email IS NOT NULL ORDER BY (tenant_id = ? AND owner_made = 1) DESC, created_at, id").bind(root).all()).results
     .filter((r) => known.has(r.tenant_id) && mail(r.google_email) === r.google_email);   // a reserved tenant or an odd stored Gmail (it would break Darpan's next have) never goes
   const out = [], done = new Set(), lines = {};
@@ -132,10 +135,12 @@ async function pull(cx, root, b) {
     const g = r.google_email;
     (lines[g] ||= []).push({ tenant: r.tenant_id, owner_made: !!r.owner_made, state: r.pending ? "wait" : r.disconnected ? "off" : "live" });
     if (r.pending || r.disconnected || done.has(g) || out.length >= PUT_MAX) continue;
-    done.add(g);   // the first live confirmed line of a Gmail, the root owner line first (one per Google account and side, D17)
-    if (Object.hasOwn(have, g) && have[g] === r.consent_at) continue;
+    if (!r.owner_made && !DARPAN_SCOPES.some((s) => String(r.granted || "").split(" ").includes(s))) continue;   // listed in lines, no token
+    // the first live confirmed line of a Gmail that opens, the root owner line first (one per Google account and side, D17)
+    if (Object.hasOwn(have, g) && have[g] === r.consent_at) { done.add(g); continue; }
     try {
       out.push({ email: g, at: r.consent_at, tok: await seal(cx.env, g, await openToken(cx.env, `cn1|${r.tenant_id}|${r.id}`, r.enc_token, r.iv)) });
+      done.add(g);
     } catch (e) {
       console.error("link: open", errType(e));   // that line needs a Reconnect on helsy; the rest still go
     }

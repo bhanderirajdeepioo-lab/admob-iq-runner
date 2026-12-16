@@ -248,11 +248,11 @@ One Google Allow serves helsy and Darpan (admanager), which use the same OAuth w
   `root_unavailable`; `tenant` absent = the root company, unknown or `all` → 400 `{field: "tenant"}`):
   `put {email, tok, tenant?}` → Google refresh with no scope (its id_token must name that Gmail) → the line of that Gmail as a
   callback would save it (actor `darpan-link`; a new line waits for its "Haan"; a live line that already covers it keeps
-  its own token: `same`) · `del {email, tenant?}` → that company's owner-made lines of that Gmail deleted and audited
+  its own token: `same`, as does a live line whose products the new token does not fully grant) · `del {email, tenant?}` → that company's owner-made lines of that Gmail deleted and audited
   (never a partner-made line), **never a revoke at Google** · `pull {have: {gmail: consent_at}}` (≤ 500) → `companies`
   (`[{id, name, base, locked}]`, every company), `lines` (`{gmail: [{tenant, owner_made, state: live|wait|off}]}`, every
-  line of every company, both sides), `put` (per Gmail its first confirmed live line, the root owner line first, when
-  Darpan lacks that consent; sealed, ≤ 20), `gone` (Gmails of `have` with no line in any company), `wait` (Gmails with a
+  line of every company, both sides), `put` (per Gmail its first confirmed live line that opens, the root owner line first, when
+  Darpan lacks that consent; a partner-made line without Ads or GA4 sends none; sealed, ≤ 20), `gone` (Gmails of `have` with no line in any company), `wait` (Gmails with a
   waiting line and no live one).
 - **If the key leaks:** with it and the OAuth client secret (Darpan's `secrets.json` holds both) anyone can pull every
   company's confirmed tokens (partner-made ones too) and delete owner-made lines; set a new key on both sides at once.
