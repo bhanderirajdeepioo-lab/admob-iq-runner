@@ -582,9 +582,10 @@ async function hStart(c) {
     payload = { v: 1, n, h: url.hostname, t: await tenantOf(c), p, x };
     scopes = scopeUnion(p);
   }
-  // D33 (owner, 16 Dec: "ye sab ak hi connect dabane se ho jaye"): the owner's Connect on the root company asks every
-  // permission helsy and Darpan use, whatever was ticked (products still join only as ticked); link.js hands it to Darpan
-  if (!c.partner && linkOn(env) && payload.t === (await rootOf(c))) scopes = [...new Set([...scopeUnion(Object.keys(REG.connect)), ...LINK_SCOPES])];
+  // D33 (owner, 16 Dec: "ye sab ak hi connect dabane se ho jaye") / D34 ("all company ka ayega darpan pe bhi"): the owner's
+  // Connect on any company asks every permission helsy and Darpan use, whatever was ticked (products still join only as
+  // ticked); link.js hands it to Darpan. A partner host asks only what was ticked (its Gmail still reaches Darpan)
+  if (!c.partner && linkOn(env)) scopes = [...new Set([...scopeUnion(Object.keys(REG.connect)), ...LINK_SCOPES])];
   // D17: any consent may join the line its Gmail already has (an Update: the new permission on top of the old), whose
   // earlier products the new token must still cover
   extra = "&include_granted_scopes=true";
@@ -731,12 +732,12 @@ async function keepConsent(c, t, row, ticked, rt, gid, granted) {
 }
 
 /**
- * D33: a refresh token Darpan's Connect got (same OAuth client) becomes the root company's owner line of its Gmail, as the
- * owner's own Connect there would (link.js; `cx`: {env, db, url}). Google is asked once, with no scope: its answer names
+ * D33 / D34: a refresh token Darpan's Connect got (same OAuth client) becomes the owner line of its Gmail in company `t`
+ * (the root unless Darpan named one), as the owner's own Connect there would (link.js; `cx`: {env, db, url}). Google is asked once, with no scope: its answer names
  * every granted scope and the Google account. The products are the registry ones it fully grants; a live line that already
  * holds them keeps its own token (nothing written). → {result: new | updated | same | none, pending}, else an ApiError.
  */
-export async function importLine(cx, root, gmail, rt) {
+export async function importLine(cx, t, gmail, rt) {
   const r = await refresh(cx.env, rt, ALL_SCOPES);
   if (r.dead) throw new ApiError(409, "dead");
   if (r.err) throw r.err === "google" ? new ApiError(503, "google") : new ApiError(409, r.err);
@@ -747,11 +748,11 @@ export async function importLine(cx, root, gmail, rt) {
   const ticked = Object.keys(REG.connect).filter((p) => scopesOf(p).length && scopesOf(p).every((s) => granted.has(s)));
   if (!ticked.length) return { result: "none", pending: false };
   const cur = await cx.db.prepare("SELECT * FROM connections WHERE tenant_id = ? AND owner_made = 1 AND google_sub = ? ORDER BY created_at, id LIMIT 1")
-    .bind(root, gid.sub).first();
+    .bind(t, gid.sub).first();
   if (cur && !cur.disconnected && !needsUpdate(cur).length && ticked.every((p) => parse(cur.products, []).includes(p))) {
     return { result: "same", pending: !!cur.pending };
   }
-  const k = await keepConsent({ ...cx, partner: false }, root, null, ticked, rt, gid, granted);
+  const k = await keepConsent({ ...cx, partner: false }, t, null, ticked, rt, gid, granted);
   if (k.err) throw new ApiError(409, k.err);
   const now = await cx.db.prepare("SELECT pending FROM connections WHERE id = ?").bind(k.id).first();
   return { result: cur ? "updated" : "new", pending: !!(now && now.pending) };

@@ -1,9 +1,11 @@
 // D33 (owner, 16 Dec 2026: "ye sab ak hi connect dabane se ho jaye"): ONE Google Allow serves helsy and Darpan
 // (admanager), which use the same OAuth web client, so one refresh token works on both. Darpan sits behind Cloudflare Access
 // (no server can call it), so Darpan makes every call: POST /api/runner/link (owner host, under the runner's Access Bypass),
-// op put (Darpan's Connect: its token joins the root company's owner line of that Gmail, waiting for its "Haan"), del
-// (Darpan's Disconnect: that line goes; never a revoke at Google) or pull (helsy's confirmed live root owner lines Darpan lacks
-// + the Gmails gone or waiting). Only the root company's owner-made lines take part. Proof: HMAC-SHA256 over "hdl1|ts|body"
+// op put (Darpan's Connect: its token joins the owner line of that Gmail in the root company, or in the company `tenant`
+// names, waiting for its "Haan"), del (Darpan's Disconnect: that company's owner lines of it go; never a partner-made line,
+// never a revoke at Google) or pull (D34, owner 16 Dec: "all company ka ayega darpan pe bhi": every company and every line of
+// every Gmail, both sides, with its state; a token for each Gmail Darpan lacks, from its first confirmed live line, the root
+// owner line first; + the Gmails gone or only waiting). Proof: HMAC-SHA256 over "hdl1|ts|body"
 // with the Worker Secret DARPAN_LINK_KEY (≥ 32 chars, also in Darpan's secrets.json; unset → this route is 404 and the
 // Connect is as before), a strictly rising ts (rv_meta 'link_ts') within 5 min. A token travels only in a body, sealed
 // (AES-256-GCM, key HKDF(link key, "hdl-seal-v1"), AAD "hdl1|<gmail>"). Nothing here logs a token, email or body.
@@ -12,7 +14,7 @@
 
 import { ApiError, b64urlBytes } from "./auth.js";
 import { b64url } from "./google.js";
-import { dbReady } from "./tenant.js";
+import { buildAccounts, dbReady, isLocked, tenantBases } from "./tenant.js";
 import { configOk, importLine, openToken, rootOf } from "./connect.js";
 import { json, readCapped } from "./index.js";
 
@@ -21,9 +23,9 @@ export const LINK_SCOPES = ["https://www.googleapis.com/auth/devstorage.read_onl
 export const LINK_ACTOR = "darpan-link";
 export const linkOn = (env) => typeof (env && env.DARPAN_LINK_KEY) === "string" && env.DARPAN_LINK_KEY.length >= 32;
 
-const BODY_MAX = 16384;
+const BODY_MAX = 262144;   // HAVE_MAX × the longest Gmail and consent time, with room
 const SKEW_MS = 300000;
-const HAVE_MAX = 50;
+const HAVE_MAX = 500;
 const PUT_MAX = 20;   // shortcut: at most this many tokens per pull answer; the rest come with Darpan's next pull (60 s)
 const TS_RE = /^\d{13}$/;
 const MAIL_RE = /^[^\s@]{1,200}@[^\s@]{1,100}$/;
@@ -32,6 +34,12 @@ const keys = new Map();   // DARPAN_LINK_KEY value → {mac, aes}
 const errType = (e) => (e && e.constructor && e.constructor.name) || typeof e;
 const bad = (field) => new ApiError(400, "bad_request", { field });
 const mail = (v) => (typeof v === "string" && MAIL_RE.test(v) ? v.toLowerCase() : null);
+// D34: a company the owner host knows (tenantBases leaves out the reserved "all"); none named → the root, as before
+const companyOf = async (cx, root, v) => {
+  if (v === undefined) return root;
+  if (typeof v !== "string" || !(await tenantBases(cx.env, cx.url)).some((t) => t.id === v)) throw bad("tenant");
+  return v;
+};
 
 async function keysOf(env) {
   let k = keys.get(env.DARPAN_LINK_KEY);
@@ -94,18 +102,19 @@ async function put(cx, root, b) {
   } catch {
     throw bad("tok");
   }
-  return { ok: true, ...(await importLine(cx, root, gmail, rt)) };
+  return { ok: true, ...(await importLine(cx, await companyOf(cx, root, b.tenant), gmail, rt)) };
 }
 
 async function del(cx, root, b) {
   const gmail = mail(b.email);
   if (!gmail) throw bad("email");
+  const t = await companyOf(cx, root, b.tenant);
   const cond = "FROM connections WHERE tenant_id = ? AND owner_made = 1 AND google_email = ?";
   // one transaction: an audit row per line it removes (a waiting one too); no call to Google (a revoke would end every token)
   const r = await cx.db.batch([
     cx.db.prepare(`INSERT INTO audit_log (at, actor, tenant_id, action, detail) SELECT ?, ?, tenant_id, 'disconnect', json_object('row', id, 'by', 'darpan') ${cond}`)
-      .bind(new Date().toISOString(), LINK_ACTOR, root, gmail),
-    cx.db.prepare(`DELETE ${cond}`).bind(root, gmail),
+      .bind(new Date().toISOString(), LINK_ACTOR, t, gmail),
+    cx.db.prepare(`DELETE ${cond}`).bind(t, gmail),
   ]);
   return { ok: true, deleted: r[1].meta.changes };
 }
@@ -114,23 +123,29 @@ async function pull(cx, root, b) {
   const have = b.have;
   if (!have || typeof have !== "object" || Array.isArray(have) || Object.keys(have).length > HAVE_MAX
     || Object.entries(have).some(([g, at]) => mail(g) !== g || typeof at !== "string" || at.length > 64)) throw bad("have");
-  const rows = (await cx.db.prepare("SELECT id, enc_token, iv, google_email, consent_at, pending, disconnected FROM connections "
-    + "WHERE tenant_id = ? AND owner_made = 1 AND google_email IS NOT NULL ORDER BY created_at, id").bind(root).all()).results;
-  const out = [], done = new Set();
+  const bases = await tenantBases(cx.env, cx.url), known = new Set(bases.map((t) => t.id));
+  const rows = (await cx.db.prepare("SELECT id, tenant_id, owner_made, enc_token, iv, google_email, consent_at, pending, disconnected "
+    + "FROM connections WHERE google_email IS NOT NULL ORDER BY (tenant_id = ? AND owner_made = 1) DESC, created_at, id").bind(root).all()).results
+    .filter((r) => known.has(r.tenant_id) && mail(r.google_email) === r.google_email);   // a reserved tenant or an odd stored Gmail (it would break Darpan's next have) never goes
+  const out = [], done = new Set(), lines = {};
   for (const r of rows) {
     const g = r.google_email;
-    if (r.pending || r.disconnected || done.has(g) || out.length >= PUT_MAX || mail(g) !== g) continue;   // an odd stored Gmail would break Darpan's next have
-    done.add(g);   // the first live confirmed line of a Gmail (one per Google account, D17)
+    (lines[g] ||= []).push({ tenant: r.tenant_id, owner_made: !!r.owner_made, state: r.pending ? "wait" : r.disconnected ? "off" : "live" });
+    if (r.pending || r.disconnected || done.has(g) || out.length >= PUT_MAX) continue;
+    done.add(g);   // the first live confirmed line of a Gmail, the root owner line first (one per Google account and side, D17)
     if (Object.hasOwn(have, g) && have[g] === r.consent_at) continue;
     try {
-      out.push({ email: g, at: r.consent_at, tok: await seal(cx.env, g, await openToken(cx.env, `cn1|${root}|${r.id}`, r.enc_token, r.iv)) });
+      out.push({ email: g, at: r.consent_at, tok: await seal(cx.env, g, await openToken(cx.env, `cn1|${r.tenant_id}|${r.id}`, r.enc_token, r.iv)) });
     } catch (e) {
       console.error("link: open", errType(e));   // that line needs a Reconnect on helsy; the rest still go
     }
   }
-  const mails = new Set(rows.map((r) => r.google_email));
-  return { ok: true, root, put: out, gone: Object.keys(have).filter((g) => !mails.has(g)).sort(),
-    wait: [...new Set(rows.filter((r) => r.pending).map((r) => r.google_email))].sort() };
+  const companies = await Promise.all(bases.map(async (t) => ({ id: t.id, name: t.name, base: t.base,
+    locked: t.base !== "" && isLocked(await buildAccounts(cx.env, cx.url, t.base), t.accounts) })));
+  return { ok: true, root, companies, lines, put: out,
+    gone: Object.keys(have).filter((g) => !Object.hasOwn(lines, g)).sort(),
+    // only waiting: Darpan forgets its have, so the token comes again after the Haan (a Gmail live elsewhere is not listed)
+    wait: Object.keys(lines).filter((g) => lines[g].some((l) => l.state === "wait") && !lines[g].some((l) => l.state === "live")).sort() };
 }
 
 const OPS = { put, del, pull };

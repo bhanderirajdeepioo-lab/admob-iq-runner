@@ -236,22 +236,26 @@ Google secret ever reaches the runner: they stay in the vault, the job gets 1-ho
 One Google Allow serves helsy and Darpan (admanager), which use the same OAuth web client. On only while the Secret
 `DARPAN_LINK_KEY` (≥ 32 characters; the same value as Darpan's `helsy.link_secret`) is set; else 404 and nothing changes.
 
-- **Scopes:** the owner's Connect on the root company (owner host) asks every registry scope plus `devstorage.read_only`
+- **Scopes:** the owner's Connect on any company (owner host; D34) asks every registry scope plus `devstorage.read_only`
   and `androidpublisher` (`LINK_SCOPES`, Darpan's), whatever was ticked; products still join only as ticked, and
-  `granted` keeps registry scopes only. Other companies and partner hosts ask as before.
+  `granted` keeps registry scopes only. Partner hosts ask as before (their Gmails still reach Darpan, without those two).
 - **Proof:** `X-Link-Ts` (ms, 13 digits, within 5 min, strictly rising: `rv_meta` `link_ts`, else 409 `replay`) and
-  `X-Link-Sig` = b64url HMAC-SHA256(key, `hdl1|<ts>|<raw body>`); JSON ≤ 16 KiB; `client` must be
+  `X-Link-Sig` = b64url HMAC-SHA256(key, `hdl1|<ts>|<raw body>`); JSON ≤ 256 KiB; `client` must be
   `GOOGLE_SIGNIN_CLIENT_ID` (else 409 `other_client`). No Access JWT or OIDC; the runner's Access Bypass covers it.
 - **Tokens** travel only in a body, sealed: AES-256-GCM, key HKDF-SHA256(link key, 32 zero bytes, `hdl-seal-v1`),
   AAD `hdl1|<gmail>`, `tok = {iv, ct}` (b64url).
-- **Ops** (the root company's owner-made lines only; root unclear → 503 `root_unavailable`):
-  `put {email, tok}` → Google refresh with no scope (its id_token must name that Gmail) → the line of that Gmail as a
+- **Ops** (D34, owner 16 Dec: "all company ka ayega darpan pe bhi": every company comes to Darpan; root unclear → 503
+  `root_unavailable`; `tenant` absent = the root company, unknown or `all` → 400 `{field: "tenant"}`):
+  `put {email, tok, tenant?}` → Google refresh with no scope (its id_token must name that Gmail) → the line of that Gmail as a
   callback would save it (actor `darpan-link`; a new line waits for its "Haan"; a live line that already covers it keeps
-  its own token: `same`) · `del {email}` → that Gmail's lines deleted and audited, **never a revoke at Google** ·
-  `pull {have: {gmail: consent_at}}` → `put` (confirmed live lines Darpan lacks, sealed, ≤ 20), `gone` (Gmails of
-  `have` with no line), `wait` (Gmails waiting for their Haan).
+  its own token: `same`) · `del {email, tenant?}` → that company's owner-made lines of that Gmail deleted and audited
+  (never a partner-made line), **never a revoke at Google** · `pull {have: {gmail: consent_at}}` (≤ 500) → `companies`
+  (`[{id, name, base, locked}]`, every company), `lines` (`{gmail: [{tenant, owner_made, state: live|wait|off}]}`, every
+  line of every company, both sides), `put` (per Gmail its first confirmed live line, the root owner line first, when
+  Darpan lacks that consent; sealed, ≤ 20), `gone` (Gmails of `have` with no line in any company), `wait` (Gmails with a
+  waiting line and no live one).
 - **If the key leaks:** with it and the OAuth client secret (Darpan's `secrets.json` holds both) anyone can pull every
-  confirmed root owner token (Google Ads, Play Console) and delete those lines; set a new key on both sides at once.
+  company's confirmed tokens (partner-made ones too) and delete owner-made lines; set a new key on both sides at once.
 
 ## Database
 

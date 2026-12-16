@@ -4,7 +4,7 @@
 // build step's stage clock and the run's end, for the partner's lock page; the same ticket (that step has no OIDC). Refresh tokens
 // never leave the vault: the job gets 1-hour access tokens for its own tenant's live rows only — and (D26) for the owner's
 // Google Ads lines (the root company's) its run's manifest gave, Google Ads scope only. FAILS CLOSED.
-// link (D33): Darpan's one-Connect link (link.js; its own HMAC proof, no OIDC).
+// link (D33 / D34): Darpan's one-Connect link, every company's lines (link.js; its own HMAC proof, no OIDC).
 // Nothing here logs a token, ticket, row id, claim, email or a Google body (error type only).
 //
 // index.js and this file import each other: json / readCapped are only used at call time.

@@ -1,6 +1,7 @@
 // D33 (owner, 16 Dec 2026: "ye sab ak hi connect dabane se ho jaye"): one Google Allow serves helsy and Darpan. Darpan's
-// link (POST /api/runner/link, link.js): HMAC proof + rising ts, sealed tokens, put / del / pull on the root company's owner
-// lines only; the owner's Connect on the root company asks Darpan's permissions too. Synthetic only: alpha = the root
+// link (POST /api/runner/link, link.js): HMAC proof + rising ts, sealed tokens, put / del on the root company's owner lines
+// or the company named; D34 ("all company ka ayega darpan pe bhi"): pull covers every company's lines, both sides; the
+// owner's Connect on any company asks Darpan's permissions too. Synthetic only: alpha = the root
 // (ACCOUNTS), beta = a partner ([pub(3)]), fake tokens and keys, example.test Gmails. node --test
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -18,6 +19,7 @@ const ALL = [...REG3, ...LINK_SCOPES, "openid", "email"].join(" ");
 const A = { sub: "3000000000000000001", email: "one@example.test" };
 const B = { sub: "3000000000000000002", email: "two@example.test" };
 const enc = new TextEncoder();
+const COS = [{ id: "alpha", name: "Alpha Demo", base: "", locked: false }, { id: "beta", name: "Beta Demo", base: "/t/beta", locked: false }];
 
 let last = 0;
 const nextTs = () => String((last = Math.max(Date.now(), last + 1)));
@@ -78,7 +80,7 @@ test("D33 proof: bad signature / stale or reused ts → 401 / 409, wrong type 41
   const g = mockGoogle(tc);
   const ok = await link(t, { op: "pull", have: {} });
   assert.equal(ok.status, 200, ok.text);
-  assert.deepEqual(ok.json, { ok: true, root: "alpha", put: [], gone: [], wait: [] });
+  assert.deepEqual(ok.json, { ok: true, root: "alpha", companies: COS, lines: {}, put: [], gone: [], wait: [] });
   const raw = JSON.stringify({ client: CID, op: "pull", have: {} });
   const ts = nextTs();
   const good = await signOf({ DARPAN_LINK_KEY: KEY }, ts, enc.encode(raw));
@@ -92,7 +94,7 @@ test("D33 proof: bad signature / stale or reused ts → 401 / 409, wrong type 41
   assert.deepEqual([again.status, again.json.error], [409, "replay"], "the same call twice");
   assert.equal((await link(t, null, { raw, ts: String(Number(ts) - 5) })).json.error, "replay", "a lower ts");
   assert.equal((await link(t, { op: "pull", have: {} }, { ct: "text/plain" })).status, 415);
-  assert.equal((await link(t, { op: "pull", have: {}, pad: "x".repeat(17000) })).status, 413);
+  assert.equal((await link(t, { op: "pull", have: {}, pad: "x".repeat(263000) })).status, 413);
   const other = await link(t, { op: "pull", have: {}, client: "cid-other" });
   assert.deepEqual([other.status, other.json.error], [409, "other_client"]);
   assert.equal((await link(t, { op: "drop" })).status, 400);
@@ -188,37 +190,115 @@ test("D33 del: the root company's owner lines of that Gmail go (waiting or confi
   assert.deepEqual(g.calls, []);
 });
 
-test("D33 pull: the confirmed live root owner lines Darpan lacks (sealed for it), gone = Darpan's Gmails with no line, wait = waiting Gmails; never a partner-made or other company's line, never a plain token", async (tc) => {
+test("D34 pull: every company's lines, both sides (companies, lines with their state); a token per Gmail Darpan lacks from its first confirmed live line, sealed for it; gone = Darpan's Gmails with no line anywhere; wait = only waiting; never a plain token", async (tc) => {
   const t = await world();
   const g = mockGoogle(tc);
   const W = (n) => ({ sub: "30000000000000001" + n, email: `w${n}@example.test` });
-  const rtA = fakeToken("rt"), rtD = fakeToken("rt");
+  const rtA = fakeToken("rt"), rtD = fakeToken("rt"), rtE = fakeToken("rt"), rtF = fakeToken("rt");
   const ids = {
     a: await seedRow(t, { tenant: "alpha", owner_made: true, token: rtA }),
     b: await seedRow(t, { tenant: "alpha", owner_made: true, pending: true }),
     c: await seedRow(t, { tenant: "alpha", owner_made: true, disconnected: true }),
     d: await seedRow(t, { tenant: "alpha", owner_made: true, token: rtD }),
-    e: await seedRow(t, { tenant: "alpha" }),
-    f: await seedRow(t, { tenant: "beta", owner_made: true }),
+    e: await seedRow(t, { tenant: "alpha", token: rtE }),
+    f: await seedRow(t, { tenant: "beta", owner_made: true, token: rtF }),
   };
   for (const [k, id] of Object.entries(ids)) gmailOf(t, id, W(k.charCodeAt(0) % 10));
   const mail = (k) => W(k.charCodeAt(0) % 10).email;
   const at = row(t, ids.d).consent_at;
   const r = await link(t, { op: "pull", have: { [mail("d")]: at, [mail("c")]: "old", "gone@example.test": "x" } });
   assert.equal(r.status, 200, r.text);
-  assert.deepEqual([r.json.root, r.json.put.map((x) => [x.email, x.at]), r.json.gone, r.json.wait],
-    ["alpha", [[mail("a"), row(t, ids.a).consent_at]], ["gone@example.test"], [mail("b")]]);
-  assert.equal(await open({ DARPAN_LINK_KEY: KEY }, mail("a"), r.json.put[0].tok), rtA);
-  for (const s of [rtA, rtD, mail("e"), mail("f")]) assert.equal(r.text.includes(s), false);
+  assert.deepEqual(r.json.companies, COS);
+  const L = (tenant, owner_made, state) => [{ tenant, owner_made, state }];
+  assert.deepEqual(r.json.lines, { [mail("a")]: L("alpha", true, "live"), [mail("b")]: L("alpha", true, "wait"), [mail("c")]: L("alpha", true, "off"),
+    [mail("d")]: L("alpha", true, "live"), [mail("e")]: L("alpha", false, "live"), [mail("f")]: L("beta", true, "live") });
+  assert.deepEqual([r.json.root, r.json.put.map((x) => x.email).sort(), r.json.gone, r.json.wait],
+    ["alpha", [mail("a"), mail("e"), mail("f")].sort(), ["gone@example.test"], [mail("b")]]);
+  for (const [k, rt] of [["a", rtA], ["e", rtE], ["f", rtF]]) {
+    const p = r.json.put.find((x) => x.email === mail(k));
+    assert.equal(p.at, row(t, ids[k]).consent_at);
+    assert.equal(await open({ DARPAN_LINK_KEY: KEY }, mail(k), p.tok), rt, "each opened with its own company's AAD, sealed for Darpan");
+  }
+  for (const s of [rtA, rtD, rtE, rtF]) assert.equal(r.text.includes(s), false);
   // Darpan has an older copy of d: sent again
-  const r2 = await link(t, { op: "pull", have: { [mail("a")]: row(t, ids.a).consent_at, [mail("d")]: "older" } });
+  const r2 = await link(t, { op: "pull", have: Object.fromEntries([..."aef"].map((k) => [mail(k), row(t, ids[k]).consent_at]).concat([[mail("d"), "older"]])) });
   assert.deepEqual(r2.json.put.map((x) => x.email), [mail("d")]);
   assert.equal(await open({ DARPAN_LINK_KEY: KEY }, mail("d"), r2.json.put[0].tok), rtD);
   // a stored Gmail that is not lower case never goes out (Darpan would send it back as have, and every pull would be 400)
   gmailOf(t, await seedRow(t, { tenant: "alpha", owner_made: true }), { sub: "3000000000000000099", email: "Odd.Case@example.test" });
   const r3 = await link(t, { op: "pull", have: {} });
-  assert.deepEqual(r3.json.put.map((x) => x.email).sort(), [mail("a"), mail("d")].sort());
+  assert.deepEqual(r3.json.put.map((x) => x.email).sort(), [..."adef"].map(mail).sort());
+  assert.equal(Object.hasOwn(r3.json.lines, "Odd.Case@example.test") || Object.hasOwn(r3.json.lines, "odd.case@example.test"), false);
   assert.deepEqual(g.calls, []);
+});
+
+test("D34 pull, one Gmail in two companies: the root owner line's token first (Darpan's have stays valid), the other company's after it goes; live elsewhere → not in wait; a locked partner tree → locked true", async (tc) => {
+  const t = await world();
+  mockGoogle(tc);
+  const rtR = fakeToken("rt"), rtP = fakeToken("rt");
+  const p = await seedRow(t, { tenant: "beta", token: rtP, created_at: "2026-09-01T00:00:00.000Z" });   // older: still after the root owner line
+  const r0 = await seedRow(t, { tenant: "alpha", owner_made: true, token: rtR });
+  const w = await seedRow(t, { tenant: "beta", owner_made: true, pending: true });
+  for (const id of [p, r0, w]) gmailOf(t, id, A);
+  t.db.sqlite.prepare("UPDATE connections SET consent_at = '2026-11-01T00:00:00.000Z' WHERE id = ?").run(p);
+  const a = await link(t, { op: "pull", have: {} });
+  assert.deepEqual(a.json.put.map((x) => [x.email, x.at]), [[A.email, row(t, r0).consent_at]]);
+  assert.equal(await open({ DARPAN_LINK_KEY: KEY }, A.email, a.json.put[0].tok), rtR);
+  assert.deepEqual(a.json.lines[A.email], [{ tenant: "alpha", owner_made: true, state: "live" }, { tenant: "beta", owner_made: false, state: "live" },
+    { tenant: "beta", owner_made: true, state: "wait" }]);
+  assert.deepEqual(a.json.wait, [], "live in another line: Darpan keeps its token");
+  assert.deepEqual((await link(t, { op: "pull", have: { [A.email]: row(t, r0).consent_at } })).json.put, []);
+  // the root line goes: the partner-made line's token comes (its own consent time)
+  const was = row(t, r0).consent_at;
+  assert.deepEqual((await link(t, { op: "del", email: A.email })).json, { ok: true, deleted: 1 });
+  const b = await link(t, { op: "pull", have: { [A.email]: was } });
+  assert.deepEqual(b.json.put.map((x) => [x.email, x.at]), [[A.email, "2026-11-01T00:00:00.000Z"]]);
+  assert.equal(await open({ DARPAN_LINK_KEY: KEY }, A.email, b.json.put[0].tok), rtP);
+  assert.deepEqual(b.json.gone, []);
+  // only waiting → wait; a line of a company helsy no longer lists never goes
+  t.db.sqlite.prepare("UPDATE connections SET disconnected = 1 WHERE id = ?").run(p);
+  gmailOf(t, await seedRow(t, { tenant: "zeta", owner_made: true }), B);
+  const c = await link(t, { op: "pull", have: { [B.email]: "x" } });
+  assert.deepEqual([c.json.wait, c.json.put, c.json.gone, Object.keys(c.json.lines)], [[A.email], [], [B.email], [A.email]]);
+  // beta's tree holds an account that is not beta's → locked
+  t.db.sqlite.prepare("UPDATE tenant_accounts SET account_id = ? WHERE tenant_id = 'beta'").run(pub(5));
+  t.resetCaches();
+  assert.deepEqual((await link(t, { op: "pull", have: {} })).json.companies, [COS[0], { ...COS[1], locked: true }]);
+});
+
+test("D34 put / del name a company: put {tenant: beta} → beta's owner line (waiting, its own AAD); del {tenant: beta} → only beta's owner line; unknown or reserved tenant → 400 tenant, before Google, nothing saved", async (tc) => {
+  const t = await world();
+  const g = google(tc, A);
+  const rt = fakeToken("rt");
+  for (const bad of ["nope", "all", 5, null, ""]) {
+    const r = await link(t, { op: "put", email: A.email, tenant: bad, tok: await seal({ DARPAN_LINK_KEY: KEY }, A.email, rt) });
+    assert.deepEqual([r.status, r.json.field], [400, "tenant"], String(bad));
+    const d = await link(t, { op: "del", email: A.email, tenant: bad });
+    assert.deepEqual([d.status, d.json.field], [400, "tenant"], String(bad));
+  }
+  assert.deepEqual([g.refreshes().length, connRows(t.db).length], [0, 0]);
+  const r = await link(t, { op: "put", email: A.email, tenant: "beta", tok: await seal({ DARPAN_LINK_KEY: KEY }, A.email, rt) });
+  assert.deepEqual(r.json, { ok: true, result: "new", pending: true });
+  const [x] = connRows(t.db);
+  assert.deepEqual([x.tenant_id, x.owner_made, x.pending, x.consent_by], ["beta", 1, 1, LINK_ACTOR]);
+  assert.equal(await openToken(t.env, `cn1|beta|${x.id}`, x.enc_token, x.iv), rt);
+  const root = await seedRow(t, { tenant: "alpha", owner_made: true });
+  const own = await seedRow(t, { tenant: "beta" });
+  for (const id of [root, own]) gmailOf(t, id, A);
+  assert.deepEqual((await link(t, { op: "del", email: A.email, tenant: "beta" })).json, { ok: true, deleted: 1 });
+  assert.deepEqual(connRows(t.db).map((r) => r.id).sort(), [root, own].sort());
+  assert.deepEqual(audits(t).filter((a) => a.action === "disconnect").map((a) => [a.tenant_id, JSON.parse(a.detail)]), [["beta", { row: x.id, by: "darpan" }]]);
+  assert.deepEqual((await link(t, { op: "del", email: A.email, tenant: "beta" })).json, { ok: true, deleted: 0 }, "a partner-made line is never deleted");
+});
+
+test("D34 caps: have up to 500 Gmails, 501 → 400; a body up to 256 KiB", async () => {
+  const t = await world();
+  const have = (n) => Object.fromEntries(Array.from({ length: n }, (_, i) => [`some.long.gmail.name.${i}@example.test`, "2026-10-01T00:00:00.000Z"]));
+  const ok = await link(t, { op: "pull", have: have(500) });
+  assert.equal(ok.status, 200, ok.text);
+  assert.equal(ok.json.gone.length, 500);
+  assert.equal((await link(t, { op: "pull", have: have(501) })).json.field, "have");
+  assert.equal((await link(t, { op: "pull", have: {}, pad: "x".repeat(200000) })).status, 200);
 });
 
 test("D33 a broken helsy setup (short SESSION_KEY) is told only to a caller who proved the key: 401 without, 500 misconfigured with", async () => {
@@ -229,10 +309,10 @@ test("D33 a broken helsy setup (short SESSION_KEY) is told only to a caller who 
   assert.deepEqual([r.status, r.json.error], [500, "misconfigured"]);
 });
 
-test("D33 the owner's Connect on the root company asks helsy's and Darpan's permissions whatever was ticked, and joins only the ticked products; another company and a partner host ask as before", async (tc) => {
+test("D33 / D34 the owner's Connect on any company asks helsy's and Darpan's permissions whatever was ticked, and joins only the ticked products; a partner host asks as before", async (tc) => {
   const t = await world();
   assert.equal(await scopeOf(t, "p=admob&tenant=alpha"), ALL);
-  assert.equal(await scopeOf(t, "p=ads&tenant=beta"), [...REG.connect.ads.scopes, "openid", "email"].join(" "));
+  assert.equal(await scopeOf(t, "p=ads&tenant=beta"), ALL);
   await seedUser(t.db, { email: "admin-a@example.test", role: "partner_admin", tenants: ["alpha"] });
   const ck = await partnerCookie(t.env, { email: "admin-a@example.test", tenant: "alpha" });
   assert.equal(await scopeOf(t, "p=admob", { base: HOST.alpha, token: null, cookie: ck }), [...REG.connect.admob.scopes, "openid", "email"].join(" "));
