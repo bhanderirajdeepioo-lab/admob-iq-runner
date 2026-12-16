@@ -187,7 +187,7 @@ test("D34 review: a partner-made AdMob-only line is listed but sends no token (D
   const t = await world();
   mockGoogle(tc);
   const rtP = fakeToken("rt");
-  const adm = await seedRow(t, { tenant: "alpha", products: ["admob"] });
+  const adm = await seedRow(t, { tenant: "alpha", products: ["admob"], created_at: "2026-09-01T00:00:00.000Z" });   // older: always the first line (equal times leave the order to the random ids)
   const ga = await seedRow(t, { tenant: "beta", products: ["ga4"], token: rtP });
   for (const id of [adm, ga]) gmailOf(t, id, A);
   const r = await link(t, { op: "pull", have: {} });
