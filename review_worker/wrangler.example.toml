@@ -35,6 +35,8 @@ GOOGLE_SIGNIN_CLIENT_ID = "GOOGLE_SIGNIN_CLIENT_ID"   # id of the EXISTING Googl
 RUNNER_REPO_ID = "RUNNER_REPO_ID"
 
 # GOOGLE_SIGNIN_CLIENT_SECRET and SESSION_KEY (at least 32 random characters) are Secrets too — same place, never here.
+# D33: DARPAN_LINK_KEY (optional Secret, at least 32 random characters; the same value as Darpan's helsy.link_secret) turns
+# on POST /api/runner/link — one Connect for helsy and Darpan. Unset: that route is 404 and the Connect is as before.
 # Partner hosts = explicit Custom Domains outside the owner's Access application, never a wildcard route. D19: each partner
 # host sits behind its OWN Access application (email one-time PIN), which the Worker makes and keeps in step with the
 # partner's users: Secret CF_ACCESS_TOKEN (Access: Apps and Policies Write + Access: Users Read, this account only; with

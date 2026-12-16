@@ -86,7 +86,7 @@ GOOGLE_SIGNIN_CLIENT_ID = "GOOGLE_SIGNIN_CLIENT_ID"   # the EXISTING Google OAut
 RUNNER_REPO_ID = "RUNNER_REPO_ID"             # numeric id of the public runner repo, quoted (a string: a bare number → 500 misconfigured); GitHub OIDC pins it (a var, not a secret)
 
 # GITHUB_TOKEN, GOOGLE_SIGNIN_CLIENT_SECRET and SESSION_KEY are Secrets, set only by the owner in the Cloudflare
-# dashboard — NEVER in this file.
+# dashboard — NEVER in this file. DARPAN_LINK_KEY (optional Secret, D33 below) too.
 ```
 
 `wrangler.example.toml` holds the same block with comments. The refresh robot copies `review_worker/src/` into the
@@ -230,6 +230,26 @@ Google secret ever reaches the runner: they stay in the vault, the job gets 1-ho
   (Everyone); the host-wide application stays as it is. Every other owner path still needs the Access login.
 - Rotating `SESSION_KEY` kills every runner ticket and every vault token: every connection must then Reconnect; the
   last-resort answer to a leaked ticket.
+
+### D33 Darpan link (`POST /api/runner/link`, `src/link.js`)
+
+One Google Allow serves helsy and Darpan (admanager), which use the same OAuth web client. On only while the Secret
+`DARPAN_LINK_KEY` (≥ 32 characters; the same value as Darpan's `helsy.link_secret`) is set; else 404 and nothing changes.
+
+- **Scopes:** the owner's Connect on the root company (owner host) asks every registry scope plus `devstorage.read_only`
+  and `androidpublisher` (`LINK_SCOPES`, Darpan's), whatever was ticked; products still join only as ticked, and
+  `granted` keeps registry scopes only. Other companies and partner hosts ask as before.
+- **Proof:** `X-Link-Ts` (ms, 13 digits, within 5 min, strictly rising: `rv_meta` `link_ts`, else 409 `replay`) and
+  `X-Link-Sig` = b64url HMAC-SHA256(key, `hdl1|<ts>|<raw body>`); JSON ≤ 16 KiB; `client` must be
+  `GOOGLE_SIGNIN_CLIENT_ID` (else 409 `other_client`). No Access JWT or OIDC; the runner's Access Bypass covers it.
+- **Tokens** travel only in a body, sealed: AES-256-GCM, key HKDF-SHA256(link key, 32 zero bytes, `hdl-seal-v1`),
+  AAD `hdl1|<gmail>`, `tok = {iv, ct}` (b64url).
+- **Ops** (the root company's owner-made lines only; root unclear → 503 `root_unavailable`):
+  `put {email, tok}` → Google refresh with no scope (its id_token must name that Gmail) → the line of that Gmail as a
+  callback would save it (actor `darpan-link`; a new line waits for its "Haan"; a live line that already covers it keeps
+  its own token: `same`) · `del {email}` → that Gmail's lines deleted and audited, **never a revoke at Google** ·
+  `pull {have: {gmail: consent_at}}` → `put` (confirmed live lines Darpan lacks, sealed, ≤ 20), `gone` (Gmails of
+  `have` with no line), `wait` (Gmails waiting for their Haan).
 
 ## Database
 

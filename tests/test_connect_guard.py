@@ -13,6 +13,10 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 CONNECT = "review_worker/src/connect.js"
 RUNNER = "review_worker/src/runner.js"
+LINK = "review_worker/src/link.js"
+# D33 (owner, 16 Dec 2026: "ye sab ak hi connect dabane se ho jaye"): the root company's owner Connect also asks the two
+# permissions only Darpan (admanager) uses, from link.js's LINK_SCOPES only; the registry stays the plan scopes
+LINK_SCOPES = {"https://www.googleapis.com/auth/devstorage.read_only", "https://www.googleapis.com/auth/androidpublisher"}
 PLAN_SCOPES = {  # plan §8 (29 Nov): exactly the permissions today's system asks, nothing else
     "admob": ["https://www.googleapis.com/auth/admob.readonly"],
     "ga4": ["https://www.googleapis.com/auth/analytics.readonly"],
@@ -69,6 +73,9 @@ def test_registry_scopes_are_the_plan_scopes():
         assert not re.search(r"openid|userinfo|[\"'`]email[\"'`]", text), name
     assert "https://www.googleapis.com/auth/" not in js
     assert "https://www.googleapis.com/auth/" not in runner
+    link = (ROOT / LINK).read_text()
+    assert set(re.findall(r"https://www\.googleapis\.com/auth/[a-z._]+", link)) == LINK_SCOPES
+    assert len(re.findall(r"https://www\.googleapis\.com/auth/", link)) == len(LINK_SCOPES)
     # the Worker reads Ads at the runner's API version, from one literal base
     assert re.findall(r"googleads\.googleapis\.com/(v\d+)", js) == [_py_const("admob_iq/fetch/google_ads.py", "API_VERSION")]
 
@@ -108,9 +115,10 @@ def test_no_plain_google_token_in_repo_or_site():
 
 @pytest.mark.check("C-D10")
 def test_connect_logs_error_types_only():
-    js = (ROOT / CONNECT).read_text()
-    # every console call is console.error("<step>", errType(e)): no token, code, email or Google body in a log
-    assert js.count("console.") == len(re.findall(r'console\.error\("[a-z: _-]+", errType\(e\)\)', js))
+    for rel in (CONNECT, LINK):
+        js = (ROOT / rel).read_text()
+        # every console call is console.error("<step>", errType(e)): no token, code, email or Google body in a log
+        assert js.count("console.") == len(re.findall(r'console\.error\("[a-z: _-]+", errType\(e\)\)', js)), rel
 
 
 @pytest.mark.check("C-D10")

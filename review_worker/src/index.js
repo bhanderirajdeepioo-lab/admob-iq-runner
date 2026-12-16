@@ -8,7 +8,8 @@
 //                     CUSTOM compares (two ranges; a POST with before_* / after_*, a delete with kind "compare") in
 //                     cmp_ranges / cmp_ranges_log, listed beside the marks as `compares`
 //   /api/connect/*  → one-click Google connect of a partner's accounts (connect.js; owner + partner_admin)
-//   /api/runner/*   → the partner job's token broker (runner.js; owner host, GitHub OIDC / a ticket, no Access JWT)
+//   /api/runner/*   → the partner job's token broker (runner.js; owner host, GitHub OIDC / a ticket, no Access JWT);
+//                     link (link.js: Darpan, HMAC; D33 one Connect for both sites)
 //   /api/levels     → 📉 CPI vs eCPM level actions (Access JWT, admins; a partner's ?t=<id>: + its staff; GET the actions, POST /api/levels/act
 //                     appends ONE action to config/cpi_levels.json with the GITHUB_TOKEN secret — see levels.js),
 //                     audited in D1 (lv_log)

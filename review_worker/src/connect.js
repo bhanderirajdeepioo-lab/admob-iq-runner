@@ -5,7 +5,7 @@
 // call time, so an owner edit reaches every row (LD4). Every Google call is a read (Google Ads: list / search only, never
 // a link or mutate, D7; no developer token, LD9). FAILS CLOSED. Nothing here logs a token, code, email or a Google body.
 //
-// index.js and this file import each other: json / readJsonBody are only used at call time.
+// index.js and this file import each other: json / readJsonBody are only used at call time (link.js too: LINK_SCOPES / linkOn).
 
 import { ApiError, b64urlBytes } from "./auth.js";
 import { GOOGLE, fixedHost, b64url, keyOk, sign, openSigned, cookieOf, cookie, reply, connectIdentity } from "./google.js";
@@ -13,6 +13,7 @@ import { identify, dbReady, TENANT_ID_RE, buildAccounts, baseOf, tenantBases, lo
 import { CTRL_RE, githubConfig, selectApp } from "./config.js";
 import { REG } from "./sections.js";
 import { json, readJsonBody } from "./index.js";
+import { LINK_SCOPES, linkOn } from "./link.js";
 
 export const API = { ADMOB: "https://admob.googleapis.com/v1", GA4: "https://analyticsadmin.googleapis.com/v1beta",
                      ADS: "https://googleads.googleapis.com/v24" };   // = the runner's API_VERSION
@@ -149,11 +150,11 @@ const tokenForm = (env, fields) => ({
   body: new URLSearchParams({ ...fields, client_id: env.GOOGLE_SIGNIN_CLIENT_ID, client_secret: env.GOOGLE_SIGNIN_CLIENT_SECRET }).toString(),
 });
 
-/** {token} | {dead: true} (invalid_grant / unauthorized_client) | {err: code}. */
+/** {token, scope, idToken} | {dead: true} (invalid_grant / unauthorized_client) | {err: code}. No `scopes` array: every granted scope (D33). */
 export async function refresh(env, rt, scopes) {
   let res;
   try {
-    res = await gfetch(GOOGLE.TOKEN_URL, tokenForm(env, { grant_type: "refresh_token", refresh_token: rt, scope: scopes.join(" ") }));
+    res = await gfetch(GOOGLE.TOKEN_URL, tokenForm(env, { grant_type: "refresh_token", refresh_token: rt, ...(Array.isArray(scopes) ? { scope: scopes.join(" ") } : {}) }));
   } catch (e) {
     console.error("connect: refresh", errType(e));
     return { err: "google" };
@@ -161,7 +162,7 @@ export async function refresh(env, rt, scopes) {
   if (res.status === 200) {
     try {
       const j = await res.json();
-      if (j && typeof j.access_token === "string" && j.access_token) return { token: j.access_token };
+      if (j && typeof j.access_token === "string" && j.access_token) return { token: j.access_token, scope: String(j.scope || ""), idToken: j.id_token };
     } catch {
       /* below */
     }
@@ -492,8 +493,14 @@ async function listOut(c, tenant, first = null) {
 async function ownerAds(c, tenant, rows) {
   const cand = rows.filter((r) => r.owner_made && parse(r.products, []).includes("ads"));
   if (!cand.length) return new Set();
+  const root = await rootOf(c);
+  return (root ? root === tenant : !!c.partner) ? new Set(cand.map((r) => r.id)) : new Set();
+}
+
+/** The root company (runner.js rootTenant's rule: the one company whose accounts cover the root build), else null. */
+export async function rootOf(c) {
   const roots = (await tenantBases(c.env, c.url)).filter((x) => x.base === "");
-  return (roots.length === 1 ? roots[0].id === tenant : !!c.partner) ? new Set(cand.map((r) => r.id)) : new Set();
+  return roots.length === 1 ? roots[0].id : null;
 }
 
 /**
@@ -572,6 +579,9 @@ async function hStart(c) {
     payload = { v: 1, n, h: url.hostname, t: await tenantOf(c), p, x };
     scopes = scopeUnion(p);
   }
+  // D33 (owner, 16 Dec: "ye sab ak hi connect dabane se ho jaye"): the owner's Connect on the root company asks every
+  // permission helsy and Darpan use, whatever was ticked (products still join only as ticked); link.js hands it to Darpan
+  if (!c.partner && linkOn(env) && payload.t === (await rootOf(c))) scopes = [...new Set([...scopeUnion(Object.keys(REG.connect)), ...LINK_SCOPES])];
   // D17: any consent may join the line its Gmail already has (an Update: the new permission on top of the old), whose
   // earlier products the new token must still cover
   extra = "&include_granted_scopes=true";
@@ -630,27 +640,37 @@ async function hCallback(c) {
   // D17 e3: the Google account of this consent; none confirmed → nothing saved (never a line without its Gmail)
   const gid = await connectIdentity(j.id_token, env);
   if (!gid) return back("cn_err=google");
+  const k = await keepConsent(c, st.t, row, ticked, rt, gid, new Set(String(j.scope || "").split(" ").filter(Boolean)));
+  return back(k.err ? "cn_err=" + k.err : "cn=ok&row=" + k.id);   // D28: the page opens this line's box (what it found; Haan / Nahi while it waits)
+}
+
+/**
+ * The save step of a consent (the callback's; D33: link.js's import of a Darpan token too): the refresh token `rt` of Google
+ * account `gid` joins its Gmail's line of company `t` (or `row`, a Reconnect / Update) or makes a new one (waiting for its
+ * "Haan"). → {id} | {err} (nothing saved). `c`: {env, db, url, partner, who}.
+ */
+async function keepConsent(c, t, row, ticked, rt, gid, granted) {
+  const { env, db } = c;
   // stored once per consent: an owner consent is owner-made (status only on the partner host), a partner one is not
   const ownerMade = c.partner ? 0 : 1;
   // D17 e1: a Reconnect / Update of this side's own line keeps its Gmail: another Gmail saves nothing
-  if (row && (row.owner_made ? 1 : 0) === ownerMade && row.google_sub && row.google_sub !== gid.sub) return back("cn_err=gmail");
+  if (row && (row.owner_made ? 1 : 0) === ownerMade && row.google_sub && row.google_sub !== gid.sub) return { err: "gmail" };
   // D17: one line per Gmail in a company, per side (partner / owner): its line (the oldest) takes this consent; a line
   // consented again (a Reconnect, an Update, "Gmail jodo") is then joined into it and removed (e2)
   const same = await db.prepare("SELECT * FROM connections WHERE tenant_id = ? AND owner_made = ? AND google_sub = ? AND id != ? "
-    + "ORDER BY created_at, id LIMIT 1").bind(st.t, ownerMade, gid.sub, row ? row.id : "").first();
+    + "ORDER BY created_at, id LIMIT 1").bind(t, ownerMade, gid.sub, row ? row.id : "").first();
   // a ticked product is joined only when the token covers every registry scope of it; an unticked one never is, whatever
-  // earlier grants the token also carries
-  const granted = new Set(String(j.scope || "").split(" ").filter(Boolean));
+  // earlier grants the token also carries (`granted`: Google's answer)
   let products, skipped;
   if (row) {
     const rp = inReg(parse(row.products, []));
-    if (!scopeUnion(rp).some((s) => granted.has(s))) return back("cn_err=denied");   // the row stays as it was
+    if (!scopeUnion(rp).some((s) => granted.has(s))) return { err: "denied" };   // the row stays as it was
     products = rp.filter((p) => scopesOf(p).some((s) => granted.has(s)));
     skipped = inReg([...parse(row.skipped, []), ...rp.filter((p) => !products.includes(p))]);   // unticked on Google's screen
   } else {
     products = ticked.filter((p) => scopesOf(p).every((s) => granted.has(s)));
     skipped = ticked.filter((p) => !products.includes(p));
-    if (!products.length) return back("cn_err=denied");   // a matching line stays as it was
+    if (!products.length) return { err: "denied" };   // a matching line stays as it was
   }
   if (same) {
     // its earlier products stay while the new token still covers them (as a Reconnect keeps a row's); the rest: Nahi juda
@@ -662,13 +682,13 @@ async function hCallback(c) {
   const gone = same && row;   // e2: the line consented again, joined into its Gmail's line
   const keep = scopeUnion(products).filter((s) => granted.has(s)).join(" ");
   const id = into ? into.id : "cn_" + b64url(rand(12));
-  const sealed = await sealToken(env, `cn1|${st.t}|${id}`, rt);
+  const sealed = await sealToken(env, `cn1|${t}|${id}`, rt);
   const at = new Date().toISOString(), actor = c.who.email;
   const P = JSON.stringify(products), S = JSON.stringify(skipped), detail = JSON.stringify({ row: id, products, ...(gone ? { joined: gone.id } : {}) });
   // D26b (C-U12: no partner gets it before its Haan): a line that only now becomes the owner's Google Ads line, lent to every
   // partner — the card's Connect joined into this Gmail's line without Google Ads (e.g. the owner's AdMob line of the root
   // company) — waits for its own Haan, as a new line does; one already lent after its Haan (a disconnected one too) does not
-  const card = async (ls) => (await ownerAds(c, st.t, ls)).size > 0;
+  const card = async (ls) => (await ownerAds(c, t, ls)).size > 0;
   const fresh = !!into && !!ownerMade && (await card([{ id, owner_made: 1, products: P }])) && !(await card([into, gone].filter((l) => l && !l.pending)));
   if (into) {
     // tied to the rows as read: a Reconnect that landed during the exchange (e.g. the owner's) is never overwritten, a
@@ -683,14 +703,14 @@ async function hCallback(c) {
         + "pending = CASE WHEN ? = 1 THEN 1 WHEN google_sub IS NOT NULL AND google_sub != ? THEN 1 WHEN pending = 1 AND COALESCE((SELECT pending FROM "
         + "connections WHERE id = ? AND (google_sub IS NULL OR google_sub = ?)), 1) = 1 THEN 1 ELSE 0 END "
         + "WHERE id=? AND tenant_id=? AND enc_token=?" + both)
-        .bind(P, S, keep, sealed.enc, sealed.iv, ownerMade, actor, at, gid.sub, gid.email, fresh ? 1 : 0, gid.sub, gone ? gone.id : "", gid.sub, id, st.t,
+        .bind(P, S, keep, sealed.enc, sealed.iv, ownerMade, actor, at, gid.sub, gid.email, fresh ? 1 : 0, gid.sub, gone ? gone.id : "", gid.sub, id, t,
           into.enc_token, ...(gone ? [gone.id, gone.enc_token] : [])),
       ...(gone ? [db.prepare("DELETE FROM connections WHERE id = ? AND tenant_id = ? AND enc_token = ? AND EXISTS "
-        + "(SELECT 1 FROM connections WHERE id = ? AND enc_token = ?)").bind(gone.id, st.t, gone.enc_token, id, sealed.enc)] : []),
+        + "(SELECT 1 FROM connections WHERE id = ? AND enc_token = ?)").bind(gone.id, t, gone.enc_token, id, sealed.enc)] : []),
       db.prepare("INSERT INTO audit_log (at, actor, tenant_id, action, detail) SELECT ?,?,?,?,? WHERE EXISTS "
-        + "(SELECT 1 FROM connections WHERE id = ? AND enc_token = ?)").bind(at, actor, st.t, "connect", detail, id, sealed.enc),
+        + "(SELECT 1 FROM connections WHERE id = ? AND enc_token = ?)").bind(at, actor, t, "connect", detail, id, sealed.enc),
     ]);
-    if (!r[0].meta.changes) return back("cn_err=state");
+    if (!r[0].meta.changes) return { err: "state" };
   } else {
     // a line of this Gmail that landed during the exchange (another tab's consent) → nothing saved; the retry updates it.
     // D28: a new line waits for its "Haan, jodo" (pending): nothing is used from it until then
@@ -698,13 +718,40 @@ async function hCallback(c) {
       db.prepare("INSERT INTO connections (id, tenant_id, products, skipped, granted, enc_token, iv, disconnected, found_json, owner_made, "
         + "created_at, consent_by, consent_at, google_sub, google_email, pending) SELECT ?,?,?,?,?,?,?,0,'{}',?,?,?,?,?,?,1 WHERE NOT EXISTS "
         + "(SELECT 1 FROM connections WHERE tenant_id = ? AND owner_made = ? AND google_sub = ?)")
-        .bind(id, st.t, P, S, keep, sealed.enc, sealed.iv, ownerMade, at, actor, at, gid.sub, gid.email, st.t, ownerMade, gid.sub),
+        .bind(id, t, P, S, keep, sealed.enc, sealed.iv, ownerMade, at, actor, at, gid.sub, gid.email, t, ownerMade, gid.sub),
       db.prepare("INSERT INTO audit_log (at, actor, tenant_id, action, detail) SELECT ?,?,?,?,? WHERE EXISTS "
-        + "(SELECT 1 FROM connections WHERE id = ? AND enc_token = ?)").bind(at, actor, st.t, "connect", detail, id, sealed.enc),
+        + "(SELECT 1 FROM connections WHERE id = ? AND enc_token = ?)").bind(at, actor, t, "connect", detail, id, sealed.enc),
     ]);
-    if (!r[0].meta.changes) return back("cn_err=state");
+    if (!r[0].meta.changes) return { err: "state" };
   }
-  return back("cn=ok&row=" + id);   // D28: the page opens this line's box (what it found; Haan / Nahi while it waits)
+  return { id };
+}
+
+/**
+ * D33: a refresh token Darpan's Connect got (same OAuth client) becomes the root company's owner line of its Gmail, as the
+ * owner's own Connect there would (link.js; `cx`: {env, db, url}). Google is asked once, with no scope: its answer names
+ * every granted scope and the Google account. The products are the registry ones it fully grants; a live line that already
+ * holds them keeps its own token (nothing written). → {result: new | updated | same | none, pending}, else an ApiError.
+ */
+export async function importLine(cx, root, gmail, rt) {
+  const r = await refresh(cx.env, rt);
+  if (r.dead) throw new ApiError(409, "dead");
+  if (r.err) throw r.err === "google" ? new ApiError(503, "google") : new ApiError(409, r.err);
+  const gid = await connectIdentity(r.idToken, cx.env);
+  if (!gid) throw new ApiError(409, "identity");
+  if (gid.email !== gmail) throw new ApiError(409, "gmail");
+  const granted = new Set(r.scope.split(" ").filter(Boolean));
+  const ticked = Object.keys(REG.connect).filter((p) => scopesOf(p).length && scopesOf(p).every((s) => granted.has(s)));
+  if (!ticked.length) return { result: "none", pending: false };
+  const cur = await cx.db.prepare("SELECT * FROM connections WHERE tenant_id = ? AND owner_made = 1 AND google_sub = ? ORDER BY created_at, id LIMIT 1")
+    .bind(root, gid.sub).first();
+  if (cur && !cur.disconnected && !needsUpdate(cur).length && ticked.every((p) => parse(cur.products, []).includes(p))) {
+    return { result: "same", pending: !!cur.pending };
+  }
+  const k = await keepConsent({ ...cx, partner: false }, root, null, ticked, rt, gid, granted);
+  if (k.err) throw new ApiError(409, k.err);
+  const now = await cx.db.prepare("SELECT pending FROM connections WHERE id = ?").bind(k.id).first();
+  return { result: cur ? "updated" : "new", pending: !!(now && now.pending) };
 }
 
 async function hList(c) {

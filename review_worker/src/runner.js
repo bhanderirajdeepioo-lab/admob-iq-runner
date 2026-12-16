@@ -4,6 +4,7 @@
 // build step's stage clock and the run's end, for the partner's lock page; the same ticket (that step has no OIDC). Refresh tokens
 // never leave the vault: the job gets 1-hour access tokens for its own tenant's live rows only — and (D26) for the owner's
 // Google Ads lines (the root company's) its run's manifest gave, Google Ads scope only. FAILS CLOSED.
+// link (D33): Darpan's one-Connect link (link.js; its own HMAC proof, no OIDC).
 // Nothing here logs a token, ticket, row id, claim, email or a Google body (error type only).
 //
 // index.js and this file import each other: json / readCapped are only used at call time.
@@ -12,6 +13,7 @@ import { ApiError, b64urlBytes, b64urlJson, jwkMap, importJwk } from "./auth.js"
 import { b64url, keyOk, sign, openSigned } from "./google.js";
 import { dbReady, TENANT_ID_RE, buildAccounts, tenantRows, isLocked, RUN_STEPS, RUN_ENDS, LIVE_ADMOB } from "./tenant.js";
 import { openToken, refresh, refreshScopes, configOk, rescanDue } from "./connect.js";
+import { linkApi } from "./link.js";
 
 import { json, readCapped } from "./index.js";
 
@@ -21,7 +23,7 @@ export const FEEDS = ["admob", "ga4", "ads"];
 
 const GH_JWKS = RUNNER.ISS + "/.well-known/jwks";
 const PREFIX = "/api/runner/";
-const ROUTES = { tenants: "POST", manifest: "POST", token: "POST", rescan: "POST", progress: "POST" };
+const ROUTES = { tenants: "POST", manifest: "POST", token: "POST", rescan: "POST", progress: "POST", link: "POST" };
 const JWKS_TTL_MS = 10 * 60 * 1000;
 const REFETCH_MIN_MS = 30 * 1000;
 const SKEW_S = 60;
@@ -448,15 +450,15 @@ async function hProgress(c) {
   return json(200, { ok: true });
 }
 
-const HANDLERS = { tenants: hTenants, manifest: hManifest, token: hToken, rescan: hRescan, progress: hProgress };
+const HANDLERS = { tenants: hTenants, manifest: hManifest, token: hToken, rescan: hRescan, progress: hProgress, link: linkApi };
 
-/** /api/runner/{tenants,manifest,token,rescan,progress} POST — the owner host only (a partner host classifies it owner → 404). */
+/** /api/runner/{tenants,manifest,token,rescan,progress,link} POST — the owner host only (a partner host classifies it owner → 404). */
 export async function runnerApi(request, env, url, rc, ctx) {
   if (rc.site.mode !== "owner") throw new ApiError(404, "not_found");   // before any D1 or env read
   const name = url.pathname.slice(PREFIX.length);
   if (!Object.hasOwn(ROUTES, name)) throw new ApiError(404, "not_found");
   if (request.method !== ROUTES[name]) throw new ApiError(405, "method_not_allowed", { allow: ROUTES[name] });
-  if (name !== "token" && name !== "progress") {
+  if (name !== "token" && name !== "progress" && name !== "link") {
     if (typeof env.RUNNER_REPO_ID !== "string" || !REPO_ID_RE.test(env.RUNNER_REPO_ID) || !keyOk(env)) throw new ApiError(500, "misconfigured");
     await verifyOidc(request, env);
   }
