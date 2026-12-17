@@ -11,9 +11,10 @@
     "prefixes": [],
     "api": ["/api/me", "/api/config/status", "/api/connect/"]
   },
-  "owner_only": { "api": ["/api/admin/", "/api/config/save", "/api/levels", "/api/review/", "/api/marks", "/api/runner/"],
+  "owner_only": { "api": ["/api/admin/", "/api/config/save", "/api/levels", "/api/review/", "/api/marks", "/api/runner/",
+                          "/api/team/"],
                   "files": ["dashboard.json.gz", "dashboard_new.json.gz", "_accounts.json", "_apps.json"],
-                  "prefixes": ["dashboard_old_"] },
+                  "prefixes": ["dashboard_old_", "team/"] },
   "sections": [
     {"id": "review", "label": "Daily Review", "tabs": ["review", "hubrv"], "keys": [], "files": [], "prefixes": ["review/"],
      "api": [], "needs": ["uninstall", "active", "value", "roas", "mediation", "deductions", "health", "cpx", "baseline"]},
@@ -47,6 +48,9 @@
      "api": [], "needs": ["deductions"]},
     {"id": "health", "label": "Account Health", "tabs": ["health"], "keys": ["account_health"], "files": [], "prefixes": [],
      "api": [], "needs": ["deductions"]}
+  ],
+  "team": [
+    {"id": "firstopen", "label": "First open", "money": null, "prefixes": ["firstopen_cc_", "firstopen_ads_"]}
   ],
   "connect": {
     "admob": {"label": "AdMob", "scopes": ["https://www.googleapis.com/auth/admob.readonly"]},

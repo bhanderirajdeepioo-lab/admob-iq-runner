@@ -70,7 +70,8 @@ export const REG = {
    "/api/levels",
    "/api/review/",
    "/api/marks",
-   "/api/runner/"
+   "/api/runner/",
+   "/api/team/"
   ],
   "files": [
    "dashboard.json.gz",
@@ -79,7 +80,8 @@ export const REG = {
    "_apps.json"
   ],
   "prefixes": [
-   "dashboard_old_"
+   "dashboard_old_",
+   "team/"
   ]
  },
  "sections": [
@@ -403,6 +405,17 @@ export const REG = {
    "api": [],
    "needs": [
     "deductions"
+   ]
+  }
+ ],
+ "team": [
+  {
+   "id": "firstopen",
+   "label": "First open",
+   "money": null,
+   "prefixes": [
+    "firstopen_cc_",
+    "firstopen_ads_"
    ]
   }
  ],

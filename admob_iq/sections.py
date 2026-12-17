@@ -49,6 +49,12 @@ def validate(reg):
             if (e.get("key") not in shared["keys"] or not isinstance(e.get("list"), str) or not e.get("id")
                     or not e.get("fields") or not (w is None or (isinstance(w, dict) and w.get("field") and isinstance(w.get("in"), list)))):
                 raise ValueError(f"registry: section {s['id']} has a bad strip entry {e.get('key')!r}")
+    # D35: the features a team person can be given (ACCESS_SPEC §1.2): a section's id, its money kind, the per-app file prefixes
+    for t in reg.get("team") or []:
+        if (not isinstance(t, dict) or t.get("id") not in ids or t.get("money") not in (None, "rev", "spend")
+                or not isinstance(t.get("label"), str) or not t.get("prefixes")
+                or not all(isinstance(x, str) and x for x in t["prefixes"])):
+            raise ValueError(f"registry: bad team feature {t!r}")
     apis = list(shared.get("api") or []) + list((reg.get("owner_only") or {}).get("api") or [])
     for s in secs:
         apis += s.get("api") or []
