@@ -1874,9 +1874,8 @@ def app_judge(app, w, n, aser, gfmt, afmt):
 
 def _L(a, b):
     """The logarithmic mean (LMDI-I weight)."""
-    if a == b:
-        return a
-    return (a - b) / (math.log(a) - math.log(b))
+    d = math.log(a) - math.log(b) if a != b else 0.0
+    return a if d == 0 else (a - b) / d             # (one ulp apart, equal logs: the mean is a, never ÷ 0)
 
 
 def lmdi(units, vapp, vrow):
@@ -3125,13 +3124,14 @@ def nvr_split(app, frags, w, n, ast):
     vw, aw, ndw = acc(w)
     vn, an, ndn = acc(n)
     VW, VN, AW, AN = sum(vw.values()), sum(vn.values()), sum(aw.values()), sum(an.values())
-    if not (ndw and ndn and VW and VN and AW and AN):
+    # GA4's ad counts can be negative (AdMob's adjustments, e.g. a "(not set)" row at −3): the log needs both > 0
+    if not (ndw and ndn and VW > 0 and VN > 0 and AW > 0 and AN > 0):
         return None
     rw, rn = AW / VW, AN / VN
     mix = within = 0.0
     grp = {}
     for g in sorted(set(vw) | set(vn)):
-        if not (vw.get(g) and vn.get(g) and aw.get(g) and an.get(g)):
+        if not (vw.get(g, 0) > 0 and vn.get(g, 0) > 0 and aw.get(g, 0) > 0 and an.get(g, 0) > 0):
             continue
         sW, sN, qW, qN = vw[g] / VW, vn[g] / VN, aw[g] / vw[g], an[g] / vn[g]
         L = _L(sW * qW, sN * qN)

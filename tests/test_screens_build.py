@@ -1966,6 +1966,26 @@ def test_nvr_split_is_exact():
     assert sb.nvr_split(app, {}, WD, ND, {}) is None
 
 
+def test_nvr_split_skips_a_group_with_negative_ads():
+    # GA4's ad counts can be negative (AdMob's adjustments): a group whose W ads sum to −1 is left out of the split (it
+    # broke the whole app's screens build with "math domain error" from 15 Dec 2026), the other groups still split
+    def frag(nv, na):
+        return json.dumps({"nV": {"st": "w", "g": "a", "r": [["(not set)", nv[0]], ["new", nv[1]], ["returning", nv[2]]]},
+                           "nA": {"st": "w", "g": "a", "r": [["(not set)", na[0]], ["new", na[1]], ["returning", na[2]]]}}).encode()
+    fr = {d: frag((5, 300, 700), (0, 30, 140)) if d in WD else frag((5, 100, 900), (1, 10, 180)) for d in WD + ND}
+    fr[WD[3]] = frag((5, 300, 700), (-1, 30, 140))
+    app = sb.App.__new__(sb.App)
+    app.vis, app.au, app.ta = {}, {}, {}
+    out = sb.nvr_split(app, fr, WD, ND, {})
+    assert out is not None and set(out["g"]) == {"new", "returning"}
+    # a group whose ads per window view are the same in W and N, one ulp apart after rounding: never ÷ 0
+    eq = {d: frag((0, 11, 989), (0, 30, 100)) if d in WD[:2] else frag((0, 100, 900), (0, 30, 50)) for d in WD[:2] + ND[:2]}
+    assert sb.nvr_split(app, eq, WD[:2], ND[:2], {}) is not None
+    # a window whose ads sum to ≤ 0 in all: no split (None), never an error
+    neg = {d: frag((5, 300, 700), (-500, 30, 140)) for d in WD + ND}
+    assert sb.nvr_split(app, neg, WD, ND, {}) is None
+
+
 def test_nvr_views_per_user_on_the_ga4_judges_days_when_judged_on_admob():
     # an App row judged on AdMob carries the AdMob judge's sums (AdMob-complete days only); views per user in the users
     # mix divides the app's views on EVERY W / N day with daily users, so it takes the GA4 judge's users ("ga4") of those
