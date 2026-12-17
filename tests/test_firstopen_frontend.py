@@ -124,6 +124,8 @@ def test_country_pick(out):
     assert c["pick_cc"] == "XB" and c["pick_loads"] == 1 and c["pick_minh"] == "900px"   # no reload, no jump
     assert c["pick_crumb"] and c["pick_chip_on"] and c["pick_mini"] and c["pick_no_late"] and c["pick_steps"]
     assert c["pick_note"] and c["pick_no_gap"]                    # the date range first – last; no hole, no warning
+    assert c["g_note_inside"] == [8, 5, True, True]              # gone days only inside the range: "nothing older"
+    assert c["cc_month_mark"] == [0, ["28"]]                     # a country month's Home over 28 of its 31 days says so
     assert c["note_cc"] == [True, True, True, True, True]         # the Home line's "—" sentence follows the picked country's rows
     assert c["pick_in_on"] and c["pick_titles"] and c["pick_day_cols"]   # the in-card controls follow
     # said ONCE on the whole country view: why Language / Permission / late open are missing (the Every day card; the Steps
@@ -434,8 +436,9 @@ def test_a_null_home_is_a_dash_a_gap_and_never_a_zero(out):
     assert n["note_nodash"] == [True, True, True]                  # the "—" sentence only with a day that has a Splash and no Home
     assert n["note_old"] == [True, True, True, True, True]       # an app not moved yet: "still the old count"; the all-apps count
     assert n["mini"] == ["Splash → Home", "—", "40%", "60%", "60%"] and n["mini_late"][1:3] == ["—", "41%"]   # today null = "—"
-    assert n["month_aug"][-3:] == ["180", "60%", "83%"]           # Σ 180 ÷ Σ 300 over the 3 days with a Home (not ÷ 600 = 30 %)
+    assert n["month_aug"][-3:] == ["180 · 3d", "60%", "83%"]           # Σ 180 ÷ Σ 300 over the 3 days with a Home (not ÷ 600 = 30 %)
     assert n["month_sep"][-3:] == ["—", "—", "83%"]               # no day with a Home: nothing, not 0 / 0 %
+    assert n["month_mark"] == ["130", "60", "60 · 1d", "—"]      # the Home days only when fewer than the Splash days
     assert n["day_null"][-3:] == ["—", "—", "—"] and n["day_ok"][-3:] == ["80", "80%", "80%"]
     assert n["no_zero_pct"] and n["card"] == "Splash → Home — · usual —"      # the hub card of an app with no Home yet
     assert n["chart"] == {"pieces": 3, "joined": False, "last": True}      # a gap at each null day; the last value = the last Home day

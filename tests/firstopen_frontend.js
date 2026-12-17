@@ -315,7 +315,7 @@ async function byCountry() {
   R.pick_no_late = !h.includes('Incl. late open') && !h.includes('<th>Language</th>');
   R.pick_steps = (h.match(/class="fo-bl"/g) || []).length === 1 && h.includes('<span class="fo-bl">Home</span>')
     && h.includes('<p class="fo-note">Country ke liye sirf <b>Home</b> ka step — baaki steps kyun nahi, wo neeche <b>Every day</b> card me likha hai.</p>');
-  R.pick_note = h.includes('<p class="fo-note">🌍 Country data <b>1 Aug 2026 – 29 Sep 2026</b> ka hai (GA4 sirf ~2 mahine ka data rakhta hai');
+  R.pick_note = h.includes('<p class="fo-note">🌍 Country data <b>1 Aug 2026 – 29 Sep 2026</b> ka hai (usse purana country-wise nahi milta).</p>');
   // the Home line reads the rows on screen: a "—" Home only the picked country has gets the line; one in another country does not
   const NL = s => s.endsWith(' “—” = us din ka naye tareeke ka Home nahi mila (GA4 se wo din dobara nahi mil sakta, ya abhi padhna baaki hai).');
   const cdk = FO._.ccData(a), d5 = cdk && cdk.days[5][5], xb = d5 && d5.XB[2], xa = d5 && d5.XA[2];
@@ -326,6 +326,7 @@ async function byCountry() {
   const n2 = FO._.homeNote(a);
   if (d5) d5.XB[2] = xb;
   R.note_cc = [!!d5, !NL(n0), !NL(n1), NL(n2), FO._.homeNote(a) === n0];
+  const HD = /<small class="fo-mx">· (\d+)d<\/small><\/td>/g, hd0 = [...h.matchAll(HD)].length;   // (Every month, below)
   // the in-card controls follow the one pick; the card titles say the country + ✕ All countries (as the ROI card)
   R.pick_in_on = (h.match(/data-fo-cc="XB" aria-pressed="true"/g) || []).length === 3 && (h.match(/data-fo-cc="" aria-pressed="true"/g) || []).length === 0
     && h.includes('id="fo-cc-m"') && h.includes('id="fo-cc-d"');
@@ -344,7 +345,7 @@ async function byCountry() {
   R.pick_home_line = cnt(h, HN) === 1 && cnt(h, /Home<\/b> = Language \/ Permission ke baad Home tak pahunche new users \(17 Dec 2026 se\)\. Pehle Home screen khulte hi gin liya jaata tha\./g) === 1;
   R.pick_cols_once = hv.length < hn.length && hn.split(FO._.CC_COLS).length === 2 && cnt(hn, /country-wise nahi padhe/g) === 1
     && cnt(hn, /Language \/ Permission/g) === 1 && cnt(hv, /late open/g) === 1 && cnt(hn, /Country view me sirf/g) === 1;
-  R.pick_dates_once = cnt(h, /1 Aug 2026 – 29 Sep 2026/g) === 1 && cnt(h, /GA4 sirf ~2 mahine/g) === 1
+  R.pick_dates_once = cnt(h, /1 Aug 2026 – 29 Sep 2026/g) === 1 && cnt(h, /usse purana country-wise/g) === 1 && cnt(h, /2 mahine/g) === 0
     && /Google Ads ne nahi batayi\.<\/p><\/div><\/div><div class="card fo-card"><div class="ct"><h3>Every month · /.test(h);
   R.pick_no_gap = !h.includes('fo-gap') && !h.includes('fo-ccgap');
   R.pick_months = [...h.matchAll(/<td class="fo-nm">(?:<span class="fo-smp"[^>]*>≈<\/span>)?([A-Z][a-z]{2} 2026) <small>· (\d+)d<\/small><\/td><td>([\d,]+)<\/td><td>([\d,]+)<\/td><td>([\d,]+)<\/td><td><b>(\d+%)<\/b><\/td><td>(\d+%)<\/td>/g)].map(m => m.slice(1));
@@ -447,8 +448,8 @@ async function byCountry() {
   R.g_gap_between = /10 Sep 2026<\/td>(?:(?!<tr).)*<\/tr><tr class="fo-gap"><td colspan="6">↕ 15 din \(26 Aug – 9 Sep\)[^<]*<\/td><\/tr><tr class="fo-old"><td class="fo-nm">25 Aug 2026 <small>· First opens only<\/small><\/td><td>25<\/td><td>—<\/td><td>—<\/td><td>—<\/td><td>—<\/td><\/tr>(?:<tr class="fo-old">(?:(?!<tr).)*<\/tr>){4}<tr><td class="fo-nm">20 Aug 2026<\/td>/.test(gh);
   R.g_tail_last = /<tr><td class="fo-nm">1 Aug 2026<\/td>(?:(?!<tr).)*<\/tr><tr class="fo-old"><td class="fo-nm">31 Jul 2026 <small>· First opens only<\/small><\/td><td>0<\/td>(?:(?!<tr).)*<\/tr><tr class="fo-old">(?:(?!<tr).)*<\/tr><tr class="fo-old"><td class="fo-nm">29 Jul 2026 <small>· First opens only<\/small><\/td><td>11<\/td><td>—<\/td><td>—<\/td><td>—<\/td><td>—<\/td><\/tr><\/tbody>/.test(gh);
   R.g_old = [...gh.matchAll(/<tr class="fo-old"><td class="fo-nm">(\d+ [A-Z][a-z]{2}) 2026 <small>· ([^<]*)<\/small><\/td><td>([^<]*)<\/td>/g)].map(m => m.slice(1));
-  R.g_old_note = (gh.match(/<b>First opens only<\/b> wale 8 din: GA4 ne un dino ka event data hata diya/g) || []).length;
-  R.g_view_note = gh.includes('(GA4 sirf ~2 mahine ka data rakhta hai, usse purane dino ke country-wise sirf First opens milte hain).');
+  R.g_old_note = (gh.match(/<b>First opens only<\/b> wale 8 din: GA4 ne un dino ka event data hata diya, isliye /g) || []).length;
+  R.g_view_note = gh.includes('ka hai (usse purane dino ke country-wise sirf First opens milte hain).</p>') && !gh.includes('2 mahine');
   R.g_days = (gh.match(/<tr><td class="fo-nm[^"]*">(<span class="fo-smp"[^>]*>≈<\/span>)?\d+ [A-Z][a-z]{2} 2026/g) || []).length;
   const MONTH_RE = /<tr(?: class="fo-old")?><td class="fo-nm">(?:<span class="fo-smp"[^>]*>≈<\/span>)?([A-Z][a-z]{2} 2026)(?: <small>· (\d+)d<\/small>)?((?: <small class="fo-mx">[^<]*<\/small>)*)<\/td><td>([^<]*)<\/td><td>([^<]*)<\/td>/g;
   const monthsOf = h => [...h.matchAll(MONTH_RE)].map(m => [m[1], m[2] == null ? null : +m[2], m[3].replace(/<[^>]*>/g, '').trim(), m[4], m[5]]);
@@ -469,8 +470,26 @@ async function byCountry() {
   c2.APP = 'Theta'; FO.paint(); await tick(); await tick();
   const th = html2;
   R.t_tail = /<tr><td class="fo-nm">1 Aug 2026<\/td>(?:(?!<tr).)*<\/tr><tr class="fo-gap"><td colspan="6">↕ 2 din \(30 Jul – 31 Jul\): abhi padhe ja rahe hain \(backfill chal raha hai\)<\/td><\/tr><\/tbody>/.test(th);
-  R.t_no_old = !th.includes('fo-old"><td class="fo-nm">3') && !th.includes('First opens only') && th.includes('(GA4 sirf ~2 mahine ka data rakhta hai, usse purana country-wise nahi milta).');
+  R.t_no_old = !th.includes('fo-old"><td class="fo-nm">3') && !th.includes('First opens only') && th.includes('ka hai (usse purana country-wise nahi milta).</p>') && !th.includes('2 mahine');
   R.t_months = monthsOf(th);
+  // Every month for a country: a month whose Home covers fewer days than its Splash says how many (Beta, XB: 3 Aug days
+  // with no Home → its Aug Home covers 28 of 31); none before; the data put back
+  c2.APP = 'Beta Pick'; FO.paint(); await tick();
+  click('[data-fo-cc]', { foCc: 'XB' });
+  const cdb = FO._.ccData(FO._.appOf('Beta Pick'));
+  if (cdb) for (const i of [0, 1, 2]) cdb.days[i][5].XB[2] = null;
+  FO.paint();
+  R.cc_month_mark = [hd0, cdb ? [...html2.matchAll(HD)].map(m => m[1]) : null];
+  if (cdb) for (const i of [0, 1, 2]) cdb.days[i][5].XB[2] = VAL.XB[2];
+  // the 🌍 note's "older days: first opens only" only when a gone day is older than the country data (Epsilon's 5 gone
+  // days inside its range alone → "nothing older"); the data put back
+  c2.APP = 'Epsilon'; FO.paint(); await tick();
+  click('[data-fo-cc]', { foCc: 'XA' });
+  const ge = FO._.ccData(FO._.appOf('Epsilon')), g0 = ge && ge.gone;
+  if (ge) ge.gone = g0.filter(k => k >= ge.first_day);
+  FO.paint();
+  R.g_note_inside = [g0 ? g0.length : null, ge ? ge.gone.length : null, html2.includes('ka hai (usse purana country-wise nahi milta).</p>'), !html2.includes('usse purane dino')];
+  if (ge) ge.gone = g0;
   c2.APP = 'Epsilon'; FO.paint(); await tick();
   click('[data-fo-ccx]', {});
   out.cc = R;
@@ -673,7 +692,7 @@ async function byAds() {
   const ba = board();
   R.all_title = ba.includes('<h3>By country · 12 Jul 2026 – 29 Sep 2026</h3>') && ba.includes('data-fo-per="all" aria-pressed="true"');
   R.all_total = ba.includes('<td>12,160</td><td class="" title="Firebase (GA4) ke first opens se: not opened 18%">936<small class="fo-np">7.9%</small></td><td>11,200</td><td>7,500</td><td>18,480</td>');
-  R.all_lim = ba.includes('<p class="fo-note fo-plim" style="margin-top:10px">⏳ GA4 first opens 1 Aug 2026 se · Splash → Home / Opened app country-wise 1 Aug 2026 se (GA4 sirf ~2 mahine ka funnel rakhta hai) · 28 Sep 2026 – 29 Sep 2026 abhi final nahi (GA4 aur Google Ads dono baad me bhi jodte hain): Not opened sirf 27 Sep 2026 tak ke dino ka.</p>');
+  R.all_lim = ba.includes('<p class="fo-note fo-plim" style="margin-top:10px">⏳ GA4 first opens 1 Aug 2026 se · Splash → Home / Opened app country-wise 1 Aug 2026 se · 28 Sep 2026 – 29 Sep 2026 abhi final nahi (GA4 aur Google Ads dono baad me bhi jodte hain): Not opened sirf 27 Sep 2026 tak ke dino ka.</p>');
   // Today (not final: Not opened waits), Last month, This month (29 Sep: the funnel's last day)
   click('[data-fo-per]', { foPer: 'today' });
   R.today = board().includes('<h3>By country · 29 Sep 2026</h3>') && board().includes('<td>152</td><td>⏳</td><td>140</td><td>125</td>')
@@ -900,6 +919,10 @@ async function byNullHome() {
   const row = re => tr(h, re);
   R.month_aug = row(/<tr><td class="fo-nm">Aug 2026 <small>· 6d<\/small><\/td>.*?<\/tr>/);
   R.month_sep = row(/<tr><td class="fo-nm">Sep 2026 <small>· 2d<\/small><\/td>.*?<\/tr>/);
+  // … and Aug's Home says it covers 3 of the 6 days; a full month, or a "—" day with no Splash, says nothing
+  const mHome = ds => (tr(FO._.monthTable({ ...app, days: ds }), /<tr><td class="fo-nm">Aug 2026 <small>· \d+d<\/small><\/td>.*?<\/tr>/) || []).slice(-3, -2)[0];
+  R.month_mark = [mHome([dayRow(60, 100), dayRow(70, 100)]), mHome([dayRow(60, 100), dayRow(null, 0)]), mHome([dayRow(60, 100), dayRow(null, 100)]),
+    mHome([dayRow(null, 100), dayRow(null, 0)])];   // no Home at all (a country's day with no row is [0, 0, null]): "—", no mark
   // Every day: a null Home = "—", its share "—", never 0 / 0 %
   R.day_null = row(/<tr><td class="fo-nm">2 Aug 2026[^<]*<\/td>.*?<\/tr>/);
   R.day_ok = row(/<tr><td class="fo-nm">3 Aug 2026[^<]*<\/td>.*?<\/tr>/);

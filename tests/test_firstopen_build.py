@@ -511,7 +511,9 @@ def test_now_is_injectable_and_the_default_is_the_real_clock(tmp_path):
     _store(data, "a~1", 60, 0.6, 0.6)
     _chk_cc(data, "a~1")
     assert fb.run({}, data, out, {}) == ["/firstopen*"]                       # now=None: the real UTC clock
-    assert _read(os.path.join(out, fb.FILE))["summary"][0]["chk"]["wk"] <= fck.check_week(datetime.now(timezone.utc).date()).isoformat()
+    # the week follows the PROPERTY's day (Kolkata here), never the UTC date: on Thursday 18:30 – 24:00 UTC Kolkata is
+    # already on Friday, the week has moved, and the UTC date's week is one behind (the test failed then)
+    assert _read(os.path.join(out, fb.FILE))["summary"][0]["chk"]["wk"] <= fck.check_week(fck.today("Asia/Kolkata", datetime.now(timezone.utc))).isoformat()
 
 
 def test_a_failing_app_costs_only_its_chk_and_prints_one_line(tmp_path, monkeypatch, capsys):

@@ -28,7 +28,7 @@ def out():
 def test_the_country_views_cells_skip_the_days_with_no_home(out):
     assert out["is_cc_view"]
     assert out["mini"] == ["Splash → Home", "—", "25%", "50%", "50%"]          # today has no Home: "—"; yesterday 2 of 8
-    assert out["month"][-3:] == ["12", "50%", "80%"]                            # Σ Home 12 ÷ Σ Splash of the 3 days with a Home (24), not ÷ 48
+    assert out["month"][-3:] == ["12 · 3d", "50%", "80%"]                            # Σ Home 12 ÷ Σ Splash of the 3 days with a Home (24), not ÷ 48
 
 
 def test_a_country_with_no_home_day_has_no_home_share_and_a_day_with_no_splash_none_either(out):

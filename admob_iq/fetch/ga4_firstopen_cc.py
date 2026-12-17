@@ -12,7 +12,7 @@ each STEP's top 15 on its own, so an edge country could come back with first_ope
 GA4's RESERVED_TOTAL row is dropped; what GA4 named no country for ("(not set)", thresholds) is the day's total minus
 the named countries, worked out by the build — never spread over countries.
 
-GA4 keeps event data only as long as the property's retention (2 months), so this store is the history: kept for good in
+GA4 keeps event data only as long as the property's retention (2 or 14 months), so this store is the history: kept for good in
 data/ga4_firstopen_cc/<key>.json.gz (private repo):
     {"v", "app_id", "package", "property_id", "stream_id", "time_zone", "recent_at",
      "days": {D: {"c": {cc: [first_open, splash, home]}, "t": [first_open, splash, home], "smp": share GA4 read | null,
@@ -25,8 +25,8 @@ data/ga4_firstopen_cc/<key>.json.gz (private repo):
                                                   GA4_FINAL_DAYS 3
 Per app and run (its screens come from the First open store; at most MAX_CALLS calls — a day is begun only when ALL its
 calls still fit, so the cap never cuts one; the property's quota floors):
-  * the backfill days AT_RISK_DAYS or more old FIRST, oldest first: GA4 deletes the oldest days next (2 months'
-    retention, in batches) and a deleted day can never be read again;
+  * the backfill days AT_RISK_DAYS or more old FIRST, oldest first: GA4 deletes the oldest days next (a 2-month
+    property's retention, in batches) and a deleted day can never be read again;
   * every REFRESH_HOURS the days not final yet (younger than FINAL_LAG: GA4 still adds to them) — the newest HOT_DAYS
     every time ("recent_at" is set as soon as they are read, so a run cut later in the backfill does not read them again
     next hour), an older one at most once a UTC day ("mid": {day: its last read}; GA4 moves a day most in its first

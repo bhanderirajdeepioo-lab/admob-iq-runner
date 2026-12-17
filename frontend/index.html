@@ -7913,6 +7913,10 @@ function render(){ const s=screenDiv('firstopen'); EL=s; return s; }
 const HOME_F={home:'splash',home_any:'splash_any'};
 function sum(rows,f){ let t=0, n=0; for(const r of rows){ if(HOME_F[f]&&r[IX[f]]==null) continue; n++; t+=+r[IX[f]]||0; } return HOME_F[f]&&!n?null:t; }
 function rate(a,b){ return b>0?a/b:null; }
+// a month's Home sum over fewer days than its Splash (a day with a Splash and no Home): the days it covers, so Home ÷ Splash is
+// never read off two different day counts; none when every day has its Home, or no day has one (the cell is "—": a
+// country's day with no row is [0, 0, null] then — no Splash, so not counted, yet no Home either)
+const hDays=rs=>{ const m=rs.filter(r=>r[IX.home]==null&&(+r[IX.splash]||0)>0).length; return m&&rs.some(r=>r[IX.home]!=null)?` <small class="fo-mx">· ${rs.length-m}d</small>`:''; };
 function hrate(rows,f){ let h=0, d=0, n=0; for(const r of rows){ if(r[IX[f]]==null) continue; n++; h+=+r[IX[f]]||0; d+=+r[IX[HOME_F[f]]]||0; } return n?rate(h,d):null; }
 const hday=(r,f)=>hrate([r],f);
 // the hub's app card: from the dashboard's own pointer (no file load)
@@ -8067,7 +8071,7 @@ function monthTable(a){ const rows=a.days||[], am=adsDays(adsData(a),''), has=ST
   return `<div class="fo-tw"><table class="fo-t"><thead><tr><th>Month</th><th>First opens</th>${adsThs(a)}<th>Splash</th>${has.map(k=>`<th>${STEP_NAME[k]}</th>`).join('')}<th>Home</th><th>Splash → Home</th><th>Opened app</th></tr></thead><tbody>`
     +ms.map(m=>{ const rs=fm.get(m)||[], av=amo.get(m)||[];
       if(!rs.length) return `<tr class="fo-old"><td class="fo-nm">${fmtMon(m)} <small class="fo-mx">· funnel ${m<a.first_day.slice(0,7)?'se pehle':'abhi nahi'}</small></td><td>${N(nsum(av.map(x=>x[1]),3))}</td>${adsTds(a,av)}${dash}</tr>`;
-      return `<tr><td class="fo-nm">${fmtMon(m)} <small>· ${rs.length}d</small></td><td>${N(sum(rs,'first_open'))}</td>${adsTds(a,av)}<td>${N(sum(rs,'splash'))}</td>${has.map(k=>`<td>${N(sum(rs,k))}</td>`).join('')}<td>${N(sum(rs,'home'))}</td><td><b>${P(hrate(rs,'home'))}</b></td><td>${P(rate(sum(rs,'splash'),sum(rs,'first_open')))}</td></tr>`; }).join('')
+      return `<tr><td class="fo-nm">${fmtMon(m)} <small>· ${rs.length}d</small></td><td>${N(sum(rs,'first_open'))}</td>${adsTds(a,av)}<td>${N(sum(rs,'splash'))}</td>${has.map(k=>`<td>${N(sum(rs,k))}</td>`).join('')}<td>${N(sum(rs,'home'))}${hDays(rs)}</td><td><b>${P(hrate(rs,'home'))}</b></td><td>${P(rate(sum(rs,'splash'),sum(rs,'first_open')))}</td></tr>`; }).join('')
     +`</tbody></table></div>`; }
 function dayTable(a){ const rows=a.days||[], am=adsDays(adsData(a),''), has=STEPS3(a), by={}, dash='<td>—</td>'.repeat(has.length+4);
   for(const r of rows) by[r[0]]=r;
@@ -8146,7 +8150,7 @@ function ccBoard(a,d){ const S=d.summary||[], c=k=>S.filter(x=>x.status===k).len
   const lim=[];   // what the period reaches before a part's first day — said once, with that day
   if(p&&ad&&ad.ads_from&&lo<ad.ads_from) lim.push(`Google Ads installs ${yd(ad.ads_from)} se`);
   if(p&&ad&&ad.ga4_from&&lo<ad.ga4_from) lim.push(`GA4 first opens ${yd(ad.ga4_from)} se`);
-  if(lo<d.first_day) lim.push(`Splash → Home / Opened app country-wise ${yd(d.first_day)} se (GA4 sirf ~2 mahine ka funnel rakhta hai)`);
+  if(lo<d.first_day) lim.push(`Splash → Home / Opened app country-wise ${yd(d.first_day)} se`);
   if(hi>a.final_till){ const s0=lo>a.final_till?lo:addD(a.final_till,1);   // the first day of the period not final yet
     lim.push(`${yd(s0)}${hi>s0?' – '+yd(hi):''} abhi final nahi (GA4 aur Google Ads dono baad me bhi jodte hain): Not opened ${lo>a.final_till?`final hone ke baad (${foNfN(a)} din)`:'sirf '+yd(a.final_till)+' tak ke dino ka'}`); }
   const ads=!p?'<p class="fo-note">Google Ads installs ka data abhi nahi bana — agle robot run me aayega.</p>'
@@ -8191,7 +8195,7 @@ function ccFill(rows,start){ const out=[]; if(rows.length&&start&&start<rows[0][
 // (not read yet: the backfill goes on)
 function ccNone(d){ const g=new Set(Array.isArray(d&&d.gone)?d.gone:[]), n=new Set(Array.isArray(d&&d.nobody)?d.nobody:[]);
   const fo=(d&&d.gone_fo&&typeof d.gone_fo==='object')?d.gone_fo:{};
-  return {kind:k=>g.has(k)?'gone':n.has(k)?'nobody':'', fo:(k,cc)=>fo[k]&&typeof fo[k]==='object'?(+fo[k][cc]||0):null, any:g.size>0}; }
+  return {kind:k=>g.has(k)?'gone':n.has(k)?'nobody':'', fo:(k,cc)=>fo[k]&&typeof fo[k]==='object'?(+fo[k][cc]||0):null, old:[...g].some(k=>k<String((d&&d.first_day)||''))}; }   // old: a gone day before the country data's first day
 const dd=(a,b)=>Math.round((Date.parse(b+'T00:00:00Z')-Date.parse(a+'T00:00:00Z'))/864e5);   // days from a to b
 function appCrumb(a,x){ return `<div class="fo-crumb"><button type="button" class="fo-back" data-fo-all="1">← All apps</button><span>${TV?'History':`${chip(x.status)}${x.why?` <small>${E(x.why)}</small>`:''} · history`} ${fmtD(a.first_day)} ${a.first_day.slice(0,4)} se</span></div>`; }
 function ccAppHtml(a,x,d,c){ const rows=c.days, ft=c.final_till, T=isD(a.td)?a.td:addD(ft,2), nf=dd(ft,T);   // the property's today (the app's "td"; a file before it: final till + 2)
@@ -8219,7 +8223,7 @@ function ccAppHtml(a,x,d,c){ const rows=c.days, ft=c.final_till, T=isD(a.td)?a.t
   const mt=`<div class="fo-tw"><table class="fo-t"><thead><tr><th>Month</th><th>First opens</th>${adsThs(a)}<th>Splash</th><th>Home</th><th>Splash → Home</th><th>Opened app</th></tr></thead><tbody>`
     +[...new Set([...MO.keys(),...AM.keys()])].sort().reverse().map(m=>{ const o=MO.get(m); if(!o) return adsOnly(fmtMon(m),m+'-31',AM.get(m)); const rs=o.rs, x=mx(o), av=AM.get(m)||[];
       if(!rs.length) return `<tr class="fo-old"><td class="fo-nm">${fmtMon(m)}${o.gone?` <small class="fo-mx">· ${o.gone}d First opens only</small>`:''}${x?` <small class="fo-mx">· ${x}</small>`:''}</td><td>${o.gone&&!o.nofo?N(o.fo):'—'}</td>${adsTds(a,av)}<td>—</td><td>—</td><td>—</td><td>—</td></tr>`;
-      return `<tr><td class="fo-nm">${SMP(low(rs))}${fmtMon(m)} <small>· ${rs.length}d</small>${x?` <small class="fo-mx">· ${x}</small>`:''}</td><td>${N(sum(rs,'first_open'))}</td>${adsTds(a,av)}<td>${N(sum(rs,'splash'))}</td><td>${N(sum(rs,'home'))}</td><td><b>${P(hrate(rs,'home'))}</b></td><td>${P(rate(sum(rs,'splash'),sum(rs,'first_open')))}</td></tr>`; }).join('')
+      return `<tr><td class="fo-nm">${SMP(low(rs))}${fmtMon(m)} <small>· ${rs.length}d</small>${x?` <small class="fo-mx">· ${x}</small>`:''}</td><td>${N(sum(rs,'first_open'))}</td>${adsTds(a,av)}<td>${N(sum(rs,'splash'))}</td><td>${N(sum(rs,'home'))}${hDays(rs)}</td><td><b>${P(hrate(rs,'home'))}</b></td><td>${P(rate(sum(rs,'splash'),sum(rs,'first_open')))}</td></tr>`; }).join('')
     +`</tbody></table></div>`;
   const gapRow=(lo,hi)=>`<tr class="fo-gap"><td colspan="${adsPtr(a)?10:6}">↕ ${dd(lo,hi)+1} din (${fmtRange(lo,hi,' – ')}): abhi padhe ja rahe hain (backfill chal raha hai)</td></tr>`;
   const dayCell=(k,t)=>`<td class="fo-nm">${fmtD(k)} ${k.slice(0,4)} <small>· ${t}</small></td>`;
@@ -8234,11 +8238,11 @@ function ccAppHtml(a,x,d,c){ const rows=c.days, ft=c.final_till, T=isD(a.td)?a.t
     else body+=`<tr class="fo-old">${dayCell(k,'GA4 named no country')}<td>—</td>${adsTds(a,av1(k))}<td>—</td><td>—</td><td>—</td><td>—</td></tr>`; }
   if(run) body+=gapRow(run[0],run[1]);
   Object.keys(ADY).filter(k=>!start||k<start).sort().reverse().forEach(k=>{ body+=adsOnly(`${fmtD(k)} ${k.slice(0,4)}`,k,av1(k)); });   // older than the app's day 1
-  const goneNote=nGone?`<p class="fo-note">⌛ <b>First opens only</b> wale ${nGone} din: GA4 ne un dino ka event data hata diya (wo sirf ~2 mahine rakhta hai), isliye Splash → Home ka funnel country-wise ab nahi padh sakte. First opens GA4 ke normal report se hain (funnel ke First opens se thoda alag ho sakte hain).</p>`:'';
+  const goneNote=nGone?`<p class="fo-note">⌛ <b>First opens only</b> wale ${nGone} din: GA4 ne un dino ka event data hata diya, isliye Splash → Home ka funnel country-wise ab nahi padh sakte. First opens GA4 ke normal report se hain (funnel ke First opens se thoda alag ho sakte hain).</p>`:'';
   const dt=goneNote+`<div class="fo-tw fo-tall"><table class="fo-t"><thead><tr><th>Day</th><th>First opens</th>${adsThs(a)}<th>Splash</th><th>Home</th><th>Splash → Home</th><th>Opened app</th></tr></thead><tbody>`
     +body+`</tbody></table></div>`;
   return ccCrumb(a,x)+chkCard(a)+ccTop(a)
-    +`<p class="fo-note">🌍 Country data <b>${ccWhen(d)}</b> ka hai (GA4 sirf ~2 mahine ka data rakhta hai, ${NO.any?'usse purane dino ke country-wise sirf First opens milte hain':'usse purana country-wise nahi milta'}).</p>`
+    +`<p class="fo-note">🌍 Country data <b>${ccWhen(d)}</b> ka hai (${NO.old?'usse purane dino ke country-wise sirf First opens milte hain':'usse purana country-wise nahi milta'}).</p>`
     +ccGapNote(d)
     +`<div class="card fo-card"><div class="ct"><h3>Today · Yesterday · last 7 days · usual</h3></div>${mini}</div>`
     +`<div class="fo-grid"><div class="card fo-card"><div class="ct"><h3>Steps · last 7 days vs usual</h3><span class="faint" style="font-size:11.5px">Splash dekhne walon me se kitne kram me aage aaye · patli bar = usual</span></div>${home}`
