@@ -254,9 +254,12 @@ One Google Allow serves helsy and Darpan (admanager), which use the same OAuth w
   AAD `hdl1|<gmail>`, `tok = {iv, ct}` (b64url).
 - **Ops** (D34, owner 16 Dec: "all company ka ayega darpan pe bhi": every company comes to Darpan; root unclear → 503
   `root_unavailable`; `tenant` absent = the root company, unknown or `all` → 400 `{field: "tenant"}`):
-  `put {email, tok, tenant?}` → Google refresh with no scope (its id_token must name that Gmail) → the line of that Gmail as a
+  `put {email, tok, tenant?, confirm?}` → Google refresh with no scope (its id_token must name that Gmail) → the line of that Gmail as a
   callback would save it (actor `darpan-link`; a new line waits for its "Haan"; a live line that already covers it keeps
-  its own token: `same`, as does a live line whose products the new token does not fully grant) · `del {email, tenant?}` → that company's owner-made lines of that Gmail deleted and audited
+  its own token: `same`, as does a live line whose products the new token does not fully grant; D35, owner 17 Dec: with
+  `confirm: true` — sent only for the owner's own Connect in Darpan — that line, new or already waiting, is confirmed as
+  "Haan, jodo" would (its AdMob accounts claimed, audit `connect_confirm` by `darpan-link`; root list unclear → it still
+  waits); absent or not `true` → as before) · `del {email, tenant?}` → that company's owner-made lines of that Gmail deleted and audited
   (never a partner-made line), **never a revoke at Google** · `pull {have: {gmail: consent_at}}` (≤ 500) → `companies`
   (`[{id, name, base, locked}]`, every company), `lines` (`{gmail: [{tenant, owner_made, state: live|wait|off}]}`, every
   line of every company, both sides), `put` (per Gmail its first confirmed live line that opens, the root owner line first, when

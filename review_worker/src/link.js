@@ -2,7 +2,8 @@
 // (admanager), which use the same OAuth web client, so one refresh token works on both. Darpan sits behind Cloudflare Access
 // (no server can call it), so Darpan makes every call: POST /api/runner/link (owner host, under the runner's Access Bypass),
 // op put (Darpan's Connect: its token joins the owner line of that Gmail in the root company, or in the company `tenant`
-// names, waiting for its "Haan"), del (Darpan's Disconnect: that company's owner lines of it go; never a partner-made line,
+// names, waiting for its "Haan"; D35, owner 17 Dec: with confirm: true — the owner's own Connect in Darpan — confirmed at once, as
+// helsy's "Haan, jodo" would, a line of it already waiting too), del (Darpan's Disconnect: that company's owner lines of it go; never a partner-made line,
 // never a revoke at Google) or pull (D34, owner 16 Dec: "all company ka ayega darpan pe bhi": every company and every line of
 // every Gmail, both sides, with its state; a token for each Gmail Darpan lacks, from its first confirmed live line, the root
 // owner line first; + the Gmails gone or only waiting). Proof: HMAC-SHA256 over "hdl1|ts|body"
@@ -105,7 +106,8 @@ async function put(cx, root, b) {
   } catch {
     throw bad("tok");
   }
-  return { ok: true, ...(await importLine(cx, await companyOf(cx, root, b.tenant), gmail, rt)) };
+  // D35: confirm (only the owner's own Connect in Darpan sends it; the body is signed) = that line's "Haan" too
+  return { ok: true, ...(await importLine(cx, await companyOf(cx, root, b.tenant), gmail, rt, b.confirm === true)) };
 }
 
 async function del(cx, root, b) {

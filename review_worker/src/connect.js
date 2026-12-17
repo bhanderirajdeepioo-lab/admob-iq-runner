@@ -735,9 +735,10 @@ async function keepConsent(c, t, row, ticked, rt, gid, granted) {
  * D33 / D34: a refresh token Darpan's Connect got (same OAuth client) becomes the owner line of its Gmail in company `t`
  * (the root unless Darpan named one), as the owner's own Connect there would (link.js; `cx`: {env, db, url}). Google is asked once, with no scope: its answer names
  * every granted scope and the Google account. The products are the registry ones it fully grants; a live line that already
- * holds them keeps its own token (nothing written). → {result: new | updated | same | none, pending}, else an ApiError.
+ * holds them keeps its own token (nothing written). D35 `confirm` (the owner's Connect in Darpan): that line, new or already
+ * waiting, gets its "Haan" too (confirmLine; no root list → it still waits). → {result: new | updated | same | none, pending}, else an ApiError.
  */
-export async function importLine(cx, t, gmail, rt) {
+export async function importLine(cx, t, gmail, rt, confirm = false) {
   const r = await refresh(cx.env, rt, ALL_SCOPES);
   if (r.dead) throw new ApiError(409, "dead");
   if (r.err) throw r.err === "google" ? new ApiError(503, "google") : new ApiError(409, r.err);
@@ -749,15 +750,21 @@ export async function importLine(cx, t, gmail, rt) {
   if (!ticked.length) return { result: "none", pending: false };
   const cur = await cx.db.prepare("SELECT * FROM connections WHERE tenant_id = ? AND owner_made = 1 AND google_sub = ? ORDER BY created_at, id LIMIT 1")
     .bind(t, gid.sub).first();
-  if (cur && !cur.disconnected && !needsUpdate(cur).length && ticked.every((p) => parse(cur.products, []).includes(p))) {
-    return { result: "same", pending: !!cur.pending };
+  // a live line keeps its own token when it already holds all this, or when the token is narrower (e.g. an older Darpan
+  // login without AdMob: never a downgrade of its products)
+  const same = cur && !cur.disconnected && ((!needsUpdate(cur).length && ticked.every((p) => parse(cur.products, []).includes(p)))
+    || !scopeUnion(parse(cur.products, [])).every((s) => granted.has(s)));
+  let id = cur && cur.id, result = "same";
+  if (!same) {
+    const k = await keepConsent({ ...cx, partner: false }, t, null, ticked, rt, gid, granted);
+    if (k.err) throw new ApiError(409, k.err);
+    [id, result] = [k.id, cur ? "updated" : "new"];
   }
-  // a narrower token (e.g. an older Darpan login without AdMob) never downgrades a live line's products
-  if (cur && !cur.disconnected && !scopeUnion(parse(cur.products, [])).every((s) => granted.has(s))) return { result: "same", pending: !!cur.pending };
-  const k = await keepConsent({ ...cx, partner: false }, t, null, ticked, rt, gid, granted);
-  if (k.err) throw new ApiError(409, k.err);
-  const now = await cx.db.prepare("SELECT pending FROM connections WHERE id = ?").bind(k.id).first();
-  return { result: cur ? "updated" : "new", pending: !!(now && now.pending) };
+  const now = await cx.db.prepare("SELECT * FROM connections WHERE id = ?").bind(id).first();
+  let pending = !!(now && now.pending);
+  // D35: only while the line still holds this Google account (a Reconnect meanwhile → it waits)
+  if (pending && confirm && (await buildAccounts(cx.env, cx.url))) pending = !(await confirmLine({ ...cx, partner: false }, now, [" AND google_sub = ?", [gid.sub]]));
+  return { result, pending };
 }
 
 async function hList(c) {
@@ -988,36 +995,42 @@ async function hDelete(c) {
 
 /**
  * D28: POST confirm {id, gmail?} (gmail: the line's Gmail as its box showed it — another one now: nothing) — "✅ Haan, jodo" on a line waiting for it, by whoever may Disconnect it (the owner any line, a
- * partner_admin its own): from now on the line is used, and its AdMob accounts join as a D15 / D27b claim of its scan as saved
- * (a scan still running claims when it saves). Audit 'connect_confirm'. A confirmed line changes nothing. No root list →
- * nothing changes (503): its claim could not run.
+ * partner_admin its own): confirmLine. A confirmed line changes nothing. No root list → nothing changes (503): its claim could not run.
  */
 async function hConfirm(c) {
-  const { db } = c;
   const row = await rowOf(c, c.body.id, "id");
   let done = 0;
   if (row.pending) {
     if (!(await buildAccounts(c.env, c.url))) throw new ApiError(503, "root_unavailable");
-    // the Haan holds for the Gmail the box showed (a Reconnect meanwhile → nothing; the page repaints the line)
-    const [seen, args] = shown(c);
-    const at = new Date().toISOString(), cond = "id = ? AND tenant_id = ? AND pending = 1" + (c.partner ? " AND owner_made = 0" : "") + seen;
-    const r = await db.batch([
-      db.prepare(`INSERT INTO audit_log (at, actor, tenant_id, action, detail) SELECT ?,?,?,?,? WHERE EXISTS (SELECT 1 FROM connections WHERE ${cond})`)
-        .bind(at, c.who.email, row.tenant_id, "connect_confirm", JSON.stringify({ row: row.id }), row.id, row.tenant_id, ...args),
-      db.prepare(`UPDATE connections SET pending = 0 WHERE ${cond}`).bind(row.id, row.tenant_id, ...args),
-    ]);
-    done = r[1].meta.changes ? 1 : 0;
-    // the Haan is written: a failed read or claim after it never makes it look failed (the line's next due scan claims)
-    if (done) await (async () => {
-      const cur = await db.prepare("SELECT * FROM connections WHERE id = ?").bind(row.id).first();
-      const en = cur && parse(cur.products, []).includes("admob") ? entryOf(parse(cur.found_json, {}), "admob") : null;
-      if (en && !en.error) {
-        await claimAccounts(c, cur, en, at).catch((e) => console.error("connect: claim", errType(e)));
-        await noteApps(c, cur, en, at).catch((e) => console.error("connect: apps", errType(e)));
-      }
-    })().catch((e) => console.error("connect: confirm", errType(e)));
+    done = await confirmLine(c, row, shown(c));   // the Haan holds for the Gmail the box showed (a Reconnect meanwhile → nothing; the page repaints the line)
   }
   return json(200, { ok: true, confirmed: done, ...(await listOut(c, row.tenant_id)) });
+}
+
+/**
+ * D28 (D35: Darpan's owner Connect too): the "Haan" of waiting line `row` while `seen` ([extra SQL, args]) still holds — from now
+ * on the line is used, and its AdMob accounts join as a D15 / D27b claim of its scan as saved (a scan still running claims when
+ * it saves). Audit 'connect_confirm' by c.who. → 1 confirmed, else 0. The caller checks the root list first.
+ */
+async function confirmLine(c, row, [seen, args]) {
+  const { db } = c;
+  const at = new Date().toISOString(), cond = "id = ? AND tenant_id = ? AND pending = 1" + (c.partner ? " AND owner_made = 0" : "") + seen;
+  const r = await db.batch([
+    db.prepare(`INSERT INTO audit_log (at, actor, tenant_id, action, detail) SELECT ?,?,?,?,? WHERE EXISTS (SELECT 1 FROM connections WHERE ${cond})`)
+      .bind(at, c.who.email, row.tenant_id, "connect_confirm", JSON.stringify({ row: row.id }), row.id, row.tenant_id, ...args),
+    db.prepare(`UPDATE connections SET pending = 0 WHERE ${cond}`).bind(row.id, row.tenant_id, ...args),
+  ]);
+  const done = r[1].meta.changes ? 1 : 0;
+  // the Haan is written: a failed read or claim after it never makes it look failed (the line's next due scan claims)
+  if (done) await (async () => {
+    const cur = await db.prepare("SELECT * FROM connections WHERE id = ?").bind(row.id).first();
+    const en = cur && parse(cur.products, []).includes("admob") ? entryOf(parse(cur.found_json, {}), "admob") : null;
+    if (en && !en.error) {
+      await claimAccounts(c, cur, en, at).catch((e) => console.error("connect: claim", errType(e)));
+      await noteApps(c, cur, en, at).catch((e) => console.error("connect: apps", errType(e)));
+    }
+  })().catch((e) => console.error("connect: confirm", errType(e)));
+  return done;
 }
 
 /** D28: the Gmail a box showed (`gmail`: an address, or null for a line with none — the list's `gmail`) as extra SQL; not sent → none. */

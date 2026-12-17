@@ -1,7 +1,7 @@
 // D33 (owner, 16 Dec 2026: "ye sab ak hi connect dabane se ho jaye"): one Google Allow serves helsy and Darpan. Darpan's
 // link (POST /api/runner/link, link.js): HMAC proof + rising ts, sealed tokens, put / del on the root company's owner lines
 // or the company named; D34 ("all company ka ayega darpan pe bhi"): pull covers every company's lines, both sides; the
-// owner's Connect on any company asks Darpan's permissions too. Synthetic only: alpha = the root
+// owner's Connect on any company asks Darpan's permissions too; D35 (17 Dec): a put with confirm: true is that line's "Haan". Synthetic only: alpha = the root
 // (ACCOUNTS), beta = a partner ([pub(3)]), fake tokens and keys, example.test Gmails. node --test
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -170,6 +170,41 @@ test("D33 put to a Gmail that has a root owner line: covered → same (its own t
   assert.deepEqual(JSON.parse(row(t, mine).products), ["admob", "ga4", "ads"]);
   assert.deepEqual(row(t, beta), betaBefore);
   assert.equal(connRows(t.db).length, 2);
+});
+
+test("D35 put confirm: true (the owner's Connect in Darpan) → the new line is confirmed at once, audited connect_confirm by darpan-link; confirm absent or not true → it waits as before", async (tc) => {
+  const t = await world();
+  google(tc, A);
+  const put = async (who, extra) => link(t, { op: "put", email: who.email, ...extra, tok: await seal({ DARPAN_LINK_KEY: KEY }, who.email, fakeToken("rt")) });
+  const r = await put(A, { confirm: true });
+  assert.equal(r.status, 200, r.text);
+  assert.deepEqual(r.json, { ok: true, result: "new", pending: false });
+  const [x] = connRows(t.db);
+  assert.deepEqual([x.tenant_id, x.owner_made, x.pending], ["alpha", 1, 0]);
+  const ok = t.db.q("SELECT actor, tenant_id, detail FROM audit_log WHERE action = 'connect_confirm'");
+  assert.deepEqual(ok.map((a) => [a.actor, a.tenant_id, JSON.parse(a.detail)]), [[LINK_ACTOR, "alpha", { row: x.id }]]);
+  google(tc, B);
+  assert.deepEqual((await put(B, { confirm: "yes" })).json, { ok: true, result: "new", pending: true }, "only a boolean true confirms");
+  assert.equal(t.db.q("SELECT COUNT(*) AS n FROM audit_log WHERE action = 'connect_confirm'")[0].n, 1);
+});
+
+test("D35 put confirm: true on an owner line already waiting (made in Darpan before) → same, confirmed, its scanned AdMob accounts join as a Haan's would; a partner-made waiting line of that Gmail keeps its own Haan", async (tc) => {
+  const t = await world();
+  google(tc, A);
+  const found = { admob: { at: new Date().toISOString(), accounts: [{ id: pub(9) }] } };
+  const w = await seedRow(t, { tenant: "beta", owner_made: true, pending: true, products: ["admob", "ga4", "ads"], found });
+  const p = await seedRow(t, { tenant: "beta", pending: true, products: ["admob"], found });
+  for (const id of [w, p]) gmailOf(t, id, A);
+  const r = await link(t, { op: "put", email: A.email, tenant: "beta", confirm: true, tok: await seal({ DARPAN_LINK_KEY: KEY }, A.email, fakeToken("rt")) });
+  assert.deepEqual(r.json, { ok: true, result: "same", pending: false });
+  assert.deepEqual([row(t, w).pending, row(t, p).pending], [0, 1]);
+  assert.deepEqual(t.db.q("SELECT account_id FROM tenant_accounts WHERE tenant_id = 'beta' ORDER BY account_id").map((x) => x.account_id), [pub(3), pub(9)].sort());
+  assert.deepEqual(t.db.q("SELECT actor, detail FROM audit_log WHERE action = 'accounts_auto'").map((a) => [a.actor, JSON.parse(a.detail)]),
+    [[LINK_ACTOR, { row: w, accounts: [pub(9)] }]]);
+  // a second confirm put: nothing more
+  const again = await link(t, { op: "put", email: A.email, tenant: "beta", confirm: true, tok: await seal({ DARPAN_LINK_KEY: KEY }, A.email, fakeToken("rt")) });
+  assert.deepEqual(again.json, { ok: true, result: "same", pending: false });
+  assert.equal(t.db.q("SELECT COUNT(*) AS n FROM audit_log WHERE action = 'connect_confirm'")[0].n, 1);
 });
 
 test("D34 review: a narrower token (an older Darpan login: Ads + GA4, no AdMob) never downgrades a live owner line → same, its token and products kept", async (tc) => {
