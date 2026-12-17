@@ -114,7 +114,7 @@ def _planted(tmp_path, title):
 
 
 @pytest.mark.check("C-T2")
-@pytest.mark.parametrize("bad", ["ca-app-pub-0000000000000000~1", "x@example.com", "properties/123456", "pub-0000000000000"])
+@pytest.mark.parametrize("bad", ["ca-app-pub-0000000000000000~1", "ca-app-pub-x", "x@example.com", "properties/123456", "pub-0000000000000"])
 def test_id_or_email_in_a_name_drops_only_that_app(tmp_path, bad, capsys):
     out, line = _planted(tmp_path, "Alpha " + bad)
     left = os.listdir(_team(out))
