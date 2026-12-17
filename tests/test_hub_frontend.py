@@ -278,7 +278,8 @@ def test_structure():
     assert '<div class="nav-classic">' in aside
     assert aside.index('class="brand"') < aside.index('class="hub-nav"') < aside.index('class="nav-classic"')
     hub_nav = aside[aside.index('<div class="hub-nav"'):aside.index('<div class="nav-classic">')]
-    assert re.findall(r'data-hnav="(\w+)"', hub_nav) == ["review", "home", "alerts", "reco", "settings"]
+    # 👥 Team (D35): the owner's root view only — hidden until setMe says so (its More tile follows)
+    assert re.findall(r'data-hnav="(\w+)"', hub_nav) == ["review", "home", "alerts", "reco", "settings", "team"]
     assert 'id="nav-review-h"' in hub_nav and 'id="nav-alert-h"' in hub_nav
     top = page[page.index('<div class="topbar">'):page.index('<div class="content" id="content">')]
     assert '<div class="hub-bar" id="hub-bar" role="tablist" aria-label="App tabs" hidden onkeydown="hubBarKey(event)"></div>' in top

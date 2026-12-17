@@ -38,6 +38,13 @@
 /* D20b: a company with no data yet — only the lock card (no sidebar entries, no controls but the company picker) */
 html.lockmode .hub-nav,html.lockmode .nav-classic,html.lockmode .side-foot,html.lockmode .botbar,html.lockmode .hamb,html.lockmode .hub-bar,html.lockmode .hub-back,html.lockmode #freshness,html.lockmode #tzchip,html.lockmode .tb-ctl>:not(#tpick){display:none!important}
 html.lockmode .topbar>div:first-of-type{flex:none}html.lockmode .tb-ctl{flex:1 1 0;margin:0;padding:0}   /* the title keeps its own width (the empty control row had taken it) */
+/* 👥 D35 team mode (/team/, a hired person): only First open of the person's own apps — no owner nav, controls, 🔔, freshness or time zone */
+html.teammode :is(.hub-nav,.nav-classic,.side-foot,.hamb,.hub-bar,.hub-back,#freshness,#tzchip,#nt-bell,.botbar>.tabbtn:not(.tm-tab),.tb-ctl>:not(#apk)){display:none!important}
+html.teammode:not(.tm-ok) :is(.tb-ctl,.botbar){display:none!important}
+@media(max-width:1000px){html.teammode .topbar>div:first-of-type{flex:none}html.teammode .tb-ctl{flex:1 1 0;margin:0;padding:0;justify-content:flex-end}}   /* the title + the App picker: one row (no 🔔 / freshness beside the title here) */
+.tm-top{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;margin:0 0 14px}.tm-brand{display:none;align-items:center;gap:8px;font-size:14px;margin-right:auto}
+.tm-brand svg{width:26px;height:26px;flex:none}.tm-me{margin-left:auto;min-width:0;font-size:13px;color:var(--ink2);overflow-wrap:anywhere}
+@media(max-width:760px){.tm-brand{display:inline-flex}.tm-me{margin-left:0}}   /* a phone has no sidebar: the brand rides on the page's first line */
   .spacer{flex:1}.ctrl{display:inline-flex;align-items:center;gap:7px;background:var(--panel);border:1px solid var(--line2);color:var(--ink2);font-size:12.5px;font-weight:600;padding:7px 12px;border-radius:9px;cursor:pointer;white-space:nowrap}
   .ctrl .cx{color:var(--muted);font-weight:500}
   .seg{display:inline-flex;background:var(--panel);border:1px solid var(--line2);border-radius:9px;overflow:hidden}
@@ -499,11 +506,19 @@ html.lockmode .topbar>div:first-of-type{flex:none}html.lockmode .tb-ctl{flex:1 1
   @media(min-width:900px){.cn-idn{flex:0 0 320px}}   /* a wide screen: every row's chips start in one column */
   .tid{display:inline-block;max-width:100%;font:500 11px/1.45 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;color:var(--muted);background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:1px 6px;overflow-wrap:anywhere;word-break:normal;user-select:all;-webkit-user-select:all}
   .cn-act{display:flex;flex-wrap:wrap;gap:6px;margin:12px 0 0}
+  /* 👥 Team (D35, the owner's page): a person's access — one line per app, one — / View / Review switch per feature */
+  body[data-screen="team"] .topbar label.ctrl,body[data-screen="team"] #rangecustom,body[data-screen="team"] #rangemon,body[data-screen="team"] #smp-pick{display:none!important}   /* reads no App / Period */
+  .tm-ed{border-top:1px dashed var(--line)}.tm-ed .ac-tg{flex:0 0 auto}
+  .tm-app{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;padding:8px 0;border-top:1px solid var(--line);min-width:0}
+  .tm-an{flex:1 1 200px;display:flex;align-items:center;gap:8px;min-width:0;font-size:13px;overflow-wrap:anywhere}
+  .tm-fs{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px}.tm-fl{font-size:11.5px;color:var(--muted)}
+  .tm-seg button{border-radius:0;min-height:34px}.tm-seg button.on{color:#fff}
+  .tm-off>.ac-nm{color:var(--muted)}
   /* the controls */
-  :where(.screen[data-screen=settings],#cn-root,html.lockmode #content) button,.ac-btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:34px;padding:6px 13px;border-radius:8px;border:1px solid var(--line2);background:var(--raise);color:var(--ink2);font:inherit;font-size:12.5px;font-weight:650;line-height:1.2;cursor:pointer;text-decoration:none;white-space:nowrap}
-  :where(.screen[data-screen=settings],#cn-root,html.lockmode #content) button:hover,.ac-btn:hover{border-color:var(--muted);color:#fff}
-  :where(.screen[data-screen=settings],#cn-root,html.lockmode #content) button:focus-visible,.ac-btn:focus-visible{outline:2px solid var(--cyan);outline-offset:2px}
-  :where(.screen[data-screen=settings],#cn-root,html.lockmode #content) button:disabled{opacity:.45;cursor:not-allowed}
+  :where(.screen[data-screen=settings],.screen[data-screen=team],#cn-root,html.lockmode #content) button,.ac-btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:34px;padding:6px 13px;border-radius:8px;border:1px solid var(--line2);background:var(--raise);color:var(--ink2);font:inherit;font-size:12.5px;font-weight:650;line-height:1.2;cursor:pointer;text-decoration:none;white-space:nowrap}
+  :where(.screen[data-screen=settings],.screen[data-screen=team],#cn-root,html.lockmode #content) button:hover,.ac-btn:hover{border-color:var(--muted);color:#fff}
+  :where(.screen[data-screen=settings],.screen[data-screen=team],#cn-root,html.lockmode #content) button:focus-visible,.ac-btn:focus-visible{outline:2px solid var(--cyan);outline-offset:2px}
+  :where(.screen[data-screen=settings],.screen[data-screen=team],#cn-root,html.lockmode #content) button:disabled{opacity:.45;cursor:not-allowed}
   .ac-pri,:where([data-cn-t],#cn-root) button[type=submit]{background:linear-gradient(90deg,var(--blue2),var(--cyan2));border-color:transparent;color:#fff}
   .ac-ok{border-color:#4ade80;background:rgba(74,222,128,.14);color:#fff}
   .ac-bad,:where([data-cn-t],#cn-root) button[data-cn-del]{color:var(--bad)}
@@ -520,15 +535,15 @@ html.lockmode .topbar>div:first-of-type{flex:none}html.lockmode .tb-ctl{flex:1 1
   @media(max-width:600px){#pk-layer{align-items:flex-end;padding:0}
     .pk-box{width:100%;max-height:85vh;max-height:85dvh;border-radius:16px 16px 0 0;border-bottom:0;padding:16px 16px calc(14px + env(safe-area-inset-bottom))}
     .pk-act{flex-direction:column-reverse}.pk-act .ac-btn{width:100%;min-height:42px}}
-  :where(.screen[data-screen=settings],#cn-root,html.lockmode #content) :is(input[type=text],input[type=email],input:not([type]),select){width:100%;min-width:0;min-height:38px;background:var(--panel2);border:1px solid var(--line2);border-radius:9px;padding:7px 11px;color:var(--ink);font:inherit;font-size:13px;font-weight:500;color-scheme:dark}
-  :where(.screen[data-screen=settings],#cn-root,html.lockmode #content) :is(input,select):focus{outline:none;border-color:var(--cyan);box-shadow:0 0 0 2px rgba(34,211,238,.2)}
-  :where(.screen[data-screen=settings],#cn-root,html.lockmode #content) input::placeholder{color:var(--faint)}
-  :where(.screen[data-screen=settings],#cn-root,html.lockmode #content) select{cursor:pointer}
-  :where(.screen[data-screen=settings],#cn-root,html.lockmode #content) input[type=checkbox]{-webkit-appearance:none;appearance:none;flex:none;width:18px;height:18px;margin:0;border:1.5px solid var(--muted);border-radius:5px;background:var(--panel2);display:inline-grid;place-content:center;vertical-align:middle;cursor:pointer}
-  :where(.screen[data-screen=settings],#cn-root,html.lockmode #content) input[type=checkbox]:checked{background:var(--cyan2);border-color:var(--cyan2)}
-  :where(.screen[data-screen=settings],#cn-root,html.lockmode #content) input[type=checkbox]:checked::before{content:"";width:5px;height:9px;border:solid #fff;border-width:0 2px 2px 0;transform:translateY(-1px) rotate(45deg)}
-  :where(.screen[data-screen=settings],#cn-root,html.lockmode #content) input[type=checkbox]:disabled{opacity:.55;cursor:default}
-  :where(.screen[data-screen=settings],#cn-root,html.lockmode #content) input[type=checkbox]:focus-visible{outline:2px solid var(--cyan);outline-offset:2px}
+  :where(.screen[data-screen=settings],.screen[data-screen=team],#cn-root,html.lockmode #content) :is(input[type=text],input[type=email],input:not([type]),select){width:100%;min-width:0;min-height:38px;background:var(--panel2);border:1px solid var(--line2);border-radius:9px;padding:7px 11px;color:var(--ink);font:inherit;font-size:13px;font-weight:500;color-scheme:dark}
+  :where(.screen[data-screen=settings],.screen[data-screen=team],#cn-root,html.lockmode #content) :is(input,select):focus{outline:none;border-color:var(--cyan);box-shadow:0 0 0 2px rgba(34,211,238,.2)}
+  :where(.screen[data-screen=settings],.screen[data-screen=team],#cn-root,html.lockmode #content) input::placeholder{color:var(--faint)}
+  :where(.screen[data-screen=settings],.screen[data-screen=team],#cn-root,html.lockmode #content) select{cursor:pointer}
+  :where(.screen[data-screen=settings],.screen[data-screen=team],#cn-root,html.lockmode #content) input[type=checkbox]{-webkit-appearance:none;appearance:none;flex:none;width:18px;height:18px;margin:0;border:1.5px solid var(--muted);border-radius:5px;background:var(--panel2);display:inline-grid;place-content:center;vertical-align:middle;cursor:pointer}
+  :where(.screen[data-screen=settings],.screen[data-screen=team],#cn-root,html.lockmode #content) input[type=checkbox]:checked{background:var(--cyan2);border-color:var(--cyan2)}
+  :where(.screen[data-screen=settings],.screen[data-screen=team],#cn-root,html.lockmode #content) input[type=checkbox]:checked::before{content:"";width:5px;height:9px;border:solid #fff;border-width:0 2px 2px 0;transform:translateY(-1px) rotate(45deg)}
+  :where(.screen[data-screen=settings],.screen[data-screen=team],#cn-root,html.lockmode #content) input[type=checkbox]:disabled{opacity:.55;cursor:default}
+  :where(.screen[data-screen=settings],.screen[data-screen=team],#cn-root,html.lockmode #content) input[type=checkbox]:focus-visible{outline:2px solid var(--cyan);outline-offset:2px}
   input[type=checkbox].ac-sw{width:34px;height:20px;border:0;border-radius:999px;background:var(--line2);display:inline-block;position:relative;transition:background .15s}
   input[type=checkbox].ac-sw::before{content:"";position:absolute;top:3px;left:3px;width:14px;height:14px;border:0;border-radius:50%;background:var(--ink2);transform:none;transition:transform .15s}
   input[type=checkbox].ac-sw:checked{background:var(--cyan2)}
@@ -536,7 +551,7 @@ html.lockmode .topbar>div:first-of-type{flex:none}html.lockmode .tb-ctl{flex:1 1
   @media(max-width:760px){
     .ac-hd,:is(.ac-row,.ac-fold)>summary,.ac-urow,.ac-save{padding-left:12px;padding-right:12px}.ac-in{padding:2px 12px 14px}
     .ac-f{flex-basis:100%}.ac-form>.ac-act{flex:1 1 100%}.ac-form>.ac-act>button{flex:1 1 0}   /* a phone: one field per line, the form's buttons share a full-width line */
-    :where(.screen[data-screen=settings],#cn-root,html.lockmode #content) :is(input[type=text],input[type=email],input:not([type]),select){font-size:16px}   /* iOS Safari: a 16px box never zooms the page on focus */
+    :where(.screen[data-screen=settings],.screen[data-screen=team],#cn-root,html.lockmode #content) :is(input[type=text],input[type=email],input:not([type]),select){font-size:16px}   /* iOS Safari: a 16px box never zooms the page on focus */
   }
   @media(max-width:480px){
     .cn-row>summary :is(.ac-nm,.ac-sub),.ac-sm:has(>.tid)>.ac-nm,.ac-sm:has(.pill)>.ac-sub:last-child,.ac-urow>.ac-nm,.cn-idn{flex-basis:100%}
@@ -4779,6 +4794,7 @@ body.us-lock[data-screen="uninstall"]{overflow:hidden}
         <li><button type="button" data-hnav="alerts" onclick="hubNavPage('alerts')"><span class="i">🔔</span> Alerts <span class="badge" id="nav-alert-h">·</span></button></li>
         <li><button type="button" data-hnav="reco" onclick="hubNavPage('reco')"><span class="i">💡</span> Recommendations</button></li>
         <li><button type="button" data-hnav="settings" onclick="hubNavPage('settings')"><span class="i">⚙️</span> Accounts &amp; Apps</button></li>
+        <li id="nav-team-li" hidden><button type="button" data-hnav="team" onclick="hubNavPage('team')"><span class="i">👥</span> Team</button></li>
       </ul>
     </div>
     <div class="nav-classic">
@@ -4863,6 +4879,8 @@ body.us-lock[data-screen="uninstall"]{overflow:hidden}
 <div class="nt-pop" id="nt-pop" role="dialog" aria-label="Notifications" tabindex="-1" hidden><div class="nt-hd"><b>Notifications</b><span id="nt-new"></span></div><div id="banner"></div><div class="nt-none" id="nt-none">No notifications</div></div>
 <template id="iqapp"><script>
 const API_BASE = window.__API_BASE__ || "";
+// 👥 D35 team mode: a hired person's page at /team/ — only /api/team/me and that person's First open files (teamLoad); the owner's boot never runs
+const TEAM=/^\/team\//.test(location.pathname||'');
 // multi-publisher Phase 3: the owner host shows a partner's dashboard at /t/<id>/ (a function: tests move location.pathname)
 const tBase=()=>{ const v=typeof window!=='undefined'&&window?window.__iqT:undefined; if(v===null||typeof v==='string') return v;   // D22: the company the shell started this page for (a Back onto another company changes the address before the leaving view is saved)
   const m=/^\/t\/([a-z0-9][a-z0-9_-]{0,31})\//.exec(location.pathname||''); return m?m[1]:null; };
@@ -5157,7 +5175,7 @@ const TITLES={overview:["Portfolio Overview","Live · engine-computed"],placemen
   datewise:["Date-wise Report","Har din · spend · installs · revenue · P/L"],
   bidreq:["Ad units","AdMob · Meta revenue · mediation"],
   ecpm:["eCPM trend","Daily · monthly · har app · ad units"],
-  settings:["Accounts & Apps","Connect · auto-sync"],more:["More","Menu"]};
+  settings:["Accounts & Apps","Connect · auto-sync"],team:["Team","People · kaun kis app ka kya dekhe"],more:["More","Menu"]};
 
 // ---- small chart helpers (compute from data) ----
 function areaChart(values,w=620,h=140,color="#3dd0f0",grad="gA"){
@@ -5224,7 +5242,8 @@ function hubAppOn(){ try{ return !!(HUB.on&&HUB.inHub&&APP); }catch(e){ return f
 // the whole header App selector in step with APP: the hidden <select>'s list (appSelHtml) + the icon + the picker button —
 // render() and a jump that changes APP without a render (bGotoUnit)
 function appSelSync(){ const sel=document.getElementById('appsel'); if(sel) sel.innerHTML=appSelHtml(); appSelIcon(); }
-function setApp(a,go){ const on=document.querySelector('.screen.on'); const cur=on?on.dataset.screen:'overview'; const was=APP; APP=a;
+function setApp(a,go){ if(TEAM){ tmApp(a); return; }   // 👥 team mode: only First open, drawn by itself
+  const on=document.querySelector('.screen.on'); const cur=on?on.dataset.screen:'overview'; const was=APP; APP=a;
   if(UNIAPP&&uniName(UNIAPP)!==a) UNIAPP='';   // the header left the app whose Uninstall detail was open: close it (never one app under "All apps")
   if(ACTAPP&&actName(ACTAPP)!==a) ACTAPP='';   // … and the Active users tab's
   if(VALAPP&&valName(VALAPP)!==a) VALAPP='';   // … and the Install value tab's
@@ -5488,6 +5507,7 @@ function render(){
   document.querySelectorAll('button[data-screen],button[data-hnav]').forEach(b=>{ const id=b.dataset.screen||b.dataset.hnav; if(TABS_OFF.has(id)) (b.closest('li')||b).hidden=true; });   // a partner's switched-off tabs (buttons only; the ptr-based hides above keep working)
   if(HUB.on) root.append(renderHubRv());   // ✨ hub: an app's ✅ Review history tab
   root.append(renderReview());   // ONE persistent node: drafts / open panels survive the 5-min refresh and the ₹/$ toggle
+  if(tmOwner()) root.append(tmScreen());   // 👥 Team (the owner's root view): the same — a typed form survives the refresh
   rvRestoreFocus();
   alBadge(document.getElementById('nav-alert'));
   alBadge(document.getElementById('nav-alert-h'));
@@ -5764,11 +5784,12 @@ const OVOPEN={};   // Overview's mobile accordion cards (Top movers / Needs atte
 function ovToggle(ct){ const card=ct.closest('.card'); card.classList.toggle('open');
   const k=card.classList.contains('ov-movers')?'movers':card.classList.contains('ov-attn')?'attn':''; if(k) OVOPEN[k]=card.classList.contains('open'); }
 function show(id){
-  if(TABS_OFF.has(id)) id='overview';
+  if(TABS_OFF.has(id)||(id==='team'&&!tmOwner())) id='overview';   // (👥 Team: the owner's root view only)
   if(HUB.on&&!HUB.hold){ id=hubPre(id); if(id==null) return; }   // ✨ hub: which tab / page this is (an app's App Report: drawn there)
   if(!REFRESH_SILENT) closeNav();          // mobile: selecting a screen closes the drawer (not a silent background refresh — don't shut a menu the reader has open)
   if(id==='baseline') loadBaseline();     // lazy-fetch the baseline payload on first open
   if(id==='settings'){ puEnsure(); cnEnsure(); }     // owner: the Partners & Users panel · owner + partner_admin: Connect (no-op for everyone else)
+  if(id==='team') tmEnsure();                        // 👥 Team: its people list, asked each time the page opens
   if(id==='mediation'){ loadMED(()=>medRerender()); if(APP) verEnsure(APP,()=>verRepaint(APP)); }   // lazy-fetch daily-by-source → window to period
   if(id==='overview'&&!TABS_OFF.has('mediation')) Promise.resolve().then(()=>{ if(bqScr()==='overview') loadMED(bqOvPaint); });
   if(id==='overview'&&!TABS_OFF.has('active')&&!ACTPF&&!ACTPFERR) Promise.resolve().then(()=>{ if(bqScr()==='overview') loadACTPf(trioPaint); });   // 📊 its Users & revenue row: the 📅 Daily file   // 📡 its two revenue tiles (Meta · AdMob): the same file, once the Overview really is on screen (render() passes through it)
@@ -5792,6 +5813,7 @@ function show(id){
   if(id==='cpx') CPX.show(); else CPX.left();      // 📉 CPI vs eCPM: the same
   const _rvKeep=rvKeepScroll(id);           // Review re-shown by the 5-min refresh / ₹⇄$: stay where the reader was
   rvOnShow(id);                             // body[data-screen] (hides App / Period on Review) + the #review hash
+  tmHash(id);                               // 👥 #team while the Team page is on (the owner's /team/ lands on /#team)
   if(!_rvKeep&&!REFRESH_SILENT&&!SP.keep&&!HUB.hold) navLand();   // ✨ its own place or the top; a silent background refresh / a same-view rebuild (rerender) / render()'s held step never moves the page
   _navSave();                               // remember where we are (restored on reload / tab return)
   if(HUB.on&&!HUB.hold) hubPost(id);        // ✨ hub: the tab bar, the nav, the title, #home/… in the URL
@@ -7730,7 +7752,10 @@ const P=v=>v==null||!isFinite(v)?'—':Math.round(v*100)+'%';
 const N=v=>v==null||!isFinite(v)?'—':Math.round(v).toLocaleString('en-US');
 const PT=v=>{ if(v==null) return '—'; const r=Math.round(Math.abs(v)*100); return r===0?'0 pts':(v>0?'+':'−')+r+' pts'; };
 const E=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const vis=id=>{ try{ return uniVis(id); }catch(e){ return true; } };   // the apps hidden in Settings stay hidden here too
+// 👥 D35 team mode (TEAM, /team/): the rolling 7-vs-28 status is left out — its chip, its filter row, the crumb chip, the per-country
+// chips + filter row (decision 6); Yesterday, Weekly check and Update check stay. Every app in the file is the person's own (vis).
+const TV=typeof TEAM!=='undefined'&&TEAM===true;
+const vis=id=>{ if(TV) return true; try{ return uniVis(id); }catch(e){ return true; } };   // the apps hidden in Settings stay hidden here too
 let FILT='';   // the status chip tapped ('' = every app)
 // ---- by country (owner, 20 Oct: "country wise bhi dekh saku esa kara do"): one more lazy file per app,
 // firstopen_cc_<key>.json.gz (its pointer: the app's "cc" in the main file), loaded only when the app's view opens (after
@@ -7977,23 +8002,23 @@ function sortRows(rows){ const k=SORT.k; return rows.slice().sort((a,b)=>{ const
   return SORT.dir*(va-vb)||(b.fo_day||0)-(a.fo_day||0); }); }
 function stepsText(x){ return Object.entries(x.steps||{}).map(([k,v])=>({language:'Lang',permission:'Perm',intro:'Intro'}[k]||k)+' '+P(v[0])).join(' · ')||'—'; }
 function tableHtml(){ const cols=[['app','App'],['rank','Status'],['s2h','Splash → Home'],['usual','Usual'],['change','Change'],['s2h_any','Incl. late open'],
-    ['opened','Opened app'],['fo_day','First opens / day']];
+    ['opened','Opened app'],['fo_day','First opens / day']].filter(c=>!TV||!['rank','usual','change'].includes(c[0]));   // (team: no status, its usual / change are not in the file)
   const CK=chkOn(), hs=cols.map(([k,l])=>`<th aria-sort="${SORT.k===k?(SORT.dir>0?'ascending':'descending'):'none'}"><button type="button" data-fo-sort="${k}">${l}</button></th>`);
-  if(CK) hs.splice(2,0,'<th class="fo-yd" title="kal ka haal, sirf jaankari, alarm nahi">Yesterday</th>');   // not sortable
+  if(CK) hs.splice(TV?1:2,0,'<th class="fo-yd" title="kal ka haal, sirf jaankari, alarm nahi">Yesterday</th>');   // not sortable
   const head=hs.join('')+'<th>Steps (of Splash)</th>';
   const byk={}; (RAW.apps||[]).forEach(a=>{ byk[a.key]=a; });
   const rows=sortRows((RAW.summary||[]).filter(x=>byk[x.key]&&vis(byk[x.key].app_id)&&(!FILT||x.status===FILT)));
-  const body=rows.map(x=>{ const a=byk[x.key], nm=nameOf(a); return `<tr class="clk" data-fo-app="${E(nm)}"><td class="fo-nm"><span class="fo-an">${appIconId(a.app_id,nm,22)}<span>${E(nm)}</span></span></td><td class="fo-stc">${chip(x.status)}${x.why?`<small>${E(x.why)}</small>`:''}</td>${CK?yCell(x):''}`
-    +`<td>${SMP(x.sample)}<b>${P(x.s2h)}</b></td><td>${P(x.usual)}</td><td class="${x.change!=null&&x.change<=-0.02?'down':x.change!=null&&x.change>=0.05?'up':''}">${PT(x.change)}</td>`
-    +`<td>${SMP(x.sample_other)}${P(x.s2h_any)}</td><td>${P(x.opened)}</td><td>${N(x.fo_day)}</td><td>${Object.keys(x.steps||{}).length?SMP(x.sample_other):''}${E(stepsText(x))}</td></tr>`; }).join('')||`<tr><td colspan="${CK?10:9}" class="faint">Is status me koi app nahi</td></tr>`;
+  const body=rows.map(x=>{ const a=byk[x.key], nm=nameOf(a); return `<tr class="clk" data-fo-app="${E(nm)}"><td class="fo-nm"><span class="fo-an">${appIconId(a.app_id,nm,22)}<span>${E(nm)}</span></span></td>${TV?'':`<td class="fo-stc">${chip(x.status)}${x.why?`<small>${E(x.why)}</small>`:''}</td>`}${CK?yCell(x):''}`
+    +`<td>${SMP(x.sample)}<b>${P(x.s2h)}</b></td>${TV?'':`<td>${P(x.usual)}</td><td class="${x.change!=null&&x.change<=-0.02?'down':x.change!=null&&x.change>=0.05?'up':''}">${PT(x.change)}</td>`}`
+    +`<td>${SMP(x.sample_other)}${P(x.s2h_any)}</td><td>${P(x.opened)}</td><td>${N(x.fo_day)}</td><td>${Object.keys(x.steps||{}).length?SMP(x.sample_other):''}${E(stepsText(x))}</td></tr>`; }).join('')||`<tr><td colspan="${(CK?10:9)-(TV?3:0)}" class="faint">${TV?'Abhi kisi app ka data nahi':'Is status me koi app nahi'}</td></tr>`;
   return `<div class="fo-tw"><table class="fo-t${CK?' fo-yt':''}"><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div>`; }
 function allHtml(){ const ok=new Set((RAW.apps||[]).filter(a=>vis(a.app_id)).map(a=>a.key)), S=(RAW.summary||[]).filter(x=>ok.has(x.key)), c=k=>S.filter(x=>x.status===k).length;
   const till=(RAW.apps||[]).reduce((m,a)=>a.final_till>m?a.final_till:m,''), ta=(RAW.apps||[]).find(a=>a.final_till===till);
   const R=chkRows(), ck=R.some(r=>r.c)?wkCard(R)+upCard(R):'';
-  return ck+`<div class="fo-chips" role="group" aria-label="Filter by status">${['Worse','Watch','Better','Normal','Too early','N/A'].map(k=>`<button type="button" class="fo-chip st-${ST_KEY[k]}" data-fo-filt="${k}" aria-pressed="${FILT===k}"><span>${WD.sti[ST_KEY[k]]}</span> <b>${c(k)}</b></button>`).join('')}</div>`
-    +`<div class="card fo-card"><div class="ct"><h3>All apps · last 7 days vs usual</h3><span class="faint" style="font-size:11.5px">app pe tap = us app ka poora funnel · column pe tap = sort · status chip pe tap = sirf wo apps</span></div>`
+  return ck+(TV?'':`<div class="fo-chips" role="group" aria-label="Filter by status">${['Worse','Watch','Better','Normal','Too early','N/A'].map(k=>`<button type="button" class="fo-chip st-${ST_KEY[k]}" data-fo-filt="${k}" aria-pressed="${FILT===k}"><span>${WD.sti[ST_KEY[k]]}</span> <b>${c(k)}</b></button>`).join('')}</div>`)
+    +`<div class="card fo-card"><div class="ct"><h3>All apps · last 7 days${TV?'':' vs usual'}</h3><span class="faint" style="font-size:11.5px">app pe tap = us app ka poora funnel · column pe tap = sort${TV?'':' · status chip pe tap = sirf wo apps'}</span></div>`
     +`<div id="fo-tb">${tableHtml()}</div></div>`
-    +`<p class="fo-note">Final till ${fmtDY(till)} (aakhri ${ta?foNfN(ta):2} din GA4 me abhi badalte hain). Status = Splash → Home pichhle 7 final din vs usse pehle ke 28 din: 5 pts gira Worse, 2 pts Watch, 5 pts badha Better. 200 se kam Splash users (7 din) = N/A, 35 din se kam history = Too early.</p>`; }
+    +`<p class="fo-note">Final till ${fmtDY(till)} (aakhri ${ta?foNfN(ta):2} din GA4 me abhi badalte hain).${TV?'':' Status = Splash → Home pichhle 7 final din vs usse pehle ke 28 din: 5 pts gira Worse, 2 pts Watch, 5 pts badha Better. 200 se kam Splash users (7 din) = N/A, 35 din se kam history = Too early.'}</p>`; }
 // ---- one app ----
 function months(rows){ const m=new Map(); for(const r of rows){ const k=r[0].slice(0,7); if(!m.has(k)) m.set(k,[]); m.get(k).push(r); } return [...m.entries()].reverse(); }
 function stepBars(a,x){ const out=[]; for(const k of ['intro','language','permission','home']){ if(k!=='home'&&!(a.steps||{})[k]) continue;
@@ -8011,7 +8036,7 @@ function appHtml(a,x,top,board,inM,inD){ const rows=a.days||[], T=isD(a.td)?a.td
     +`<tr><td>Splash → Home</td><td>${cell(t,sh)}</td><td>${cell(y,sh)}</td><td><b>${P(x.s2h)}</b></td><td>${P(x.usual)}</td></tr>`
     +`<tr><td>Incl. late open</td><td>${cell(t,sa)}</td><td>${cell(y,sa)}</td><td>${SMP(x.sample_other)}${P(x.s2h_any)}</td><td>—</td></tr></tbody></table></div>`
     +`<p class="fo-note">${foNfW(foNfN(a),a.final_till)} Screens counted: ${scr}.${smpLow(x)!=null?` <span class="fo-smp">≈</span> = GA4 ne is app ke funnel me sirf ~${Math.max(1,Math.round(smpLow(x)*100))}% data padha (sampling): users ki ginti lagbhag hai, % ka direction sahi.${x.sample_other!=null&&x.sample==null?' First opens · Splash · Home is hafte exact hain (country wale padhne se); ≈ sirf baaki steps par.':x.sample_other!=null&&x.sample>x.sample_other?` First opens · Splash · Home is hafte ~${Math.round(x.sample*100)}% data se hain (country wale padhne se), baaki steps kam se.`:''}`:''}</p>`;
-  return `<div class="fo-crumb"><button type="button" class="fo-back" data-fo-all="1">← All apps</button><span>${chip(x.status)}${x.why?` <small>${E(x.why)}</small>`:''} · history ${fmtD(a.first_day)} ${a.first_day.slice(0,4)} se${(a.steps_changed||[]).length?' · screens badle '+(a.steps_changed||[]).map(c=>fmtDY(c.at)).join(', '):''}</span></div>`
+  return `<div class="fo-crumb"><button type="button" class="fo-back" data-fo-all="1">← All apps</button><span>${TV?'History':`${chip(x.status)}${x.why?` <small>${E(x.why)}</small>`:''} · history`} ${fmtD(a.first_day)} ${a.first_day.slice(0,4)} se${(a.steps_changed||[]).length?' · screens badle '+(a.steps_changed||[]).map(c=>fmtDY(c.at)).join(', '):''}</span></div>`
     +chkCard(a)+(top||'')+`<div class="card fo-card"><div class="ct"><h3>Today · Yesterday · last 7 days · usual</h3></div>${mini}</div>`
     +`<div class="fo-grid"><div class="card fo-card"><div class="ct"><h3>Steps · last 7 days vs usual</h3><span class="faint" style="font-size:11.5px">Splash dekhne walon me se kitne kram me aage aaye · patli bar = usual</span></div>${stepBars(a,x)}</div>`
     +`<div class="card fo-card"><div class="ct"><h3>Every day · full history</h3><span class="faint" style="font-size:11.5px">hover / tap = us din ke numbers</span></div><div class="fo-chart" id="fo-chart"></div>`
@@ -8079,14 +8104,14 @@ function ccTable(a,d){ const ad=adsData(a), w=AW(a), [lo,hi]=perRange(a,ad), F=p
   const foT=A.tot[3]!=null?A.tot[3]:F.tot[0], ccs=new Set(S.map(x=>x.cc));
   Object.keys(A.by).forEach(c=>{ if(c!=='--') ccs.add(c); });
   const rows=ccSort([...ccs].map(cc=>perRow(cc,sm[cc]||null,F.by[cc]||null,A.by[cc]||null,foT)).filter(r=>!CFILT||r.status===CFILT));
-  const cols=[['cc','Country'],['rank','Status'],['ins','Ads installs'],['nop','Not opened'],['afo','Opened · Ads'],['opf','Opened · Firebase'],['fo','First opens'],['s2h','Splash → Home'],['opened','Opened app'],['share','Share']];
+  const cols=[['cc','Country'],['rank','Status'],['ins','Ads installs'],['nop','Not opened'],['afo','Opened · Ads'],['opf','Opened · Firebase'],['fo','First opens'],['s2h','Splash → Home'],['opened','Opened app'],['share','Share']].filter(c=>!TV||c[0]!=='rank');
   const head=cols.map(([k,l])=>`<th aria-sort="${CSORT.k===k?(CSORT.dir>0?'ascending':'descending'):'none'}"><button type="button" data-fo-ccsort="${k}">${l}</button></th>`).join('');
   const q=v=>v==null&&w?'⏳':N(v);
-  const tr=(r,cls,nm,stc,attr)=>`<tr class="${cls}"${attr||''}><td class="fo-nm">${nm}</td><td class="fo-stc">${stc}</td><td>${q(r.ins)}</td>${noCell(r,w,nf)}<td>${q(r.afo)}</td><td>${q(r.opf)}</td><td>${N(r.fo)}</td><td><b>${P(r.s2h)}</b></td><td>${P(r.opened)}</td><td>${PS(r.share)}</td></tr>`;
+  const tr=(r,cls,nm,stc,attr)=>`<tr class="${cls}"${attr||''}><td class="fo-nm">${nm}</td>${TV?'':`<td class="fo-stc">${stc}</td>`}<td>${q(r.ins)}</td>${noCell(r,w,nf)}<td>${q(r.afo)}</td><td>${q(r.opf)}</td><td>${N(r.fo)}</td><td><b>${P(r.s2h)}</b></td><td>${P(r.opened)}</td><td>${PS(r.share)}</td></tr>`;
   const stc=x=>x?`${SMP(x.sample)}${chip(x.status)}${x.why?`<small>${E(x.why)}</small>`:''}<small>7 din ${P(x.s2h)} · usual ${P(x.usual)}${x.change!=null?' · '+PT(x.change):''}</small>`:'<small>—</small>';
   let body=CFILT?'':tr(perRow('',null,F.n?F.tot:null,A.tot,foT),'fo-tot','🌍 All countries','<small>period ka total</small>');
   body+=rows.map(r=>tr(r,'clk'+(r.cc===CC?' on':''),`<span class="fo-an"><span class="fo-fl">${FL(r.cc)}</span><span>${E(CN(r.cc))}</span></span>`,stc(r.x),
-    ` data-fo-ccr="${E(r.cc)}"${r.cc===CC?' aria-current="true"':''}`)).join('')||`<tr><td colspan="10" class="faint">Is status me koi country nahi</td></tr>`;
+    ` data-fo-ccr="${E(r.cc)}"${r.cc===CC?' aria-current="true"':''}`)).join('')||`<tr><td colspan="${TV?9:10}" class="faint">${TV?'Koi country nahi':'Is status me koi country nahi'}</td></tr>`;
   if(!CFILT){ const un=F.n?[0,1,2].map(j=>F.tot[j]-Object.values(F.by).reduce((t,v)=>t+v[j],0)):null, g=A.by['--']||null;
     if(g||(un&&un.some(v=>v))) body+=tr(perRow('--',null,un,g,foT),'fo-un','<span class="fo-an"><span class="fo-fl">❔</span><span>Not named</span></span>','<small>no status</small>'); }
   return `<table class="fo-t"><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table>`; }
@@ -8096,7 +8121,7 @@ const addD=(s,k)=>{ const t=new Date(s+'T00:00:00Z'); t.setUTCDate(t.getUTCDate(
 const ccLast=d=>d.last_day||((d.days||[]).length?d.days[d.days.length-1][0]:d.first_day);
 const yd=s=>`${fmtD(s)} ${String(s).slice(0,4)}`;
 function ccWhen(d){ return `${yd(d.first_day)} – ${yd(ccLast(d))}`; }
-function ccGapNote(d){ const m=+d.missing||0, ft=d.final_till; if(!(m>0)||!ft) return '';
+function ccGapNote(d){ const m=+d.missing||0, ft=d.final_till; if(TV||!(m>0)||!ft) return '';   // (team: it explains the status window)
   const lo=d.first_day>addD(ft,-34)?d.first_day:addD(ft,-34);
   return `<p class="fo-note fo-ccgap">⚠️ Status ke liye ${fmtRange(lo,ft,' – ')} ke saare din ka country data chahiye — inme se <b>${m} din</b> abhi nahi padhe (country data ${ccWhen(d)}; backfill chal raha hai ya country fetch peeche hai). Isliye abhi status <b>Too early</b>, aur "last 7 days" / usual sirf ${fmtDY(ft)} tak ke lagatar dino ka (beech ka gap kabhi joda nahi).</p>`; }
 // (a picked country's view says the dates once — the note under its Country control — and the missing steps once — the
@@ -8114,15 +8139,15 @@ function ccBoard(a,d){ const S=d.summary||[], c=k=>S.filter(x=>x.status===k).len
     lim.push(`${yd(s0)}${hi>s0?' – '+yd(hi):''} abhi final nahi (GA4 aur Google Ads dono baad me bhi jodte hain): Not opened ${lo>a.final_till?`final hone ke baad (${foNfN(a)} din)`:'sirf '+yd(a.final_till)+' tak ke dino ka'}`); }
   const ads=!p?'<p class="fo-note">Google Ads installs ka data abhi nahi bana — agle robot run me aayega.</p>'
     :adsErr(a)?'<p class="fo-note">⚠️ Google Ads installs load nahi hue. <button type="button" class="fo-lnkb" data-fo-adsretry="1">Try again</button></p>':'';
-  return `<div class="card fo-card" id="fo-ccb"><div class="ct"><h3>By country · ${yd(lo)}${lo!==hi?' – '+yd(hi):''}</h3><span class="faint" style="font-size:11.5px">country pe tap = us country ka funnel · column pe tap = sort · status chip pe tap = sirf wo countries</span></div>`
+  return `<div class="card fo-card" id="fo-ccb"><div class="ct"><h3>By country · ${yd(lo)}${lo!==hi?' – '+yd(hi):''}</h3><span class="faint" style="font-size:11.5px">country pe tap = us country ka funnel · column pe tap = sort${TV?'':' · status chip pe tap = sirf wo countries'}</span></div>`
     +perCtl(a,ad)+ccGapNote(d)+ads
-    +`<div class="fo-chips" role="group" aria-label="Filter countries by status">${['Worse','Watch','Better','Normal','Too early','N/A'].map(k=>`<button type="button" class="fo-chip st-${ST_KEY[k]}" data-fo-ccfilt="${k}" aria-pressed="${CFILT===k}"><span>${WD.sti[ST_KEY[k]]}</span> <b>${c(k)}</b></button>`).join('')}</div>`
+    +(TV?'':`<div class="fo-chips" role="group" aria-label="Filter countries by status">${['Worse','Watch','Better','Normal','Too early','N/A'].map(k=>`<button type="button" class="fo-chip st-${ST_KEY[k]}" data-fo-ccfilt="${k}" aria-pressed="${CFILT===k}"><span>${WD.sti[ST_KEY[k]]}</span> <b>${c(k)}</b></button>`).join('')}</div>`)
     +`<div class="fo-tw fo-tall" id="fo-ccbw">${ccTable(a,d)}</div>`
     +(lim.length?`<p class="fo-note fo-plim" style="margin-top:10px">⏳ ${lim.join(' · ')}.</p>`:'')
-    +`<p class="fo-note" style="${lim.length?'':'margin-top:10px'}"><b>Ads installs</b> = Google Play ne gine installs jo Google Ads campaigns se aaye. <b>Opened · Ads</b> = unme se kitno ne app khola, Google Ads ki ginti (dono ad click ke din, Google Ads account ke time zone me). <b>Opened · Firebase</b> = GA4 me Google Ads se aaye first opens (GA4 ke din; din-wise thoda upar-neeche, hafte me 1–3 pts). <b>Not opened</b> = Ads installs − Opened · Ads: install karke app khola hi nahi (10%+ laal; mouse / tap = Firebase ke hisaab se). <b>First opens</b> = GA4 ke sab first opens (organic bhi). <b>Share</b> = period ke first opens me us country ka hissa. <b>Status</b> = pichhle 7 final din vs pehle ke 28 din (period se nahi badalta). <b>Not named</b> = jin users ki country GA4 / Google Ads ne nahi batayi.${CC?'':` Country funnel <b>${ccWhen(d)}</b> ka hai, sirf First open → Splash → Home.`}</p></div>`; }
+    +`<p class="fo-note" style="${lim.length?'':'margin-top:10px'}"><b>Ads installs</b> = Google Play ne gine installs jo Google Ads campaigns se aaye. <b>Opened · Ads</b> = unme se kitno ne app khola, Google Ads ki ginti (dono ad click ke din, Google Ads account ke time zone me). <b>Opened · Firebase</b> = GA4 me Google Ads se aaye first opens (GA4 ke din; din-wise thoda upar-neeche, hafte me 1–3 pts). <b>Not opened</b> = Ads installs − Opened · Ads: install karke app khola hi nahi (10%+ laal; mouse / tap = Firebase ke hisaab se). <b>First opens</b> = GA4 ke sab first opens (organic bhi). <b>Share</b> = period ke first opens me us country ka hissa. ${TV?'':'<b>Status</b> = pichhle 7 final din vs pehle ke 28 din (period se nahi badalta). '}<b>Not named</b> = jin users ki country GA4 / Google Ads ne nahi batayi.${CC?'':` Country funnel <b>${ccWhen(d)}</b> ka hai, sirf First open → Splash → Home.`}</p></div>`; }
 function ccWait(){ return `<div class="card fo-card"><div class="fo-ccm"><p class="fo-note">🌍 <b>${FL(CC)} ${E(CN(CC))}</b> chuna hai — is app ka country data aate hi uska view khulega; tab tak neeche <b>All countries</b> ke numbers.</p><button type="button" class="fo-back" data-fo-ccx="1">✕ All countries</button></div></div>`; }
 function ccCrumb(a,x){ return `<div class="fo-crumb"><button type="button" class="fo-back" data-fo-all="1">← All apps</button><span class="fo-cct">${FL(CC)} ${E(CN(CC))}</span>`
-    +(x?`<span>${chip(x.status)}${x.why?` <small>${E(x.why)}</small>`:''}</span>`:'')
+    +(x&&!TV?`<span>${chip(x.status)}${x.why?` <small>${E(x.why)}</small>`:''}</span>`:'')
     +`<button type="button" class="fo-back" data-fo-ccx="1">✕ All countries</button></div>`; }
 // the app's view: All countries = today's view + the Country control (under the crumb, and again in Every month / Every
 // day) + the board; a country = its own rows
@@ -8156,7 +8181,7 @@ function ccNone(d){ const g=new Set(Array.isArray(d&&d.gone)?d.gone:[]), n=new S
   const fo=(d&&d.gone_fo&&typeof d.gone_fo==='object')?d.gone_fo:{};
   return {kind:k=>g.has(k)?'gone':n.has(k)?'nobody':'', fo:(k,cc)=>fo[k]&&typeof fo[k]==='object'?(+fo[k][cc]||0):null, any:g.size>0}; }
 const dd=(a,b)=>Math.round((Date.parse(b+'T00:00:00Z')-Date.parse(a+'T00:00:00Z'))/864e5);   // days from a to b
-function appCrumb(a,x){ return `<div class="fo-crumb"><button type="button" class="fo-back" data-fo-all="1">← All apps</button><span>${chip(x.status)}${x.why?` <small>${E(x.why)}</small>`:''} · history ${fmtD(a.first_day)} ${a.first_day.slice(0,4)} se</span></div>`; }
+function appCrumb(a,x){ return `<div class="fo-crumb"><button type="button" class="fo-back" data-fo-all="1">← All apps</button><span>${TV?'History':`${chip(x.status)}${x.why?` <small>${E(x.why)}</small>`:''} · history`} ${fmtD(a.first_day)} ${a.first_day.slice(0,4)} se</span></div>`; }
 function ccAppHtml(a,x,d,c){ const rows=c.days, ft=c.final_till, T=isD(a.td)?a.td:addD(ft,2), nf=dd(ft,T);   // the property's today (the app's "td"; a file before it: final till + 2)
   const by={}; for(const r of rows) by[r[0]]=r; const t=by[T], y=by[addD(T,-1)];
   const cell=(r,f)=>r?f(r):'—', op=r=>P(rate(+r[IX.splash],+r[IX.first_open])), sh=r=>P(rate(+r[IX.home],+r[IX.splash]));
@@ -15365,6 +15390,7 @@ async function loadMe(){ let r;
   let j=null; try{ j=await r.json(); }catch(e){}
   return j&&Array.isArray(j.sections)?setMe(j):ME; }
 function setMe(m){ ME=m; TABS_OFF=new Set(m&&Array.isArray(m.tabs_off)?m.tabs_off:[]);
+  const tl=document.getElementById('nav-team-li'); if(tl) tl.hidden=!tmOwner();   // 👥 Team: the owner's root view only (its More tile follows)
   document.documentElement.classList.toggle('ro',!!(m&&m.ro)); tpPaint(); return m; }
 // the owner's partner dropdown: one option per dashboard /api/me lists (admins: all, with "All companies" on top; staff: their own)
 // D22: in All with an app open, the app's own company is the one shown (back on All's list: "All companies" again); no answer from
@@ -26392,6 +26418,123 @@ async function puClick(ev){ const t=ev.target&&ev.target.closest?ev.target.close
     const r=await puApi('POST','users',{email:em,role:F.role,tenants});
     if(puOk(r)){ bToast('✅ Saved'+puAccTxt(r.data.access)); delete PU.uf[k]; delete PU.ed[k]; ACO.delete('uf:'+k); } else puFail(r); puEnsure(); } }
 
+// ---- 👥 Team (D35 T1; owner, 14 Dec 2026: the hired team gets feature-wise access): the owner host's root view only — a sidebar
+// entry + its More tile, #team (the owner's /team/ lands on /#team). People, one line each; ✏️ opens the person: name, senior, 💰,
+// the access editor (the owner's own First open apps, per app and feature — / View / Review) and the Log fold; ＋ Add person; the
+// team login's sync line as partners have. Data: /api/team/admin/*. Every write is asked first (the D28 box); a refusal shows the
+// server's own words; every value through puE (M1). ONE persistent node, as Review's: a typed form survives the 5-minute refresh.
+const TMS={el:null,d:null,err:'',busy:false,again:false,ed:'',f:{},add:{email:'',name:'',senior:'',money:false}};
+const TM_ML={review:'Review',view:'View'};
+function tmOwner(){ return !!(ME&&ME.admin_api)&&!tBase(); }
+const tmApi=(m,p,b)=>puApi(m,p,b,'/api/team/admin/');
+function tmHash(id){ try{ const h=String(location.hash||''), u=location.pathname+location.search;
+  if(id==='team'){ if(h!=='#team') history.replaceState(history.state,'',u+'#team'); } else if(h==='#team') history.replaceState(history.state,'',u); }catch(e){} }
+function tmBoot(){ if(String(HUB.hash0||'')==='#team'){ if(tmOwner()) show('team'); else tmHash(''); } }
+function tmScreen(){ if(!TMS.el){ TMS.el=screenDiv('team'); TMS.el.innerHTML='<div id="tm-root" oninput="tmRead()" onchange="tmRead()" onclick="tmClick(event)">'+tmInner()+'</div>'; } return TMS.el; }
+function tmPaint(){ const r=document.getElementById('tm-root'); if(r){ uiSaveFocus(); r.innerHTML=tmInner(); uiRestoreFocus(); } }
+async function tmEnsure(){ if(TMS.busy){ TMS.again=true; return; } TMS.busy=true;   // (asked while the list is on its way: once more after it)
+  try{ do{ TMS.again=false; const r=await tmApi('GET','people');
+      if(puOk(r)&&Array.isArray(r.data.people)){ TMS.d=r.data; TMS.err=''; }
+      else if(TMS.d) puFail(r);
+      else TMS.err=(r.data&&r.data.msg)||(r.status===401?'Login zaroori — page reload karo':'Team ki list load nahi hui'); }while(TMS.again);
+    tmPaint(); }
+  finally{ TMS.busy=false; } }
+// a write's answer is the whole list again (as GET people): drawn at once; a refusal = the server's own words
+function tmDone(r,msg){ if(!puOk(r)){ puFail(r); return false; }
+  if(Array.isArray(r.data.people)){ TMS.d=r.data; TMS.err=''; tmPaint(); } else tmEnsure();
+  bToast(msg); return true; }
+// the owner's own First open apps (its pointer: name → app id; key = sha1(id)[:12], the team files' key), as that tab lists them
+function tmApps(){ const M=new Map(), ptr=(typeof DATA!=='undefined'&&DATA&&DATA.firstopen&&DATA.firstopen.apps)||{};
+  Object.keys(ptr).forEach(n=>{ const id=ptr[n]&&ptr[n].id; if(!id||!uniVis(id)) return; const k=hubSha1(String(id)).slice(0,12); if(!M.has(k)) M.set(k,{k,n,ic:appIconId(id,n,22)}); });
+  return M; }
+function tmInner(){ const D=TMS.d, card=(n,pill,body)=>'<div class="ac-card"><div class="ac-hd"><h3>👥 Team</h3>'+(n==null?'':'<span class="ac-n">'+n+'</span>')+(pill||'')+'</div>'+body+'</div>';
+  if(!D) return card(null,'','<div class="ac-in faint">'+(TMS.err?puE(TMS.err)+' <button type="button" data-tm-retry="1">🔄 Try again</button>':'Loading…')+'</div>');
+  const P=(D.people||[]).filter(p=>p&&p.email), on=P.filter(p=>!p.disabled), F={}, AP=tmApps(); (D.feats||[]).forEach(f=>{ if(f&&f.id) F[f.id]=f; });
+  const s=D.sync||{}, pill=s.state==='ok'?'<span class="pill p-g"'+(s.at?' title="'+puE('login list '+smpIst(s.at)+' ko update')+'"':'')+'>🔐 OTP on</span>':'';
+  const rows=P.slice().sort((a,b)=>(a.disabled?1:0)-(b.disabled?1:0)||String(a.name||a.email).localeCompare(String(b.name||b.email))).map(p=>tmRow(p,P,F,AP)).join('')
+    ||'<div class="ac-urow faint">Abhi koi nahi — ＋ Add person se jodein</div>';
+  return card(on.length,pill,tmSync(s)+rows+tmAdd(on)); }
+// the team login (one Cloudflare Access policy): a line only on trouble; 🔄 only where a try can help
+function tmSync(s){ const L=t=>'<div class="ac-in"><div class="ac-line" style="color:var(--bad)">'+t+'</div></div>';
+  if(s.state==='off') return L('🔐 Team login band hai (Cloudflare policy nahi juda)');
+  if(s.state==='manual') return L('🔐 Team login ki list update nahi hoti — Worker me Cloudflare Access ka token nahi hai'+(s.msg?' · '+puE(s.msg):''));
+  if(s.state==='error') return L('❌ Team login ki list update nahi hui'+(s.msg?': '+puE(s.msg):'')+' <button type="button" data-tm-sync="1">🔄 Update login list</button>');
+  return ''; }
+const tmSn=(e,P)=>e?((P.find(x=>x.email===e)||{}).name||e):'';
+function tmRow(p,P,F,AP){ const A=Array.isArray(p.access)?p.access:[], n=new Set(A.map(x=>x.key)).size, fs=[...new Set(A.map(x=>x.feat))].map(f=>(F[f]&&F[f].label)||f);
+  const ed=TMS.ed===p.email, e=puE(p.email);
+  const sub=[p.email,n+' app'+(n===1?'':'s'),fs.length?fs.join(', '):'no feature','💰 '+(p.money?'yes':'no'),p.senior?'senior '+tmSn(p.senior,P):'no senior',p.last_login?'login '+smpIst(p.last_login):'login abhi nahi'];
+  return '<div class="ac-urow'+(p.disabled?' tm-off':'')+'"><span class="ac-nm">'+puE(p.name||p.email)+'</span>'+(p.disabled?'<span class="pill p-r">Removed</span>':'')
+    +'<span class="ac-sub">'+sub.map(puE).join(' · ')+'</span><span class="ac-act"><button type="button" data-tm-ed="'+e+'" aria-expanded="'+ed+'">'+(ed?'✕ Close':'✏️ Edit')+'</button>'
+    +(p.disabled?'':'<button type="button" class="ac-bad" data-tm-rm="'+e+'">Remove</button>')+'</span></div>'+(ed?tmEditor(p,P,F,AP):''); }
+const tmOpt=(v,t,s)=>'<option value="'+puE(v)+'"'+(s?' selected':'')+'>'+puE(t)+'</option>';
+function tmEditor(p,P,F,AP){ const f=TMS.f, L=Array.isArray(p.log)?p.log:[], sen=P.filter(x=>!x.disabled&&x.email!==p.email);
+  return '<div class="ac-in tm-ed"><div class="ac-form">'
+    +'<label class="ac-f">Name<input type="text" id="tm-f-name" data-tm-f="name" maxlength="60" autocomplete="off" value="'+puE(f.name)+'"></label>'
+    +'<label class="ac-f">Senior<select id="tm-f-senior" data-tm-f="senior">'+tmOpt('','— none —',!f.senior)+sen.map(x=>tmOpt(x.email,x.name||x.email,x.email===f.senior)).join('')+'</select></label>'
+    +'<label class="ac-tg"><input type="checkbox" id="tm-f-money" data-tm-f="money"'+(f.money?' checked':'')+'><span>💰 Paisa dikhe</span></label>'
+    +'<span class="ac-act"><button type="button" class="ac-pri" data-tm-save="'+puE(p.email)+'">'+(p.disabled?'✅ Wapas jodo':'Save')+'</button></span></div>'
+    +'<div class="ac-lbl">Access</div>'+(p.disabled?'<div class="ac-line faint">Removed hai — pehle wapas jodein, phir apps dein.</div>':tmAccess(p,P,F,AP))+'</div>'
+    +acDet('tm:log:'+p.email,'ac-row ac-fold','<span class="ac-nm">Log</span><span class="ac-sub">'+L.length+'</span>')+'<div class="ac-in">'
+    +(L.map(x=>'<div class="ac-line">'+[smpIst(x.at)].concat(tmLogTxt(x,p,P,F,AP)).filter(Boolean).map(puE).join(' · ')+'</div>').join('')||'<div class="ac-line faint">Abhi kuch nahi</div>')+'</div></details>'; }
+// one Log line in words (the Worker's audit detail: JSON text); an app by its name, a person by theirs
+function tmLogTxt(x,p,P,F,AP){ let d=x.detail; if(typeof d==='string'&&/^[{[]/.test(d)) try{ d=JSON.parse(d); }catch(e){}
+  const o=d&&typeof d==='object'?d:{}, an=k=>{ const a=AP.get(k), r=(p.access||[]).find(z=>z.key===k); return a?a.n:r?String(r.name||k)+(r.acct?' · '+r.acct:''):String(k||''); };
+  const fl=f=>(F[f]&&F[f].label)||f||'';
+  if(x.action==='team_login') return ['Login'];
+  if(x.action==='team_login_denied') return ['Login roka gaya',typeof d==='string'?d:''];
+  if(x.action==='team_add'||x.action==='team_set') return [x.action==='team_add'?'Added':'Changed',o.name||'','💰 '+(o.money?'yes':'no'),o.senior?'senior '+tmSn(o.senior,P):'no senior'];
+  if(x.action==='team_access') return ['Access',an(o.key),fl(o.feat)+': '+(TM_ML[o.mode]||'—')];
+  if(x.action==='team_remove') return ['Removed',Array.isArray(o.rows)&&o.rows.length?o.rows.length+' access hataye':''];
+  return [String(x.action||'')]; }
+// the apps: the owner's own First open list + any app the person holds that left it (so it can be taken off); a Review another
+// person holds is named beside its switch
+function tmAccess(p,P,F,AP){ const M=new Map(AP), A=Array.isArray(p.access)?p.access:[], fs=Object.keys(F);
+  A.forEach(x=>{ if(x&&x.key&&!M.has(x.key)){ const n=String(x.name||x.key)+(x.acct?' · '+x.acct:''); M.set(x.key,{k:x.key,n,ic:_appIconHtml(x.icon,n,22)}); } });
+  if(!M.size||!fs.length) return '<div class="ac-line faint">First open ke apps abhi nahi — agle build ke baad yahan aayenge.</div>';
+  const hold={}; P.forEach(q=>{ if(!q.disabled&&q.email!==p.email) (q.access||[]).forEach(x=>{ if(x.mode==='review') hold[x.key+'|'+x.feat]=q.name||q.email; }); });
+  return [...M.values()].sort((a,b)=>a.n.localeCompare(b.n)).map(a=>'<div class="tm-app" data-tm-an="'+puE(a.n)+'"><span class="tm-an">'+a.ic+'<span>'+puE(a.n)+'</span></span><span class="tm-fs">'
+    +fs.map(f=>{ const cur=((A.find(x=>x.key===a.k&&x.feat===f)||{}).mode)||'', h=hold[a.k+'|'+f], lb=F[f].label||f;
+      return (fs.length>1||h?'<span class="tm-fl">'+puE(lb)+(h?' · Review: '+puE(h):'')+'</span>':'')
+        +'<span class="seg tm-seg" role="group" aria-label="'+puE(lb+' · '+a.n)+'">'+[['','—'],['view','View'],['review','Review']].map(([m,l])=>'<button type="button"'+(m===cur?' class="on"':'')
+          +' aria-pressed="'+(m===cur)+'" data-tm-acc="'+puE(a.k)+'" data-f="'+puE(f)+'" data-m="'+m+'">'+l+'</button>').join('')+'</span>'; }).join('')+'</span></div>').join(''); }
+function tmAdd(on){ const a=TMS.add;
+  return acDet('tm:add','ac-row ac-add','<span class="ac-nm">＋ Add person</span>')+'<div class="ac-in"><div class="ac-form">'
+    +'<label class="ac-f">Email<input type="email" id="tm-a-email" data-tm-a="email" placeholder="name@example.com" autocomplete="off" value="'+puE(a.email)+'"></label>'
+    +'<label class="ac-f">Name<input type="text" id="tm-a-name" data-tm-a="name" maxlength="60" autocomplete="off" value="'+puE(a.name)+'"></label>'
+    +'<label class="ac-f">Senior<select id="tm-a-senior" data-tm-a="senior">'+tmOpt('','— none —',!a.senior)+on.map(x=>tmOpt(x.email,x.name||x.email,x.email===a.senior)).join('')+'</select></label>'
+    +'<label class="ac-tg"><input type="checkbox" id="tm-a-money" data-tm-a="money"'+(a.money?' checked':'')+'><span>💰 Paisa dikhe</span></label>'
+    +'<span class="ac-act"><button type="button" class="ac-pri" data-tm-add="1">Add person</button></span></div></div></details>'; }
+// what is typed in the person's and the Add forms: a repaint (a write, the list asked again) keeps it
+function tmRead(){ document.querySelectorAll('#tm-root [data-tm-f]').forEach(x=>{ TMS.f[x.getAttribute('data-tm-f')]=x.type==='checkbox'?x.checked:x.value; });
+  document.querySelectorAll('#tm-root [data-tm-a]').forEach(x=>{ TMS.add[x.getAttribute('data-tm-a')]=x.type==='checkbox'?x.checked:x.value; }); }
+async function tmClick(ev){ const t=ev.target&&ev.target.closest?ev.target.closest('button'):null; if(!t||t.disabled) return;
+  const P=(TMS.d&&TMS.d.people)||[], who=em=>P.find(x=>x.email===em), ML=m=>TM_ML[m]||'—';
+  if(t.hasAttribute('data-tm-retry')){ TMS.err=''; tmPaint(); tmEnsure(); return; }
+  if(t.hasAttribute('data-tm-ed')){ const em=t.getAttribute('data-tm-ed'), p=who(em);
+    if(TMS.ed===em||!p) TMS.ed=''; else { TMS.ed=em; TMS.f={name:p.name||'',senior:p.senior||'',money:!!p.money}; } tmPaint(); return; }
+  if(t.hasAttribute('data-tm-sync')){ t.disabled=true; tmDone(await tmApi('POST','sync',{}),'✅ Login list update'); return; }
+  if(t.hasAttribute('data-tm-rm')){ const em=t.getAttribute('data-tm-rm'), p=who(em); if(!p) return;
+    if(await pkAsk({title:'Team se hatayein?',body:pkWho(p.name||em,em)+'<div class="pk-note">Iska login band ho jayega aur saare apps ka access hat jayega.</div>',yes:'Haan, hatao',bad:true})!=='1') return;
+    if(TMS.ed===em) TMS.ed=''; tmDone(await tmApi('POST','remove',{email:em}),'✅ Removed'); return; }
+  if(t.hasAttribute('data-tm-acc')){ const p=who(TMS.ed), k=t.getAttribute('data-tm-acc'), f=t.getAttribute('data-f'), m=t.getAttribute('data-m')||null; if(!p) return;
+    const was=((p.access||[]).find(x=>x.key===k&&x.feat===f)||{}).mode||null; if(was===m) return;
+    const row=t.closest('[data-tm-an]'), an=row?row.getAttribute('data-tm-an'):k, fl=(((TMS.d.feats||[]).find(x=>x&&x.id===f))||{}).label||f;
+    if(await pkAsk({title:'Access badlein?',body:pkWho(p.name||p.email,an,fl+': '+ML(was)+' → '+ML(m)),yes:'Haan, badlo',bad:!m})!=='1') return;
+    tmDone(await tmApi('POST','access',{email:p.email,key:k,feat:f,mode:m}),'✅ Saved'); return; }
+  if(t.hasAttribute('data-tm-save')){ tmRead(); const em=t.getAttribute('data-tm-save'), p=who(em); if(!p) return;
+    const B={email:em,name:String(TMS.f.name||'').trim(),senior:TMS.f.senior||null,money:TMS.f.money?1:0}, ch=[];
+    if(B.name!==(p.name||'')) ch.push('name: '+B.name); if(B.senior!==(p.senior||null)) ch.push('senior: '+(tmSn(B.senior,P)||'none')); if(B.money!==(p.money?1:0)) ch.push('💰 '+(B.money?'yes':'no'));
+    if(!ch.length&&!p.disabled){ TMS.ed=''; tmPaint(); return; }   // nothing changed: nothing to send
+    if(await pkAsk({title:p.disabled?'Wapas jodein?':'Badlav save karein?',body:pkWho(B.name||em,em)+(ch.length?'<div class="pk-note">'+puE(ch.join(' · '))+'</div>':''),
+        yes:p.disabled?'✅ Haan, jodo':'Haan, save karo'})!=='1') return;
+    if(tmDone(await tmApi('POST','person',B),'✅ Saved')&&!p.disabled){ TMS.ed=''; tmPaint(); } return; }
+  if(t.hasAttribute('data-tm-add')){ tmRead(); const a=TMS.add, B={email:String(a.email||'').trim().toLowerCase(),name:String(a.name||'').trim(),senior:a.senior||null,money:a.money?1:0};
+    // asked first; a box left empty goes straight on (the server's own message says what is missing)
+    if(B.email&&B.name&&await pkAsk({title:'Team me jodein?',body:pkWho(B.name,B.email,'💰 '+(B.money?'yes':'no'))
+        +'<div class="pk-note">OTP se login karke sirf wahi dekh payega jo aap app-wise denge.</div>',yes:'✅ Haan, jodo'})!=='1') return;
+    const r=await tmApi('POST','person',B); if(puOk(r)){ TMS.add={email:'',name:'',senior:'',money:false}; ACO.delete('tm:add'); } tmDone(r,'✅ Added'); } }
+
 // D19 (C-P13): the owner's line once the account's Cloudflare Zero Trust seats reach 45 of the free 50; a count that cannot be
 // read is a red line (never silent). Asked once per page load (the Worker keeps the count 10 minutes).
 let SEATS=null, SEATS_ASKED=false;
@@ -28833,6 +28976,7 @@ async function load(){
     rvFetchIndex().then(rvLanding).catch(()=>{});
 
     rvBoot();                                // #review… deep links win over navstate; the Review badge (3 s later)
+    tmBoot();                                // 👥 #team (the owner's /team/ lands here): the Team page
     cnBoot();                                // back from Google's Connect screen (?cn=ok / ?cn_err=…): Settings + the flash
     hubReady();                              // ✨ hub: from here on every tab / app change is a Back step
     navBoot(navY0);                          // ✨ … and the restored view back at its place
@@ -28857,7 +29001,40 @@ async function load(){
       :'<div class="note">Data load nahi ho paya (dashboard.json / '+API_BASE+'/dashboard). Robot chalne ke baad yahan aapka data aa jayega.</div>';
     updateFreshness(); }   // no data: the chip says no "Live"
 }
-load();
+// ---- 👥 D35 TEAM MODE (contract §4): a hired person at /team/. ONE call, /api/team/me, says who they are and which apps they have;
+// DATA is built from it alone (the First open pointer, the apps' names and logos) and the First open module draws those apps from the
+// /team/ files (its addresses are relative). No owner file, no /api/me, no saved view; the shell keeps nothing (no iq-* store, no page
+// copy). Shell: the logo + "HELSY Reports", the app picker with only their apps, their name, Logout; nav = First open (T1).
+async function teamLoad(){ const H=document.documentElement, q=id=>document.getElementById(id);
+  const nm=document.querySelector('aside .brand .nm'), lg=document.querySelector('aside .brand .logo'), tt=q('tb-title'), ts=q('tb-sub');
+  H.classList.add('teammode'); if(nm) nm.textContent='HELSY Reports'; if(lg) lg.title='HELSY Reports'; if(tt) tt.textContent=TITLES.firstopen[0]; if(ts) ts.textContent='';
+  // the page's first line: the brand (a phone has no sidebar), the person's name and Logout once they are known
+  const top=m=>{ q('pgstate').innerHTML='<div class="tm-top"><span class="tm-brand">'+(lg?lg.innerHTML:'')+'<b>HELSY Reports</b></span>'
+    +(m?'<span class="tm-me">👤 <b>'+puE(m.name||m.email||'')+'</b></span>'+LOGOUT_A:'')+'</div>'; };
+  const note=h=>{ q('screens').innerHTML='<div class="note">'+h+'</div>'; };
+  let r=null, me=null; try{ r=await fetch('/api/team/me',{credentials:'same-origin',redirect:'manual',cache:'no-store'}); }catch(e){}
+  top(null);
+  if(r&&(r.type==='opaqueredirect'||r.status===401)) return note('Sign-in khatam ho gaya hai. <button type="button" class="in-again" onclick="location.reload()">Sign in again</button>');
+  if(r&&r.status===403) return note('Is email ko access nahi hai. <a class="ac-btn" href="/cdn-cgi/access/logout">Dusre email se login karein</a>');
+  try{ me=r&&r.status===200?await r.json():null; }catch(e){}
+  if(!me||typeof me!=='object'||!Array.isArray(me.apps)) return note('Data abhi load nahi ho paya — thodi der baad page reload karein');
+  const A=me.apps.filter(a=>a&&/^[0-9a-f]{12}$/.test(a.key)).map(a=>({k:a.key,d:String(a.name||a.key)+(a.acct?' · '+a.acct:''),i:a.icon}));   // disp = name · Play account, as the build names it
+  DATA={firstopen:{file:String((me.fo&&me.fo.file)||''),v:String((me.fo&&me.fo.v)||''),apps:{}},apps_catalog:A.map(a=>({app_id:a.k,app_name:a.d})),
+    app_icons:Object.fromEntries(A.filter(a=>a.i).map(a=>[a.k,a.i])),generated_at:me.built_at||null,today_date:me.td||null,report_tz:me.tz||null};
+  top(me);
+  if(!A.length) return note('Aapko abhi koi app nahi di gayi — admin se baat karein.');
+  H.classList.add('tm-ok'); if(ts) ts.textContent=TITLES.firstopen[1];
+  const tab=(c,i)=>'<button type="button" class="'+c+'active" aria-current="page" onclick="setApp(\'\')"><span class="'+i+'">🆕</span>'+(i==='i'?' ':'')+'First open</button>';   // (a tap: All apps of First open)
+  const hn=q('hub-nav'), bb=document.querySelector('.botbar'); if(hn) hn.insertAdjacentHTML('afterend','<ul class="nav" id="tm-nav"><li>'+tab('','i')+'</li></ul>'); if(bb) bb.insertAdjacentHTML('beforeend',tab('tabbtn tm-tab ','ti'));
+  const S=q('screens'), s=renderFirstOpen(); S.innerHTML=''; s.classList.add('on'); S.append(s); document.body.setAttribute('data-screen','firstopen');
+  apkWire(); tmSel(); FO.show(); }
+// the top bar's App picker: the person's apps only ("All apps" = theirs); a pick, a table row, "← All apps" → tmApp (setApp)
+function tmSel(){ const s=document.getElementById('appsel'), L=(DATA&&DATA.apps_catalog)||[]; if(!s) return;
+  s.innerHTML='<option value="">All apps ('+L.length+')</option>'+L.map(a=>'<option value="'+hAttr(a.app_name)+'"'+(a.app_name===APP?' selected':'')+'>'+hAttr(a.app_name)+'</option>').join('');
+  appSelIcon(); }
+function tmApp(a){ const was=APP; APP=String(a||''); if(was===APP) return; tmSel(); FO.paint(); try{ window.scrollTo(0,0); }catch(e){}   // another app = a new page: its top
+  if(!was&&APP) hbPush('app',()=>tmApp('')); else if(was&&!APP) hbDrop('app'); }   // the phone's Back = All apps
+TEAM?teamLoad():load();
 </script></template>
 <script id="iqshell">
 // D22 (4 Dec 2026, owner: "Reload bilkul nahi"): the page's code (the <template> above) runs as ONE instance inside a function, started
@@ -28874,6 +29051,7 @@ const oST=W.setTimeout, oCT=W.clearTimeout, oSI=W.setInterval, oCI=W.clearInterv
 const oF=W.fetch, oMO=W.MutationObserver, hasOwn=(o,k)=>Object.prototype.hasOwnProperty.call(o,k);
 const tpl=D.getElementById('iqapp'), sEl=tpl&&(tpl.content||tpl).querySelector('script'), SRC=sEl?sEl.text:'';
 const baseOf=p=>{ const m=/^\/t\/([a-z0-9][a-z0-9_-]{0,31})\//.exec(String(p||'')); return m?m[1]:null; };   // = the page's tBase()
+const TEAM=/^\/team\//.test(location.pathname||'');   // 👥 D35: a team person's page (/team/): nothing of it is kept on this device (S3)
 let G=1, EV=null, EVS=null, PB=null, CUR=null, SKIPHASH='', spEnd=null;
 const TM=new Set(), RF=new Set(), LS=[], EX=new Set(), SEEN=new Set();   // this instance's timers · frames · listeners on lasting targets · handler names made · handler texts read
 // the first state to come back to: the body as parsed (without the code), the head's own nodes, <html>'s attributes
@@ -28936,9 +29114,12 @@ async function stay(p,k,v,r){ const b=await oAB.call(r), z=new Uint8Array(b,0,2)
     k=p+'?v='+[...new Uint8Array(await W.crypto.subtle.digest('SHA-1',raw))].map(x=>x.toString(16).padStart(2,'0')).join('').slice(0,12); }
   const c=await store('iq-files'); await c.put(k,new Response(b));
   (await c.keys()).forEach((q,i,L)=>{ const x=new URL(q.url); if(i<L.length-100||(x.pathname===p&&p+x.search!==k)) c.delete(q); }); }   // (one copy of a file, the 100 newest files)
-const data=(u,o)=>typeof u!=='string'||(o&&o.method&&o.method!=='GET')?null:DASH.test(u)?kept(u,o&&o.cache):FILE.test(u)?file(u,o&&o.cache):null;
+const data=(u,o)=>typeof TEAM!=='undefined'&&TEAM||typeof u!=='string'||(o&&o.method&&o.method!=='GET')?null:DASH.test(u)?kept(u,o&&o.cache):FILE.test(u)?file(u,o&&o.cache):null;
 W.__iqKeep=v=>{ try{ store().then(c=>c.keys().then(a=>a.forEach(q=>{ const m=DASH.exec(new URL(q.url).pathname); if(!m||(m[2]&&!v.includes(m[2]))) c.delete(q); }))).catch(()=>{}); }catch(e){} };   // pieces no longer in use
 if(oF) W.fetch=function(u,o){ return gate(data(u,o)||oF.apply(W,arguments)); };
+// 👥 a team page keeps nothing here and leaves nothing of an earlier visit (a shared phone): every iq-* store and the service worker go
+if(TEAM){ try{ W.caches.keys().then(a=>a.forEach(k=>{ if(/^iq-/.test(k)) W.caches.delete(k); })).catch(()=>{}); }catch(e){}
+  try{ W.navigator.serviceWorker.getRegistrations().then(a=>a.forEach(x=>x.unregister())).catch(()=>{}); }catch(e){} }
 try{ ['json','text','arrayBuffer','blob','formData'].forEach(k=>{ const o=Response.prototype[k]; if(o) Response.prototype[k]=function(){ return gate(o.apply(this,arguments)); }; }); }catch(e){}
 try{ const P=W.FontFaceSet&&FontFaceSet.prototype, d=P&&Object.getOwnPropertyDescriptor(P,'ready'); if(d&&d.get) Object.defineProperty(P,'ready',{configurable:true,enumerable:d.enumerable,get(){ return gate(d.get.call(this)); }}); }catch(e){}
 try{ const P=W.Clipboard&&Clipboard.prototype, o=P&&P.writeText; if(o) P.writeText=function(){ return gate(o.apply(this,arguments)); }; }catch(e){}
@@ -29089,7 +29270,7 @@ async function pvKeep(t){ try{ const N=W.navigator.serviceWorker; if(!N||!W.cach
     const own='window.__iqPage='+JSON.stringify(g)+';setTimeout(function(){if(!window.__iqUp)caches.delete("iq-page").then(function(){location.reload()})},20000)';   // (a copy that does not start takes itself off)
     await c.put('/',new Response(x.replace('<head>',()=>'<head><'+'script>'+own+'<\/script>'),{headers:{'Content-Type':'text/html; charset=utf-8','X-Page':g,'Referrer-Policy':'no-referrer','Content-Security-Policy':"frame-ancestors 'none'"}}));   // (as the Worker sends it)
     return g; }catch(e){ return null; } }
-async function pvCheck(){ if(!pvApp()&&!W.__iqPage) return;   // (a browser tab beside the installed app starts from the same copy)
+async function pvCheck(){ if(/^\/team\//.test(W.location.pathname)||!pvApp()&&!W.__iqPage) return;   // (a browser tab beside the installed app starts from the same copy · 👥 a team page: never kept, S3)
   const now=Date.now(); if(now-PV.at<60000) return; PV.at=now; let t=null;
   try{ const r=await pull3(W.location.pathname,'no-store','HEAD'); if(r&&r.ok) t=r.headers.get('x-page')||r.headers.get('etag');
     if(r&&r.ok&&!t&&W.__iqPage) await W.caches.delete('iq-page'); }catch(e){}   // (a server without the tag = this was taken back: the next start is its page)
