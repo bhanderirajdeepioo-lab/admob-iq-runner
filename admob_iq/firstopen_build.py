@@ -191,7 +191,8 @@ def _old_mode(store, final_till=None):
     clock can leave an app for the next run), or its re-read ("rehome", newest first) has not yet passed the first of the
     status's MIN_DAYS days ending final_till (None: while any re-read goes on). The status, its 7 days and the usual change
     method in one step, never "—" inside them for days a re-read is about to fill; an older day the re-read has not reached
-    yet shows "—" until it does (the app's "rehome": the page says so)."""
+    yet shows "—" until it does (the app's "rehome": the page says so); a day GA4 cannot give again (past the property's
+    retention, a collapsed answer, other screens) stays "—"."""
     if (store.get("hv") or 0) < gf.HOME_V:
         return True
     rh = store.get("rehome")
@@ -440,7 +441,8 @@ def build_data(dashboard, data_dir, now, counts, exact=False):
         if after and old_mode:
             apps[-1]["old"] = True           # OLD mode: the page says this app's Home is still the first-Home count
         elif after and store.get("rehome"):
-            apps[-1]["rehome"] = True        # NEW mode, older days still being re-read: their "—" fills in (the page says so)
+            apps[-1]["rehome"] = True        # NEW mode, older days still being re-read: their "—" fills in as they are read,
+                                             # except days GA4 cannot give again (the page says so)
         if EDGES:
             apps[-1]["td"] = td.isoformat()
         summary.append(summarize(app, key, rows, final_till, sp))

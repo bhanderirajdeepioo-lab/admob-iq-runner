@@ -316,6 +316,16 @@ async function byCountry() {
   R.pick_steps = (h.match(/class="fo-bl"/g) || []).length === 1 && h.includes('<span class="fo-bl">Home</span>')
     && h.includes('<p class="fo-note">Country ke liye sirf <b>Home</b> ka step — baaki steps kyun nahi, wo neeche <b>Every day</b> card me likha hai.</p>');
   R.pick_note = h.includes('<p class="fo-note">🌍 Country data <b>1 Aug 2026 – 29 Sep 2026</b> ka hai (GA4 sirf ~2 mahine ka data rakhta hai');
+  // the Home line reads the rows on screen: a "—" Home only the picked country has gets the line; one in another country does not
+  const NL = s => s.endsWith(' “—” = us din ka naye tareeke ka Home nahi mila (GA4 se wo din dobara nahi mil sakta, ya abhi padhna baaki hai).');
+  const cdk = FO._.ccData(a), d5 = cdk && cdk.days[5][5], xb = d5 && d5.XB[2], xa = d5 && d5.XA[2];
+  const n0 = FO._.homeNote(a);
+  if (d5) d5.XA[2] = null;
+  const n1 = FO._.homeNote(a);
+  if (d5) { d5.XA[2] = xa; d5.XB[2] = null; }
+  const n2 = FO._.homeNote(a);
+  if (d5) d5.XB[2] = xb;
+  R.note_cc = [!!d5, !NL(n0), !NL(n1), NL(n2), FO._.homeNote(a) === n0];
   // the in-card controls follow the one pick; the card titles say the country + ✕ All countries (as the ROI card)
   R.pick_in_on = (h.match(/data-fo-cc="XB" aria-pressed="true"/g) || []).length === 3 && (h.match(/data-fo-cc="" aria-pressed="true"/g) || []).length === 0
     && h.includes('id="fo-cc-m"') && h.includes('id="fo-cc-d"');
@@ -864,10 +874,17 @@ async function byNullHome() {
   R.sum = [FO._.sum(rs, 'home'), FO._.sum(rs, 'splash'), FO._.sum(app.days.slice(6), 'home'), FO._.sum(app.days.slice(6), 'home_any'), FO._.sum([], 'first_open')];
   // the one explanation line, right under the lead, once
   const NOTE = '<p class="fo-note fo-homenote"><b>Home</b> = Language / Permission ke baad Home tak pahunche new users (17 Dec 2026 se). Pehle Home screen khulte hi gin liya jaata tha.</p>';
-  R.note = h.split(NOTE).length === 2 && h.indexOf('fo-lead') < h.indexOf(NOTE) && h.indexOf(NOTE) < h.indexOf('class="fo-crumb"');
+  // … + what "—" means when the rows on screen have a day with a Splash and no Home (GA4 cannot give it again, or not read yet)
+  const NOTE_D = NOTE.replace('</p>', ' “—” = us din ka naye tareeke ka Home nahi mila (GA4 se wo din dobara nahi mil sakta, ya abhi padhna baaki hai).</p>');
+  R.note = h.split(NOTE_D).length === 2 && h.indexOf('fo-lead') < h.indexOf(NOTE_D) && h.indexOf(NOTE_D) < h.indexOf('class="fo-crumb"');
+  const dayRow = (hm, sp) => [dd(0), 120, sp, hm, 101, null, null, null, null, null];
+  const PLAIN = NOTE.replace('<p class="fo-note fo-homenote">', '').replace('</p>', '');
+  R.note_nodash = [FO._.homeNote({ days: [dayRow(60, 100), dayRow(0, 100)] }) === PLAIN,      // every day has a Home (0 is a Home)
+    FO._.homeNote({ days: [dayRow(60, 100), dayRow(null, 0)] }) === PLAIN,                     // no Splash that day: nothing to explain
+    FO._.homeNote({ days: [dayRow(60, 100), dayRow(null, 100)] }) === NOTE_D.replace('<p class="fo-note fo-homenote">', '').replace('</p>', '')];
   // an app still re-reading its older days ("rehome", NEW mode): the same line says their "—" fills in; gone when done
   const ra = FO._.appOf(c.APP); ra.rehome = true; FO.paint(); await tick();
-  const RH = ' Is app ke purane din naye tareeke se dobara padhe ja rahe hain — jin dino me abhi “—” hai, wo padhe jaate hi bhar jayenge.</p>';
+  const RH = ' Is app ke purane din naye tareeke se dobara padhe ja rahe hain: “—” wale din padhe jaate hi bhar jayenge, sirf wo din “—” rahenge jo GA4 se dobara nahi mil sakte.</p>';
   R.note_rehome = [S.innerHTML.split(NOTE.replace('</p>', RH)).length === 2, h.indexOf('dobara padhe ja rahe') < 0];
   // an app the fetch has not moved yet ("old"): its line says its Home is still the old count, never the new meaning
   delete ra.rehome; ra.old = true; FO.paint(); await tick();
@@ -875,7 +892,7 @@ async function byNullHome() {
   R.note_old = [S.innerHTML.split(OLDL).length === 2, S.innerHTML.indexOf(NOTE) < 0,
     FO._.homeNote(null).endsWith(' Abhi 1 app me purana tareeka hai (unke page pe likha hai).')];
   delete ra.old; FO.paint(); await tick();
-  R.note_old.push(FO._.homeNote(null) === NOTE.replace('<p class="fo-note fo-homenote">', '').replace('</p>', ''), S.innerHTML.split(NOTE).length === 2);
+  R.note_old.push(FO._.homeNote(null) === NOTE.replace('<p class="fo-note fo-homenote">', '').replace('</p>', ''), S.innerHTML.split(NOTE_D).length === 2);
   // Today (a null day) is "—", yesterday 40 %; the 7-day cell is the summary's
   R.mini = tr(h, /<tr><td>Splash → Home<\/td>.*?<\/tr>/);
   R.mini_late = tr(h, /<tr><td>Incl\. late open<\/td>.*?<\/tr>/);

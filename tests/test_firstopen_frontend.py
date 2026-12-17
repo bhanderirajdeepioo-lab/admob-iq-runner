@@ -124,6 +124,7 @@ def test_country_pick(out):
     assert c["pick_cc"] == "XB" and c["pick_loads"] == 1 and c["pick_minh"] == "900px"   # no reload, no jump
     assert c["pick_crumb"] and c["pick_chip_on"] and c["pick_mini"] and c["pick_no_late"] and c["pick_steps"]
     assert c["pick_note"] and c["pick_no_gap"]                    # the date range first – last; no hole, no warning
+    assert c["note_cc"] == [True, True, True, True, True]         # the Home line's "—" sentence follows the picked country's rows
     assert c["pick_in_on"] and c["pick_titles"] and c["pick_day_cols"]   # the in-card controls follow
     # said ONCE on the whole country view: why Language / Permission / late open are missing (the Every day card; the Steps
     # card points there, the board's note leaves it out) and the country data's dates (the note under the Country control)
@@ -430,6 +431,7 @@ def test_a_null_home_is_a_dash_a_gap_and_never_a_zero(out):
     assert n["sum"] == [180, 600, None, None, 0]                  # the Home count skips a null day; none at all = null
     assert n["note"]                                              # the line, once, between the lead and the page
     assert n["note_rehome"] == [True, True]                       # … + "older days fill in" only while the app re-reads them
+    assert n["note_nodash"] == [True, True, True]                  # the "—" sentence only with a day that has a Splash and no Home
     assert n["note_old"] == [True, True, True, True, True]       # an app not moved yet: "still the old count"; the all-apps count
     assert n["mini"] == ["Splash → Home", "—", "40%", "60%", "60%"] and n["mini_late"][1:3] == ["—", "41%"]   # today null = "—"
     assert n["month_aug"][-3:] == ["180", "60%", "83%"]           # Σ 180 ÷ Σ 300 over the 3 days with a Home (not ÷ 600 = 30 %)

@@ -8330,10 +8330,15 @@ function per(k,f,t){ const a=APP&&RAW?appOf(APP):null, d=a&&ccData(a), slot=docu
   const b1=y0==null?null:slot.querySelector(sel), dy=b1&&b1.getBoundingClientRect?b1.getBoundingClientRect().top-y0:0;
   if(Math.abs(dy)>1){ try{ if(typeof SP!=='undefined'&&SP&&SP.quietly) SP.quietly(()=>window.scrollBy(0,dy)); else window.scrollBy(0,dy); }catch(e){} } }
 // the Home line: the new meaning; an app the fetch has not moved yet (its "old" flag) says its Home is still the old count;
-// one still re-reading older days ("rehome") says their "—" fills in; the all-apps view counts the apps still on the old count
+// one still re-reading older days ("rehome") says their "—" fills in as they are read, except days GA4 cannot give again
+// (past a property's retention — the owner's keep 14 months since 26 Sep 2026, a partner's may keep 2 — a collapsed
+// answer, a day read with other screens); after the re-read, a "—" Home on the rows on screen (the picked country's, else
+// all countries') gets one line why; the all-apps view counts the apps still on the old count
 function homeNote(a){ const NEW='<b>Home</b> = Language / Permission ke baad Home tak pahunche new users (17 Dec 2026 se). Pehle Home screen khulte hi gin liya jaata tha.';
   if(a&&a.old) return '<b>Home</b> (is app me abhi purana tareeka) = Home screen khulte hi gin liya. Naya tareeka (Language / Permission ke baad Home tak pahunche new users, 17 Dec 2026 se) iske purane din GA4 se dobara padhne ke baad aayega.';
-  if(a) return NEW+(a.rehome?' Is app ke purane din naye tareeke se dobara padhe ja rahe hain — jin dino me abhi “—” hai, wo padhe jaate hi bhar jayenge.':'');
+  if(a){ const rows=CC&&ccData(a)?ccRows(ccData(a),CC):(a.days||[]);
+    return NEW+(a.rehome?' Is app ke purane din naye tareeke se dobara padhe ja rahe hain: “—” wale din padhe jaate hi bhar jayenge, sirf wo din “—” rahenge jo GA4 se dobara nahi mil sakte.'
+      :rows.some(r=>r[IX.home]==null&&(+r[IX.splash]||0)>0)?' “—” = us din ka naye tareeke ka Home nahi mila (GA4 se wo din dobara nahi mil sakta, ya abhi padhna baaki hai).':''); }
   const n=((RAW&&RAW.apps)||[]).filter(z=>z.old).length;
   return NEW+(n?` Abhi ${n} app${n>1?'s':''} me purana tareeka hai (unke page pe likha hai).`:''); }
 function paint(){ const s=(EL&&EL.isConnected!==false)?EL:document.querySelector('.screen[data-screen=firstopen]'); if(!s||typeof DATA==='undefined'||!DATA) return;
