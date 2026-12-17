@@ -7,7 +7,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { gzipSync } from "node:zlib";
-import { setupRoots, rootsSite, seedUser, partnerCookie, audOf, OWNER, HOST, K, ACC, mockAccess } from "./harness.js";
+import { setup, setupRoots, rootsSite, seedUser, partnerCookie, audOf, OWNER, HOST, K, ACC, mockAccess } from "./harness.js";
 import { signJwt, claims, unsignedJwt, makeKey } from "./jwt.js";
 import { REG } from "../src/sections.js";
 
@@ -689,4 +689,18 @@ test("team policy sync guard: a policy or app that is not exactly the owner's te
     for (const x of [ACC.CF_ACCESS_TOKEN, "@", pair.pol.id, pair.app.id]) assert.equal(logs.join("\n").includes(x), false, label + ": " + x);
     if (c.id) assert.deepEqual(cf.calls, [], label + ": no Cloudflare call");
   }
+});
+
+test("[C-T1] a configured team login (TEAM_POLICY_ID) with a missing or mistyped OWNER_HOSTS refuses every request (500), never legacy", async () => {
+  // Access lets the team's emails in at the edge: legacy mode would serve them the whole owner site (review NIT 2)
+  for (const hosts of [undefined, "", "OWNER_HOSTS", "https://owner.example.test"]) {
+    const t = await setup({ files: teamSite(), env: { TEAM_POLICY_ID: "a".repeat(32), ...(hosts === undefined ? {} : { OWNER_HOSTS: hosts }) } });
+    for (const p of ["/", "/index.html", "/team/", "/api/team/me", "/api/me", "/dashboard.json.gz"]) {
+      const r = await t.call("GET", p, { token: t.tokens.team });
+      assert.deepEqual([r.status, r.json && r.json.error], [500, "misconfigured"], String(hosts) + " " + p);
+    }
+  }
+  // without it (and no partner sign-in), an unedited config stays legacy as before
+  const t = await setup({ files: teamSite() });
+  assert.equal((await t.call("GET", "/api/me", { token: t.tokens.team })).status, 200);
 });

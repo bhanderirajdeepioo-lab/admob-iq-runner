@@ -133,7 +133,8 @@ export async function resolveSite(url, env) {
     // Legacy trusts Cloudflare Access at the edge, but a partner host sits outside Access: once partner sign-in is
     // configured, a missing or mistyped OWNER_HOSTS must refuse every request, never serve the site unauthenticated.
     // (a real client id has a dot; the placeholder in the config files does not, so an unedited config stays legacy)
-    if (env && (env.SESSION_KEY || env.GOOGLE_SIGNIN_CLIENT_SECRET || String(env.GOOGLE_SIGNIN_CLIENT_ID || "").includes("."))) {
+    // D35: so must a configured team login — Access lets the team's emails in at the edge, legacy would serve them everything
+    if (env && (env.SESSION_KEY || env.GOOGLE_SIGNIN_CLIENT_SECRET || env.TEAM_POLICY_ID || String(env.GOOGLE_SIGNIN_CLIENT_ID || "").includes("."))) {
       throw new ApiError(500, "misconfigured");
     }
     return { mode: "legacy" };

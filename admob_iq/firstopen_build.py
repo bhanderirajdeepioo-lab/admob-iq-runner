@@ -684,7 +684,7 @@ def attach_checks(data, data_dir, counts, now):
 TEAM_DIR = "team"
 TEAM_STRIP = ("status", "why", "usual", "change")            # the rolling 7-vs-28 status is built out (S4)
 TEAM_MONEY = frozenset("rev revenue ecpm earn earnings spend cost usd inr roi roas".split())
-_LEAK_RE = re.compile(r"ca-app-pub|pub-\d{6,}|[\w.+-]+@[\w-]+\.[\w.-]+|properties/\d+", re.I)
+_LEAK_RE = re.compile(r"ca-app-pub|pub-\d|[\w.+-]+@[\w-]+\.[\w.-]+|properties/\d+", re.I)
 
 
 def _company_names(data_dir):
@@ -742,10 +742,11 @@ def write_team(data, dashboard, data_dir, out_dir, counts, pkgs=None, names=None
             pkg = (dashboard.get("app_store_ids") or {}).get(aid) or pkgs.get(k) or ""
             got = names.get(pkg) or {}
             name = (got.get("t") or "").strip()
+            play = bool(name)   # only the Play title is public: a label inside it is allowed (M3); our own fallback name earns nothing
             if not name:
                 name = admob.get(aid) or a["app"]
                 head, sep, tail = name.rpartition(" · ")
-                if sep and tail.strip() in labels:
+                if sep and (tail.strip() in labels or tail.strip().startswith("pub-")):   # the dashboard's duplicate-name tag
                     name = head
             acct = (got.get("dev") or "").strip()
             ident = {"name": name}
@@ -762,7 +763,7 @@ def write_team(data, dashboard, data_dir, out_dir, counts, pkgs=None, names=None
             for ptr, fn in (("cc", cc_file(k)), ("ads", ads_file(k))):
                 if a.get(ptr):
                     mine[fn] = dict(_read_gz(os.path.join(out_dir, a[ptr]["file"])), app_id=k)
-            if _team_leak(mine, name, acct, labels):
+            if _team_leak(mine, name if play else "", acct, labels):
                 c["team_leak"] += 1
                 leak = True
                 continue

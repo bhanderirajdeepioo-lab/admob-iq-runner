@@ -114,7 +114,7 @@ def _planted(tmp_path, title):
 
 
 @pytest.mark.check("C-T2")
-@pytest.mark.parametrize("bad", ["ca-app-pub-0000000000000000~1", "ca-app-pub-x", "x@example.com", "properties/123456", "pub-0000000000000"])
+@pytest.mark.parametrize("bad", ["ca-app-pub-0000000000000000~1", "ca-app-pub-x", "x@example.com", "properties/123456", "pub-0000000000000", "pub-1234…"])
 def test_id_or_email_in_a_name_drops_only_that_app(tmp_path, bad, capsys):
     out, line = _planted(tmp_path, "Alpha " + bad)
     left = os.listdir(_team(out))
@@ -138,6 +138,33 @@ def test_our_label_is_a_leak_but_not_inside_acct_or_name(tmp_path, capsys):
     left = os.listdir(_team(out))
     assert not [f for f in left if K2 in f] and "fo_%s.json.gz" % K1 in left
     assert "team files skipped: DataWarning" in capsys.readouterr().err
+
+
+@pytest.mark.check("C-T2")
+def test_fallback_name_earns_no_label_allowance(tmp_path, capsys):
+    # no Play title: the name is our own (AdMob) name — a label inside it is a leak, never "the app's own name" (review BUG 1)
+    names = {"com.example.1": {"t": "Alpha Maker", "dev": "Example Studio", "at": 1}}
+    data, out = _setup(tmp_path, labels={"pub-1": "Lab One"})
+    dash = _dash(uninstall={"apps": [{"app_id": "a~1", "app": "Alpha App"}, {"app_id": "a~2", "app": "Lab One Beta"}]})
+    _run(data, out, names=names, dash=dash)
+    left = os.listdir(_team(out))
+    assert "fo_%s.json.gz" % K1 in left and not [f for f in left if K2 in f]
+    assert "team files skipped: DataWarning (leak 1)" in capsys.readouterr().err
+
+
+@pytest.mark.check("C-T2")
+def test_duplicate_name_tag_is_cut_and_any_pub_digit_is_a_leak(tmp_path):
+    # the dashboard tags a duplicate name with the account: its label or "pub-1234…" (build_static) — cut, not shipped
+    names = {"com.example.1": {"t": "Alpha Maker", "dev": "Example Studio", "at": 1}}
+    data, out = _setup(tmp_path, labels={"pub-1": "Lab One"})
+    dash = _dash(uninstall={"apps": [{"app_id": "a~1", "app": "Alpha App"}, {"app_id": "a~2", "app": "Beta App · pub-1234…"}]})
+    _run(data, out, names=names, dash=dash)
+    fo2 = _read(os.path.join(_team(out), "fo_%s.json.gz" % K2))
+    assert fo2["id"]["name"] == "Beta App" and fo2["app"]["app"] == "Beta App"
+    # the same tag in another shape is not cut: the pub-<digit> scan holds the whole app back
+    dash = _dash(uninstall={"apps": [{"app_id": "a~1", "app": "Alpha App"}, {"app_id": "a~2", "app": "Beta App (pub-1234)"}]})
+    _run(data, out, names=names, dash=dash)
+    assert not [f for f in os.listdir(_team(out)) if K2 in f]
 
 
 @pytest.mark.check("C-T2")

@@ -16130,7 +16130,7 @@ function loadApprovals(){ dfetch('approved_ranges.json').then(r=>r.ok?r.json():n
 let APPSEL={accounts:{}};
 // ── Friendly account names (config/account_names.json) ────────────────────────
 // AdMob gives accounts no display name, only a publisher id. Apps whose display name is shared by
-// more than one app get tagged with their owning account ("Gallery · pub-6124…"); naming the
+// more than one app get tagged with their owning account ("Gallery · pub-…"); naming the
 // accounts here turns that into "Gallery · Main Studio". Edited on the Accounts & Apps screen and
 // committed to the private repo — the robot applies it on its next run.
 let ACCNAMES={};
@@ -26457,7 +26457,7 @@ function tmInner(){ const D=TMS.d, card=(n,pill,body)=>'<div class="ac-card"><di
 // the team login (one Cloudflare Access policy): a line only on trouble; 🔄 only where a try can help
 function tmSync(s){ const L=t=>'<div class="ac-in"><div class="ac-line" style="color:var(--bad)">'+t+'</div></div>';
   if(s.state==='off') return L('🔐 Team login band hai (Cloudflare policy nahi juda)');
-  if(s.state==='manual') return L('🔐 Team login ki list update nahi hoti — Worker me Cloudflare Access ka token nahi hai'+(s.msg?' · '+puE(s.msg):''));
+  if(s.state==='manual') return L('🔐 Team login ki list update nahi hoti — Worker me Cloudflare Access ka token nahi hai');
   if(s.state==='error') return L('❌ Team login ki list update nahi hui'+(s.msg?': '+puE(s.msg):'')+' <button type="button" data-tm-sync="1">🔄 Update login list</button>');
   return ''; }
 const tmSn=(e,P)=>e?((P.find(x=>x.email===e)||{}).name||e):'';
@@ -26603,7 +26603,7 @@ function cnApp(a,pk,ps,note){ return '<div class="cn-app">'+(a.id?appIconId(a.id
   +(pk&&pk!==a.name?'<span class="cn-pk">'+cnWb(pk)+'</span>':'')+(note||'')+'</span>'+(ps?'<span class="cn-ps">'+ps+'</span>':'')+'</div>'; }
 const cnRowOf=c0=>(c0.items||[]).some(it=>it.truncated&&!it.found)&&CNS.rows[c0.id]||c0;   // a row the list cut for size: its own Kya mila (list?row=)
 // a package → the app as this page knows it (app:1): the AdMob app a login of this company found (its own name, its id =
-// the dashboard's app id → its logo), else the dashboard's app (whose name may carry a " · pub-1234…" twin tag); then the
+// the dashboard's app id → its logo), else the dashboard's app (whose name may carry a " · pub-…" twin tag); then the
 // GA4 property's name; else the package itself (a letter logo)
 function cnNames(L){ const m=new Map(), best=new Map(), D=(typeof DATA!=='undefined'&&DATA)||{}, sid=D.app_store_ids||{};
   const F=(Array.isArray(L.connections)?L.connections:[]).flatMap(c=>cnRowOf(c).items||[]).filter(it=>it.found&&typeof it.found==='object'&&Array.isArray(it.found.accounts));
