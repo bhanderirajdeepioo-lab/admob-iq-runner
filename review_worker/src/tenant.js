@@ -133,8 +133,7 @@ export async function resolveSite(url, env) {
     // Legacy trusts Cloudflare Access at the edge, but a partner host sits outside Access: once partner sign-in is
     // configured, a missing or mistyped OWNER_HOSTS must refuse every request, never serve the site unauthenticated.
     // (a real client id has a dot; the placeholder in the config files does not, so an unedited config stays legacy)
-    // D35: so must a configured team login — Access lets the team's emails in at the edge, legacy would serve them everything
-    if (env && (env.SESSION_KEY || env.GOOGLE_SIGNIN_CLIENT_SECRET || env.TEAM_POLICY_ID || String(env.GOOGLE_SIGNIN_CLIENT_ID || "").includes("."))) {
+    if (env && (env.SESSION_KEY || env.GOOGLE_SIGNIN_CLIENT_SECRET || String(env.GOOGLE_SIGNIN_CLIENT_ID || "").includes("."))) {
       throw new ApiError(500, "misconfigured");
     }
     return { mode: "legacy" };
@@ -414,7 +413,7 @@ export async function identify(request, env, rc) {
 // Access JWT itself on every request: the JWT of THIS host's own Access app (aud in tenant_access), then the email in D1.
 
 export const esc = (v) => String(v).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
-export const LOGOUT = "/cdn-cgi/access/logout";   // Cloudflare Access's own logout on this host: the next visit asks for a new OTP
+const LOGOUT = "/cdn-cgi/access/logout";   // Cloudflare Access's own logout on this host: the next visit asks for a new OTP
 
 /** The page a browser gets when a partner host serves it nothing (an API call gets the JSON error). C-P3: the email shows which
  * login was used; the reason (not_member / disabled / role) stays out of the page. */
@@ -429,8 +428,8 @@ export function loginPage(e) {
 
 const seenLogins = new Set();   // per isolate: "<action>|<email>|<tenant>|<iat>" already in audit_log
 /** One audit row per Access login (its iat) and tenant, as the Google sign-in wrote one per login: another isolate may have
- * written it already (NOT EXISTS; `IS`: a team login's tenant is NULL). A failure is logged, never thrown. */
-export async function auditLogin(env, email, tenantId, action, detail, iat) {
+ * written it already (NOT EXISTS). A failure is logged, never thrown. */
+async function auditLogin(env, email, tenantId, action, detail, iat) {
   const k = [action, email, tenantId, iat].join("|");
   if (seenLogins.has(k)) return;
   if (seenLogins.size >= 5000) seenLogins.clear();
@@ -438,7 +437,7 @@ export async function auditLogin(env, email, tenantId, action, detail, iat) {
   try {
     const db = await dbReady(env);
     await db.prepare("INSERT INTO audit_log (at, actor, tenant_id, action, detail) SELECT ?,?,?,?,? WHERE NOT EXISTS "
-      + "(SELECT 1 FROM audit_log WHERE action = ? AND actor = ? AND tenant_id IS ? AND at >= ?)")
+      + "(SELECT 1 FROM audit_log WHERE action = ? AND actor = ? AND tenant_id = ? AND at >= ?)")
       .bind(new Date().toISOString(), email, tenantId, action, detail, action, email, tenantId, new Date((iat || 0) * 1000).toISOString()).run();
   } catch (e) {
     seenLogins.delete(k);
@@ -469,13 +468,11 @@ export async function partnerWho(request, env, url, site) {
   return { email, admin: false, role: u.role, ro: true, tenant };
 }
 
-/** The owners (ADMIN_EMAILS) as an OTP login list: valid emails only, lower case. */
-export const ownerEmails = (env) => String((env && env.ADMIN_EMAILS) || "").split(/[,\s]+/).map((x) => x.trim().toLowerCase()).filter((x) => EMAIL_RE.test(x));
-
 /** D19: who may get an OTP on tenant `id`'s host — its active partner users and assigned staff, and the owners (D13). */
 export async function accessEmails(db, env, id) {
   const { results } = await db.prepare("SELECT u.email, u.role, u.disabled FROM users u JOIN user_tenants t ON t.email = u.email WHERE t.tenant_id = ?").bind(id).all();
-  return [...new Set([...ownerEmails(env), ...results.filter((r) => !r.disabled && SIGNIN_ROLES.has(r.role)).map((r) => r.email)])].sort();
+  const owners = String((env && env.ADMIN_EMAILS) || "").split(/[,\s]+/).map((x) => x.trim().toLowerCase()).filter((x) => EMAIL_RE.test(x));
+  return [...new Set([...owners, ...results.filter((r) => !r.disabled && SIGNIN_ROLES.has(r.role)).map((r) => r.email)])].sort();
 }
 
 /** Each tenant's Access policy set to its emails now, one by one; → {ok: [ids], failed: [ids], manual} (a failure is on its row). */
@@ -533,7 +530,7 @@ export const auditStmt = (db, now, actor, tenant, action, detail) =>
   db.prepare("INSERT INTO audit_log (at, actor, tenant_id, action, detail) VALUES (?,?,?,?,?)")
     .bind(now, actor, tenant, action, JSON.stringify(detail));
 
-export function cleanEmail(v) {
+function cleanEmail(v) {
   const e = typeof v === "string" ? v.trim().toLowerCase() : "";
   if (e.length > 254 || !EMAIL_RE.test(e)) throw bad("email");
   return e;
@@ -661,10 +658,6 @@ const ADMIN = {
   async "POST users"({ db, env, body: b, who, now }) {
     const email = cleanEmail(b.email);
     if (isAdmin(email, env)) throw bad("email");
-    // D35: one email, one place — an active team person (tm_people) is never also a users row (a removed one may become one)
-    if (await db.prepare("SELECT 1 AS x FROM tm_people WHERE email = ? AND disabled = 0").bind(email).first()) {
-      throw new ApiError(400, "bad_request", { field: "email", msg: "Ye email 👥 Team me hai — pehle wahan se hatayein" });
-    }
     if (!ROLES.includes(b.role)) throw bad("role");
     const known = (await db.prepare("SELECT id FROM tenants").all()).results.map((r) => r.id);
     const t = b.tenants;

@@ -1,5 +1,5 @@
-// team_check.js — the D35 T1 page checker. tests/test_team_frontend.py serves the page (frontend/index.html) at /team/ with made-up
-// /api/team/me answers and team First open files, and at / for the owner (the engine's mock build) with a made-up /api/team/admin/*;
+// team_check.js — the D35 T1 + D35b page checker. tests/test_team_frontend.py serves the page (frontend/index.html) at /team/ with
+// made-up /team/api/me answers and team First open files, and at / for the owner (the engine's mock build) with a made-up /api/team/admin/*;
 // headless Chrome loads this in an outer page, each case opens the page in a same-origin iframe, drives it the way a tap does and
 // writes the report to <pre id="tm">. Before a /team/ case this page leaves what an owner's visit leaves on a shared device (iq-*
 // stores, a service worker, the owner's saved view) so the case can say what the team page did to them. Example data only.
@@ -79,28 +79,28 @@
     const g = window.__DG(W, sleep);
     if (name === 'owner_375') {
       R.width = wide();
-      const b0 = root().querySelector('[data-tm-ed="dev1@example.com"]'), y0 = top(b0);
+      const b0 = root().querySelector('[data-tm-ed="dev1"]'), y0 = top(b0);
       b0.click(); await sleep(500);
-      R.editStays = [y0, top(root().querySelector('[data-tm-ed="dev1@example.com"]'))];
+      R.editStays = [y0, top(root().querySelector('[data-tm-ed="dev1"]'))];
       const s0 = root().querySelector('.tm-seg button[data-m="view"]:not(.on)'); const y1 = top(s0), k = s0 && s0.getAttribute('data-tm-acc');
       if (s0) { s0.click(); R.box = await yes(); await sleep(600); R.segStays = [y1, top(root().querySelector('.tm-seg button[data-tm-acc="' + k + '"][data-m="view"]'))]; }
       await g.openAll(T()); R.dg = g.design(T(), g.facts()); R.width2 = wide();
       ev("hubNavPage('more')"); await sleep(600); R.moreTile = !!D.querySelector('#more-grid [data-more="team"]');
       return;
     }
-    // ---- the 1280 owner: the list, the sync line, every write
-    R.rows = [...root().querySelectorAll('.ac-urow')].map(r => txt(r));
+    // ---- the 1280 owner: the list, the login link, the office card, every write
+    const card = () => root().querySelector('.ac-card.tm-office');
+    R.rows = [...root().querySelectorAll('.ac-card:first-child .ac-urow')].map(r => txt(r));
     R.title = txt(D.getElementById('tb-title'));
     R.imgs = root().querySelectorAll('img').length; R.xssText = root().innerText.includes('<img src=x onerror=alert(1)>');
-    R.syncLine = txt(root().querySelector('[data-tm-sync]') && root().querySelector('[data-tm-sync]').closest('.ac-line'));
-    R.pill0 = !!root().querySelector('.ac-hd .pill.p-g');
-    root().querySelector('[data-tm-sync]').click(); await sleep(800);
-    R.pill = txt(root().querySelector('.ac-hd .pill.p-g')); R.syncGone = !root().querySelector('[data-tm-sync]');
-    R.offLine = ev("tmSync({state:'off'})");
-    // ✏️ the first person: the editor (name, senior, 💰, the apps of the owner's First open list)
-    const ed = root().querySelector('[data-tm-ed="dev1@example.com"]'), y0 = top(ed);
+    const ln = root().querySelector('[data-tm-copy]'); R.link = txt(ln && ln.closest('.ac-line')); R.linkHref = ln && ln.closest('.ac-line').querySelector('a').getAttribute('href');
+    R.otp = /OTP|cdn-cgi|Cloudflare policy/.test(root().innerHTML);
+    R.office0 = txt(card());
+    // ✏️ the first person: the editor (name, senior, 💰, 🔑, 🏢, the apps of the owner's First open list)
+    const ed = root().querySelector('[data-tm-ed="dev1"]'), y0 = top(ed);
     ed.click(); await sleep(500);
-    R.editStays = [y0, top(root().querySelector('[data-tm-ed="dev1@example.com"]'))];
+    R.editStays = [y0, top(root().querySelector('[data-tm-ed="dev1"]'))];
+    R.pwBtns = txt(root().querySelector('.tm-pw'));
     R.apps = [...root().querySelectorAll('.tm-app')].map(a => ({ n: txt(a.querySelector('.tm-an')), icon: !!a.querySelector('.tm-an .aicon,.tm-an img'),
       keys: [...new Set([...a.querySelectorAll('[data-tm-acc]')].map(b => b.getAttribute('data-tm-acc')))], on: [...a.querySelectorAll('button.on')].map(b => b.getAttribute('data-m')),
       hint: txt(a.querySelector('.tm-fl')) }));
@@ -117,22 +117,45 @@
     const nm = root().querySelector('#tm-f-name'); nm.value = 'Dev Uno'; nm.dispatchEvent(new W.Event('input', { bubbles: true }));
     root().querySelector('[data-tm-save]').click(); R.saveBox = await yes(); await sleep(500);
     R.rowsSaved = [...root().querySelectorAll('.ac-urow .ac-nm')].map(txt);
+    // 🔑 New password: the box, then the password once (the cred card) until Done
+    root().querySelector('[data-tm-ed="dev1"]').click(); await sleep(400);
+    root().querySelector('[data-tm-pw="dev1"]').click(); R.pwBox = await yes(); await sleep(500);
+    const cr = root().querySelector('.tm-cred'); R.cred = txt(cr); R.credMsg = cr && cr.querySelector('textarea').value;
+    R.listPw = ev("JSON.stringify(TMS.d||{}).includes(TMS.cred&&TMS.cred.password)");   // the password: on the card only, never in the list's data
+    cr.querySelector('[data-tm-copy]').click();   // (the clipboard answers on the real clock)
+    for (let i = 0; i < 50 && !txt(cr.querySelector('[data-tm-cl]')); i++) await real();
+    R.copyNote = txt(cr.querySelector('[data-tm-cl]'));
+    root().querySelector('[data-tm-cred]').click(); await sleep(300);
+    R.credGone = !root().querySelector('.tm-cred'); R.afterDone = root().innerHTML;
+    // 🏢 allowed outside the office
+    root().querySelector('[data-tm-free="dev1"]').click(); R.freeBox = await yes(); await sleep(500);
+    R.rowFree = txt([...root().querySelectorAll('.ac-urow')].find(r => /^Dev Uno/.test(txt(r))));
     // Remove (the D28 box first)
-    root().querySelector('[data-tm-rm="dev2@example.com"]').click(); R.rmBox = await yes(); await sleep(500);
-    R.removed = txt([...root().querySelectorAll('.ac-urow')].find(r => r.innerText.includes('dev2@example.com')));
+    root().querySelector('[data-tm-rm="dev2"]').click(); R.rmBox = await yes(); await sleep(500);
+    R.removed = txt([...root().querySelectorAll('.ac-urow')].find(r => r.innerText.includes('dev2 ·')));
+    // the office network: this computer's network (a name typed), one from the tries list, a removal
+    const on = card().querySelector('#tm-o-name'); on.value = 'Main office'; on.dispatchEvent(new W.Event('input', { bubbles: true }));
+    card().querySelector('[data-tm-net]').click(); R.netBox = await yes(); await sleep(500);
+    R.office1 = txt(card());
+    const tf = card().querySelector('details[data-ac-k="tm:tries"]'); tf.open = true; await sleep(200);
+    R.freeList = txt([...card().querySelectorAll('.ac-urow')].find(r => r.querySelector('[data-tm-free]')));
+    const tr = [...tf.querySelectorAll('.ac-urow')].find(r => r.querySelector('[data-tm-net]')); R.tryRow = txt(tr);
+    tr.querySelector('[data-tm-net]').click(); await yes(); await sleep(500);
+    card().querySelector('[data-tm-unnet="198.51.100.20"]').click(); R.unnetBox = await yes(); await sleep(500);
     // ＋ Add person
     const add = root().querySelector('details[data-ac-k="tm:add"]'); add.open = true; await sleep(200);
     const set = (id, v) => { const x = root().querySelector('#' + id); if (x.type === 'checkbox') x.checked = v; else x.value = v; x.dispatchEvent(new W.Event(x.type === 'checkbox' ? 'change' : 'input', { bubbles: true })); };
-    set('tm-a-email', ' New@Example.com '); set('tm-a-name', 'New Person'); set('tm-a-money', true);
+    set('tm-a-email', ' New.Person '); set('tm-a-name', 'New Person'); set('tm-a-money', true);
     root().querySelector('[data-tm-add]').click(); R.addBox = await yes(); await sleep(600);
     R.addOpen = !!root().querySelector('details[data-ac-k="tm:add"][open]'); R.addEmail = (root().querySelector('#tm-a-email') || {}).value;
     R.rowsAdded = [...root().querySelectorAll('.ac-urow .ac-nm')].map(txt);
+    const cn = root().querySelector('.tm-cred'); R.credNew = txt(cn); R.credNewMsg = cn && cn.querySelector('textarea').value;
     // an empty Add: straight to the server, its refusal shown
     root().querySelector('details[data-ac-k="tm:add"]').open = true; await sleep(100);
     root().querySelector('[data-tm-add]').click(); await sleep(600); R.emptyToast = txt(D.getElementById('btoast'));
     // the Log fold of the first person
-    root().querySelector('[data-tm-ed="dev1@example.com"]').click(); await sleep(400);
-    const lg = root().querySelector('details[data-ac-k="tm:log:dev1@example.com"]'); if (lg) { lg.open = true; await sleep(200); }
+    if (!root().querySelector('.tm-ed')) { root().querySelector('[data-tm-ed="dev1"]').click(); await sleep(400); }
+    const lg = root().querySelector('details[data-ac-k="tm:log:dev1"]'); if (lg) { lg.open = true; await sleep(200); }
     R.log = lg ? [...lg.querySelectorAll('.ac-line')].map(txt) : null;
     // away and back: the hash follows the page; the More tile opens it
     ev('hubHome()'); await sleep(900); R.awayHash = W.location.hash; R.away = scr();
@@ -156,12 +179,17 @@
     R.note = txt(D.querySelector('#content .note,#screens > .note'));
     R.noteHtml = (D.querySelector('#content .note,#screens > .note') || {}).innerHTML || '';
     R.top = txt(D.querySelector('.tm-top'));
-    R.logout = vis(D.querySelector('.tm-top a[href="/cdn-cgi/access/logout"]'));
+    R.logout = vis(D.querySelector('.tm-top button[onclick="tmLogout()"]'));
     R.brandVis = [...D.querySelectorAll('aside .brand .nm,.tm-brand')].filter(vis).map(txt);
     R.title = txt(D.getElementById('tb-title'));
     R.nav = [...D.querySelectorAll('aside button,aside a,.botbar button,.hamb')].filter(vis).map(txt);
     R.ctl = [...D.querySelectorAll('.topbar .tb-ctl > *,#freshness,#tzchip,#nt-bell,.hub-bar')].filter(vis).map(e => e.id || e.className);
     R.picker = [...(D.getElementById('appsel') || { options: [] }).options].map(o => o.text);
+    if (name === 'team0') {   // Logout: the POST, then the login form (this mock serves the page again)
+      const gone = new Promise(r => f.addEventListener('load', r, { once: true }));
+      D.querySelector('.tm-top button[onclick="tmLogout()"]').click(); await Promise.race([gone, sleep(20000)]); await sleep(1500);
+      R.afterLogout = f.contentWindow.location.pathname; return;
+    }
     if (!D.querySelector('.screen.on[data-screen=firstopen]')) return;
     const S = () => D.querySelector('.screen.on[data-screen=firstopen]');
     if (!await until(() => S().querySelector('#fo-tb tr[data-fo-app]'), 100)) throw new Error('no First open table');

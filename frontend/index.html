@@ -514,6 +514,12 @@ html.teammode:not(.tm-ok) :is(.tb-ctl,.botbar){display:none!important}
   .tm-fs{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px}.tm-fl{font-size:11.5px;color:var(--muted)}
   .tm-seg button{border-radius:0;min-height:34px}.tm-seg button.on{color:#fff}
   .tm-off>.ac-nm{color:var(--muted)}
+  .tm-pw{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;margin:12px 0 10px}.tm-pw .faint{font-size:12px}
+  .tm-cred{border:1px solid var(--good,#2e9e5b);border-radius:12px;margin:0 0 12px}.tm-cg{display:grid;grid-template-columns:auto 1fr;gap:4px 12px;align-items:baseline;margin:8px 0}
+  .tm-mono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;overflow-wrap:anywhere}.tm-big{font-size:18px;letter-spacing:.06em}
+  .tm-msg{width:100%;box-sizing:border-box;font:12.5px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace;margin:0 0 8px;resize:vertical;
+    padding:8px 10px;border-radius:9px;border:1px solid var(--line2);background:var(--panel2);color:var(--ink2)}
+  .tm-lbl{margin:12px 14px 0}#tm-root a{color:var(--cyan)}   /* the team login link: the page's link colour, not the browser's #0000EE */
   /* the controls */
   :where(.screen[data-screen=settings],.screen[data-screen=team],#cn-root,html.lockmode #content) button,.ac-btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:34px;padding:6px 13px;border-radius:8px;border:1px solid var(--line2);background:var(--raise);color:var(--ink2);font:inherit;font-size:12.5px;font-weight:650;line-height:1.2;cursor:pointer;text-decoration:none;white-space:nowrap}
   :where(.screen[data-screen=settings],.screen[data-screen=team],#cn-root,html.lockmode #content) button:hover,.ac-btn:hover{border-color:var(--muted);color:#fff}
@@ -4879,7 +4885,7 @@ body.us-lock[data-screen="uninstall"]{overflow:hidden}
 <div class="nt-pop" id="nt-pop" role="dialog" aria-label="Notifications" tabindex="-1" hidden><div class="nt-hd"><b>Notifications</b><span id="nt-new"></span></div><div id="banner"></div><div class="nt-none" id="nt-none">No notifications</div></div>
 <template id="iqapp"><script>
 const API_BASE = window.__API_BASE__ || "";
-// 👥 D35 team mode: a hired person's page at /team/ — only /api/team/me and that person's First open files (teamLoad); the owner's boot never runs
+// 👥 D35 team mode: a hired person's page at /team/ — only /team/api/me and that person's First open files (teamLoad); the owner's boot never runs
 const TEAM=/^\/team\//.test(location.pathname||'');
 // multi-publisher Phase 3: the owner host shows a partner's dashboard at /t/<id>/ (a function: tests move location.pathname)
 const tBase=()=>{ const v=typeof window!=='undefined'&&window?window.__iqT:undefined; if(v===null||typeof v==='string') return v;   // D22: the company the shell started this page for (a Back onto another company changes the address before the leaving view is saved)
@@ -9839,7 +9845,7 @@ function show(){ paint(); }
 // on this tab a microtask later: kept)
 function left(){ let has=false; try{ has=typeof HB!=='undefined'&&HB.st.some(z=>z.tag==='scr-dd'); }catch(e){} if(!has) return;
   Promise.resolve().then(()=>{ if(onScreen()) return; OPEN=null; try{ hbDrop('scr-dd'); }catch(e){} }); }
-return {ptr, ensure, render, paint, show, left, ready:()=>!!ALL&&!!ptr(), fold:(k,o)=>{ FOLD[k]=!!o; },
+return {ptr, ensure, render, paint, show, left, copy, ready:()=>!!ALL&&!!ptr(), fold:(k,o)=>{ FOLD[k]=!!o; },
   _:{v4Rows, v4Report, v4Table, sigCard, sigShort, sigLong, pk, sigWin, sigNote, appRow4, allTable4, shortName, rng, normWin, normWinU, finals, sumItem, itemShare, perScore, perScoreU, sumScr, sumTrig, appU, chainOf, ftuOf, perTime, fmtT, endSnap, bannerSec, addUp, appSum, appScore, cover, coverAll, covWhy, dayState, apps, topSplit, tableRows, sortItems, sortApps, appRow, dispName, itemName, fmtOf,
     chartModel, perLine, tipText, drawChart, rg, fd, copy, perRestore, perLoad, keep, arrive, allHtml, appHtml, secHtml, ddHtml, foldsHtml, totalHtml, attnHtml, tableHtml, userDays, layerPeriod, WDK, RANK, PIECES, SECS, FILES, chip, PU, PQ, abRates, abTrig, abPool, abLow, admDays, absW, achip, arank, stChip, stWhy, czTd, ddSt, absHtml, benchHtml, totTable, PCT, PI, vsP, ABCHK, AWD, ARANK, appAbs, absAppChip, ownLine, appSub, late, roomBelow,
     get:()=>({PER,PF,PTO,OPEN,SEC,SEG,MORE,COVP,SORT,TS,CH,OPENAPP}), set:o=>{ if('PER' in o) PER=o.PER; if('PF' in o) PF=o.PF; if('PTO' in o) PTO=o.PTO; if('OPEN' in o){ OPEN=o.OPEN; OPENAPP=OPEN==null?null:appIdNow(); } if('SEC' in o) SEC=o.SEC;
@@ -26418,12 +26424,14 @@ async function puClick(ev){ const t=ev.target&&ev.target.closest?ev.target.close
     const r=await puApi('POST','users',{email:em,role:F.role,tenants});
     if(puOk(r)){ bToast('✅ Saved'+puAccTxt(r.data.access)); delete PU.uf[k]; delete PU.ed[k]; ACO.delete('uf:'+k); } else puFail(r); puEnsure(); } }
 
-// ---- 👥 Team (D35 T1; owner, 14 Dec 2026: the hired team gets feature-wise access): the owner host's root view only — a sidebar
-// entry + its More tile, #team (the owner's /team/ lands on /#team). People, one line each; ✏️ opens the person: name, senior, 💰,
-// the access editor (the owner's own First open apps, per app and feature — / View / Review) and the Log fold; ＋ Add person; the
-// team login's sync line as partners have. Data: /api/team/admin/*. Every write is asked first (the D28 box); a refusal shows the
-// server's own words; every value through puE (M1). ONE persistent node, as Review's: a typed form survives the 5-minute refresh.
-const TMS={el:null,d:null,err:'',busy:false,again:false,ed:'',f:{},add:{email:'',name:'',senior:'',money:false}};
+// ---- 👥 Team (D35 T1 + D35b; owner, 14 Dec 2026: the hired team gets feature-wise access): the owner host's root view only — a
+// sidebar entry + its More tile, #team. People, one line each; ✏️ opens the person: name, senior, 💰, 🔑 New password, 🏢 outside
+// the office, the access editor (the owner's own First open apps, per app and feature — / View / Review) and the Log fold; ＋ Add
+// person (a user id: the website makes the password and shows it once, the cred card); the team login link; the 🏢 Office network
+// card (the office-only login, D35b, 17 Dec). Data: /api/team/admin/*. Every write is asked first (the D28 box); a
+// refusal shows the server's own words; every value through puE (M1). ONE persistent node, as Review's: a typed form survives the
+// 5-minute refresh. ("email" in the API and here = the person's user id, the D1 column's name.)
+const TMS={el:null,d:null,err:'',busy:false,again:false,ed:'',f:{},add:{email:'',name:'',senior:'',money:false},cred:null,net:''};
 const TM_ML={review:'Review',view:'View'};
 function tmOwner(){ return !!(ME&&ME.admin_api)&&!tBase(); }
 const tmApi=(m,p,b)=>puApi(m,p,b,'/api/team/admin/');
@@ -26447,23 +26455,46 @@ function tmDone(r,msg){ if(!puOk(r)){ puFail(r); return false; }
 function tmApps(){ const M=new Map(), ptr=(typeof DATA!=='undefined'&&DATA&&DATA.firstopen&&DATA.firstopen.apps)||{};
   Object.keys(ptr).forEach(n=>{ const id=ptr[n]&&ptr[n].id; if(!id||!uniVis(id)) return; const k=hubSha1(String(id)).slice(0,12); if(!M.has(k)) M.set(k,{k,n,ic:appIconId(id,n,22)}); });
   return M; }
-function tmInner(){ const D=TMS.d, card=(n,pill,body)=>'<div class="ac-card"><div class="ac-hd"><h3>👥 Team</h3>'+(n==null?'':'<span class="ac-n">'+n+'</span>')+(pill||'')+'</div>'+body+'</div>';
-  if(!D) return card(null,'','<div class="ac-in faint">'+(TMS.err?puE(TMS.err)+' <button type="button" data-tm-retry="1">🔄 Try again</button>':'Loading…')+'</div>');
+function tmInner(){ const D=TMS.d, card=(n,body)=>'<div class="ac-card"><div class="ac-hd"><h3>👥 Team</h3>'+(n==null?'':'<span class="ac-n">'+n+'</span>')+'</div>'+body+'</div>';
+  if(!D) return card(null,'<div class="ac-in faint">'+(TMS.err?puE(TMS.err)+' <button type="button" data-tm-retry="1">🔄 Try again</button>':'Loading…')+'</div>');
   const P=(D.people||[]).filter(p=>p&&p.email), on=P.filter(p=>!p.disabled), F={}, AP=tmApps(); (D.feats||[]).forEach(f=>{ if(f&&f.id) F[f.id]=f; });
-  const s=D.sync||{}, pill=s.state==='ok'?'<span class="pill p-g"'+(s.at?' title="'+puE('login list '+smpIst(s.at)+' ko update')+'"':'')+'>🔐 OTP on</span>':'';
   const rows=P.slice().sort((a,b)=>(a.disabled?1:0)-(b.disabled?1:0)||String(a.name||a.email).localeCompare(String(b.name||b.email))).map(p=>tmRow(p,P,F,AP)).join('')
     ||'<div class="ac-urow faint">Abhi koi nahi — ＋ Add person se jodein</div>';
-  return card(on.length,pill,tmSync(s)+rows+tmAdd(on)); }
-// the team login (one Cloudflare Access policy): a line only on trouble; 🔄 only where a try can help
-function tmSync(s){ const L=t=>'<div class="ac-in"><div class="ac-line" style="color:var(--bad)">'+t+'</div></div>';
-  if(s.state==='off') return L('🔐 Team login band hai (Cloudflare policy nahi juda)');
-  if(s.state==='manual') return L('🔐 Team login ki list update nahi hoti — Worker me Cloudflare Access ka token nahi hai');
-  if(s.state==='error') return L('❌ Team login ki list update nahi hui'+(s.msg?': '+puE(s.msg):'')+' <button type="button" data-tm-sync="1">🔄 Update login list</button>');
-  return ''; }
+  const url=String(D.login_url||''), link=url?'<div class="ac-in"><div class="ac-line">Team login: <a href="'+puE(url)+'" target="_blank" rel="noopener">'+puE(url)+'</a>'
+    +' <button type="button" data-tm-copy="'+puE(url)+'">Copy link</button> <span class="faint" data-tm-cl="1"></span></div></div>':'';
+  return card(on.length,tmCred(url,D.office&&D.office.on)+link+rows+tmAdd(on))+tmOffice(D.office||{},P); }
+// a password the website just made (a new person, one back, or 🔑): shown here once, until Done; the Worker keeps only its hash
+function tmCred(url,off){ const c=TMS.cred; if(!c) return '';
+  const msg='HELSY Reports team login\nWebsite: '+url+'\nUser id: '+c.id+'\nPassword: '+c.password+(off?'\nLogin sirf office Wi-Fi se hoga.':'');
+  return '<div class="ac-in tm-cred" role="status"><div class="ac-line"><b>'+(c.isNew?'✅ '+puE(c.name)+' — login ready':'🔑 '+puE(c.name)+' — naya password')+'</b></div>'
+    +'<div class="tm-cg"><span class="faint">User id</span><b class="tm-mono">'+puE(c.id)+'</b><span class="faint">Password</span><b class="tm-mono tm-big">'+puE(c.password)+'</b></div>'
+    +'<textarea class="tm-msg" rows="6" readonly aria-label="Message for the person">'+puE(msg)+'</textarea>'
+    +'<div class="ac-act"><button type="button" class="ac-pri" data-tm-copy="'+puE(msg)+'">Copy message</button><button type="button" data-tm-cred="0">Done</button>'
+    +'<span class="faint" data-tm-cl="1"></span></div>'
+    +'<div class="ac-line faint">Ye message bande ko WhatsApp pe bhejein. Password sirf abhi dikh raha hai — bhool jaye to ✏️ Edit → 🔑 New password (purana turant band).</div></div>'; }
+// a write that made a password: kept for the cred card only, never in the list's data
+function tmCredOf(r,isNew,name,id){ const pw=r&&r.data&&r.data.password; if(r&&r.data) delete r.data.password; if(puOk(r)&&pw) TMS.cred={isNew,name,id,password:String(pw)}; }
+// 🏢 Office network (the office-only login): with a network saved the team logs in only from it (a person may be allowed
+// outside); the owner saves the network they are on now, or one from the tries list. A wrong save locks the team out: the
+// first save, a removal and the last removal say so in the box.
+function tmOffice(o,P){ const nets=Array.isArray(o.nets)?o.nets:[], tries=Array.isArray(o.tries)?o.tries:[], here=String(o.here||''), saved=nets.some(n=>n.net===here);
+  const free=P.filter(p=>!p.disabled&&p.office_free), J=a=>a.filter(x=>x!==''&&x!=null).map(puE).join(' · ');
+  const row=(a,b,act)=>'<div class="ac-urow"><span class="ac-nm">'+a+'</span><span class="ac-sub">'+b+'</span>'+(act?'<span class="ac-act">'+act+'</span>':'')+'</div>';
+  return '<div class="ac-card tm-office"><div class="ac-hd"><h3>🏢 Office network</h3><span class="pill '+(o.on?'p-g">On':'p-y">Off')+'</span></div><div class="ac-in">'
+    +'<div class="ac-line">'+(o.on?'Team sirf neeche wale network se login kar sakti hai (jinhe aap bahar ki chhoot dein, unke siwa).':'Abhi koi office network save nahi — team kahin se bhi login kar sakti hai.')+'</div>'
+    +'<div class="ac-line">Ye computer abhi: <b class="tm-mono">'+puE(here||'—')+'</b>'+(o.here_org?' · '+puE(o.here_org):'')+(saved?' · ✅ office network':'')+'</div>'
+    +(saved||!here?'':'<div class="ac-form"><label class="ac-f">Name<input type="text" id="tm-o-name" data-tm-o="1" maxlength="60" placeholder="Office Wi-Fi" autocomplete="off" value="'+puE(TMS.net)+'"></label>'
+      +'<span class="ac-act"><button type="button" class="ac-pri" data-tm-net="'+puE(here)+'">Save this network as office</button></span></div>')
+    +'<div class="ac-line faint">⚠️ Office ke Wi-Fi se hi save karein — mobile hotspot ya ghar ka network save kiya to team wahan se bhi login kar payegi. Internet company office ka IP badal de to team ka login rukega: tab office se ye network dobara save karein.</div></div>'
+    +(nets.length?'<div class="ac-lbl tm-lbl">Saved networks</div>'+nets.map(n=>row(puE(n.label||'Office'),J([n.net,n.org,n.added_at?'added '+smpIst(n.added_at):'']),'<button type="button" class="ac-bad" data-tm-unnet="'+puE(n.net)+'">Remove</button>')).join(''):'')
+    +(free.length?'<div class="ac-lbl tm-lbl">Office ke bahar se bhi login</div>'+free.map(p=>row(puE(p.name||p.email),puE(p.email),'<button type="button" data-tm-free="'+puE(p.email)+'" data-on="0">Office only</button>')).join(''):'')
+    +acDet('tm:tries','ac-row ac-fold','<span class="ac-nm">Bahar se login ki koshish</span><span class="ac-sub">'+tries.length+' · 30 din</span>')+'<div class="ac-in">'
+    +(tries.map(x=>row(puE(x.who),J([x.net,x.org,x.n+'×',x.last_at?'last '+smpIst(x.last_at):'']),nets.some(n=>n.net===x.net)?'':'<button type="button" data-tm-net="'+puE(x.net)+'">Add as office</button>')).join('')
+      ||'<div class="ac-line faint">Abhi koi nahi</div>')+'</div></details></div>'; }
 const tmSn=(e,P)=>e?((P.find(x=>x.email===e)||{}).name||e):'';
 function tmRow(p,P,F,AP){ const A=Array.isArray(p.access)?p.access:[], n=new Set(A.map(x=>x.key)).size, fs=[...new Set(A.map(x=>x.feat))].map(f=>(F[f]&&F[f].label)||f);
   const ed=TMS.ed===p.email, e=puE(p.email);
-  const sub=[p.email,n+' app'+(n===1?'':'s'),fs.length?fs.join(', '):'no feature','💰 '+(p.money?'yes':'no'),p.senior?'senior '+tmSn(p.senior,P):'no senior',p.last_login?'login '+smpIst(p.last_login):'login abhi nahi'];
+  const sub=[p.email,n+' app'+(n===1?'':'s'),fs.length?fs.join(', '):'no feature','💰 '+(p.money?'yes':'no'),p.senior?'senior '+tmSn(p.senior,P):'no senior',p.office_free?'🏢 office ke bahar bhi':'',p.last_login?'login '+smpIst(p.last_login):'login abhi nahi'].filter(Boolean);
   return '<div class="ac-urow'+(p.disabled?' tm-off':'')+'"><span class="ac-nm">'+puE(p.name||p.email)+'</span>'+(p.disabled?'<span class="pill p-r">Removed</span>':'')
     +'<span class="ac-sub">'+sub.map(puE).join(' · ')+'</span><span class="ac-act"><button type="button" data-tm-ed="'+e+'" aria-expanded="'+ed+'">'+(ed?'✕ Close':'✏️ Edit')+'</button>'
     +(p.disabled?'':'<button type="button" class="ac-bad" data-tm-rm="'+e+'">Remove</button>')+'</span></div>'+(ed?tmEditor(p,P,F,AP):''); }
@@ -26474,6 +26505,9 @@ function tmEditor(p,P,F,AP){ const f=TMS.f, L=Array.isArray(p.log)?p.log:[], sen
     +'<label class="ac-f">Senior<select id="tm-f-senior" data-tm-f="senior">'+tmOpt('','— none —',!f.senior)+sen.map(x=>tmOpt(x.email,x.name||x.email,x.email===f.senior)).join('')+'</select></label>'
     +'<label class="ac-tg"><input type="checkbox" id="tm-f-money" data-tm-f="money"'+(f.money?' checked':'')+'><span>💰 Paisa dikhe</span></label>'
     +'<span class="ac-act"><button type="button" class="ac-pri" data-tm-save="'+puE(p.email)+'">'+(p.disabled?'✅ Wapas jodo':'Save')+'</button></span></div>'
+    +(p.disabled?'':'<div class="ac-act tm-pw"><button type="button" data-tm-pw="'+puE(p.email)+'">🔑 New password</button>'
+      +'<button type="button" data-tm-free="'+puE(p.email)+'" data-on="'+(p.office_free?0:1)+'">'+(p.office_free?'🏢 Office only':'🏢 Allow outside office')+'</button>'
+      +'<span class="faint">'+(p.office_free?'Abhi: kisi bhi network se login ho sakta hai':'Abhi: office network save ho to sirf wahin se login')+'</span></div>')
     +'<div class="ac-lbl">Access</div>'+(p.disabled?'<div class="ac-line faint">Removed hai — pehle wapas jodein, phir apps dein.</div>':tmAccess(p,P,F,AP))+'</div>'
     +acDet('tm:log:'+p.email,'ac-row ac-fold','<span class="ac-nm">Log</span><span class="ac-sub">'+L.length+'</span>')+'<div class="ac-in">'
     +(L.map(x=>'<div class="ac-line">'+[smpIst(x.at)].concat(tmLogTxt(x,p,P,F,AP)).filter(Boolean).map(puE).join(' · ')+'</div>').join('')||'<div class="ac-line faint">Abhi kuch nahi</div>')+'</div></details>'; }
@@ -26482,7 +26516,8 @@ function tmLogTxt(x,p,P,F,AP){ let d=x.detail; if(typeof d==='string'&&/^[{[]/.t
   const o=d&&typeof d==='object'?d:{}, an=k=>{ const a=AP.get(k), r=(p.access||[]).find(z=>z.key===k); return a?a.n:r?String(r.name||k)+(r.acct?' · '+r.acct:''):String(k||''); };
   const fl=f=>(F[f]&&F[f].label)||f||'';
   if(x.action==='team_login') return ['Login'];
-  if(x.action==='team_login_denied') return ['Login roka gaya',typeof d==='string'?d:''];
+  if(x.action==='team_password') return ['🔑 New password'];
+  if(x.action==='team_free') return [o.on?'🏢 Office ke bahar se bhi allow':'🏢 Sirf office se'];
   if(x.action==='team_add'||x.action==='team_set') return [x.action==='team_add'?'Added':'Changed',o.name||'','💰 '+(o.money?'yes':'no'),o.senior?'senior '+tmSn(o.senior,P):'no senior'];
   if(x.action==='team_access') return ['Access',an(o.key),fl(o.feat)+': '+(TM_ML[o.mode]||'—')];
   if(x.action==='team_remove') return ['Removed',Array.isArray(o.rows)&&o.rows.length?o.rows.length+' access hataye':''];
@@ -26500,20 +26535,38 @@ function tmAccess(p,P,F,AP){ const M=new Map(AP), A=Array.isArray(p.access)?p.ac
           +' aria-pressed="'+(m===cur)+'" data-tm-acc="'+puE(a.k)+'" data-f="'+puE(f)+'" data-m="'+m+'">'+l+'</button>').join('')+'</span>'; }).join('')+'</span></div>').join(''); }
 function tmAdd(on){ const a=TMS.add;
   return acDet('tm:add','ac-row ac-add','<span class="ac-nm">＋ Add person</span>')+'<div class="ac-in"><div class="ac-form">'
-    +'<label class="ac-f">Email<input type="email" id="tm-a-email" data-tm-a="email" placeholder="name@example.com" autocomplete="off" value="'+puE(a.email)+'"></label>'
+    +'<label class="ac-f">User id<input type="text" id="tm-a-email" data-tm-a="email" placeholder="jaise priya.s" maxlength="24" autocomplete="off" autocapitalize="none" spellcheck="false" value="'+puE(a.email)+'"></label>'
     +'<label class="ac-f">Name<input type="text" id="tm-a-name" data-tm-a="name" maxlength="60" autocomplete="off" value="'+puE(a.name)+'"></label>'
     +'<label class="ac-f">Senior<select id="tm-a-senior" data-tm-a="senior">'+tmOpt('','— none —',!a.senior)+on.map(x=>tmOpt(x.email,x.name||x.email,x.email===a.senior)).join('')+'</select></label>'
     +'<label class="ac-tg"><input type="checkbox" id="tm-a-money" data-tm-a="money"'+(a.money?' checked':'')+'><span>💰 Paisa dikhe</span></label>'
-    +'<span class="ac-act"><button type="button" class="ac-pri" data-tm-add="1">Add person</button></span></div></div></details>'; }
+    +'<span class="ac-act"><button type="button" class="ac-pri" data-tm-add="1">Add person</button></span></div>'
+    +'<div class="ac-line faint">User id: 3–24 akshar (a–z, 0–9, . _ -), pehla akshar a–z. Password website banayegi aur sirf ek baar dikhayegi.</div></div></details>'; }
 // what is typed in the person's and the Add forms: a repaint (a write, the list asked again) keeps it
 function tmRead(){ document.querySelectorAll('#tm-root [data-tm-f]').forEach(x=>{ TMS.f[x.getAttribute('data-tm-f')]=x.type==='checkbox'?x.checked:x.value; });
+  const on=document.querySelector('#tm-root [data-tm-o]'); if(on) TMS.net=on.value;
   document.querySelectorAll('#tm-root [data-tm-a]').forEach(x=>{ TMS.add[x.getAttribute('data-tm-a')]=x.type==='checkbox'?x.checked:x.value; }); }
 async function tmClick(ev){ const t=ev.target&&ev.target.closest?ev.target.closest('button'):null; if(!t||t.disabled) return;
   const P=(TMS.d&&TMS.d.people)||[], who=em=>P.find(x=>x.email===em), ML=m=>TM_ML[m]||'—';
   if(t.hasAttribute('data-tm-retry')){ TMS.err=''; tmPaint(); tmEnsure(); return; }
   if(t.hasAttribute('data-tm-ed')){ const em=t.getAttribute('data-tm-ed'), p=who(em);
     if(TMS.ed===em||!p) TMS.ed=''; else { TMS.ed=em; TMS.f={name:p.name||'',senior:p.senior||'',money:!!p.money}; } tmPaint(); return; }
-  if(t.hasAttribute('data-tm-sync')){ t.disabled=true; tmDone(await tmApi('POST','sync',{}),'✅ Login list update'); return; }
+  if(t.hasAttribute('data-tm-copy')){ const box=t.closest('.tm-cred'), ta=box&&box.querySelector('textarea'); SCR.copy(t.getAttribute('data-tm-copy'),ta,t.parentElement.querySelector('[data-tm-cl]')); return; }
+  if(t.hasAttribute('data-tm-cred')){ TMS.cred=null; tmPaint(); return; }
+  if(t.hasAttribute('data-tm-pw')){ const em=t.getAttribute('data-tm-pw'), p=who(em); if(!p) return;
+    if(await pkAsk({title:'Naya password banayein?',body:pkWho(p.name||em,em)+'<div class="pk-note">Purana password aur is bande ke saare login turant band ho jayenge. Naya password sirf ek baar dikhega.</div>',yes:'Haan, naya banao',bad:true})!=='1') return;
+    const r=await tmApi('POST','password',{email:em}); tmCredOf(r,false,p.name||em,em); tmDone(r,'🔑 Naya password ready'); return; }
+  if(t.hasAttribute('data-tm-free')){ const em=t.getAttribute('data-tm-free'), on=t.getAttribute('data-on')==='1', p=who(em); if(!p) return;
+    if(await pkAsk({title:on?'Office ke bahar se bhi login?':'Sirf office se login?',body:pkWho(p.name||em,em)+'<div class="pk-note">'
+        +(on?'Ye banda kisi bhi network se login kar payega — office network ka lock iske liye nahi.':'Office network save ho to ye banda sirf wahin se login kar payega.')+'</div>',yes:on?'Haan, allow karo':'Haan, sirf office'})!=='1') return;
+    tmDone(await tmApi('POST','office',{act:'free',email:em,on}),'✅ Saved'); return; }
+  if(t.hasAttribute('data-tm-net')){ tmRead(); const o=(TMS.d&&TMS.d.office)||{}, n=t.getAttribute('data-tm-net'), here=n===String(o.here||''), lb=here?String(TMS.net||'').trim()||'Office Wi-Fi':'Office';
+    if(await pkAsk({title:'Office network save karein?',body:pkWho(lb,n)+'<div class="pk-note">'+(o.on?'Team is network se bhi login kar payegi.'
+        :'Save karte hi lock chalu: team sirf isi network se login kar payegi (jinhe bahar ki chhoot dein, unke siwa). Office ke Wi-Fi pe hi save karein.')+'</div>',yes:'Haan, save karo'})!=='1') return;
+    if(tmDone(await tmApi('POST','office',{act:'add',net:n,label:lb}),'✅ Office network saved')&&here) TMS.net=''; return; }
+  if(t.hasAttribute('data-tm-unnet')){ const n=t.getAttribute('data-tm-unnet'), N=(TMS.d&&TMS.d.office&&TMS.d.office.nets)||[];
+    if(await pkAsk({title:'Network hatayein?',body:pkWho(((N.find(x=>x.net===n)||{}).label)||'Office',n)+'<div class="pk-note">'+(N.length===1?'Ye aakhri office network hai — hatate hi team kahin se bhi login kar payegi.'
+        :'Is network se team login nahi kar payegi.')+'</div>',yes:'Haan, hatao',bad:true})!=='1') return;
+    tmDone(await tmApi('POST','office',{act:'remove',net:n}),'✅ Removed'); return; }
   if(t.hasAttribute('data-tm-rm')){ const em=t.getAttribute('data-tm-rm'), p=who(em); if(!p) return;
     if(await pkAsk({title:'Team se hatayein?',body:pkWho(p.name||em,em)+'<div class="pk-note">Iska login band ho jayega aur saare apps ka access hat jayega.</div>',yes:'Haan, hatao',bad:true})!=='1') return;
     if(TMS.ed===em) TMS.ed=''; tmDone(await tmApi('POST','remove',{email:em}),'✅ Removed'); return; }
@@ -26528,12 +26581,13 @@ async function tmClick(ev){ const t=ev.target&&ev.target.closest?ev.target.close
     if(!ch.length&&!p.disabled){ TMS.ed=''; tmPaint(); return; }   // nothing changed: nothing to send
     if(await pkAsk({title:p.disabled?'Wapas jodein?':'Badlav save karein?',body:pkWho(B.name||em,em)+(ch.length?'<div class="pk-note">'+puE(ch.join(' · '))+'</div>':''),
         yes:p.disabled?'✅ Haan, jodo':'Haan, save karo'})!=='1') return;
-    if(tmDone(await tmApi('POST','person',B),'✅ Saved')&&!p.disabled){ TMS.ed=''; tmPaint(); } return; }
+    const r=await tmApi('POST','person',B); tmCredOf(r,true,B.name||em,em);   // one back gets a new password
+    if(tmDone(r,'✅ Saved')&&!p.disabled){ TMS.ed=''; tmPaint(); } return; }
   if(t.hasAttribute('data-tm-add')){ tmRead(); const a=TMS.add, B={email:String(a.email||'').trim().toLowerCase(),name:String(a.name||'').trim(),senior:a.senior||null,money:a.money?1:0};
     // asked first; a box left empty goes straight on (the server's own message says what is missing)
     if(B.email&&B.name&&await pkAsk({title:'Team me jodein?',body:pkWho(B.name,B.email,'💰 '+(B.money?'yes':'no'))
-        +'<div class="pk-note">OTP se login karke sirf wahi dekh payega jo aap app-wise denge.</div>',yes:'✅ Haan, jodo'})!=='1') return;
-    const r=await tmApi('POST','person',B); if(puOk(r)){ TMS.add={email:'',name:'',senior:'',money:false}; ACO.delete('tm:add'); } tmDone(r,'✅ Added'); } }
+        +'<div class="pk-note">Website iska password banayegi (sirf ek baar dikhega). User id + password se team login pe ye sirf wahi dekh payega jo aap app-wise denge.</div>',yes:'✅ Haan, jodo'})!=='1') return;
+    const r=await tmApi('POST','person',B); tmCredOf(r,true,B.name,B.email); if(puOk(r)){ TMS.add={email:'',name:'',senior:'',money:false}; ACO.delete('tm:add'); } tmDone(r,'✅ Added'); } }
 
 // D19 (C-P13): the owner's line once the account's Cloudflare Zero Trust seats reach 45 of the free 50; a count that cannot be
 // read is a red line (never silent). Asked once per page load (the Worker keeps the count 10 minutes).
@@ -29001,7 +29055,8 @@ async function load(){
       :'<div class="note">Data load nahi ho paya (dashboard.json / '+API_BASE+'/dashboard). Robot chalne ke baad yahan aapka data aa jayega.</div>';
     updateFreshness(); }   // no data: the chip says no "Live"
 }
-// ---- 👥 D35 TEAM MODE (contract §4): a hired person at /team/. ONE call, /api/team/me, says who they are and which apps they have;
+// ---- 👥 D35 TEAM MODE (contract §4): a hired person at /team/ (logged in with a user id + password: D35b). ONE call, /team/api/me,
+// says who they are and which apps they have;
 // DATA is built from it alone (the First open pointer, the apps' names and logos) and the First open module draws those apps from the
 // /team/ files (its addresses are relative). No owner file, no /api/me, no saved view; the shell keeps nothing (no iq-* store, no page
 // copy). Shell: the logo + "HELSY Reports", the app picker with only their apps, their name, Logout; nav = First open (T1).
@@ -29010,12 +29065,14 @@ async function teamLoad(){ const H=document.documentElement, q=id=>document.getE
   H.classList.add('teammode'); if(nm) nm.textContent='HELSY Reports'; if(lg) lg.title='HELSY Reports'; if(tt) tt.textContent=TITLES.firstopen[0]; if(ts) ts.textContent='';
   // the page's first line: the brand (a phone has no sidebar), the person's name and Logout once they are known
   const top=m=>{ q('pgstate').innerHTML='<div class="tm-top"><span class="tm-brand">'+(lg?lg.innerHTML:'')+'<b>HELSY Reports</b></span>'
-    +(m?'<span class="tm-me">👤 <b>'+puE(m.name||m.email||'')+'</b></span>'+LOGOUT_A:'')+'</div>'; };
+    +(m?'<span class="tm-me">👤 <b>'+puE(m.name||m.email||'')+'</b></span><button type="button" class="ac-btn" onclick="tmLogout()">Logout</button>':'')+'</div>'; };
   const note=h=>{ q('screens').innerHTML='<div class="note">'+h+'</div>'; };
-  let r=null, me=null; try{ r=await fetch('/api/team/me',{credentials:'same-origin',redirect:'manual',cache:'no-store'}); }catch(e){}
+  let r=null, me=null; try{ r=await fetch('/team/api/me',{credentials:'same-origin',redirect:'manual',cache:'no-store'}); }catch(e){}
   top(null);
-  if(r&&(r.type==='opaqueredirect'||r.status===401)) return note('Sign-in khatam ho gaya hai. <button type="button" class="in-again" onclick="location.reload()">Sign in again</button>');
-  if(r&&r.status===403) return note('Is email ko access nahi hai. <a class="ac-btn" href="/cdn-cgi/access/logout">Dusre email se login karein</a>');
+  // 401: the login ended (a new password, a Remove, 30 days) — a reload is the login form; 403: outside the office network
+  if(r&&(r.type==='opaqueredirect'||r.status===401)) return note('Login khatam ho gaya hai. <button type="button" class="in-again" onclick="location.reload()">Login again</button>');
+  if(r&&r.status===403){ let j=null; try{ j=await r.json(); }catch(e){}
+    return note(puE((j&&j.msg)||'Team page sirf office network pe khulta hai.')+' <button type="button" class="in-again" onclick="location.reload()">Try again</button>'); }
   try{ me=r&&r.status===200?await r.json():null; }catch(e){}
   if(!me||typeof me!=='object'||!Array.isArray(me.apps)) return note('Data abhi load nahi ho paya — thodi der baad page reload karein');
   const A=me.apps.filter(a=>a&&/^[0-9a-f]{12}$/.test(a.key)).map(a=>({k:a.key,d:String(a.name||a.key)+(a.acct?' · '+a.acct:''),i:a.icon}));   // disp = name · Play account, as the build names it
@@ -29032,6 +29089,8 @@ async function teamLoad(){ const H=document.documentElement, q=id=>document.getE
 function tmSel(){ const s=document.getElementById('appsel'), L=(DATA&&DATA.apps_catalog)||[]; if(!s) return;
   s.innerHTML='<option value="">All apps ('+L.length+')</option>'+L.map(a=>'<option value="'+hAttr(a.app_name)+'"'+(a.app_name===APP?' selected':'')+'>'+hAttr(a.app_name)+'</option>').join('');
   appSelIcon(); }
+// Logout: this browser's team login ends (the Worker deletes it), then the login form
+async function tmLogout(){ try{ await fetch('/team/api/logout',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:'{}'}); }catch(e){} location.replace('/team/'); }
 function tmApp(a){ const was=APP; APP=String(a||''); if(was===APP) return; tmSel(); FO.paint(); try{ window.scrollTo(0,0); }catch(e){}   // another app = a new page: its top
   if(!was&&APP) hbPush('app',()=>tmApp('')); else if(was&&!APP) hbDrop('app'); }   // the phone's Back = All apps
 TEAM?teamLoad():load();

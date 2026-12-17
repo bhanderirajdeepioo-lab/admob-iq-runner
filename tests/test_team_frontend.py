@@ -1,15 +1,18 @@
-"""👥 D35 T1, the page (frontend/index.html): a hired person's page at /team/ and the owner's 👥 Team page. SYNTHETIC data only
-(invented app names, fake 12-hex keys, *@example.com people).
+"""👥 D35 T1 + D35b, the page (frontend/index.html): a hired person's page at /team/ and the owner's 👥 Team page. SYNTHETIC data
+only (invented app names and user ids, fake 12-hex keys, documentation networks, made-up passwords).
   * the First open module in a node vm (tests/team_frontend.js): the owner's tab byte-identical to the page from before the team
     gate (C-T6); in team mode no rolling status (its chip, its filter row, the crumb chip, the per-country chips + Status column),
     Weekly check / Update check / Yesterday kept, every app of the file shown;
-  * headless Chrome (tests/team_check.js): the page served at /team/ with made-up /api/team/me answers (5, 1 and 0 apps, 401, 403)
-    and team First open files: only First open of the person's apps, their name and Logout; every request it makes stays under /team/
-    and /api/team/; no iq-* store and no service worker left, the owner's saved view untouched (S3); 401 = "Sign in again" (C-T5);
-  * the owner's root view at /#team (the engine's mock build) with a made-up /api/team/admin/*: the people list, the sync line, the
-    access editor on the owner's own First open apps, every write's body after the D28 box, the server's refusal words, a name
-    "<img …>" drawn as text, #team / the More tile, the tapped control kept in place, the design guard (C-U6) at 1280 and 375 px;
-    a partner gets no Team page. Nothing leaves this Mac. Skipped where node / Chrome / git is missing."""
+  * headless Chrome (tests/team_check.js): the page served at /team/ with made-up /team/api/me answers (5, 1 and 0 apps, 401, 403)
+    and team First open files: only First open of the person's apps, their name and Logout (a POST to /team/api/logout, then the
+    login form); every request it makes stays under /team/; no iq-* store and no service worker left, the owner's saved view
+    untouched (S3); 401 = "Login again" (C-T5), 403 = the office network's words (C-T7);
+  * the owner's root view at /#team (the engine's mock build) with a made-up /api/team/admin/*: the people list (user ids), the team
+    login link, the access editor on the owner's own First open apps, 🔑 New password and a new person's password shown once (the
+    cred card, gone on Done), 🏢 outside the office, the Office network card (save this network, add one from the tries list,
+    remove), every write's body after the D28 box, the server's refusal words, a name "<img …>" drawn as text, #team / the More
+    tile, the tapped control kept in place, the design guard (C-U6) at 1280 and 375 px; a partner gets no Team page. Nothing
+    leaves this Mac. Skipped where node / Chrome / git is missing."""
 
 import gzip
 import hashlib
@@ -36,6 +39,9 @@ NAMES = ["Alpha Notes", "Beta Lens", "Gamma Tiles", "Delta Clock", "Epsilon Maps
 DISP = [n + " · Example Dev" for n in NAMES]
 REFUSE = "ye app-feature pehle se Dev Two ke paas hai"
 NO_NAME = "Naam likhein (60 akshar tak)"
+PW_NEW, PW_RESET = "k7m2p9q4ra", "w3x8c5v2nb"   # the made-up passwords the mock "makes"
+OFFICE_MSG = "Team page sirf office network (office Wi-Fi) pe khulta hai. Office me hain to office Wi-Fi se judein aur dobara try karein; phir bhi na khule to admin se baat karein."
+LOGIN_URL = "https://owner.example.test/team/"
 
 
 def day(i):
@@ -104,7 +110,7 @@ def me(n):
         apps[0]["icon"] = "https://img.example.com/alpha.png"
     if n == 5:
         apps[4]["nodata"] = True   # held, but no team file yet
-    return {"email": "dev1@example.com", "name": "Dev One", "senior": False, "juniors": 0, "money": 0, "apps": apps,
+    return {"email": "dev1", "name": "Dev One", "senior": False, "juniors": 0, "money": 0, "apps": apps,
             "fo": {"file": "firstopen.json.gz", "v": "0123456789ab"}, "built_at": "2026-10-01T04:00:00Z", "td": day(61), "tz": "Asia/Kolkata"}
 
 
@@ -139,37 +145,55 @@ def people0(cat):
     """The owner's team at the start: keys of the mock build's two apps (sha1 of the app id, first 12 hex — the team files' key)."""
     k = [hashlib.sha1(a["app_id"].encode()).hexdigest()[:12] for a in cat]
     row = lambda i, mode: {"key": k[i], "feat": "firstopen", "mode": mode, "name": cat[i]["app_name"], "acct": "Example Dev", "icon": None, "set_at": "2026-12-15T10:00:00Z"}
-    base = {"senior": None, "money": 0, "disabled": 0, "created_at": "2026-12-15T10:00:00Z", "created_by": "owner@example.test", "last_login": None, "access": [], "log": []}
+    base = {"senior": None, "money": 0, "disabled": 0, "office_free": 0, "has_pw": 1, "created_at": "2026-12-15T10:00:00Z", "created_by": "owner@example.test",
+            "last_login": None, "access": [], "log": []}
     return k, {
-        "dev1@example.com": {**base, "email": "dev1@example.com", "name": "Dev One", "last_login": "2026-12-16T05:30:00Z", "access": [row(0, "view")],
-                             "log": [{"at": "2026-12-16T05:30:00Z", "actor": "dev1@example.com", "action": "team_login", "detail": "team"},
-                                     {"at": "2026-12-15T10:01:00Z", "actor": "owner@example.test", "action": "team_access",
-                                      "detail": json.dumps({"email": "dev1@example.com", "key": k[0], "feat": "firstopen", "mode": "view"})},
-                                     {"at": "2026-12-15T10:00:00Z", "actor": "owner@example.test", "action": "team_add",
-                                      "detail": json.dumps({"email": "dev1@example.com", "name": "Dev One", "senior": None, "money": 0})}]},
-        "dev2@example.com": {**base, "email": "dev2@example.com", "name": "Dev Two", "senior": "dev1@example.com", "money": 1, "access": [row(1, "review")]},
-        "xss@example.com": {**base, "email": "xss@example.com", "name": "<img src=x onerror=alert(1)>"},
-        "gone@example.com": {**base, "email": "gone@example.com", "name": "Gone Person", "disabled": 1},
+        "dev1": {**base, "email": "dev1", "name": "Dev One", "last_login": "2026-12-16T05:30:00Z", "access": [row(0, "view")],
+                 "log": [{"at": "2026-12-16T05:30:00Z", "actor": "dev1", "action": "team_login", "detail": "team"},
+                         {"at": "2026-12-15T10:01:00Z", "actor": "owner@example.test", "action": "team_access",
+                          "detail": json.dumps({"email": "dev1", "key": k[0], "feat": "firstopen", "mode": "view"})},
+                         {"at": "2026-12-15T10:00:00Z", "actor": "owner@example.test", "action": "team_add",
+                          "detail": json.dumps({"email": "dev1", "name": "Dev One", "senior": None, "money": 0})}]},
+        "dev2": {**base, "email": "dev2", "name": "Dev Two", "senior": "dev1", "money": 1, "access": [row(1, "review")]},
+        "xss.p": {**base, "email": "xss.p", "name": "<img src=x onerror=alert(1)>"},
+        "gone.p": {**base, "email": "gone.p", "name": "Gone Person", "disabled": 1},
     }
 
 
+def office0():
+    """No office network saved yet; the owner's own network now; one try from outside."""
+    return {"here": "198.51.100.20", "here_org": "Demo ISP", "nets": [],
+            "tries": [{"net": "203.0.113.9", "who": "login: dev1", "first_at": "2026-12-17T04:00:00Z", "last_at": "2026-12-17T04:10:00Z", "n": 2, "org": "Home Demo ISP"}]}
+
+
 def team_admin(method, name, body, st):
-    P = st["people"]
-    out = lambda: {"people": sorted(P.values(), key=lambda p: (p["disabled"], p["name"])), "sync": st["sync"],
+    P, O, extra = st["people"], st["office"], {}
+    out = lambda: {"people": sorted(P.values(), key=lambda p: (p["disabled"], p["name"])), "office": {**O, "on": bool(O["nets"])}, "login_url": LOGIN_URL,
                    "feats": [{"id": "firstopen", "label": "First open", "money": None}]}
     bad = lambda msg: (400, {"error": "bad_request", "msg": msg})
     if method == "GET" and name == "people":
         return 200, out()
     if method != "POST":
         return 405, {"error": "method_not_allowed"}
-    if name == "sync":
-        st["sync"] = {"state": "ok", "at": "2026-12-17T04:30:00Z"}
-    elif name == "person":
+    if name == "person":
         if not body.get("email") or not body.get("name"):
             return bad(NO_NAME)
+        if body["email"] not in P or P[body["email"]]["disabled"]:   # a new person or one back: a password, once
+            extra["password"] = PW_NEW
         p = P.setdefault(body["email"], {"email": body["email"], "created_at": "2026-12-17T05:00:00Z", "created_by": "owner@example.test",
-                                          "last_login": None, "access": [], "log": []})
+                                          "last_login": None, "access": [], "log": [], "office_free": 0, "has_pw": 1})
         p.update(name=body["name"], senior=body.get("senior"), money=body.get("money"), disabled=0)
+    elif name == "password":
+        extra["password"] = PW_RESET
+    elif name == "office":
+        if body.get("act") == "free":
+            P[body["email"]]["office_free"] = 1 if body.get("on") else 0
+        elif body.get("act") == "add":
+            org = next((t["org"] for t in O["tries"] if t["net"] == body["net"]), O["here_org"] if body["net"] == O["here"] else "")
+            O["nets"].append({"net": body["net"], "label": body.get("label") or "Office", "org": org, "added_at": "2026-12-17T05:00:00Z", "added_by": "owner@example.test"})
+            O["tries"] = [t for t in O["tries"] if t["net"] != body["net"]]
+        elif body.get("act") == "remove":
+            O["nets"] = [n for n in O["nets"] if n["net"] != body["net"]]
     elif name == "access":
         p = P[body["email"]]
         if body.get("mode") == "review" and any(q is not p and not q["disabled"] and any(a["key"] == body["key"] and a["mode"] == "review" for a in q["access"]) for q in P.values()):
@@ -181,16 +205,18 @@ def team_admin(method, name, body, st):
         P[body["email"]].update(disabled=1, access=[])
     else:
         return 404, {"error": "not_found"}
-    return 200, {"ok": True, **out()}
+    return 200, {"ok": True, **extra, **out()}
 
 
 def api(method, path, case, body, st):
-    if path == "/api/team/me":
+    if path == "/team/api/me":
         if case == "team401":
-            return 401, {"error": "unauthorized"}
+            return 401, {"error": "unauthorized", "login": True}
         if case == "team403":
-            return 403, {"error": "forbidden"}
+            return 403, {"error": "office", "msg": OFFICE_MSG}
         return 200, me({"team5": 5, "team1_375": 1, "team0": 0}.get(case, 0))
+    if path == "/team/api/logout" and method == "POST":
+        return 200, {"ok": True}
     owner = case.startswith("owner")
     if path.startswith("/api/team/admin/"):
         return team_admin(method, path.rsplit("/", 1)[1], body, st) if owner else (403, {"error": "forbidden"})
@@ -211,7 +237,7 @@ def serve(site, posts, cat):
     lock, log, st = threading.Lock(), {}, {"owner": {}, "owner_375": {}}
     for s in st.values():
         s["keys"], s["people"] = people0(cat)
-        s["sync"] = {"state": "error", "msg": "policy app ke saath nahi juda"}
+        s["office"] = office0()
     case_of = lambda h: (re.search(r"(?:^|;\s*)tm=([^;]*)", h.headers.get("Cookie") or "") or [None, ""])[1]
 
     class H(http.server.BaseHTTPRequestHandler):
@@ -243,7 +269,7 @@ def serve(site, posts, cat):
                                       b'<script src="/__dg.js"></script><script src="/__tm.js"></script>', TYPES[".html"])
             if u.path in ("/__tm.js", "/__dg.js", "/__sw.js"):
                 return self.send(200, {"/__tm.js": check_js, "/__dg.js": dg_js, "/__sw.js": b"// a service worker an earlier visit left\n"}[u.path], TYPES[".js"])
-            if u.path.startswith("/api/"):
+            if u.path.startswith(("/api/", "/team/api/")):
                 body = {}
                 if method == "POST":
                     body = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or b"{}")
@@ -342,23 +368,30 @@ def test_team_page_no_apps(run):
 
 
 @pytest.mark.check("C-T5")
-def test_team_page_sign_in_again(run):
+def test_team_page_login_again(run):
     c = run[0]["team401"]
-    assert c["note"] == "Sign-in khatam ho gaya hai. Sign in again" and 'class="in-again"' in c["noteHtml"]
+    assert c["note"] == "Login khatam ho gaya hai. Login again" and 'class="in-again"' in c["noteHtml"] and "cdn-cgi" not in c["noteHtml"]
 
 
-def test_team_page_forbidden_email(run):
+@pytest.mark.check("C-T7")
+def test_team_page_outside_the_office(run):
     c = run[0]["team403"]
-    assert c["note"] == "Is email ko access nahi hai. Dusre email se login karein" and 'href="/cdn-cgi/access/logout"' in c["noteHtml"]
+    assert c["note"] == OFFICE_MSG + " Try again" and 'class="in-again"' in c["noteHtml"] and "cdn-cgi" not in c["noteHtml"]
+
+
+def test_team_page_logout(run):
+    c, posts = run[0]["team0"], run[1]
+    assert [(p["path"], p["body"]) for p in posts if p["case"] == "team0"] == [("/team/api/logout", {})]
+    assert c["afterLogout"] == "/team/" and c["reqs"].count("/team/api/me") == 2   # the login form (here: the page again) after it
 
 
 @pytest.mark.parametrize("case", TEAM)
 def test_team_page_asks_only_team_addresses(run, case):
     c = run[0][case]
-    assert c["reqs"] and all(p.startswith(("/team/", "/api/team/")) for p in c["reqs"]), c["reqs"]
-    assert c["reqs"].count("/api/team/me") == 1 and "/api/me" not in c["reqs"]
+    assert c["reqs"] and all(p.startswith("/team/") for p in c["reqs"]), c["reqs"]   # only the team path is open at the edge (R1b)
+    assert c["reqs"].count("/team/api/me") == (2 if case == "team0" else 1) and "/api/me" not in c["reqs"]
     here = [u for u in c["res"] if u.startswith("http://127.0.0.1")]
-    assert all(urlsplit(u).path.startswith(("/team/", "/api/team/")) for u in here), here
+    assert all(urlsplit(u).path.startswith("/team/") for u in here), here
 
 
 @pytest.mark.parametrize("case", TEAM)
@@ -373,17 +406,41 @@ def test_owner_team_page_people(run):
     c = run[0]["owner"]
     assert c["landed"] == "team" and c["hash"] == "#team" and c["navTeam"] and c["title"] == "Team"
     rows, one = c["rows"], next(r for r in c["rows"] if r.startswith("Dev One"))
-    assert "dev1@example.com · 1 app · First open · 💰 no · no senior · login 16 Dec, 11:00 IST" in one and one.endswith("✏️ Edit Remove")
-    assert any("dev2@example.com · 1 app · First open · 💰 yes · senior Dev One · login abhi nahi" in r for r in rows)
+    assert "dev1 · 1 app · First open · 💰 no · no senior · login 16 Dec, 11:00 IST" in one and one.endswith("✏️ Edit Remove")
+    assert any("dev2 · 1 app · First open · 💰 yes · senior Dev One · login abhi nahi" in r for r in rows)
     assert rows[-1].startswith("Gone Person") and "Removed" in rows[-1] and "Remove " not in rows[-1] + " "
     assert c["xssText"] and c["imgs"] == 0 and not c["alerted"]   # a name is text, never markup (M1)
 
 
-def test_owner_team_page_sync_line(run):
+def test_owner_team_page_login_link(run):
     c = run[0]["owner"]
-    assert c["syncLine"] == "❌ Team login ki list update nahi hui: policy app ke saath nahi juda 🔄 Update login list" and not c["pill0"]
-    assert c["pill"] == "🔐 OTP on" and c["syncGone"]
-    assert "🔐 Team login band hai (Cloudflare policy nahi juda)" in c["offLine"] and "data-tm-sync" not in c["offLine"]
+    assert c["link"] == "Team login: " + LOGIN_URL + " Copy link" and c["linkHref"] == LOGIN_URL and not c["otp"]
+
+
+@pytest.mark.check("C-T4")
+def test_owner_team_page_password_shown_once(run):
+    c = run[0]["owner"]
+    assert c["pwBtns"] == "🔑 New password 🏢 Allow outside office Abhi: office network save ho to sirf wahin se login"
+    assert c["pwBox"].startswith("Naya password banayein?") and "dev1" in c["pwBox"] and "turant band" in c["pwBox"]
+    assert c["cred"].startswith("🔑 Dev Uno — naya password User id dev1 Password " + PW_RESET) and c["credMsg"] == (
+        "HELSY Reports team login\nWebsite: " + LOGIN_URL + "\nUser id: dev1\nPassword: " + PW_RESET)
+    assert c["listPw"] is False
+    assert c["credGone"] and PW_RESET not in c["afterDone"] and c["copyNote"] in ("✅ Copied (4 lines)", "Select karke copy karein")
+    assert c["credNew"].startswith("✅ New Person — login ready User id new.person Password " + PW_NEW) and c["credNewMsg"].endswith("\nLogin sirf office Wi-Fi se hoga.")
+
+
+@pytest.mark.check("C-T7")
+def test_owner_team_page_office_card(run):
+    c = run[0]["owner"]
+    assert c["office0"].startswith("🏢 Office network Off Abhi koi office network save nahi") and "Ye computer abhi: 198.51.100.20 · Demo ISP" in c["office0"]
+    assert "Save this network as office" in c["office0"] and "hotspot" in c["office0"] and "Bahar se login ki koshish 1 · 30 din" in c["office0"]
+    assert c["netBox"].startswith("Office network save karein?") and "Main office" in c["netBox"] and "Save karte hi lock chalu" in c["netBox"]
+    assert c["office1"].startswith("🏢 Office network On Team sirf neeche wale network se") and "✅ office network" in c["office1"]
+    assert "Main office 198.51.100.20 · Demo ISP · added" in c["office1"] and "Save this network as office" not in c["office1"]
+    assert c["tryRow"] == "login: dev1 203.0.113.9 · Home Demo ISP · 2× · last 17 Dec, 09:40 IST Add as office"
+    assert c["unnetBox"].startswith("Network hatayein?") and "198.51.100.20" in c["unnetBox"]
+    assert "🏢 office ke bahar bhi" in c["rowFree"] and c["freeBox"].startswith("Office ke bahar se bhi login?")
+    assert c["freeList"] == "Dev Uno dev1 Office only"
 
 
 def test_owner_team_page_access_editor(run):
@@ -397,18 +454,23 @@ def test_owner_team_page_access_editor(run):
 def test_owner_team_page_writes(run):
     c, posts, keys = run[0]["owner"], run[1], run[2]
     mine = [(p["path"].rsplit("/", 1)[1], p["body"]) for p in posts if p["case"] == "owner"]
-    assert mine == [("sync", {}),
-                    ("access", {"email": "dev1@example.com", "key": keys[1], "feat": "firstopen", "mode": "view"}),
-                    ("access", {"email": "dev1@example.com", "key": keys[1], "feat": "firstopen", "mode": "review"}),
-                    ("person", {"email": "dev1@example.com", "name": "Dev Uno", "senior": None, "money": 0}),
-                    ("remove", {"email": "dev2@example.com"}),
-                    ("person", {"email": "new@example.com", "name": "New Person", "senior": None, "money": 1}),
+    assert mine == [("access", {"email": "dev1", "key": keys[1], "feat": "firstopen", "mode": "view"}),
+                    ("access", {"email": "dev1", "key": keys[1], "feat": "firstopen", "mode": "review"}),
+                    ("person", {"email": "dev1", "name": "Dev Uno", "senior": None, "money": 0}),
+                    ("password", {"email": "dev1"}),
+                    ("office", {"act": "free", "email": "dev1", "on": True}),
+                    ("remove", {"email": "dev2"}),
+                    ("office", {"act": "add", "net": "198.51.100.20", "label": "Main office"}),
+                    ("office", {"act": "add", "net": "203.0.113.9", "label": "Office"}),
+                    ("office", {"act": "remove", "net": "198.51.100.20"}),
+                    ("person", {"email": "new.person", "name": "New Person", "senior": None, "money": 1}),
                     ("person", {"email": "", "name": "", "senior": None, "money": 0})]
     assert c["accBox"].startswith("Access badlein?") and "Dev One" in c["accBox"] and "First open: — → View" in c["accBox"] and c["accOn"] == "true"
     assert c["toast"] == REFUSE and c["revOn"] == "false"                 # the server's own words; nothing changed here
     assert "name: Dev Uno" in c["saveBox"] and "Dev Uno" in c["rowsSaved"]
-    assert c["rmBox"].startswith("Team se hatayein?") and "dev2@example.com" in c["rmBox"] and "Removed" in c["removed"]
-    assert "new@example.com" in c["addBox"] and "New Person" in c["rowsAdded"] and not c["addOpen"] and c["addEmail"] == ""
+    assert c["rmBox"].startswith("Team se hatayein?") and "dev2" in c["rmBox"] and "Removed" in c["removed"]
+    assert "new.person" in c["addBox"] and "Website iska password banayegi" in c["addBox"] and "OTP" not in c["addBox"]
+    assert "New Person" in c["rowsAdded"] and not c["addOpen"] and c["addEmail"] == ""
     assert c["emptyToast"] == NO_NAME
 
 

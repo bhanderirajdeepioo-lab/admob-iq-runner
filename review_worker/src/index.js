@@ -660,6 +660,12 @@ async function relay(env, url) {
   return new Response(null, { status: 302, headers: { Location: "https://" + st.h + url.pathname + url.search, "Cache-Control": "no-store" } });
 }
 
+/** "/team" or under it, as the asset server would read the path (each segment decoded, "//" merged) and in any case. */
+const teamPath = (p) => {
+  const d = p.split("/").map((x) => { try { return decodeURIComponent(x); } catch { return x; } }).join("/").replace(/\/+/g, "/").toLowerCase();
+  return d === "/team" || d.startsWith("/team/");
+};
+
 async function route(request, env, ctx) {
   const url = new URL(request.url);
   const p = url.pathname;
@@ -672,7 +678,10 @@ async function route(request, env, ctx) {
     const r = await relay(env, url);
     if (r) return r;
   }
-  // D35 (team.js): /team…, /api/team… and a team person's "/" on the owner host; null → today's flow, unchanged
+  // D35b: /team is open at the edge (one Cloudflare Access bypass app for that path, R1b) and only the owner host's team gate
+  // (team.js) may answer it — legacy mode (it trusts Access in front of everything) never serves a byte under it, however spelled
+  if (site.mode === "legacy" && teamPath(p)) throw new ApiError(404, "not_found");
+  // D35 (team.js): /team… (the team login + a person's files) and /api/team… (the owner's admin API) on the owner host; null → today's flow
   const tr = site.mode === "owner" ? await teamRoute(request, env, url) : null;
   if (tr) return tr;
   if (site.mode === "partner") {

@@ -13,7 +13,7 @@ import { ApiError } from "./auth.js";
 
 export const FEATS = ["kamai", "uninstall", "active", "value", "update", "ads", "deduct", "mediation", "health", "setup"];
 
-export const SCHEMA_VERSION = 11;
+export const SCHEMA_VERSION = 12;
 
 // The exact DDL of the spec (§B.5). review_worker/schema.sql must stay equal to this (a test checks).
 export const SCHEMA = `CREATE TABLE IF NOT EXISTS rv_meta (k TEXT PRIMARY KEY, v TEXT NOT NULL);
@@ -182,6 +182,21 @@ export const TEAM_DDL = [
   mode TEXT NOT NULL CHECK (mode IN ('review','view')), name TEXT, acct TEXT, icon TEXT, set_by TEXT NOT NULL,
   set_at TEXT NOT NULL, PRIMARY KEY (email, app_key, feat))`,
 "CREATE UNIQUE INDEX IF NOT EXISTS tm_holder ON tm_access(app_key, feat) WHERE mode = 'review'"];
+// 12 (D35b): the team login by login ID + password (teamauth.js): tm_people.email now holds the login ID
+//    (teamauth ID_RE: 3–24 a–z 0–9 . _ -, never an email), pass_hash = the PBKDF2 hash only, office_free = may log in outside
+//    the office network; tm_sessions (a session token's SHA-256 only), tm_fail (tries per ID + network / ID / network, 15 min),
+//    tm_office_net (the owner's office networks: an IPv4 address or an IPv6 /64), tm_office_block (tries from outside, 30 days).
+export const TEAM_LOGIN_DDL = [
+  "ALTER TABLE tm_people ADD COLUMN pass_hash TEXT",
+  "ALTER TABLE tm_people ADD COLUMN office_free INTEGER NOT NULL DEFAULT 0 CHECK (office_free IN (0,1))",
+  `CREATE TABLE IF NOT EXISTS tm_sessions (token_hash TEXT PRIMARY KEY, email TEXT NOT NULL, created_at TEXT NOT NULL,
+  expires_at TEXT NOT NULL, renewed_at TEXT NOT NULL)`,
+  "CREATE INDEX IF NOT EXISTS tm_sessions_email ON tm_sessions(email)",
+  "CREATE TABLE IF NOT EXISTS tm_fail (k TEXT PRIMARY KEY, n INTEGER NOT NULL, first_at TEXT NOT NULL, until TEXT)",
+  `CREATE TABLE IF NOT EXISTS tm_office_net (net TEXT PRIMARY KEY, label TEXT NOT NULL, org TEXT NOT NULL DEFAULT '',
+  added_at TEXT NOT NULL, added_by TEXT NOT NULL)`,
+  `CREATE TABLE IF NOT EXISTS tm_office_block (net TEXT NOT NULL, who TEXT NOT NULL, first_at TEXT NOT NULL, last_at TEXT NOT NULL,
+  n INTEGER NOT NULL, org TEXT NOT NULL DEFAULT '', PRIMARY KEY (net, who))`];
 export const MIGRATIONS = {
   2: ["ALTER TABLE rv_flags ADD COLUMN dec_day TEXT", "ALTER TABLE rv_flags ADD COLUMN done_day TEXT"],
   3: [CONFIG_LOG_DDL],
@@ -193,6 +208,7 @@ export const MIGRATIONS = {
   9: [TENANT_ACCESS_DDL],
   10: [CONNECT_PENDING_DDL],
   11: TEAM_DDL,
+  12: TEAM_LOGIN_DDL,
 };
 
 /** One statement per entry (a ';' inside a trailing comment is not a statement end). */
