@@ -9,10 +9,12 @@ Everything here is best-effort: any failure (report-only token that can't list a
 linked store listing, a network hiccup) just means that app keeps its letter-avatar in the UI.
 """
 
+import html as _html
 import json
 import os
 import re
 import sys
+import time
 
 
 def resolve_icon(store_id, platform):
@@ -175,3 +177,108 @@ def fill_counts_line(counts):
             "%d without a store id%s" % (c.get("missing", 0), c.get("filled", 0), c.get("found", 0), c.get("looked_up", 0),
                                          c.get("unresolved", 0), c.get("waiting", 0), c.get("no_store_id", 0),
                                          " (failed)" if c.get("failed") else ""))
+
+
+# ── Play title + developer name (team files, T1) ───────────────────────────────────────────────────────────────────
+STORE_NAMES_FILE = "app_store_names.json"
+_LD = re.compile(r'<script[^>]*type="application/ld\+json"[^>]*>(.*?)</script>', re.S | re.I)
+_OGT = re.compile(r'<meta\s+property="og:title"\s+content="([^"]*)"|<meta\s+content="([^"]*)"\s+property="og:title"', re.I)
+_DEVLINK = re.compile(r'<a[^>]+href="[^"]*/store/apps/(?:dev|developer)\?id=[^"]*"[^>]*>(.*?)</a>', re.S | re.I)
+
+
+def _ld_nodes(o):
+    if isinstance(o, list):
+        for x in o:
+            yield from _ld_nodes(x)
+    elif isinstance(o, dict):
+        yield o
+        yield from _ld_nodes(o.get("@graph"))
+
+
+def parse_play_page(page):
+    """(title, developer) from a Play listing's HTML — JSON-LD SoftwareApplication/MobileApplication name + author.name;
+    else og:title (minus ' - Apps on Google Play') + the first developer link's text; else None. Developer may be ''."""
+    try:
+        for m in _LD.finditer(page or ""):
+            try:
+                data = json.loads(m.group(1))
+            except ValueError:
+                continue
+            for n in _ld_nodes(data):
+                ty = n.get("@type")
+                ty = ty if isinstance(ty, list) else [ty]
+                if "SoftwareApplication" in ty or "MobileApplication" in ty:
+                    au = n.get("author")
+                    au = au[0] if isinstance(au, list) and au else au
+                    dev = au.get("name") if isinstance(au, dict) else au
+                    if isinstance(n.get("name"), str) and n["name"].strip():
+                        return n["name"].strip(), (dev.strip() if isinstance(dev, str) else "")
+        m = _OGT.search(page or "")
+        title = _html.unescape((m.group(1) or m.group(2)) if m else "").strip()
+        title = re.sub(r"\s+-\s+Apps on Google Play$", "", title).strip()
+        if not title:
+            return None
+        d = _DEVLINK.search(page)
+        return title, (_html.unescape(re.sub(r"<[^>]+>", "", d.group(1))).strip() if d else "")
+    except Exception:
+        return None
+
+
+def _fetch_play_page(pkg):
+    from urllib.request import Request, urlopen
+    url = "https://play.google.com/store/apps/details?id=%s&hl=en&gl=US" % pkg
+    with urlopen(Request(url, headers={"User-Agent": "Mozilla/5.0 (compatible; AdMobIQ/1.0)"}), timeout=8) as r:
+        return r.read().decode("utf-8", "replace")
+
+
+def load_store_names(data_dir):
+    """{package: {t, dev, at}} from data/app_store_names.json ({} when missing or damaged)."""
+    try:
+        with open(os.path.join(data_dir, STORE_NAMES_FILE), encoding="utf-8") as f:
+            b = (json.load(f) or {}).get("by_pkg")
+        return b if isinstance(b, dict) else {}
+    except Exception:
+        return {}
+
+
+def fill_store_names(data_dir, packages, *, fetch=None, now=None, max_reads=40, budget_s=45.0, max_age=7 * 86400,
+                     first=()):
+    """Play title + developer per Android package, cached in data/app_store_names.json. An entry older than max_age is
+    re-read; at most max_reads reads and budget_s seconds per build (`first` — the First open apps' packages — before
+    the rest; each group missing first, then the oldest); a failed read keeps
+    the old entry. Returns (by_pkg, counts) — counts only. Raises only for a failure of the whole step (the caller says so
+    and uses load_store_names)."""
+    fetch = fetch or _fetch_play_page
+    now = int(time.time()) if now is None else int(now)
+    t0 = time.monotonic()
+    by = {k: dict(v) for k, v in load_store_names(data_dir).items() if isinstance(v, dict)}
+    pk = sorted({str(p) for p in (packages or []) if _ANDROID_PKG.match(str(p))})
+    c = {"known": 0, "read": 0, "failed": 0, "waiting": 0}
+    due = [p for p in pk if now - int((by.get(p) or {}).get("at") or 0) >= max_age]
+    first = set(first or ())
+    due.sort(key=lambda p: (p not in first, int((by.get(p) or {}).get("at") or 0)))
+    for p in due:
+        if c["read"] + c["failed"] >= max_reads or time.monotonic() - t0 > budget_s:
+            c["waiting"] += 1
+            continue
+        try:
+            got, gone = parse_play_page(fetch(p)), True          # a page without a title: marked like a missing listing
+        except Exception as e:
+            got, gone = None, getattr(e, "code", None) == 404   # not on Play; a timeout / 429 / 5xx is read again next build
+        if got:
+            by[p] = {"t": got[0], "dev": got[1], "at": now}
+            c["read"] += 1
+        else:
+            c["failed"] += 1
+            if p not in by and gone:                     # nothing old to keep: a marker, so it is retried only after max_age
+                by[p] = {"t": "", "dev": "", "at": now}
+    c["known"] = sum(1 for p in pk if (by.get(p) or {}).get("t"))
+    if due:
+        os.makedirs(data_dir, exist_ok=True)
+        with open(os.path.join(data_dir, STORE_NAMES_FILE), "w", encoding="utf-8") as f:
+            json.dump({"v": 1, "by_pkg": by}, f)
+    return by, c
+
+
+def store_names_line(c):
+    return "app store names: %d known, %d read, %d failed, %d waiting" % (c["known"], c["read"], c["failed"], c["waiting"])

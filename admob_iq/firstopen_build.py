@@ -95,6 +95,7 @@ import hashlib
 import json
 import os
 import re
+import shutil
 import sys
 from datetime import date, datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
@@ -361,6 +362,7 @@ def build_data(dashboard, data_dir, now, counts, exact=False):
         counts["exact"] = counts.get("exact", 0) + len(ex)
         if store.get("package"):
             counts.setdefault("_pkg", {})[key] = str(store["package"])
+        counts.setdefault("_tz", {})[key] = store.get("time_zone")
         counts.setdefault("_sp", {})[key] = sp              # the main-read Splash of the exact rows (attach_checks)
         apps.append({"key": key, "app": app, "app_id": aid, "steps": store.get("steps"),
                      "steps_changed": store.get("steps_changed") or [], "first_day": rows[0][0], "final_till": final_till,
@@ -678,6 +680,119 @@ def attach_checks(data, data_dir, counts, now):
         print("first open check skipped: %s" % counts["chk_err"], file=sys.stderr)
 
 
+# ── team files (T1): the owner build's money-free per-app view, site/team/ ────────────────────────────────────────────
+TEAM_DIR = "team"
+TEAM_STRIP = ("status", "why", "usual", "change")            # the rolling 7-vs-28 status is built out (S4)
+TEAM_MONEY = frozenset("rev revenue ecpm earn earnings spend cost usd inr roi roas".split())
+_LEAK_RE = re.compile(r"ca-app-pub|pub-\d{6,}|[\w.+-]+@[\w-]+\.[\w.-]+|properties/\d+", re.I)
+
+
+def _company_names(data_dir):
+    """Our account labels: the values of config/account_names.json (the file build_static._account_names reads)."""
+    try:
+        with open(os.path.join(os.path.dirname(data_dir) or ".", "config", "account_names.json"), encoding="utf-8") as f:
+            return sorted({str(v).strip() for v in (json.load(f) or {}).values() if str(v or "").strip()})
+    except Exception:
+        return []
+
+
+def _money_key(o):
+    if isinstance(o, dict):
+        return any(str(k).lower() in TEAM_MONEY or _money_key(v) for k, v in o.items())
+    if isinstance(o, list):
+        return any(_money_key(v) for v in o)
+    return False
+
+
+def _team_leak(bodies, name, acct, labels):
+    """True when the app's team files hold an id, an email, a money key, or one of our labels outside the app's own
+    name / acct (M3)."""
+    text = json.dumps(bodies, ensure_ascii=False)
+    if _LEAK_RE.search(text) or _money_key(bodies):
+        return True
+    low = text.lower()
+    owns = [json.dumps(x, ensure_ascii=False)[1:-1].lower() for x in sorted({x for x in (name, acct) if x}, key=len, reverse=True)]
+    for own in owns:
+        low = low.replace(own, " ")
+    # a label inside the app's own Play title / account name tells nothing more than that name (M3: "label hit only if the label
+    # is not contained in that app's own name/acct"), e.g. a screen class named after the Play account
+    return any(lb.lower() in low for lb in labels if not any(lb.lower() in o for o in owns))
+
+
+def _read_gz(path):
+    with gzip.open(path, "rt", encoding="utf-8") as f:
+        return json.load(f)
+
+
+def write_team(data, dashboard, data_dir, out_dir, counts, pkgs=None, names=None):
+    """site/team/: per app fo_<K> + its cc / ads files (app_id = K), and build.json. Raises on a whole-step failure
+    (the caller removes the folder); one app's leak or failure drops only that app's files."""
+    from .fetch import app_icons as ai
+    names = ai.load_store_names(data_dir) if names is None else names
+    labels, admob, icons = _company_names(data_dir), _names(dashboard), dashboard.get("app_icons") or {}
+    pkgs = dict(pkgs or {})
+    sums = {x["key"]: x for x in data["summary"]}
+    tz = counts.get("_tz") or {}
+    counts.update(team_apps=0, team_kb=0, team_noacct=0, team_leak=0, team_failed=0)
+    c = counts
+    files, leak = {}, False
+    for a in data["apps"]:
+        try:
+            k, aid = a["key"], a["app_id"]
+            pkg = (dashboard.get("app_store_ids") or {}).get(aid) or pkgs.get(k) or ""
+            got = names.get(pkg) or {}
+            name = (got.get("t") or "").strip()
+            if not name:
+                name = admob.get(aid) or a["app"]
+                head, sep, tail = name.rpartition(" · ")
+                if sep and tail.strip() in labels:
+                    name = head
+            acct = (got.get("dev") or "").strip()
+            ident = {"name": name}
+            if acct:
+                ident["acct"] = acct
+            if icons.get(aid):
+                ident["icon"] = icons[aid]
+            disp = name + " · " + acct if acct else name
+            sm = {kk: v for kk, v in sums[k].items() if kk not in TEAM_STRIP}
+            sm["app"] = disp
+            fo = {"v": 1, "key": k, "td": a.get("td"), "tz": tz.get(k), "id": ident,
+                  "app": dict(a, app_id=k, app=disp), "sum": sm}
+            mine = {"fo_%s.json.gz" % k: fo}
+            for ptr, fn in (("cc", cc_file(k)), ("ads", ads_file(k))):
+                if a.get(ptr):
+                    mine[fn] = dict(_read_gz(os.path.join(out_dir, a[ptr]["file"])), app_id=k)
+            if _team_leak(mine, name, acct, labels):
+                c["team_leak"] += 1
+                leak = True
+                continue
+            files.update(mine)
+            c["team_apps"] += 1
+            c["team_noacct"] += 0 if acct else 1
+        except Exception:
+            c["team_failed"] += 1
+    if leak:   # a guard held some apps back, nothing stopped: the amber data-check line (health.CHECK), counts only
+        print("team files skipped: DataWarning (leak %d)" % c["team_leak"], file=sys.stderr)
+    td = os.path.join(out_dir, TEAM_DIR)
+    os.makedirs(td, exist_ok=True)
+    for fn, body in files.items():
+        write_json_gz_stable(os.path.join(td, fn), body)
+        c["team_kb"] += os.path.getsize(os.path.join(td, fn))
+    bj = os.path.join(td, "build.json")
+    raw = json.dumps({"v": 1, "built_at": dashboard.get("generated_at")}, separators=(",", ":"), sort_keys=True)
+    try:
+        same = open(bj, encoding="utf-8").read() == raw
+    except OSError:
+        same = False
+    if not same:
+        with open(bj, "w", encoding="utf-8") as f:
+            f.write(raw)
+    for fn in os.listdir(td):
+        if fn != "build.json" and fn not in files:
+            os.remove(os.path.join(td, fn))
+
+
+
 def _remove(out_dir):
     try:
         os.remove(os.path.join(out_dir, FILE))
@@ -685,9 +800,10 @@ def _remove(out_dir):
         pass
     _cc_clean(out_dir, set())
     _ads_clean(out_dir, set())
+    shutil.rmtree(os.path.join(out_dir, TEAM_DIR), ignore_errors=True)      # (M4: never yesterday's team files)
 
 
-def run(dashboard, data_dir, out_dir, s=None, now=None):
+def run(dashboard, data_dir, out_dir, s=None, now=None, names=None):
     """This build's First open file → HEADER_PATHS, or [] (no store yet / a failure: the file removed, no pointer).
     Never raises."""
     global LINE
@@ -704,11 +820,13 @@ def run(dashboard, data_dir, out_dir, s=None, now=None):
             LINE = "first open: apps 0, skipped %d" % counts.get("skipped", 0)
             return []
         attach_cc(data["apps"], data_dir, out_dir, counts)
-        attach_ads(data["apps"], counts.pop("_pkg", {}), data_dir, out_dir, counts)
+        pkgs = counts.pop("_pkg", {})
+        attach_ads(data["apps"], pkgs, data_dir, out_dir, counts)
         checks = not (s or {}).get("partner_build")         # the owner's build only (BUILD_SPEC §0 decision 1)
         if checks:
             attach_checks(data, data_dir, counts, now)
         counts.pop("_sp", None), counts.pop("_ins", None)
+        team = isinstance(s, dict) and not s.get("partner_build")       # fail closed (S12): only the explicit owner build
         body = dict(data, v=V)
         raw = json.dumps(body, ensure_ascii=False, separators=(",", ":"), sort_keys=True).encode("utf-8")
         gz = len(gzip.compress(raw, 9, mtime=0))
@@ -721,6 +839,15 @@ def run(dashboard, data_dir, out_dir, s=None, now=None):
         dashboard["firstopen"] = {"file": FILE, "v": hashlib.sha1(raw).hexdigest()[:12],
                                   "apps": {x["app"]: dict({k: x[k] for k in ("status", "s2h", "usual", "change", "fo_day")},
                                                           id=ids.get(x["key"], "")) for x in data["summary"]}}
+        if team:
+            try:
+                write_team(data, dashboard, data_dir, out_dir, counts, pkgs, names)
+            except Exception as e:
+                team = False
+                shutil.rmtree(os.path.join(out_dir, TEAM_DIR), ignore_errors=True)
+                print("team files skipped: %s" % type(e).__name__, file=sys.stderr)
+        else:
+            shutil.rmtree(os.path.join(out_dir, TEAM_DIR), ignore_errors=True)
         LINE = ("first open: apps %d, days %d, worse %d, watch %d, better %d, normal %d, too early %d, n/a %d, skipped %d, kb %d"
                 % tuple([counts.get(k, 0) for k in ("apps", "days", "Worse", "Watch", "Better", "Normal", "Too early",
                                                     "N/A", "skipped")] + [gz // 1024]))
@@ -734,6 +861,9 @@ def run(dashboard, data_dir, out_dir, s=None, now=None):
         if checks:                                          # counts only: no name, date or number of a user
             LINE += ", checks: apps %d, worse %d, update worse %d, update better %d, failed %d" % tuple(
                 counts[k] for k in ("chk_apps", "chk_worse", "chk_updw", "chk_updb", "chk_failed"))
+        if team:
+            LINE += ", team: apps %d, kb %d, no account name %d, leak %d, failed %d" % tuple(
+                counts[k] // (1024 if k == "team_kb" else 1) for k in ("team_apps", "team_kb", "team_noacct", "team_leak", "team_failed"))
         if exact_on(s):
             LINE += ", exact days %d" % counts.get("exact", 0)
             if counts.get("exact_err"):                 # never silent: the health banner's shape

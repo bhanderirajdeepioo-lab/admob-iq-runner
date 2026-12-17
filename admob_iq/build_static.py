@@ -943,7 +943,7 @@ def _audience_step(dashboard, data_dir, out_dir, s):
 
 
 @_sc.timed("firstopen_tab")
-def _firstopen_step(dashboard, data_dir, out_dir, s):
+def _firstopen_step(dashboard, data_dir, out_dir, s, names=None):
     """🆕 First open tab (admob_iq.firstopen_build): one lazy file from the private funnel stores, its pointer and ONE
     counts-only line → its _headers path (one splat rule). Switched off (FIRSTOPEN_TAB=false) or failing: the file
     removed, nothing else changes."""
@@ -952,7 +952,7 @@ def _firstopen_step(dashboard, data_dir, out_dir, s):
         if not fob.enabled(s):
             fob.off(out_dir)
             return []
-        paths = fob.run(dashboard, data_dir, out_dir, s)
+        paths = fob.run(dashboard, data_dir, out_dir, s, names=names)
         line = fob.pop_line()
         if line:
             print(line, file=sys.stderr)
@@ -2384,6 +2384,7 @@ def build(out_dir="site", data_dir="data", today=None, mode=None, quick=None):
         dashboard["app_store_ids"] = {}
 
     _sc.step("app_icons")
+    team_names = None          # {package: {t, dev, at}} for the team files (None: firstopen_build reads the cache)
     # Real store icons per app (Play / App Store), resolved once & cached in data/app_icons.json —
     # a metadata lookup, SEPARATE from the reporting quota and zero ongoing load. Best-effort: any
     # app we can't resolve just keeps its letter-avatar in the UI.
@@ -2410,6 +2411,20 @@ def build(out_dir="site", data_dir="data", today=None, mode=None, quick=None):
             print(fill_counts_line(_ic), file=sys.stderr)
         except Exception as e:
             print(f"app icons from store ids skipped: {type(e).__name__}", file=sys.stderr)
+        if not s.get("partner_build"):                  # Play title + developer for the team files (owner build only)
+            try:
+                from .fetch.app_icons import fill_store_names, store_names_line
+                from .fetch import ga4_firstopen as _gfo
+                _fd, _fo = os.path.join(data_dir, _gfo.DIR), set()     # the First open apps' own packages, read first (some
+                for _f in sorted(os.listdir(_fd)) if os.path.isdir(_fd) else ():   # have none in app_store_ids)
+                    _p = (_gfo.load_store(os.path.join(_fd, _f)) or {}).get("package") if _f.endswith(".json.gz") else None
+                    if _p:
+                        _fo.add(str(_p))
+                team_names, _sn = fill_store_names(data_dir, set((dashboard.get("app_store_ids") or {}).values()) | _fo,
+                                                   first=_fo)
+                print(store_names_line(_sn), file=sys.stderr)
+            except Exception as e:
+                print(f"team names skipped: DataWarning ({type(e).__name__})", file=sys.stderr)   # amber: the cache is used
 
     _sc.step("google_ads")
     # ROAS: Google Ads (MCC) marketing spend vs AdMob revenue, per app. OPTIONAL — only runs if the
@@ -2687,7 +2702,7 @@ def build(out_dir="site", data_dir="data", today=None, mode=None, quick=None):
     # same step wrote + the GA4 Audience stores — OPTIONAL (AUDIENCE_TAB) and failure-isolated; without this build's
     # Active users data it leaves no file behind
     aud_paths = _audience_step(dashboard, data_dir, out_dir, s)
-    aud_paths = aud_paths + _firstopen_step(dashboard, data_dir, out_dir, s) + _roi_paths(dashboard)
+    aud_paths = aud_paths + _firstopen_step(dashboard, data_dir, out_dir, s, team_names) + _roi_paths(dashboard)
     # 💰 Revenue by source (a section of the Install value tab): its lazy files from the private GA4 session-channel
     # stores — OPTIONAL (SOURCE_TAB) and failure-isolated; without a store it leaves no file behind
     aud_paths = aud_paths + _source_step(dashboard, data_dir, out_dir, s)

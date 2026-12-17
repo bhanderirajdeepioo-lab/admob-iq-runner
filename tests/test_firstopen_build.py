@@ -10,6 +10,7 @@ window across a hole or weeks old; "last_day" / "missing" in the file, "last" in
 import gzip
 import json
 import os
+import re
 from datetime import date, datetime, timedelta, timezone
 
 from admob_iq import firstopen_build as fb
@@ -204,7 +205,7 @@ def test_country_part_never_changes_the_app_data(tmp_path, monkeypatch):
     refm = _read(os.path.join(out0, fb.FILE))
     assert "firstopen_cc_" not in json.dumps(refm) and not any(f.startswith("firstopen_cc_") for f in os.listdir(out0))
     line0 = fb.pop_line()
-    assert line0.endswith(", by country: apps 0, countries 0, kb 0, installs: apps 0, kb 0, checks: apps 0, worse 0, update worse 0, "
+    assert re.sub(r", team: apps \d+, kb \d+, no account name \d+, leak \d+, failed \d+", "", line0).endswith(", by country: apps 0, countries 0, kb 0, installs: apps 0, kb 0, checks: apps 0, worse 0, update worse 0, "
                             "update better 0, failed 0, exact days 0")
     # an empty country folder and a store with only "none" days change nothing
     os.makedirs(os.path.join(base, fc.DIR))
