@@ -268,16 +268,34 @@ One Google Allow serves helsy and Darpan (admanager), which use the same OAuth w
 - **If the key leaks:** with it and the OAuth client secret (Darpan's `secrets.json` holds both) anyone can pull every
   company's confirmed tokens (partner-made ones too) and delete owner-made lines; set a new key on both sides at once.
 
+### Team login (D35: `/team/`, `/api/team/*`, `src/team.js`)
+
+- **A team person** = an active `tm_people` row, never a `users` row (one email, one place: `POST /api/admin/users` refuses
+  an active team email, 👥 Team refuses a user's). They sign in through the owner host's Access app (the team policy) and get
+  only: `/team/` (the root page code; the manifest, robots and icons as `/team/<name>`), `GET /team/firstopen.json.gz`
+  (composed from `site/team/fo_<K>.json.gz` of their own apps), `/team/firstopen_cc_<K>.json.gz` and
+  `/team/firstopen_ads_<K>.json.gz` for a K of their own rows, and `GET /api/team/me`. Everything else is 404 (API 403);
+  `/` sends them to `/team/`. `tm_people` is read on every request: a Remove works on the next request.
+- **The owner:** `/team` → `/#team` (the 👥 Team page); another `/team/<file>` as is (QA); `/api/team/admin/` `people`,
+  `person`, `access`, `remove`, `sync` (owner host only; every write → an `audit_log` `team_*` row, tenant NULL, then the sync).
+- **Anyone else** (staff, partners, unknown or removed logins): the team page is a 403 page with their email and another
+  login; `/api/team/*` 403; other `/team/*` 404. Partner hosts 404 every `/team*` and `/api/team*` path (sections.json).
+- **Access sync** (the C-P14 guard + one object): var `TEAM_POLICY_ID` = the reusable policy `team login: <owner host>` the
+  owner made and linked to the owner host's Access app by hand. The Worker only ever `PUT`s it (owners + active team
+  people), after reading back that it is allow, reusable and used by one app, and that this app covers only the owner host.
+  Unset → off; no token → manual; a refusal writes nothing and its reason shows on the page (`rv_meta` `team_sync`).
+
 ## Database
 
 - **No manual migration:** the Worker creates its tables (`rv_meta`, `rv_state`, `rv_actions`, `rv_notes`,
   `rv_flags`, `rv_snoozes`, `config_log`, `cmp_marks`, `cmp_marks_log`, `cmp_ranges`, `cmp_ranges_log`, `lv_log`,
   `tenants`, `users`, `user_tenants`, `section_off`, `audit_log`, `tenant_accounts`, `connections`) on the
-  first request of each isolate (`CREATE … IF NOT EXISTS`, idempotent) and records `schema_version` (now 7). A new database
+  first request of each isolate (`CREATE … IF NOT EXISTS`, idempotent) and records `schema_version` (now 11). A new database
   gets the current DDL directly; an older one is upgraded by `MIGRATIONS` in `db.js` (2: `rv_flags.dec_day` /
   `done_day`, the review day of a flag decision; 3: `config_log`, the audit of Settings saves; 4: `cmp_marks` +
   `cmp_marks_log`, the 📌 saved dates and their audit; 5: `cmp_ranges` + `cmp_ranges_log`, the saved custom compares
-  — new tables only; 6: `lv_log`, the audit of the CPI level actions; 7: the six tenant tables and `connections`, one Google consent per row). Every migration only adds: the review, config and saved-date data stay as they are.
+  — new tables only; 6: `lv_log`, the audit of the CPI level actions; 7: the six tenant tables and `connections`, one Google consent per row; 8–10: the Gmail columns, `partner_runs` +
+  `tenant_apps`, `tenant_access`, `connections.pending`; 11: `tm_people` + `tm_access`, the team login). Every migration only adds: the review, config and saved-date data stay as they are.
 - `rv_actions` is append-only (the "who did what" history); every write adds its row in the same transaction.
 - **Backup / undo:** D1 Time Travel can restore the database to any minute of the last 30 days (Workers Paid;
   7 days on the Free plan) with `wrangler d1 time-travel restore <db> --timestamp=…`, run by the operator.

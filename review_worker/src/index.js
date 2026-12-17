@@ -14,6 +14,7 @@
 //   /api/levels     → 📉 CPI vs eCPM level actions (Access JWT, admins; a partner's ?t=<id>: + its staff; GET the actions, POST /api/levels/act
 //                     appends ONE action to config/cpi_levels.json with the GITHUB_TOKEN secret — see levels.js),
 //                     audited in D1 (lv_log)
+//   /team/*, /api/team/* → the team login (team.js, D35; owner host only, partner hosts 404 them)
 //   other /api/*    → 404 JSON
 //   everything else → the static dashboard (env.ASSETS), exactly as without this Worker
 //
@@ -37,6 +38,7 @@ import {
 import { _resetAccessForTests } from "./access.js";
 import { connectApi, _resetConnectForTests } from "./connect.js";
 import { runnerApi, _resetRunnerForTests } from "./runner.js";
+import { teamRoute } from "./team.js";
 import { SW } from "./sw.js";
 
 export { ApiError };
@@ -670,6 +672,9 @@ async function route(request, env, ctx) {
     const r = await relay(env, url);
     if (r) return r;
   }
+  // D35 (team.js): /team…, /api/team… and a team person's "/" on the owner host; null → today's flow, unchanged
+  const tr = site.mode === "owner" ? await teamRoute(request, env, url) : null;
+  if (tr) return tr;
   if (site.mode === "partner") {
     let who;
     try {

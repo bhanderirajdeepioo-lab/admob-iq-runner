@@ -13,7 +13,7 @@ import { ApiError } from "./auth.js";
 
 export const FEATS = ["kamai", "uninstall", "active", "value", "update", "ads", "deduct", "mediation", "health", "setup"];
 
-export const SCHEMA_VERSION = 10;
+export const SCHEMA_VERSION = 11;
 
 // The exact DDL of the spec (§B.5). review_worker/schema.sql must stay equal to this (a test checks).
 export const SCHEMA = `CREATE TABLE IF NOT EXISTS rv_meta (k TEXT PRIMARY KEY, v TEXT NOT NULL);
@@ -171,6 +171,17 @@ export const TENANT_ACCESS_DDL = `CREATE TABLE IF NOT EXISTS tenant_access (
 // 10 (D28): a Connect line waits for its "Haan, jodo" (pending = 1): nothing is used from it until then — no AdMob account
 //    joins, the partner job neither counts nor builds it. Every line made before this is confirmed (the DEFAULT 0).
 export const CONNECT_PENDING_DDL = "ALTER TABLE connections ADD COLUMN pending INTEGER NOT NULL DEFAULT 0 CHECK (pending IN (0,1))";
+// 11 (D35): the team login (team.js) — tm_people (a team person: never a users row; senior = another person, money 0/1,
+//    disabled = removed, the row kept for history) and tm_access (app key × team feature × mode; the app's name / acct / icon
+//    kept at grant); tm_holder: at most one review holder per app-feature (a race of two grants fails here).
+export const TEAM_DDL = [
+`CREATE TABLE IF NOT EXISTS tm_people (email TEXT PRIMARY KEY CHECK (email = lower(email)), name TEXT NOT NULL, senior TEXT,
+  money INTEGER NOT NULL DEFAULT 0 CHECK (money IN (0,1)), disabled INTEGER NOT NULL DEFAULT 0 CHECK (disabled IN (0,1)),
+  created_at TEXT NOT NULL, created_by TEXT NOT NULL)`,
+`CREATE TABLE IF NOT EXISTS tm_access (email TEXT NOT NULL, app_key TEXT NOT NULL, feat TEXT NOT NULL,
+  mode TEXT NOT NULL CHECK (mode IN ('review','view')), name TEXT, acct TEXT, icon TEXT, set_by TEXT NOT NULL,
+  set_at TEXT NOT NULL, PRIMARY KEY (email, app_key, feat))`,
+"CREATE UNIQUE INDEX IF NOT EXISTS tm_holder ON tm_access(app_key, feat) WHERE mode = 'review'"];
 export const MIGRATIONS = {
   2: ["ALTER TABLE rv_flags ADD COLUMN dec_day TEXT", "ALTER TABLE rv_flags ADD COLUMN done_day TEXT"],
   3: [CONFIG_LOG_DDL],
@@ -181,6 +192,7 @@ export const MIGRATIONS = {
   8: [...CONNECT_GMAIL_DDL, RUNS_DDL, TENANT_APPS_DDL],
   9: [TENANT_ACCESS_DDL],
   10: [CONNECT_PENDING_DDL],
+  11: TEAM_DDL,
 };
 
 /** One statement per entry (a ';' inside a trailing comment is not a statement end). */

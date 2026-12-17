@@ -43,6 +43,10 @@ RUNNER_REPO_ID = "RUNNER_REPO_ID"
 # CF_ACCOUNT_ID) and var ACCESS_OTP_IDP = the id of the account's "One-time PIN" login method (Zero Trust → Settings →
 # Authentication; the token cannot read it): each partner app allows that login method only. Without them a new partner
 # host stays closed until its Access application exists.
+# D35 team login: TEAM_POLICY_ID (optional var) = the id of the reusable Access policy "team login: <owner host>" that the
+# owner made by hand and linked to the owner host's Access app only. Set: every 👥 Team change PUTs that one policy (owners +
+# active team people) after checking it; unset: team login is off. Never a team email in this file.
+# TEAM_POLICY_ID = "TEAM_POLICY_ID"
 
 # GITHUB_TOKEN is a Secret, set only by the owner in the Cloudflare dashboard (Worker → Settings → Variables and
 # Secrets → Add → type "Secret") — NEVER in this file or any other file. A fine-grained token with access to the

@@ -14,6 +14,10 @@
 // app only, covering that host only, ids kept in tenant_access. Anything else (any other app covering the host — as its
 // domain, another hostname, a destination with a path or a wildcard — a name, a hostname or a link that is not ours) is
 // refused: nothing is written, and the reason is kept on the tenant's row for the owner's panel and logged.
+// D35 widens this by exactly one object: (3) the team login policy TEAM_POLICY_ID (made and linked by the owner by hand, R1;
+// never made, linked or deleted here), only ever PUT with the owners + active team people, and only after reading it back:
+// name "team login: <owner host>", allow, reusable, used by one app — and that one app (of the account's every app) covers
+// exactly the owner host (its domain, every hostname and every destination; no path, no other host). Else refused, the same way.
 
 import { ApiError } from "./auth.js";
 import { CF_API, ownerHosts } from "./tenant.js";   // used at call time only (tenant.js imports this file)
@@ -97,7 +101,7 @@ function guardHost(env, t) {
   return t.host;
 }
 
-const policyBody = (host, emails) => ({ name: accessName(host), decision: "allow", include: emails.map((email) => ({ email: { email } })) });
+const policyBody = (name, emails) => ({ name, decision: "allow", include: emails.map((email) => ({ email: { email } })) });
 
 /** Throws Refused unless app `appId` is ours for `host` (covering it alone) and its one policy is `policyId`, ours and linked
  *  to it alone. → the app as Cloudflare has it now. */
@@ -128,7 +132,7 @@ async function findOurs(env, host) {
 async function make(env, host, emails) {
   const idp = String(env.ACCESS_OTP_IDP || "").trim();
   if (!IDP_RE.test(idp)) throw new Refused("idp");   // C-P11: never an app that offers another login method of the account
-  const p = (await cf(env, "POST", "policies", policyBody(host, emails))).result || {};
+  const p = (await cf(env, "POST", "policies", policyBody(accessName(host), emails))).result || {};
   if (!ID_RE.test(String(p.id || ""))) throw new Error("policy_reply");
   try {
     const a = (await cf(env, "POST", "apps", {
@@ -177,7 +181,7 @@ export async function ensureAccess(env, db, id, emails) {
         if (!AUD_RE.test(String(a.aud || ""))) throw new Error("app_reply");
         if (a.aud !== row.aud) await db.prepare("UPDATE tenant_access SET aud = ? WHERE tenant_id = ?").bind(a.aud, id).run();   // logins heal even if the PUT fails
         step = "sync";
-        await cf(env, "PUT", "policies/" + encodeURIComponent(row.policy_id), policyBody(host, emails));
+        await cf(env, "PUT", "policies/" + encodeURIComponent(row.policy_id), policyBody(accessName(host), emails));
         await db.prepare("UPDATE tenant_access SET synced_at = ?, sync_error = NULL WHERE tenant_id = ?").bind(now, id).run();
         return "ok";
       }
@@ -186,7 +190,7 @@ export async function ensureAccess(env, db, id, emails) {
     let ids = await findOurs(env, host);
     if (ids) {
       step = "sync";
-      await cf(env, "PUT", "policies/" + encodeURIComponent(ids.policy_id), policyBody(host, emails));
+      await cf(env, "PUT", "policies/" + encodeURIComponent(ids.policy_id), policyBody(accessName(host), emails));
     } else {
       step = "make";
       ids = await make(env, host, emails);
@@ -206,6 +210,68 @@ export async function ensureAccess(env, db, id, emails) {
     }
     throw new ApiError(502, "access_failed", { why, msg: msgOf(why) });
   }
+}
+
+// ── D35: the team login policy (guard object 3 above) ──────────────────────────────────────────────
+const TEAM_PREFIX = "team login: ";   // the policy's name: "team login: <owner host>" (R1, made by the owner by hand)
+const TEAM_MSG = {
+  off: "Team login band hai (Cloudflare policy nahi juda)",
+  manual: "Team login list update nahi hoti — Worker me Cloudflare Access ka token nahi hai",
+  never: "Team login list abhi Cloudflare ko nahi bheji — 🔄 dabao",
+  guard_host: "Owner address (OWNER_HOSTS) nahi mila — team login list nahi bheji",
+  guard_policy: "Team login ki Cloudflare policy hamari jaisi nahi mili (naam / Allow / reusable / sirf ek app) — chhua nahi, haath se dekho",
+  guard_app: "Team login policy wala app sirf owner address ka nahi mila (ya ek se zyada app) — chhua nahi, haath se dekho",
+  guard_emails: MSG.guard_emails,
+};
+const teamMsg = (why) => TEAM_MSG[why] || `Cloudflare Access me team login list update nahi hui (${why}) — 🔄 dobara dabao`;
+
+/** The 👥 Team page's sync line {state: off | manual | ok | error, msg?, at?}: from the config, else the last sync (rv_meta team_sync). */
+export async function teamAccessState(env, db) {
+  if (!env.TEAM_POLICY_ID) return { state: "off", msg: TEAM_MSG.off };
+  if (!accessOn(env)) return { state: "manual", msg: TEAM_MSG.manual };
+  let s = null;
+  try {
+    s = JSON.parse(await db.prepare("SELECT v FROM rv_meta WHERE k = 'team_sync'").first("v"));
+  } catch (e) {
+    if (!(e instanceof SyntaxError)) throw e;
+  }
+  if (!s || typeof s !== "object") return { state: "error", msg: TEAM_MSG.never };
+  return s.state === "ok" ? { state: "ok", at: s.at } : { state: "error", msg: teamMsg(s.why), at: s.at };
+}
+
+/**
+ * Set the team login policy to `emails` (the owners + active team people) → its sync line (teamAccessState's shape); never
+ * throws. Writes only PUT policies/<TEAM_POLICY_ID>, after the guard's checks; a refusal or failure writes nothing to
+ * Cloudflare, keeps its reason in rv_meta team_sync and logs a fixed code (never the token, an email or an id).
+ */
+export async function teamAccess(env, db, emails) {
+  if (!env.TEAM_POLICY_ID) return { state: "off", msg: TEAM_MSG.off };
+  if (!accessOn(env)) return { state: "manual", msg: TEAM_MSG.manual };
+  const id = String(env.TEAM_POLICY_ID).trim(), at = new Date().toISOString();
+  let step = "read", out;
+  try {
+    const host = ownerHosts(env).find((h) => h !== "localhost");
+    if (!host) throw new Refused("host");
+    if (!ID_RE.test(id)) throw new Refused("policy");
+    if (!Array.isArray(emails) || !emails.length) throw new Refused("emails");
+    const p = (await cf(env, "GET", "policies/" + encodeURIComponent(id))).result || {};
+    if (p.name !== TEAM_PREFIX + host || p.decision !== "allow" || p.reusable !== true || p.app_count !== 1) throw new Refused("policy");
+    step = "apps";
+    const apps = (await every(env, "apps", 1000, 5)).filter((a) => a && Array.isArray(a.policies) && a.policies.some((x) => x && x.id === id));
+    const a = apps[0] || {};
+    const names = [...(Array.isArray(a.self_hosted_domains) ? a.self_hosted_domains : []), ...(Array.isArray(a.destinations) ? a.destinations.map((d) => d && d.uri) : [])];
+    if (apps.length !== 1 || a.domain !== host || !names.every((h) => h === host)) throw new Refused("app");   // exact: no path, port or other host
+    step = "sync";
+    await cf(env, "PUT", "policies/" + encodeURIComponent(id), policyBody(TEAM_PREFIX + host, emails));
+    out = { at, state: "ok" };
+  } catch (e) {
+    const why = e instanceof Refused ? "guard_" + e.message : step + ":" + String((e && e.message) || "error").slice(0, 40);
+    console.error("access: team", why);   // a fixed step + reason code only
+    out = { at, state: "error", why };
+  }
+  await db.prepare("INSERT INTO rv_meta (k, v) VALUES ('team_sync', ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v").bind(JSON.stringify(out)).run()
+    .catch(() => console.error("access: team row"));
+  return out.state === "ok" ? { state: "ok", at } : { state: "error", msg: teamMsg(out.why), at };
 }
 
 /**
