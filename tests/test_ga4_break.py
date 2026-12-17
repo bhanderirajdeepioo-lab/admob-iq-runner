@@ -32,7 +32,7 @@ class Store:
                       "backfill": {"done": True, "from": HS.isoformat(),        # (next: the window's first day, as it is left)
                                    "next": (DAY - timedelta(days=m.RECENT_DAYS - 1)).isoformat()}}
 
-    def read(self, *a):
+    def read(self, *a, **kw):
         if not self.left:
             raise Cut
         self.left -= 1

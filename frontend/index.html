@@ -7844,9 +7844,9 @@ function perRange(a,ad){ const [first,T]=perEnds(a,ad), Y=addD(T,-1), m0=T.slice
 // the period's sums: the country file's funnel (first_open, splash, home — per country and the day totals; n = its days in
 // the period) and the ads file per country and the totals (adsAdd); nd = the days with Google Ads / GA4 numbers, of them
 // not final
-function perFunnel(d,lo,hi){ const by={}, tot=[0,0,0]; let n=0;
-  for(const r of (d&&d.days)||[]){ if(r[0]<lo||r[0]>hi) continue; n++; for(let j=0;j<3;j++) tot[j]+=+r[1+j]||0;
-    for(const c in (r[5]||{})){ const v=r[5][c]||[], e=by[c]||(by[c]=[0,0,0]); for(let j=0;j<3;j++) e[j]+=+v[j]||0; } }
+function perFunnel(d,lo,hi){ const by={}, tot=[0,0,0,0]; let n=0;   // [first opens, Splash, Home, Splash of the days that HAVE a Home]
+  for(const r of (d&&d.days)||[]){ if(r[0]<lo||r[0]>hi) continue; n++; for(let j=0;j<3;j++) tot[j]+=+r[1+j]||0; if(r[3]!=null) tot[3]+=+r[2]||0;
+    for(const c in (r[5]||{})){ const v=r[5][c]||[], e=by[c]||(by[c]=[0,0,0,0]); for(let j=0;j<3;j++) e[j]+=+v[j]||0; if(v[2]!=null) e[3]+=+v[1]||0; } }
   return {by,tot,n}; }
 // one day's [installs, Google Ads' first opens, GA4's first opens of Google Ads users, GA4's of everyone] added to e (a part
 // no day has stays null); a FINAL day (≤ the file's final till) also to Not opened's bases: e[4] / e[5] = Google Ads'
@@ -7868,7 +7868,7 @@ function perAds(ad,lo,hi,ft){ const by={}, tot=E8(), nd=[0,0,0];
 function perRow(cc,x,f,g,foT){ g=g||[]; const v=j=>g[j]==null?null:g[j];
   return {cc, x, status:x?x.status:null, ins:v(0), afo:v(1), opf:v(2), no:v(4)!=null&&v(5)!=null?v(4)-v(5):null,
     nop:v(4)>0&&v(5)!=null?(v(4)-v(5))/v(4):null, nog:v(6)>0&&v(7)!=null?(v(6)-v(7))/v(6):null, fo:v(3)!=null?v(3):(f?f[0]:null),
-    s2h:f&&f[1]>0?f[2]/f[1]:null, opened:f&&f[0]>0?f[1]/f[0]:null, share:(v(3)!=null?v(3):(f?f[0]:null))!=null&&foT>0?(v(3)!=null?v(3):f[0])/foT:null}; }
+    s2h:f&&(f.length>3?f[3]:f[1])>0?f[2]/(f.length>3?f[3]:f[1]):null, opened:f&&f[0]>0?f[1]/f[0]:null, share:(v(3)!=null?v(3):(f?f[0]:null))!=null&&foT>0?(v(3)!=null?v(3):f[0])/foT:null}; }
 // Not opened = Google Ads' installs − its own first opens (one count, one click day), FINAL days only: 10 %+ of the installs
 // in red; its tooltip = the same by GA4's (Firebase) first opens; ⏳ while the ads file loads or when only not-final days
 // have numbers (nf)
@@ -7886,7 +7886,7 @@ function adsTds(a,kv){ if(!adsPtr(a)) return ''; const w=AW(a), e=E8(), ft=a.fin
   const r=perRow('',null,null,e,null);
   return `<td>${q(r.ins)}</td>`+noCell(r,w,nf)+`<td>${q(r.afo)}</td><td>${q(r.opf)}</td>`; }
 // a country's rows in the app's row layout (first_open / splash / home; a day it had nobody = 0), so every helper below reads them
-function ccRows(d,cc){ return (d.days||[]).map(r=>{ const v=(r[5]&&r[5][cc])||[0,0,0]; return [r[0],+v[0]||0,+v[1]||0,+v[2]||0,null,null,null,null,null,r[4]==null?null:r[4]]; }); }
+function ccRows(d,cc){ return (d.days||[]).map(r=>{ const v=(r[5]&&r[5][cc])||[0,0,r[3]==null?null:0]; return [r[0],+v[0]||0,+v[1]||0,v[2]==null?null:+v[2]||0,null,null,null,null,null,r[4]==null?null:r[4]]; }); }   // (a null Home stays null)
 // the reader's place kept while a part of the view is filled in late (iOS Safari has no scroll anchoring; the screen opts out of Chrome's):
 //  * `slot` (the board's place) in the upper half of what the window shows below the sticky top bar, or above it: what is
 //    BELOW the slot stays (the card being read is not pushed down by the whole board);
@@ -7907,8 +7907,14 @@ function ccArrive(a){ if(!onScreen()) return; const cur=APP&&RAW?appOf(APP):null
   if(!CC&&top&&slot){ const d=ccData(a); hold(()=>{ CCW.forEach(id=>{ const w=document.getElementById(id); if(w) w.innerHTML=ccCtl(a,d); }); slot.innerHTML=d?ccBoard(a,d):''; },slot); return; }
   paint(); }
 function render(){ const s=screenDiv('firstopen'); EL=s; return s; }
-function sum(rows,f){ let t=0; for(const r of rows) t+=+r[IX[f]]||0; return t; }
+// Home / late-open Home = null on a day with no Home of the new method (firstopen_build, HOME PAST THE STEPS): never a 0 —
+// "—" in a table, a gap in the chart; a Home share = Σ Home ÷ Σ Splash over the days whose Home is not null (hrate), the
+// Home count itself = null when no day of the rows has one
+const HOME_F={home:'splash',home_any:'splash_any'};
+function sum(rows,f){ let t=0, n=0; for(const r of rows){ if(HOME_F[f]&&r[IX[f]]==null) continue; n++; t+=+r[IX[f]]||0; } return HOME_F[f]&&!n?null:t; }
 function rate(a,b){ return b>0?a/b:null; }
+function hrate(rows,f){ let h=0, d=0, n=0; for(const r of rows){ if(r[IX[f]]==null) continue; n++; h+=+r[IX[f]]||0; d+=+r[IX[HOME_F[f]]]||0; } return n?rate(h,d):null; }
+const hday=(r,f)=>hrate([r],f);
 // the hub's app card: from the dashboard's own pointer (no file load)
 function card(name){ const p=ptr(), id=appIdOf(name), x=p&&p.apps?((id&&Object.values(p.apps).find(v=>v&&v.id===id))||p.apps[name]||null):null;
   if(!p) return {st:'lagu',line:'First open ka data nahi'};
@@ -8034,7 +8040,7 @@ function stepBars(a,x){ const out=[]; for(const k of ['intro','language','permis
 // the small table's head (an app's, and one of its countries'): ≈ on a column = its First opens / Splash / Home were read with a share of the events, as on a day's row (<wbr>: on a phone the mark may take a line of its own, the table stays inside its card)
 const miniHead=(t,y,x)=>`<div class="fo-tw"><table class="fo-t fo-mini"><thead><tr><th></th><th>${t?SMP(SHR(t)):''}<wbr>Today</th><th>${y?SMP(SHR(y)):''}<wbr>Yesterday</th><th>${SMP(x.sample)}<wbr>Last 7 days</th><th>Usual<span class="fo-wide"> (4 weeks before)</span></th></tr></thead><tbody>`;
 function appHtml(a,x,top,board,inM,inD){ const rows=a.days||[], T=isD(a.td)?a.td:addD(a.final_till,2), t=rows.find(r=>r[0]===T), y=rows.find(r=>r[0]===addD(T,-1));   // the property's today and yesterday — never just the last two rows: in the morning the new day is not read yet
-  const cell=(r,f)=>r?f(r):'—', op=r=>P(rate(+r[IX.splash],+r[IX.first_open])), sh=r=>P(rate(+r[IX.home],+r[IX.splash])), sa=r=>(r[IX.x]?SMP(r[IX.sample]):'')+P(rate(+r[IX.home_any],+r[IX.splash_any]));
+  const cell=(r,f)=>r?f(r):'—', op=r=>P(rate(+r[IX.splash],+r[IX.first_open])), sh=r=>P(hday(r,'home')), sa=r=>(r[IX.x]?SMP(r[IX.sample]):'')+P(hday(r,'home_any'));
   const scr=Object.entries(a.steps||{}).map(([k,c])=>`<b>${STEP_NAME[k]||k}</b> = ${E(c)}`).join(' · ');
   const mini=miniHead(t,y,x)
     +`<tr><td>First opens <small class="faint">/ day</small></td><td>${cell(t,r=>N(r[IX.first_open]))}</td><td>${cell(y,r=>N(r[IX.first_open]))}</td><td>${N(x.fo_day)}</td><td>${N(x.fo_day_usual)}</td></tr>`
@@ -8061,11 +8067,11 @@ function monthTable(a){ const rows=a.days||[], am=adsDays(adsData(a),''), has=ST
   return `<div class="fo-tw"><table class="fo-t"><thead><tr><th>Month</th><th>First opens</th>${adsThs(a)}<th>Splash</th>${has.map(k=>`<th>${STEP_NAME[k]}</th>`).join('')}<th>Home</th><th>Splash → Home</th><th>Opened app</th></tr></thead><tbody>`
     +ms.map(m=>{ const rs=fm.get(m)||[], av=amo.get(m)||[];
       if(!rs.length) return `<tr class="fo-old"><td class="fo-nm">${fmtMon(m)} <small class="fo-mx">· funnel ${m<a.first_day.slice(0,7)?'se pehle':'abhi nahi'}</small></td><td>${N(nsum(av.map(x=>x[1]),3))}</td>${adsTds(a,av)}${dash}</tr>`;
-      return `<tr><td class="fo-nm">${fmtMon(m)} <small>· ${rs.length}d</small></td><td>${N(sum(rs,'first_open'))}</td>${adsTds(a,av)}<td>${N(sum(rs,'splash'))}</td>${has.map(k=>`<td>${N(sum(rs,k))}</td>`).join('')}<td>${N(sum(rs,'home'))}</td><td><b>${P(rate(sum(rs,'home'),sum(rs,'splash')))}</b></td><td>${P(rate(sum(rs,'splash'),sum(rs,'first_open')))}</td></tr>`; }).join('')
+      return `<tr><td class="fo-nm">${fmtMon(m)} <small>· ${rs.length}d</small></td><td>${N(sum(rs,'first_open'))}</td>${adsTds(a,av)}<td>${N(sum(rs,'splash'))}</td>${has.map(k=>`<td>${N(sum(rs,k))}</td>`).join('')}<td>${N(sum(rs,'home'))}</td><td><b>${P(hrate(rs,'home'))}</b></td><td>${P(rate(sum(rs,'splash'),sum(rs,'first_open')))}</td></tr>`; }).join('')
     +`</tbody></table></div>`; }
 function dayTable(a){ const rows=a.days||[], am=adsDays(adsData(a),''), has=STEPS3(a), by={}, dash='<td>—</td>'.repeat(has.length+4);
   for(const r of rows) by[r[0]]=r;
-  const sh=r=>P(rate(+r[IX.home],+r[IX.splash])), sa=r=>P(rate(+r[IX.home_any],+r[IX.splash_any]));
+  const sh=r=>P(hday(r,'home')), sa=r=>P(hday(r,'home_any'));
   const ds=[...new Set([...rows.map(r=>r[0]),...Object.keys(am)])].sort().reverse();
   return `<div class="fo-tw fo-tall"><table class="fo-t"><thead><tr><th>Day</th><th>First opens</th>${adsThs(a)}<th>Splash</th>${has.map(k=>`<th>${STEP_NAME[k]}</th>`).join('')}<th>Home</th><th>Splash → Home</th><th>Incl. late open</th></tr></thead><tbody>`
     +ds.map(k=>{ const r=by[k], v=am[k]?[[k,am[k]]]:[];
@@ -8118,7 +8124,7 @@ function ccTable(a,d){ const ad=adsData(a), w=AW(a), [lo,hi]=perRange(a,ad), F=p
   let body=CFILT?'':tr(perRow('',null,F.n?F.tot:null,A.tot,foT),'fo-tot','🌍 All countries','<small>period ka total</small>');
   body+=rows.map(r=>tr(r,'clk'+(r.cc===CC?' on':''),`<span class="fo-an"><span class="fo-fl">${FL(r.cc)}</span><span>${E(CN(r.cc))}</span></span>`,stc(r.x),
     ` data-fo-ccr="${E(r.cc)}"${r.cc===CC?' aria-current="true"':''}`)).join('')||`<tr><td colspan="${TV?9:10}" class="faint">${TV?'Koi country nahi':'Is status me koi country nahi'}</td></tr>`;
-  if(!CFILT){ const un=F.n?[0,1,2].map(j=>F.tot[j]-Object.values(F.by).reduce((t,v)=>t+v[j],0)):null, g=A.by['--']||null;
+  if(!CFILT){ const un=F.n?[0,1,2,3].map(j=>F.tot[j]-Object.values(F.by).reduce((t,v)=>t+v[j],0)):null, g=A.by['--']||null;
     if(g||(un&&un.some(v=>v))) body+=tr(perRow('--',null,un,g,foT),'fo-un','<span class="fo-an"><span class="fo-fl">❔</span><span>Not named</span></span>','<small>no status</small>'); }
   return `<table class="fo-t"><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table>`; }
 // the country file's days: first – last (its days can have holes: the backfill reads the oldest and the newest day in
@@ -8190,7 +8196,7 @@ const dd=(a,b)=>Math.round((Date.parse(b+'T00:00:00Z')-Date.parse(a+'T00:00:00Z'
 function appCrumb(a,x){ return `<div class="fo-crumb"><button type="button" class="fo-back" data-fo-all="1">← All apps</button><span>${TV?'History':`${chip(x.status)}${x.why?` <small>${E(x.why)}</small>`:''} · history`} ${fmtD(a.first_day)} ${a.first_day.slice(0,4)} se</span></div>`; }
 function ccAppHtml(a,x,d,c){ const rows=c.days, ft=c.final_till, T=isD(a.td)?a.td:addD(ft,2), nf=dd(ft,T);   // the property's today (the app's "td"; a file before it: final till + 2)
   const by={}; for(const r of rows) by[r[0]]=r; const t=by[T], y=by[addD(T,-1)];
-  const cell=(r,f)=>r?f(r):'—', op=r=>P(rate(+r[IX.splash],+r[IX.first_open])), sh=r=>P(rate(+r[IX.home],+r[IX.splash]));
+  const cell=(r,f)=>r?f(r):'—', op=r=>P(rate(+r[IX.splash],+r[IX.first_open])), sh=r=>P(hday(r,'home'));
   const low=rs=>{ const v=rs.map(r=>r[IX.sample]).filter(s=>s!=null); return v.length?Math.min(...v):null; };
   const mini=miniHead(t,y,x)
     +`<tr><td>First opens <small class="faint">/ day</small></td><td>${cell(t,r=>N(r[IX.first_open]))}</td><td>${cell(y,r=>N(r[IX.first_open]))}</td><td>${FD(x.fo_day)}</td><td>${FD(x.fo_day_usual)}</td></tr>`
@@ -8213,7 +8219,7 @@ function ccAppHtml(a,x,d,c){ const rows=c.days, ft=c.final_till, T=isD(a.td)?a.t
   const mt=`<div class="fo-tw"><table class="fo-t"><thead><tr><th>Month</th><th>First opens</th>${adsThs(a)}<th>Splash</th><th>Home</th><th>Splash → Home</th><th>Opened app</th></tr></thead><tbody>`
     +[...new Set([...MO.keys(),...AM.keys()])].sort().reverse().map(m=>{ const o=MO.get(m); if(!o) return adsOnly(fmtMon(m),m+'-31',AM.get(m)); const rs=o.rs, x=mx(o), av=AM.get(m)||[];
       if(!rs.length) return `<tr class="fo-old"><td class="fo-nm">${fmtMon(m)}${o.gone?` <small class="fo-mx">· ${o.gone}d First opens only</small>`:''}${x?` <small class="fo-mx">· ${x}</small>`:''}</td><td>${o.gone&&!o.nofo?N(o.fo):'—'}</td>${adsTds(a,av)}<td>—</td><td>—</td><td>—</td><td>—</td></tr>`;
-      return `<tr><td class="fo-nm">${SMP(low(rs))}${fmtMon(m)} <small>· ${rs.length}d</small>${x?` <small class="fo-mx">· ${x}</small>`:''}</td><td>${N(sum(rs,'first_open'))}</td>${adsTds(a,av)}<td>${N(sum(rs,'splash'))}</td><td>${N(sum(rs,'home'))}</td><td><b>${P(rate(sum(rs,'home'),sum(rs,'splash')))}</b></td><td>${P(rate(sum(rs,'splash'),sum(rs,'first_open')))}</td></tr>`; }).join('')
+      return `<tr><td class="fo-nm">${SMP(low(rs))}${fmtMon(m)} <small>· ${rs.length}d</small>${x?` <small class="fo-mx">· ${x}</small>`:''}</td><td>${N(sum(rs,'first_open'))}</td>${adsTds(a,av)}<td>${N(sum(rs,'splash'))}</td><td>${N(sum(rs,'home'))}</td><td><b>${P(hrate(rs,'home'))}</b></td><td>${P(rate(sum(rs,'splash'),sum(rs,'first_open')))}</td></tr>`; }).join('')
     +`</tbody></table></div>`;
   const gapRow=(lo,hi)=>`<tr class="fo-gap"><td colspan="${adsPtr(a)?10:6}">↕ ${dd(lo,hi)+1} din (${fmtRange(lo,hi,' – ')}): abhi padhe ja rahe hain (backfill chal raha hai)</td></tr>`;
   const dayCell=(k,t)=>`<td class="fo-nm">${fmtD(k)} ${k.slice(0,4)} <small>· ${t}</small></td>`;
@@ -8265,7 +8271,7 @@ function noneTip(a,k){ const w=a&&a.none?a.none.kind(k):null;
 function drawChart(a){ const box=document.getElementById('fo-chart'); if(!box) return; const rows=a.days||[]; if(rows.length<2){ box.innerHTML='<div class="faint" style="padding:20px 0">Abhi ek hi din ka data</div>'; return; }
   const W=Math.max(280,box.clientWidth||600), H=210, m={t:12,r:46,b:24,l:38}, n=rows.length;
   const X=i=>m.l+(W-m.l-m.r)*i/(n-1), Y=v=>m.t+(H-m.t-m.b)*(1-Math.max(0,Math.min(1,v)));
-  const ser=k=>rows.map((r,i)=>[i,k==='h'?rate(+r[IX.home],+r[IX.splash]):rate(+r[IX.splash],+r[IX.first_open])]);
+  const ser=k=>rows.map((r,i)=>[i,k==='h'?hday(r,'home'):rate(+r[IX.splash],+r[IX.first_open])]);
   const path=pts=>{ let d='',up=false; for(const [i,v] of pts){ if(v==null){ up=false; continue; } d+=(up?'L':'M')+X(i).toFixed(1)+' '+Y(v).toFixed(1)+' '; up=true; } return d; };
   let nf=rows.findIndex(r=>r[0]>a.final_till); if(nf<0) nf=n;   // the first not-final day (after the file's final till: GA4 still adds to them)
   const fin=pts=>pts.slice(0,nf), tail=pts=>nf<n?pts.slice(Math.max(0,nf-1)):[];
@@ -8281,7 +8287,7 @@ function drawChart(a){ const box=document.getElementById('fo-chart'); if(!box) r
   const svg=box.querySelector('svg'), tip=box.querySelector('.fo-tip'), rule=svg.querySelector('.rule');
   const at=ev=>{ const r=svg.getBoundingClientRect(); if(!r.width) return; const x=(ev.clientX-r.left)*W/r.width, i=Math.max(0,Math.min(n-1,Math.round((x-m.l)/(W-m.l-m.r)*(n-1)))), d=rows[i];
     rule.setAttribute('x1',X(i)); rule.setAttribute('x2',X(i)); rule.setAttribute('visibility','visible');
-    tip.innerHTML=d[IX.first_open]==null?`<b>${fmtD(d[0])} ${d[0].slice(0,4)}</b><br>${noneTip(a,d[0])}`:`<b>${fmtD(d[0])} ${d[0].slice(0,4)}</b>${d[0]>a.final_till?' · not final':''}<br>Splash → Home <b>${P(rate(+d[IX.home],+d[IX.splash]))}</b> (${N(d[IX.home])} of ${N(d[IX.splash])})<br>Opened app ${P(rate(+d[IX.splash],+d[IX.first_open]))} · first opens ${N(d[IX.first_open])}${(SHR(d)??1)<1?`<br>≈ GA4 sampling: ~${Math.max(1,Math.round(SHR(d)*100))}% data padha`:''}`;
+    tip.innerHTML=d[IX.first_open]==null?`<b>${fmtD(d[0])} ${d[0].slice(0,4)}</b><br>${noneTip(a,d[0])}`:`<b>${fmtD(d[0])} ${d[0].slice(0,4)}</b>${d[0]>a.final_till?' · not final':''}<br>Splash → Home <b>${P(hday(d,'home'))}</b> (${d[IX.home]==null?'Home not counted this day':N(d[IX.home])+' of '+N(d[IX.splash])})<br>Opened app ${P(rate(+d[IX.splash],+d[IX.first_open]))} · first opens ${N(d[IX.first_open])}${(SHR(d)??1)<1?`<br>≈ GA4 sampling: ~${Math.max(1,Math.round(SHR(d)*100))}% data padha`:''}`;
     tip.hidden=false; const px=X(i)*r.width/W; tip.style.left=Math.max(0,Math.min(r.width-tip.offsetWidth,px-tip.offsetWidth/2))+'px'; };
   svg.addEventListener('pointermove',at); svg.addEventListener('click',at);
   svg.addEventListener('pointerleave',()=>{ tip.hidden=true; rule.setAttribute('visibility','hidden'); }); }
@@ -8323,6 +8329,13 @@ function per(k,f,t){ const a=APP&&RAW?appOf(APP):null, d=a&&ccData(a), slot=docu
   const b2=document.getElementById('fo-ccbw'); if(sc&&b2){ b2.scrollTop=sc[0]; b2.scrollLeft=sc[1]; }
   const b1=y0==null?null:slot.querySelector(sel), dy=b1&&b1.getBoundingClientRect?b1.getBoundingClientRect().top-y0:0;
   if(Math.abs(dy)>1){ try{ if(typeof SP!=='undefined'&&SP&&SP.quietly) SP.quietly(()=>window.scrollBy(0,dy)); else window.scrollBy(0,dy); }catch(e){} } }
+// the Home line: the new meaning; an app the fetch has not moved yet (its "old" flag) says its Home is still the old count;
+// one still re-reading older days ("rehome") says their "—" fills in; the all-apps view counts the apps still on the old count
+function homeNote(a){ const NEW='<b>Home</b> = Language / Permission ke baad Home tak pahunche new users (17 Dec 2026 se). Pehle Home screen khulte hi gin liya jaata tha.';
+  if(a&&a.old) return '<b>Home</b> (is app me abhi purana tareeka) = Home screen khulte hi gin liya. Naya tareeka (Language / Permission ke baad Home tak pahunche new users, 17 Dec 2026 se) iske purane din GA4 se dobara padhne ke baad aayega.';
+  if(a) return NEW+(a.rehome?' Is app ke purane din naye tareeke se dobara padhe ja rahe hain — jin dino me abhi “—” hai, wo padhe jaate hi bhar jayenge.':'');
+  const n=((RAW&&RAW.apps)||[]).filter(z=>z.old).length;
+  return NEW+(n?` Abhi ${n} app${n>1?'s':''} me purana tareeka hai (unke page pe likha hai).`:''); }
 function paint(){ const s=(EL&&EL.isConnected!==false)?EL:document.querySelector('.screen[data-screen=firstopen]'); if(!s||typeof DATA==='undefined'||!DATA) return;
   EL=s; wire(); s.style.minHeight='';
   const p=ptr();
@@ -8330,7 +8343,8 @@ function paint(){ const s=(EL&&EL.isConnected!==false)?EL:document.querySelector
   if(!RAW||VER!==p.v) ensure(()=>{ if(onScreen()) paint(); });
   if(!RAW){ s.innerHTML=`<div class="card fo-card"><p class="fo-note">${ERR?'⚠️ Data load nahi hua. <span class="lnk" data-fo-retry="1" style="cursor:pointer;color:var(--cyan)">Try again</span>':'⏳ Loading…'}</p></div>`; return; }
   const a=APP?appOf(APP):null, x=a?(RAW.summary||[]).find(z=>z.key===a.key):null;
-  const head=`<p class="fo-note fo-lead"><b>First open funnel</b> (GA4, sirf sahi kram me): pehli baar app khola → 10 min me <b>Splash</b> → 1 ghante me <b>Home</b>. Isliye Home kabhi Splash se zyada nahi. <b>Opened app</b> = pehli baar chalne walon me se kitno ne turant Splash dekha; <b>incl. late open</b> = baad me pehli baar khola tab bhi.</p>`;
+  const head=`<p class="fo-note fo-lead"><b>First open funnel</b> (GA4, sirf sahi kram me): pehli baar app khola → 10 min me <b>Splash</b> → 1 ghante me <b>Home</b>. Isliye Home kabhi Splash se zyada nahi. <b>Opened app</b> = pehli baar chalne walon me se kitno ne turant Splash dekha; <b>incl. late open</b> = baad me pehli baar khola tab bhi.</p>`
+    +`<p class="fo-note fo-homenote">${homeNote(a)}</p>`;
   if(APP&&!a){ s.innerHTML=head+`<div class="card fo-card"><p class="fo-note">Is app ka GA4 funnel data nahi.</p><button type="button" class="fo-back" data-fo-all="1">← All apps</button></div>`; return; }
   if(a&&ccPtr(a)) ensureCC(a,()=>ccArrive(a));   // the country file: only for the open app, after the main file
   if(a&&adsPtr(a)) ensureAds(a,()=>adsArrive(a));   // the ads file too
@@ -8338,7 +8352,7 @@ function paint(){ const s=(EL&&EL.isConnected!==false)?EL:document.querySelector
   if(a&&CHART) drawChart(CHART); }
 function show(){ paint(); }
 function left(){ }
-return {ptr, ensure, render, paint, show, left, card, ready:()=>!!RAW&&!!ptr(), _:{ccGapNote, appOf, nameOf, tableHtml, sum, rate, appHtml, ccTop, ccSlot, ccIn, ccWait, ccFrom, CC_COLS, pick, ccRows, ccData, ccFill, ccNone, noneTip, hold, cc:()=>CC, ccTable, ccBoard, monthTable, dayTable, perRange, perAds, perFunnel, adsData, per,
+return {ptr, ensure, render, paint, show, left, card, ready:()=>!!RAW&&!!ptr(), _:{homeNote, ccGapNote, appOf, nameOf, tableHtml, sum, rate, appHtml, ccTop, ccSlot, ccIn, ccWait, ccFrom, CC_COLS, pick, ccRows, ccData, ccFill, ccNone, noneTip, hold, cc:()=>CC, ccTable, ccBoard, monthTable, dayTable, perRange, perAds, perFunnel, adsData, per,
   setPer:(k,f,t)=>{ PER=k; PF=f||''; PTO=t||''; }, ADS}};
 })();
 function renderFirstOpen(){ return FO.render(); }

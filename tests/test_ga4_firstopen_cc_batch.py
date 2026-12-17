@@ -272,7 +272,7 @@ def test_a_cheap_days_total_never_sizes_the_margin_of_costlier_group_calls(tmp_p
     monkeypatch.setattr(fc.ga4, "_sleep", lambda s: None)
     ga.funnel(gf.funnel_body("S", "H", TODAY, TODAY, "date"))
     assert ga.f_tok is None and not ga.batch_ok(2)                      # a total call measures nothing
-    ga.funnel(fc.group_body("S", "H", TODAY, ["Q000", "Q001"]), measure=True)
+    ga.funnel(fc.group_body({"splash": "S", "home": "H"}, TODAY, ["Q000", "Q001"]), measure=True)
     assert ga.f_tok == 150 and ga.batch_ok(2)
 
 

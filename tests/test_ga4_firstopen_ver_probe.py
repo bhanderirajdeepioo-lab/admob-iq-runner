@@ -120,3 +120,11 @@ def test_stop_ends_the_app_without_raising_and_line_is_counts_only():
     assert r["stopped"] == "quota" and not r.get("complete")
     line = vp.public_line(vp.counts({"k": r}))
     assert line.startswith("firstopen ver probe: apps 1") and "P1 " in line and "2026" not in line and "V1" not in line
+
+
+def test_the_probe_keeps_the_fetchs_own_names_and_their_three_step_bodies_without_step_screens():
+    from admob_iq.fetch import ga4_firstopen_ver as gfv
+    assert (vp.version_body, vp.country_group_body, vp.split) == (gfv.version_body, gfv.country_group_body, gfv.split)
+    d = date(2026, 10, 1)
+    assert len(vp.version_body(STEPS, "home", d)["funnel"]["steps"]) == 3
+    assert len(vp.country_group_body(STEPS, d, ["AA"], "1.0")["funnel"]["steps"]) == 3

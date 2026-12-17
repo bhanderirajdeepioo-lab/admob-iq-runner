@@ -26,6 +26,9 @@ SAMPLED = [(date(2026, 10, 1) + timedelta(days=i)).isoformat() for i in range(11
 EXACT = [1020, 1000, 600]                                       # the country store's day (exact)
 
 
+_NEW = dict(hv=gf.HOME_V, sg=fc.sig(STEPS, gf.after_of({"steps": STEPS})))     # a record the new code read
+
+
 def _main(data, sampled=SAMPLED, smp=0.2, steps=STEPS):
     """60 days to 13 Oct: Splash 1000, Home 600 (60 %) — but on the `sampled` days GA4's sampled estimate says Home 900."""
     d0, recs = date(2026, 10, 13) - timedelta(days=59), {}
@@ -34,8 +37,8 @@ def _main(data, sampled=SAMPLED, smp=0.2, steps=STEPS):
         s = d in sampled
         h = 900 if s else 600
         recs[d] = dict(first_open=1100 if s else 1020, splash=1000, home=h, splash_any=1000, home_any=h, language=500,
-                       **({"sample": smp} if s else {}))
-    write_json_gz_stable(gf.store_path(data, AID), {"v": gf.STORE_V, "app_id": AID, "package": "com.example.a",
+                       hv=gf.HOME_V, sg=fc.sig(steps, gf.after_of({"steps": steps})), **({"sample": smp} if s else {}))
+    write_json_gz_stable(gf.store_path(data, AID), {"v": gf.STORE_V, "hv": gf.HOME_V, "app_id": AID, "package": "com.example.a",
                                                      "time_zone": "Asia/Kolkata", "steps": steps, "days": recs})
 
 
@@ -48,7 +51,8 @@ def _cc(data, days=SAMPLED, t=EXACT, age=3, odd=None, **kw):
         at = min(date.fromisoformat(d) + timedelta(days=age), NOW.date())
         tt = (odd or {}).get(d, t)
         r = {"c": {"XA": list(tt)} if isinstance(tt, list) else {}, "t": tt if not isinstance(tt, list) else list(tt),
-             "smp": None, "fin": (at - date.fromisoformat(d)).days >= 3, "sg": fc.sig(STEPS),
+             "smp": None, "fin": (at - date.fromisoformat(d)).days >= 3, "hv": gf.HOME_V,
+             "sg": fc.sig(STEPS, gf.after_of({"steps": STEPS})),
              "at": at.isoformat() + "T00:05:00Z"}
         r.update(kw)
         recs[d] = r
@@ -246,9 +250,9 @@ def test_a_small_apps_rates_are_never_judged_on_a_handful_of_users(tmp_path, dat
     d0, recs = date(2026, 10, 13) - timedelta(days=59), {}
     for i in range(60):
         d = (d0 + timedelta(days=i)).isoformat()
-        recs[d] = dict(first_open=45, splash=40, home=12, sample=0.3) if d in SAMPLED else dict(first_open=45, splash=40,
-                                                                                                 home=10)
-    write_json_gz_stable(gf.store_path(data, AID), {"v": gf.STORE_V, "app_id": AID, "package": "com.example.a",
+        recs[d] = dict(first_open=45, splash=40, home=12, sample=0.3, **_NEW) if d in SAMPLED else dict(
+            first_open=45, splash=40, home=10, **_NEW)
+    write_json_gz_stable(gf.store_path(data, AID), {"v": gf.STORE_V, "hv": gf.HOME_V, "app_id": AID, "package": "com.example.a",
                                                      "time_zone": "Asia/Kolkata", "steps": STEPS, "days": recs})
     _cc(data, t=[44, 40, 10], odd={"2026-10-05": [44, 40, 2]})
     x, rows, line = _run(tmp_path)
@@ -256,23 +260,106 @@ def test_a_small_apps_rates_are_never_judged_on_a_handful_of_users(tmp_path, dat
 
 
 def test_the_screens_of_each_days_last_read(tmp_path, data):
-    """The screens changed on Oct 8 (from OLD): the First open store's days up to Sep 23 were last read with OLD (it reads
-    a day again for 14 days), later ones with the current screens — a country day counts only with the same."""
+    """NEW mode (the records carry their own "sg"): the First open store's days up to Sep 23 were last read with the OLD
+    screens, later ones with the current screens — a country day counts only with its record's own."""
     old = {"splash": "OldSplash", "home": "OldHome"}
+    aft = gf.after_of({"steps": STEPS})
     d0, recs = date(2026, 10, 13) - timedelta(days=59), {}
     for i in range(60):
         d = (d0 + timedelta(days=i)).isoformat()
-        recs[d] = dict(first_open=1100, splash=1000, home=900, sample=0.2)
-    write_json_gz_stable(gf.store_path(data, AID), {"v": gf.STORE_V, "app_id": AID, "package": "com.example.a",
+        recs[d] = dict(first_open=1100, splash=1000, home=900, sample=0.2, hv=gf.HOME_V,
+                       sg=fc.sig(old if d <= "2026-09-23" else STEPS, aft))
+    write_json_gz_stable(gf.store_path(data, AID), {"v": gf.STORE_V, "hv": gf.HOME_V, "app_id": AID, "package": "com.example.a",
                                                      "time_zone": "Asia/Kolkata", "steps": STEPS, "days": recs,
                                                      "steps_changed": [{"at": "2026-10-08", "from": old}]})
     days = ["2026-09-20", "2026-09-21", "2026-09-22", "2026-09-23", "2026-09-24", "2026-09-25", "2026-09-26"]
-    _cc(data, days=days, sg=fc.sig(old))
+    _cc(data, days=days, sg=fc.sig(old, aft))
     x, rows, line = _run(tmp_path)
     assert [rows[d][fb.XI] for d in days] == [1, 1, 1, 1, 0, 0, 0]
     _cc(data, days=days)                                            # read with the current screens
     x, rows, line = _run(tmp_path)
     assert [rows[d][fb.XI] for d in days] == [0, 0, 0, 0, 1, 1, 1]
+
+
+def test_the_screens_of_each_days_last_read_in_old_mode_and_without_steps(tmp_path, data):
+    """OLD mode (the store is re-reading: "rehome") and an app with no step screen: a record has no "sg" of its own —
+    the screens of the day's last read come from "steps_changed", as before."""
+    old = {"splash": "OldSplash", "home": "OldHome"}
+    days = ["2026-09-20", "2026-09-21", "2026-09-22", "2026-09-23", "2026-09-24", "2026-09-25", "2026-09-26"]
+    for steps, extra in ((STEPS, {"rehome": {"next": "2026-10-12"}}), ({"splash": "SplashActivity", "home": "MainActivity"}, {})):
+        d0, recs = date(2026, 10, 13) - timedelta(days=59), {}
+        for i in range(60):
+            d = (d0 + timedelta(days=i)).isoformat()
+            recs[d] = dict(first_open=1100, splash=1000, home=900, sample=0.2)
+        write_json_gz_stable(gf.store_path(data, AID), {"v": gf.STORE_V, "hv": gf.HOME_V, "app_id": AID, "package": "com.example.a",
+                                                         "time_zone": "Asia/Kolkata", "steps": steps, "days": recs,
+                                                         "steps_changed": [{"at": "2026-10-08", "from": old}], **extra})
+        _cc(data, days=days, sg=fc.sig(old))
+        x, rows, line = _run(tmp_path)
+        assert [rows[d][fb.XI] for d in days] == [1, 1, 1, 1, 0, 0, 0]
+        _cc(data, days=days, sg=fc.sig(steps))                      # read with the current screens (the old-style sg)
+        x, rows, line = _run(tmp_path)
+        assert [rows[d][fb.XI] for d in days] == [0, 0, 0, 0, 1, 1, 1]
+
+
+def test_new_mode_swaps_a_country_day_only_of_the_records_own_method(tmp_path, data):
+    """R7: an app with a step screen (NEW mode) takes the country counts only when the country record's "sg" is the main
+    record's own: a country day read the old way (the screens' names only, no method marker) is no match."""
+    _main(data)
+    _cc(data, sg=fc.sig(STEPS))
+    x, rows, line = _run(tmp_path)
+    assert all(rows[d][1:4] == [1100, 1000, 900] and rows[d][fb.XI] == 0 for d in SAMPLED) and line.endswith(", exact days 0")
+    _cc(data)
+    assert _run(tmp_path)[2].endswith(", exact days 11")
+
+
+def test_new_mode_while_older_days_are_re_read_never_swaps_in_an_old_country_day(tmp_path, data):
+    """S5: the re-read has passed the status days (NEW mode) and goes on below them ("rehome" still there). The build hands
+    exact_days the app's mode, so a country day still read the old way (its first-Home count, 99 %) never replaces the new
+    Home; exact_days' own default (any "rehome" = OLD) would match it by the old-style sig and show 99 % as the new Home."""
+    _main(data)
+    st = gf.load_store(gf.store_path(data, AID))
+    st["rehome"] = {"next": "2026-09-01"}                   # older than the status's first day: NEW mode
+    write_json_gz_stable(gf.store_path(data, AID), st)
+    _cc(data, t=[1020, 1000, 990], hv=None, sg=fc.sig(STEPS))
+    x, rows, line = _run(tmp_path)
+    assert all(rows[d][1:4] == [1100, 1000, 900] and rows[d][fb.XI] == 0 for d in SAMPLED) and line.endswith(", exact days 0")
+    assert x["s2h"] == 0.9
+
+
+def test_the_country_file_changes_method_with_the_apps_page(tmp_path, data):
+    """S3 for the country table too: while the app's page is OLD (the re-read has not passed the status days; its line
+    says the Home is still the old count) a country day read the new way shows no Home; once the page is NEW, it does."""
+    _main(data)
+    _cc(data)                                               # every country day read the new way (hv 2)
+    for nxt, home in (("2026-10-10", None), ("2026-09-01", EXACT[2])):
+        st = gf.load_store(gf.store_path(data, AID))
+        st["rehome"] = {"next": nxt}
+        write_json_gz_stable(gf.store_path(data, AID), st)
+        _run(tmp_path)
+        out = str(tmp_path / "site")
+        with gzip.open(os.path.join(out, fb.FILE), "rt", encoding="utf-8") as f:
+            app = json.load(f)["apps"][0]
+        with gzip.open(os.path.join(out, app["cc"]["file"]), "rt", encoding="utf-8") as f:
+            days = json.load(f)["days"]
+        assert app.get("old") is (True if home is None else None) and len(days) == len(SAMPLED)
+        assert all(d[3] == home and d[5]["XA"][2] == home for d in days)
+
+
+def test_an_old_method_day_never_swaps_without_its_sg_and_home_any_stays_null(tmp_path, data):
+    """A main record with no hv: no Home (null) and no home_any; with no sg of its own it takes no country counts; one that
+    still has an sg (a swap): the country's Home, home_any null all the same."""
+    _main(data)
+    st = gf.load_store(gf.store_path(data, AID))
+    st["days"]["2026-10-03"].pop("hv"), st["days"]["2026-10-03"].pop("sg")
+    st["days"]["2026-10-04"].pop("hv")
+    write_json_gz_stable(gf.store_path(data, AID), st)
+    _cc(data)
+    x, rows, line = _run(tmp_path)
+    assert rows["2026-10-03"][1:6] == [1100, 1000, None, 1000, None] and rows["2026-10-03"][fb.XI] == 0
+    assert rows["2026-10-04"][1:4] == EXACT and rows["2026-10-04"][5] is None and rows["2026-10-04"][fb.XI] == 1
+    assert rows["2026-10-05"][1:6] == EXACT + [1000, 900]            # a new-method day: all as before
+    assert line.endswith(", exact days 10")
 
 
 def test_a_steps_share_of_splash_stays_its_own_reads(tmp_path, data):

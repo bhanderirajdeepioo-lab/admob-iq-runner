@@ -139,7 +139,8 @@ def _deepest(seq):
     return k
 
 
-def test_final_home_counts_the_users_whose_last_screen_is_the_home_skippers_included():
+def test_the_probe_uses_the_shared_final_home_which_counts_the_users_whose_last_screen_is_the_home():
+    assert not hasattr(hp, "final_home")                     # (no copy of its own: ga4_firstopen.final_home)
     users = {"H": 30, "xH": 20, "Hx": 9, "HxH": 15, "HxHxH": 4, "HxHx": 3, "x": 7, "": 5, "xHx": 2, "HHxxH": 1,
              "HxHxHxH": 2, "HxHxHx": 1}
     n = {"home1": 0, "step1": 0, "home2": 0, "step2": 0, "home3": 0, "step3": 0, "home4": 0}
@@ -148,6 +149,6 @@ def test_final_home_counts_the_users_whose_last_screen_is_the_home_skippers_incl
         for i in range(_deepest(seq)):
             n[names[i]] += c
     want = sum(c for seq, c in users.items() if seq.endswith("H"))
-    assert hp.final_home(n) == want == 30 + 20 + 15 + 4 + 1 + 2
-    assert hp.final_home({"home1": 10, "step1": 14}) == 0                          # (kam data) never below 0
-    assert hp.final_home({"home1": 10, "step1": 0, "home2": 9, "step2": 0}) == 10   # never above the first Home
+    assert gf.final_home(n) == want == 30 + 20 + 15 + 4 + 1 + 2
+    assert gf.final_home({"home1": 10, "step1": 14}) == 0                          # (kam data) never below 0
+    assert gf.final_home({"home1": 10, "step1": 0, "home2": 9, "step2": 0}) == 10   # never above the first Home

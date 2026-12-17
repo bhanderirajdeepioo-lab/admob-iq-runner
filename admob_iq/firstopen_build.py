@@ -75,6 +75,20 @@ site/firstopen_ads_<key>.json.gz:
            (Google Ads' unmapped ids and GA4's "(not set)"). Every day either source has, nothing trimmed.
 and the app's entry gets "ads": {file, v, from, last, ads_from, ga4_from} — only when that file was written.
 
+HOME PAST THE STEPS (owner, 17 Dec 2026: Home ÷ Splash looked like 99 %, because the Language / Permission screens open
+on top of the Home): since fetch.ga4_firstopen's HOME_V 2 a record's Home = the users who END on the Home with no step
+screen opened after it (record["hv"] = 2; "h1" / "ha1" = the old first-Home count). A day read the old way has no such Home
+and the page never shows an old number as the new one: per app, until its First open store's re-read has passed the
+status's MIN_DAYS days (not on HOME_V 2 yet, or "rehome" still at or after their first day: OLD mode, _old_mode) a day
+shows its first-Home count (h1 / ha1, else what the record holds) and the exact swaps work as before; afterwards (NEW
+mode; the app's "old" / "rehome" flag tells the page which line to show) a record with hv 2 — or any record of an app with no step screen (the union
+fetch.ga4_firstopen.after_of is empty) — keeps its Home, every other record has home = home_any = null (a day GA4 never
+answered again), and the country counts are swapped in only when their "sg" is the record's own. In the country file a
+record without hv, in an app with a step screen, gets a null Home (the day, the countries, the unnamed users — the output
+only, never the store). A null Home is "no data": every Home share (s2h, usual, s2h_any, the country rows, the unnamed
+users) is Σ Home ÷ Σ Splash over the days that HAVE a Home, "final days" for "Too early" counts such days, and the checks
+never read a null Home as a 0 or a "Gira". An app with no step screen: every number and byte as before.
+
 CHECKS (owner, 16 Dec 2026: the weekly check, the update check and yesterday's status; rules and numbers in
 firstopen_check): per app with a country store the summary entry gets "chk" = {td, wk (the checked week's Monday), w
 (the weekly result), upd (every release of the First open span, newest first; null: no version data), day (yesterday)} —
@@ -167,6 +181,41 @@ def _day_sig(store, d, sig):
     return sig(store.get("steps") or {})
 
 
+def _hv(rec):
+    """The record's Home is the new method's (HOME_V 2: the users who end on the Home past the step screens)."""
+    return isinstance(rec, dict) and (rec.get("hv") or 0) >= gf.HOME_V
+
+
+def _old_mode(store, final_till=None):
+    """The store still shows the OLD Home method: it is not on HOME_V 2 yet (the fetch moves it at its next turn — a run's
+    clock can leave an app for the next run), or its re-read ("rehome", newest first) has not yet passed the first of the
+    status's MIN_DAYS days ending final_till (None: while any re-read goes on). The status, its 7 days and the usual change
+    method in one step, never "—" inside them for days a re-read is about to fill; an older day the re-read has not reached
+    yet shows "—" until it does (the app's "rehome": the page says so)."""
+    if (store.get("hv") or 0) < gf.HOME_V:
+        return True
+    rh = store.get("rehome")
+    if not rh or final_till is None:
+        return bool(rh)
+    ws = (date.fromisoformat(final_till) - timedelta(days=MIN_DAYS - 1)).isoformat()
+    return str(rh.get("next") or "9999-12-31") >= ws         # (rehome.next = the newest day not re-read yet)
+
+
+def _homes(rec, after, old_mode):
+    """The (home, home_any, nulled) the page shows for one main-store record. after: the app's union of step screens
+    (empty: the Home never had a step to wait for — as stored). old_mode: its store is still re-reading its days (the
+    "rehome" key) — every day shows the OLD method, so the first-Home counts (h1 / ha1) where the record has them.
+    Otherwise a record of the new method keeps its Home and any other has none: (None, None, True)."""
+    if not after:
+        return rec.get("home"), rec.get("home_any"), False
+    if old_mode:
+        h1, a1 = rec.get("h1"), rec.get("ha1")
+        return (rec.get("home") if h1 is None else h1), (rec.get("home_any") if a1 is None else a1), False
+    if _hv(rec):
+        return rec.get("home"), rec.get("home_any"), False
+    return None, None, True
+
+
 def _pday(at, tz):
     """A record's read time ("…Z") → the property's day then; None: not a time."""
     t = gu._parse_iso(str(at)) if at else None
@@ -191,7 +240,7 @@ def _med(v):
     return None if not n else (v[n // 2] if n % 2 else (v[n // 2 - 1] + v[n // 2]) / 2)
 
 
-def exact_days(data_dir, store, counts=None, till=None):
+def exact_days(data_dir, store, counts=None, till=None, old_mode=None):
     """The days of an app's First open store GA4 read SAMPLED whose country store record holds the same funnel's day
     better (module doc: EXACT COUNTS) → {D: [first_open, splash, home, x]}, x = 1 (exact) or the larger share of the
     events GA4 read there. A record counts when it is whole (not "none", not held "ho", "t" three ints), unsampled
@@ -221,10 +270,14 @@ def exact_days(data_dir, store, counts=None, till=None):
             if age is not None and age >= (1 if till is not None and d > till else EX_AGE):
                 good[d] = c
         out = {}
+        after = gf.after_of(store)
+        om = _old_mode(store) if old_mode is None else old_mode       # (the build passes the app's: _old_mode(store, final_till))
+        strict = bool(after) and not om                     # NEW mode of an app with step screens: the record's own "sg"
         for d, rec in (store.get("days") or {}).items():
             smp = (rec or {}).get("sample")
             c = good.get(d)
-            if c is None or type(smp) not in (int, float) or not smp < 1 or c.get("sg") != _day_sig(store, d, fc.sig):
+            want = (rec or {}).get("sg") if strict else _day_sig(store, d, fc.sig)     # (OLD mode / no step: as before)
+            if c is None or type(smp) not in (int, float) or not smp < 1 or want is None or c.get("sg") != want:
                 continue
             x = 1 if c.get("smp") is None else round(float(c["smp"]), 4)
             if not x > smp:
@@ -243,9 +296,10 @@ def exact_days(data_dir, store, counts=None, till=None):
                     mo = _med(x[1] / x[0] for x in nb)
                 if _med(x[2] for x in nb) >= fc.REF_MIN:
                     ms = _med(x[2] / x[1] for x in nb)
-            f, sp_, h = (int((rec or {}).get(k) or 0) for k in ("first_open", "splash", "home"))
+            hm = _homes(rec or {}, after, om)[0]            # (the Home the page would show: one method)
+            f, sp_, h = int((rec or {}).get("first_open") or 0), int((rec or {}).get("splash") or 0), int(hm or 0)
             so = sp_ / f if sp_ >= fc.REF_MIN and f > 0 else None      # … and the First open read's own rates
-            sh = h / sp_ if h >= fc.REF_MIN and sp_ > 0 else None
+            sh = h / sp_ if hm is not None and h >= fc.REF_MIN and sp_ > 0 else None
             if _low_all(t[0], [ref if ref >= fc.REF_MIN else None, m0], EX_HALF) \
                     or _low_all(t[1] / t[0], [mo, so], EX_STEP) or _low_all(t[2] / t[1], [ms, sh], EX_STEP):
                 continue
@@ -286,12 +340,19 @@ def summarize(app, key, rows, final_till, sp=None):
 
     def s(rs, f):
         return sum(int(r[ix[f]] or 0) for r in rs)
-    s7, s28 = s(w7, "splash"), s(p28, "splash")
-    s2h = s(w7, "home") / s7 if s7 else None
-    usual = s(p28, "home") / s28 if s28 else None
+
+    def hs(rs, h, d):
+        """(Σ h, Σ d, days) over the days of rs that HAVE h — a null Home is no data, never a 0 (HOME PAST THE STEPS)."""
+        z = [r for r in rs if r[ix[h]] is not None]
+        return sum(int(r[ix[h]]) for r in z), sum(int(r[ix[d]] or 0) for r in z), len(z)
+    h7, s7, _ = hs(w7, "home", "splash")
+    h28, s28, _ = hs(p28, "home", "splash")
+    nfin = hs(fin, "home", "splash")[2]                 # the final days that have a Home
+    s2h = h7 / s7 if s7 else None
+    usual = h28 / s28 if s28 else None
     change = s2h - usual if s2h is not None and usual is not None else None
-    if len(fin) < MIN_DAYS:
-        status, why = "Too early", "history %d final days" % len(fin)
+    if nfin < MIN_DAYS:
+        status, why = "Too early", "history %d final days" % nfin
     elif s7 < MIN_SPLASH7 or s28 < MIN_SPLASH28:
         status, why = "N/A", "low data"
     elif change <= WORSE:
@@ -302,8 +363,9 @@ def summarize(app, key, rows, final_till, sp=None):
         status, why = "Better", ""
     else:
         status, why = "Normal", ""
+    sp7, sp28 = s(w7, "splash"), s(p28, "splash")
     f7, f28 = s(w7, "first_open"), s(p28, "first_open")
-    sa7 = s(w7, "splash_any")
+    ha7, sa7, _ = hs(w7, "home_any", "splash_any")
     steps = {}
     sp = sp or {}
 
@@ -315,10 +377,10 @@ def summarize(app, key, rows, final_till, sp=None):
             steps[k] = [s(w7, k) / d7 if d7 else None, s(p28, k) / d28 if d28 else None]
     r6 = lambda v: None if v is None else round(v, 6)
     out = {"key": key, "app": app, "status": status, "why": why, "s2h": r6(s2h), "usual": r6(usual), "change": r6(change),
-            "s2h_any": r6(s(w7, "home_any") / sa7) if sa7 else None, "opened": r6(s7 / f7) if f7 else None,
-            "opened_usual": r6(s28 / f28) if f28 else None, "fo_day": r6(f7 / len(w7)) if w7 else 0,
+            "s2h_any": r6(ha7 / sa7) if sa7 else None, "opened": r6(sp7 / f7) if f7 else None,
+            "opened_usual": r6(sp28 / f28) if f28 else None, "fo_day": r6(f7 / len(w7)) if w7 else 0,
             "fo_day_usual": r6(f28 / len(p28)) if p28 else None,
-            "steps": {k: [r6(a), r6(b)] for k, (a, b) in steps.items()}, "final_days": len(fin),
+            "steps": {k: [r6(a), r6(b)] for k, (a, b) in steps.items()}, "final_days": nfin,
             "sample": min([v for v in map(_share, w7) if v is not None], default=None)}
     if any(len(r) > XI for r in rows):                  # EXACT COUNTS on: the steps that stay sampled
         out["sample_other"] = min([r[SX] for r in w7 if r[SX] is not None], default=None)
@@ -347,16 +409,24 @@ def build_data(dashboard, data_dir, now, counts, exact=False):
         td = _today(store, now)
         final_till = (td - timedelta(days=FIN_LAG)).isoformat()
         # (at the rollback no till: only days read EX_AGE days after them, as before the knob)
-        rows, sp, ex = [], {}, exact_days(data_dir, store, counts, till=final_till if EDGES else None) if exact else {}
+        after, old_mode = gf.after_of(store), _old_mode(store, final_till)
+        rows, sp, ex = [], {}, exact_days(data_dir, store, counts, till=final_till if EDGES else None,
+                                          old_mode=old_mode) if exact else {}
+        counts.setdefault("_after", {})[key] = bool(after)      # (the country file and the checks: a null Home)
+        counts.setdefault("_old", {})[key] = bool(after) and old_mode     # (country file + checks: no Home while the page is OLD)
         for day in sorted(store["days"]):
             rec = store["days"][day] or {}
-            row = [day] + [rec.get(f) if rec.get(f) is not None else (0 if f in ("first_open", "splash", "home")
-                                                                        else None) for f in FIELDS] + [rec.get("sample")]
+            home, home_any, nulled = _homes(rec, after, old_mode)
+            vals = dict(rec, home=home, home_any=home_any)
+            row = [day] + [vals.get(f) if vals.get(f) is not None else (0 if f in ("first_open", "splash") or f == "home" and not nulled
+                                                                         else None) for f in FIELDS] + [rec.get("sample")]
             if exact:                                   # EXACT COUNTS: the country store's exact three, said so
                 e = ex.get(day)
                 if e is not None:
                     sp[day] = row[2]                    # (the steps' own read's Splash: summarize)
                     row[1:4] = e[:3]
+                    if nulled:
+                        row[5] = None                   # (an old-method day: home_any stays null, swap or not)
                 row.append(e[3] if e is not None else 0)
             rows.append(row)
         counts["exact"] = counts.get("exact", 0) + len(ex)
@@ -367,6 +437,10 @@ def build_data(dashboard, data_dir, now, counts, exact=False):
         apps.append({"key": key, "app": app, "app_id": aid, "steps": store.get("steps"),
                      "steps_changed": store.get("steps_changed") or [], "first_day": rows[0][0], "final_till": final_till,
                      "days": rows})
+        if after and old_mode:
+            apps[-1]["old"] = True           # OLD mode: the page says this app's Home is still the first-Home count
+        elif after and store.get("rehome"):
+            apps[-1]["rehome"] = True        # NEW mode, older days still being re-read: their "—" fills in (the page says so)
         if EDGES:
             apps[-1]["td"] = td.isoformat()
         summary.append(summarize(app, key, rows, final_till, sp))
@@ -388,11 +462,14 @@ def cc_file(key):
     return "%s%s.json.gz" % (CC_PREFIX, key)
 
 
-def cc_days(store, zero=()):
+def cc_days(store, zero=(), after=False, old=False):
     """The country store's real days, ascending → [[D, first_open, splash, home, sample | null, {cc: [three]}], …]. A day
     that is neither {"none": true} nor a whole record raises (that app's country part fails, nothing else). zero: the
     days the app's own funnel has 0 first opens — GA4 named no country those days because nobody opened the app, so
-    they are real days of zeros, never a day still to be read."""
+    they are real days of zeros, never a day still to be read. after: the app has step screens — a record without hv
+    (read the old way, its Home counted a Home that Language / Permission still sat on) has a null Home, in the total and
+    in every country: output only, the store is never touched. old: the app's page is still on the OLD method
+    (_old_mode) — every Home is null, so the country table changes method with the app's page, in one step."""
     out = []
     days = store.get("days") or {}
     for d in sorted(days):
@@ -412,6 +489,11 @@ def cc_days(store, zero=()):
             if not (isinstance(k, str) and k and isinstance(v, list) and len(v) == 3):
                 raise ValueError("country")
             cs[k] = [int(x) for x in v]
+        if after and (old or not _hv(rec)):
+            for v in cs.values():
+                v[2] = None
+            out.append([d, int(t[0]), int(t[1]), None, None if smp is None else float(smp), cs])
+            continue
         out.append([d, int(t[0]), int(t[1]), int(t[2]), None if smp is None else float(smp), cs])
     return out
 
@@ -435,7 +517,7 @@ def cc_window(days, final_till):
     return run, missing
 
 
-def build_cc(store, key, aid, final_till, zero=()):
+def build_cc(store, key, aid, final_till, zero=(), after=False, old=False):
     """One app's country store → its country file's body, or None (no real day). Every country GA4 named is kept; its
     status is the app's own rule (summarize() on rows in the app's row layout: first_open / splash / home filled, the
     other steps None) fed ONLY the unbroken calendar run ending at final_till (cc_window) — a hole or a lag inside the
@@ -445,7 +527,7 @@ def build_cc(store, key, aid, final_till, zero=()):
     the days the status window lacks (0 = whole); "gone" = the days GA4's funnel no longer has, "gone_fo" = their first
     opens by country from GA4's report (no funnel step: the page shows "—" there), "nobody" = the days GA4 named no
     country — so the page tells every day from the app's day 1 apart from a day still to be read."""
-    days = cc_days(store, zero)
+    days = cc_days(store, zero, after, old)
     if not days:
         return None
     ccs = sorted(set().union(*(set(d[5]) for d in days)))
@@ -456,7 +538,8 @@ def build_cc(store, key, aid, final_till, zero=()):
     rest = [None] * (len(FIELDS) - 3)
     order = []
     for cc in ccs:
-        rows = [[days[i][0]] + list(days[i][5].get(cc) or (0, 0, 0)) + rest + [days[i][4]] for i in run]
+        rows = [[days[i][0]] + list(days[i][5].get(cc) or (0, 0, None if days[i][3] is None else 0)) + rest + [days[i][4]]
+                for i in run]       # (a country absent on a day without a Home has none either: never a 0)
         x = summarize(cc, cc, rows, final_till)
         if x["status"] == "Too early" and len(fin_all) > len(run):    # the store has final days the run can not reach
             x["why"] = ("country data %s tak" % fin_all[-1] if fin_all[-1] < final_till
@@ -470,10 +553,12 @@ def build_cc(store, key, aid, final_till, zero=()):
         e["share"] = _r6(f7 / t7) if t7 > 0 else None
         order.append((-f7, -fall, cc, e))
     order.sort(key=lambda z: z[:3])
-    un = [[d[j] - sum(v[j - 1] for v in d[5].values()) for j in (1, 2, 3)] for d in days]
-    fu, su, hu = (sum(un[i][j] for i in w7) for j in range(3))
+    un = [[d[j] - sum(v[j - 1] for v in d[5].values()) if d[j] is not None else None for j in (1, 2, 3)] for d in days]
+    fu, su = (sum(un[i][j] for i in w7) for j in range(2))
+    hd = [i for i in w7 if un[i][2] is not None]                 # the days that have a Home: its share's own days
+    hu, sh = sum(un[i][2] for i in hd), sum(un[i][1] for i in hd)
     unnamed = {"fo_day": _r6(fu / len(w7)) if w7 else None, "opened": _r6(su / fu) if fu > 0 and su >= 0 else None,
-               "s2h": _r6(hu / su) if su > 0 and hu >= 0 else None, "share": _r6(fu / t7) if t7 > 0 else None}
+               "s2h": _r6(hu / sh) if sh > 0 and hu >= 0 else None, "share": _r6(fu / t7) if t7 > 0 else None}
     nones = {k: v for k, v in (store.get("days") or {}).items() if isinstance(v, dict) and v.get("none")}
     gone = sorted(k for k, v in nones.items() if v.get("why") == "ga4")   # GA4's funnel has nothing left for the day
     gone_fo = {k: {str(c): int(n) for c, n in nones[k]["fo"].items()}  # … its report's first opens by country
@@ -510,7 +595,8 @@ def attach_cc(apps, data_dir, out_dir, counts):
                 store = fc.load_store(fc.store_path(data_dir, a["app_id"]))
                 if not store:
                     continue
-                body = build_cc(store, a["key"], a["app_id"], a["final_till"], {r[0] for r in a["days"] if r[1] == 0})
+                body = build_cc(store, a["key"], a["app_id"], a["final_till"], {r[0] for r in a["days"] if r[1] == 0},
+                                (counts.get("_after") or {}).get(a["key"], False), (counts.get("_old") or {}).get(a["key"], False))
                 if body is None:
                     continue
                 raw = json.dumps(body, ensure_ascii=False, separators=(",", ":"), sort_keys=True).encode("utf-8")
@@ -654,7 +740,9 @@ def attach_checks(data, data_dir, counts, now):
                 scr, ver = (os.path.join(data_dir, "ga4_screens", key), os.path.join(data_dir, "version", key))
                 A = fck.build_ctx(store, rows=a["days"], steps=a.get("steps"), steps_changed=a.get("steps_changed"),
                                   sp=sp_all.get(key), ins=ins_all.get(key), vv=fck.read_versions(scr, first),
-                                  ev=fck.read_events(scr, since), req=fck.read_requests(ver, since))
+                                  ev=fck.read_events(scr, since), req=fck.read_requests(ver, since),
+                                  after=(counts.get("_after") or {}).get(key, False),
+                                  old=(counts.get("_old") or {}).get(key, False))
                 chk = fck.compose(A, now)
                 json.dumps(chk, allow_nan=False)            # the output check: only plain numbers, dates, strings
                 by[key]["chk"] = chk
@@ -826,7 +914,7 @@ def run(dashboard, data_dir, out_dir, s=None, now=None, names=None):
         checks = not (s or {}).get("partner_build")         # the owner's build only (BUILD_SPEC §0 decision 1)
         if checks:
             attach_checks(data, data_dir, counts, now)
-        counts.pop("_sp", None), counts.pop("_ins", None)
+        counts.pop("_sp", None), counts.pop("_ins", None), counts.pop("_after", None), counts.pop("_old", None)
         team = isinstance(s, dict) and not s.get("partner_build")       # fail closed (S12): only the explicit owner build
         body = dict(data, v=V)
         raw = json.dumps(body, ensure_ascii=False, separators=(",", ":"), sort_keys=True).encode("utf-8")

@@ -260,19 +260,29 @@ def run_uninstall(dashboard, data_dir, out_dir, s, now=None, clock=None, revenue
     if s.get("ga4_firstopen"):                          # 🆕 First open (GA4_FIRSTOPEN, off by default): its own funnel
         try:                                            # reads and store, a failure costs that step only
             from .fetch import ga4_firstopen as gfo
+            from .fetch import ga4_paid
             with _sc.stage("ga4_firstopen"):
-                print(gfo.log_line(gfo.refresh_all(cfg, data_dir, apps, now, clock or time.monotonic,
-                                                   budget=s.get("ga4_firstopen_budget_sec") or gfo.BUDGET_SEC)),
-                      file=sys.stderr)
+                st_f = ga4_paid.streak(gfo, data_dir, gfo.refresh_all(cfg, data_dir, apps, now, clock or time.monotonic,
+                                                                      budget=s.get("ga4_firstopen_budget_sec") or gfo.BUDGET_SEC), now)
+                print(gfo.log_line(st_f), file=sys.stderr)
+                if st_f.get("error"):                   # its own bug: the health banner's line too
+                    print("ga4 first open skipped: %s" % st_f["error"], file=sys.stderr)
+                elif (st_f.get("counts") or {}).get("stuck"):       # an app failing run after run: the banner too
+                    print("ga4 first open skipped: StuckAppError", file=sys.stderr)
         except Exception as e:
             print("ga4 first open skipped: %s" % type(e).__name__, file=sys.stderr)
     if s.get("ga4_firstopen") and s.get("ga4_firstopen_cc"):   # 🆕 … by country (GA4_FIRSTOPEN_CC): after the First
         try:                                            # open fetch (its screens), own store, a failure costs it only
             from .fetch import ga4_firstopen_cc as gfc
+            from .fetch import ga4_paid
             with _sc.stage("ga4_firstopen_cc"):
-                print(gfc.log_line(gfc.refresh_all(cfg, data_dir, apps, now, clock or time.monotonic,
-                                                   budget=s.get("ga4_firstopen_cc_budget_sec") or gfc.BUDGET_SEC)),
-                      file=sys.stderr)
+                st_c = ga4_paid.streak(gfc, data_dir, gfc.refresh_all(cfg, data_dir, apps, now, clock or time.monotonic,
+                                                                      budget=s.get("ga4_firstopen_cc_budget_sec") or gfc.BUDGET_SEC), now)
+                print(gfc.log_line(st_c), file=sys.stderr)
+                if st_c.get("error"):
+                    print("ga4 first open by country skipped: %s" % st_c["error"], file=sys.stderr)
+                elif (st_c.get("counts") or {}).get("stuck"):
+                    print("ga4 first open by country skipped: StuckAppError", file=sys.stderr)
         except Exception as e:
             print("ga4 first open by country skipped: %s" % type(e).__name__, file=sys.stderr)
     if s.get("ga4_firstopen") and s.get("ga4_firstopen_ver") and not s.get("partner_build"):

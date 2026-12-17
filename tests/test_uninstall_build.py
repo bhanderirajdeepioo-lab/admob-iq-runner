@@ -551,6 +551,38 @@ def test_first_open_by_version_runs_after_the_country_step_with_its_line_and_its
             health.FAULTS.clear()
 
 
+def test_first_open_and_first_open_by_country_print_their_health_lines_like_the_other_steps(site, monkeypatch, capsys):
+    """The main and the country First open steps: their counts line as before; their own bug, an app failing run after run
+    (ga4_paid.streak) or an exception prints "<step> skipped: <Type>" (health.py's banner) and costs that step only."""
+    from admob_iq import health
+    from admob_iq.fetch import ga4_firstopen as gfo
+    from admob_iq.fetch import ga4_firstopen_cc as gfc
+    data, out, _ = site
+    for mod, name, key in ((gfo, "ga4 first open", "ga4_firstopen"), (gfc, "ga4 first open by country", "ga4_firstopen_cc")):
+        order, other = [], (gfc if mod is gfo else gfo)
+        line = mod.log_line({"counts": {}})
+        monkeypatch.setattr(other, "refresh_all", lambda *a, **k: {"counts": {}, "apps": {}})
+        os.makedirs(os.path.join(data, key), exist_ok=True)
+        with open(os.path.join(data, key, "state.json"), "w") as f:
+            json.dump({"v": 1, "fetch": {A1: {"last_try": gu._now_iso(NOW), "fails": 2}}}, f)
+        ok = {"counts": {}, "apps": {}}
+        for status, said in ((ok, [line]), (dict(ok, error="KeyError"), [line + ", error KeyError", name + " skipped: KeyError"]),
+                             ({"counts": {}, "apps": {A1: "failed"}}, [line, name + " skipped: StuckAppError"]),
+                             (None, [name + " skipped: ZeroDivisionError"])):
+            monkeypatch.setattr(mod, "refresh_all", (lambda *a, _s=status, **k: copy.deepcopy(_s)) if status else lambda *a, **k: 1 / 0)
+            dash, _ = run(data, out, ga4_settings(ga4_firstopen=True, ga4_firstopen_cc=True))
+            err = capsys.readouterr().err.splitlines()
+            assert [ln for ln in err if ln.startswith(name + ":") or ln.startswith(name + " skipped")] == said
+            assert len(dash["uninstall"]["apps"]) == 3                      # the tab as always
+            health.FAULTS.clear()
+            try:
+                for ln in said:
+                    health.scan(ln)
+                assert health.FAULTS == ({} if said == [line] else {name: said[-1].split(": ")[1]})
+            finally:
+                health.FAULTS.clear()
+
+
 def test_first_open_by_version_runs_in_its_own_stage_and_is_given_the_builds_clock_day(site, monkeypatch):
     """The stage clock records `ga4_firstopen_ver` (not the country step's) around it, and refresh_all gets the build's `now`."""
     from admob_iq.fetch import ga4_firstopen as gfo

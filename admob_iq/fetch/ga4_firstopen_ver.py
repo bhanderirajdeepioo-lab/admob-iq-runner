@@ -33,6 +33,19 @@ answer collapsed (or came back empty) keeps the earlier read, final, marked "ho"
 are under SHORT × the country store's count of the day (REF_MIN or more) is read again with a doubling wait, at most RR_MAX
 times, and the new answer replaces it only when it is better (no part under the most the day ever held beyond GA4's noise).
 Properties run side by side (each has its own quota); the property whose apps waited longest first.
+The Home step is "past the steps" (17 Dec 2026), as in the First open and country stores: for an app with step screens
+(language / intro / permission — the main store's union, ga4_firstopen.after_of) the Home funnel alternates Home / step /
+Home … and the Home is the users who END on the Home (gf.home_rows → final_home, per version and per country; a total
+over values is the sum of the values' Homes). The extra-step funnels ("st") stay as they were. Every record read carries
+"hv": 2 and "sg" = fc.sig(steps, after) (the method marker). The days read before (a funnel record with no "hv", in an app
+with step screens, read with today's Splash / Home classes) are read again AFTER every normal read of the run, newest first, inside the run's own MAX_CALLS /
+TOKENS_RUN, none while an hourly quota bucket of the property is under HOUR_KEEP, each day RS_MAX tries REFRESH_HOURS apart
+("rs", "rsat"). A re-read GA4 answers empty / gone / with its first opens collapsed — or SHORT where the old record was
+not — keeps the old record (never "ho": the migration makes no held or short day); any other answer replaces it. The run
+follows the country store: a country day still on the old method (no "hv") stops the run there, until the country store
+has read it again or gave up (RS_MAX tries: then it is skipped like a day with no country).
+Known limits (as the country store's): GA4 pins a step to the FIRST matching event, so a Home or step later than the probe
+gap (300 s / 3600 s) is read at that gap (a small bound, measured with the order probe); a user with 4 or more Home / step rounds is cut at 3 (small, measured the same way); a step first opened more than 5 minutes after the Home counts as Home (by design).
 Never raises; never prints (log_line: counts only).
 """
 import hashlib
@@ -75,28 +88,29 @@ FINAL_LAG = ga4_final.lag(3)                    # GA4_FINAL_DAYS, at least 3 (==
 AT_RISK_DAYS, GONE_CONFIRM = fc.AT_RISK_DAYS, fc.GONE_CONFIRM
 SHORT, REF_MIN, NOISE, SAMPLED_NOISE = fc.SHORT, fc.REF_MIN, fc.NOISE, fc.SAMPLED_NOISE
 RR_MAX, REFRESH_HOURS = fc.RR_MAX, fc.REFRESH_HOURS
+RS_MAX, HOUR_KEEP = fc.RS_MAX, fc.HOUR_KEEP     # the Home re-reads: tries per day, the quota share that must be left
 
 
 # ── the requests (also the probe's) ─────────────────────────────────────────────────────────────────────────────────
-def version_body(steps, k, day):
-    """splash → step k funnel (k = "home" or an extra step) for ONE day, by appVersion."""
-    return gf.funnel_body(steps["splash"], steps[k], day, day, DIM)
+def version_body(steps, k, day, after=None):
+    """splash → step k funnel (k = "home" or an extra step) for ONE day, by appVersion. The Home funnel alternates with
+    `after` (the app's step screens, gf.after_of); an extra step's funnel never does."""
+    return gf.funnel_body(steps["splash"], steps[k], day, day, DIM, after=(after or None) if k == "home" else None)
 
 
-def country_group_body(steps, day, ccs, version):
+def country_group_body(steps, day, ccs, version, after=None):
     """The country store's group call + step 1 limited to one appVersion (EXACT)."""
-    b = fc.group_body(steps["splash"], steps["home"], day, ccs)
+    b = fc.group_body(steps, day, ccs, after)
     b["funnel"]["steps"][0]["filterExpression"]["andGroup"]["expressions"].append(
         {"funnelFieldFilter": {"fieldName": DIM, "stringFilter": {"matchType": "EXACT", "value": version}}})
     return b
 
 
 def split(j):
-    """A funnel answer → ({value: [first_open, splash, step]} without RT, RT row [3], sampling)."""
-    t = gf.parse_table(j)
-    keys = (set(t.get("first_open") or {}) | set(t.get("splash") or {}) | set(t.get("step") or {}))
-    row = lambda v: [(t.get(s) or {}).get(v, 0) for s in ("first_open", "splash", "step")]
-    return {v: row(v) for v in keys - {RT}}, row(RT), gf.sampling(j)
+    """A funnel answer, either shape (gf.home_rows) → ({value: [first_open, splash, step]} without RT, RT row [3], sampling).
+    The step is the Home past the steps for the alternating Home funnel (an extra step's funnel has one step)."""
+    rows = gf.home_rows(gf.parse_table(j))
+    return {v: r[:3] for v, r in rows.items() if v != RT}, rows.get(RT, [0, 0, 0, 0])[:3], gf.sampling(j)
 
 
 # ── what a day needs ────────────────────────────────────────────────────────────────────────────────────────────────
@@ -127,8 +141,10 @@ def _parts(rec):
 def run_from(cc, sg):
     """The first day of the country store's newest unbroken run read with the current screens signature `sg`: from the
     newest day it holds a funnel for under `sg`, back while the days are funnels under `sg` (a day GA4 named no country
-    for is a day nobody installed: it does not break the run, nor start it). None: no such run."""
+    for is a day nobody installed, nor is a day kept on the old Home method: it does not break the run, nor start it).
+    None: no such run."""
     days = (cc or {}).get("days") or {}
+    kept_old = lambda v: not v.get("hv") and _int(v.get("rs")) >= RS_MAX    # read again RS_MAX times, still the old method
     newest = max((k for k, v in days.items() if isinstance(v, dict) and not v.get("none") and any(v.get("t") or [])
                   and v.get("sg") == sg), default=None)
     if newest is None:
@@ -139,7 +155,7 @@ def run_from(cc, sg):
         v = days.get(d.isoformat())
         if not isinstance(v, dict) or fc.is_gone(v):
             return first
-        if v.get("none"):
+        if v.get("none") or kept_old(v):
             continue
         if v.get("sg") != sg or not any(v.get("t") or []):
             return first
@@ -213,11 +229,12 @@ def _min(a, b):
     return b if a is None else a if b is None else min(a, b)
 
 
-def read_day(ga, prop, steps, day, ks, big, today, now_iso, prev=None, first=False):
+def read_day(ga, prop, steps, day, ks, big, today, now_iso, prev=None, first=False, after=None):
     """One day → its record (GA4 empty for a day too young to be gone: the "young" back-off stub). Raises Stop (the day is
-    then not kept). first: the first day of the run (its token fit is waived: a run always reads one)."""
+    then not kept). first: the first day of the run (its token fit is waived: a run always reads one). after: the app's
+    step screens (the Home funnel alternates)."""
     m = Meter(ga, prop)
-    h, _, smp = split(m.call(version_body(steps, "home", day)))
+    h, _, smp = split(m.call(version_body(steps, "home", day, after)))
     if not any(sum(v[i] for v in h.values()) for i in range(3)):
         if (today - day).days < AT_RISK_DAYS:
             return {"none": True, "why": "young", "at": now_iso}
@@ -244,12 +261,12 @@ def read_day(ga, prop, steps, day, ks, big, today, now_iso, prev=None, first=Fal
             c[v] = {}
             for i in range(0, len(big), GROUP):
                 grp = big[i:i + GROUP]
-                t, _, s = split(m.call(country_group_body(steps, day, grp, v)))
+                t, _, s = split(m.call(country_group_body(steps, day, grp, v, after)))
                 smp = _min(smp, s)
                 for cc in grp:
                     c[v][cc] = t.get(cc, [0, 0, 0])
     return {"h": h, "st": st, "c": c, "big": list(big), "n": len(h), "smp": smp, "fin": (today - day).days >= FINAL_LAG,
-            "sg": fc.sig(steps), "kg": kg, "at": now_iso}
+            "sg": fc.sig(steps, after), "hv": gf.HOME_V, "kg": kg, "at": now_iso}
 
 
 # ── guards (the country store's, on Σ versions) ────────────────────────────────────────────────────────────────────
@@ -317,6 +334,27 @@ def short_due(store, frm, today, now, ref):
     return sorted(out)
 
 
+def reread_due(store, steps, frm, today, now, after):
+    """The days read on the old Home method (a funnel record with no "hv") to read again — only in an app with step screens
+    (`after`; without, the old method is the new one), read with TODAY's Splash / Home classes (old-style "sg" of `steps`:
+    a day read with other classes stays as it was), from `frm` on (the run's days), final (the younger ones are the normal
+    reads'), fewer than RS_MAX tries, the last one REFRESH_HOURS ago or more ("rsat"); newest first."""
+    if not after:
+        return []
+    fin_edge, sg = today - timedelta(days=FINAL_LAG), fc.sig(steps)
+    return sorted((gu._d(k) for k, v in (store.get("days") or {}).items()
+                   if frm <= gu._d(k) <= fin_edge and _funnel(v) and not v.get("hv") and v.get("sg") == sg
+                   and _int(v.get("rs")) < RS_MAX
+                   and gu._hours_since(v.get("rsat"), now) >= REFRESH_HOURS), reverse=True)
+
+
+def old_left(store, after):
+    """The days of an app with step screens still on the old Home method (the log's "old method left")."""
+    if not after:
+        return 0
+    return sum(1 for v in ((store or {}).get("days") or {}).values() if _funnel(v) and not v.get("hv"))
+
+
 def due(store, frm, today, now, zero=(), ref=None, tz="UTC"):
     """The days to read this run, in order, all from `frm` to yesterday and never one in `zero`: the days AT_RISK_DAYS or more
     old without a record (or gone, not yet confirmed: asked again REFRESH_HOURS after the last answer), oldest first ·
@@ -344,10 +382,12 @@ def due(store, frm, today, now, zero=(), ref=None, tz="UTC"):
     return out                                          # (the five lists share no day)
 
 
-def step_app(ga, prop, store, steps, main, cc, today, now, tz="UTC", tally=None):
+def step_app(ga, prop, store, steps, main, cc, today, now, tz="UTC", tally=None, after=None):
     """One app's run on its store → "fetched" / "fresh" / "deferred" (days due, none fit this run). Raises Stop (the days read
     so far are kept): the property's quota floor or the run's clock. The run's own end (MAX_CALLS / TOKENS_RUN) is not a Stop:
-    the days left wait for the next run. tally: {"held", "reread", "healed", "no_c", "unfin"} counted into."""
+    the days left wait for the next run. tally: {"held", "reread", "healed", "no_c", "unfin", "rehome"} counted into.
+    after: the app's step screens (gf.after_of(main)): the Home funnel alternates, and the days read on the old Home method
+    are read again after the normal reads (reread_due), inside the same call / token caps."""
     now_iso = gu._now_iso(now)
     tally = {} if tally is None else tally
     days = store.setdefault("days", {})
@@ -355,7 +395,7 @@ def step_app(ga, prop, store, steps, main, cc, today, now, tz="UTC", tally=None)
         if isinstance(v, dict) and v.get("fin") and not v.get("ho") and (today - gu._d(k)).days < FINAL_LAG:
             days[k] = dict(v, fin=False)
             tally["unfin"] = tally.get("unfin", 0) + 1
-    frm = run_from(cc, fc.sig(steps))
+    frm = run_from(cc, fc.sig(steps, after))
     if frm is None:
         return "fresh"
     zero = {k for k, v in (main.get("days") or {}).items() if isinstance(v, dict) and "first_open" in v
@@ -364,9 +404,13 @@ def step_app(ga, prop, store, steps, main, cc, today, now, tz="UTC", tally=None)
            if isinstance(v, dict) and not v.get("none") and v.get("t")}
     kfrom = step_from(main, steps)
     todo = due(store, frm, today, now, zero, ref, tz)
+    redo = [d for d in reread_due(store, steps, frm, today, now, after) if d not in set(todo)]   # (a day read normally is read new)
     rr, did, blocked = set(short_due(store, frm, today, now, ref)), False, False
-    for d in todo:
+    for d in todo + redo:
         k = d.isoformat()
+        old = d in redo                                 # the Home re-read of a day on the old method
+        if old and gu._hour_low((prop or {}).get("quota"), HOUR_KEEP):
+            break                                       # (they come last: nothing normal is left behind)
         prev = orig = days.get(k)
         ks = [x for x in EXTRA if steps.get(x) and (x not in kfrom or d >= kfrom[x])]
         big = big_countries(cc, d)
@@ -382,7 +426,7 @@ def step_app(ga, prop, store, steps, main, cc, today, now, tz="UTC", tally=None)
         if short:
             days[k] = prev = dict(prev, rat=now_iso)    # the try's time first: one a Stop cuts waits too
         try:
-            rec = read_day(ga, prop, steps, d, ks, big, today, now_iso, prev, first)
+            rec = read_day(ga, prop, steps, d, ks, big, today, now_iso, prev, first, after)
         except gf.Stop as e:
             if str(e) not in ("tokens", "calls"):       # the run's own end: the day waits for the next run
                 raise
@@ -390,7 +434,16 @@ def step_app(ga, prop, store, steps, main, cc, today, now, tz="UTC", tally=None)
                 days[k] = orig
             blocked = True
             break
-        if short:
+        if old:
+            tally["rehome"] = tally.get("rehome", 0) + 1
+            did = True
+            r = ref.get(k)                              # empty / gone / collapsed / shorter than the old one: it stays
+            if rec.get("none") or collapsed(rec, prev) or (is_short(rec, r) and not is_short(prev, r)):
+                days[k] = dict(prev, rs=_int(prev.get("rs")) + 1, rsat=now_iso)
+            else:
+                days[k] = rec
+                tally["no_c"] = tally.get("no_c", 0) + (rec.get("c") is None)
+        elif short:
             n = _int(prev.get("rr")) + 1
             if better(rec, prev):
                 rec["rr"] = n
@@ -458,7 +511,7 @@ def _n_days(store):
 
 
 COUNTS = ("selected", "fetched", "fresh", "no_steps", "failed", "deferred", "days", "no_c", "held", "reread", "calls",
-          "tokens")
+          "tokens", "rehome", "old")
 
 
 def _workers():
@@ -473,6 +526,7 @@ def refresh_all(cfg, data_dir, apps, now=None, clock=time.monotonic, budget=BUDG
     workers: properties side by side. Never raises; never prints."""
     now = now or datetime.now(timezone.utc)
     t0 = clock()
+    gf.clamps(reset=True)                               # (final_home clamps of this stage: counted, named in log_line)
     counts = dict.fromkeys(COUNTS, 0)
     out = {"counts": counts, "apps": {}}
     lock = threading.Lock()
@@ -487,7 +541,7 @@ def refresh_all(cfg, data_dir, apps, now=None, clock=time.monotonic, budget=BUDG
 
         def over():
             return "budget" if clock() - t0 >= budget else None
-        by_prop = {}
+        by_prop, mains, counted = {}, {}, set()      # (every app with a store: its old-method days counted, read or not)
         for a in apps:
             if a.get("same_as") or not a.get("package"):
                 continue
@@ -497,6 +551,7 @@ def refresh_all(cfg, data_dir, apps, now=None, clock=time.monotonic, budget=BUDG
             r = routes.get(a["package"])
             if not main or not r:
                 continue
+            mains[aid] = main
             steps = main.get("steps") or {}
             if not steps.get("splash") or not steps.get("home"):
                 out["apps"][aid] = "no_steps"
@@ -540,7 +595,7 @@ def refresh_all(cfg, data_dir, apps, now=None, clock=time.monotonic, budget=BUDG
                 cc = fc.load_store(fc.store_path(data_dir, aid))
                 ga = gf.App(tok, pid, r["stream_id"], prop, over=over, max_calls=MAX_CALLS)
                 try:
-                    res = step_app(ga, prop, store, steps, main, cc, today, now, tz, tally)
+                    res = step_app(ga, prop, store, steps, main, cc, today, now, tz, tally, gf.after_of(main))
                     upd = dict(last_try=now_iso, fail=None)
                     if res == "fetched":
                         upd["last_ok"] = now_iso
@@ -548,7 +603,7 @@ def refresh_all(cfg, data_dir, apps, now=None, clock=time.monotonic, budget=BUDG
                     res, upd = "deferred", {"deferred": True}
                 except Exception as e:
                     res, upd = "failed", dict(last_try=now_iso, fail=gu._fail_kind(e))
-                if ga.calls or tally.get("reread") or tally.get("held") or tally.get("unfin"):
+                if ga.calls or tally.get("reread") or tally.get("held") or tally.get("unfin") or tally.get("rehome"):
                     store.update(v=STORE_V, app_id=aid, package=a["package"], property_id=pid,
                                  stream_id=r["stream_id"], time_zone=tz)
                     os.makedirs(os.path.dirname(path), exist_ok=True)
@@ -563,14 +618,23 @@ def refresh_all(cfg, data_dir, apps, now=None, clock=time.monotonic, budget=BUDG
                     counts["calls"] += ga.calls
                     counts["tokens"] += ga.tok
                     counts["days"] += max(0, _n_days(store) - n0)
-                    for key in ("no_c", "held", "reread"):
+                    for key in ("no_c", "held", "reread", "rehome"):
                         counts[key] += tally.get(key, 0)
+                    counts["old"] += old_left(store, gf.after_of(main))
+                    counted.add(aid)
 
         with ThreadPoolExecutor(max_workers=max(1, workers or _workers())) as ex:
             list(ex.map(one_prop, order))
         save_state(data_dir, state)
+        for aid, main in sorted(mains.items()):         # the apps not read this run (deferred, failed, no screens): their
+            if aid not in counted:                      # old-method days stay counted — never a silent 0
+                try:
+                    counts["old"] += old_left(load_store(store_path(data_dir, aid)), gf.after_of(main))
+                except Exception:
+                    continue
     except Exception as e:                              # a bug here must never cost the build
         out["error"] = type(e).__name__
+    counts["clamped"] = gf.clamps()                     # (read once, after the properties' threads joined)
     for v in out["apps"].values():
         if v in counts:
             counts[v] += 1
@@ -581,6 +645,7 @@ def log_line(status):
     """The build log's ONE line for this step — counts only."""
     c = (status or {}).get("counts") or {}
     return ("ga4 first open by version: apps %d, fetched %d, fresh %d, no screens %d, failed %d, deferred %d, new days %d, "
-            "no countries %d, held %d, short read again %d, calls %d, tokens %d%s"
-            % tuple([gaud._int(c.get(k)) for k in COUNTS] + [(", error " + status["error"])
+            "no countries %d, held %d, short read again %d, calls %d, tokens %d, home re-read %d, old method left %d%s%s"
+            % tuple([gaud._int(c.get(k)) for k in COUNTS] + [(", clamped %d" % c["clamped"]) if gaud._int(c.get("clamped")) else "",
+                                                             (", error " + status["error"])
                                                              if (status or {}).get("error") else ""]))

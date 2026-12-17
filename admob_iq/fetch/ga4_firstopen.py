@@ -18,6 +18,20 @@ private repo, never trimmed). Per app and run (at most MAX_CALLS calls; a proper
   * every REFRESH_HOURS the last RECENT_DAYS (15) days again (a day younger than FINAL_LAG still changes in GA4; the
     window holds every such day and the one turning final, at any GA4_FINAL_DAYS).
 Switched by the repo variable GA4_FIRSTOPEN (off by default). Never raises; never prints (log_line: counts only).
+
+HOME = PAST THE STEPS (owner, 17 Dec 2026: "splash uske bad permission/language and uske bad home screen aata he"). In an
+app with step screens (Language / Intro / Permission) the Home opens right after the Splash and the steps open ON TOP of
+it, so "the first Home screen" counted users who never got past them. The Home funnels (home, home_any) of such an app
+therefore ALTERNATE (funnel_body with `after`: Home → any step screen within 5 min → Home …) and final_home counts the
+users whose deepest step is a Home: the ones who ended on the Home. `after` = the UNION of every step screen ever seen
+(grow_after, at every look at the screens), so a weekly pick that flips between two classes changes nothing. A record
+carries "hv" 2 (this method), "h1" / "ha1" (the first Home of the home / home_any funnel: the old number, audit only) and
+"sg" (the method's mark, the country store's sig). A store written before this keeps its days as they are and re-reads
+them newest first, only the two Home funnels, MERGED into the records ("rehome", step_app); until it has passed the
+status's days the build shows that app by the old method (firstopen_build._old_mode).
+Known limits (a bound, not a bug): GA4 pins each user to the FIRST step that matches, so a user with two step screens
+inside one gap can count a round early (a small bound, measured with the order probe); 4 or more Home↔step rounds are not
+followed (small, measured the same way); a step first opened more than 5 min after the Home counts as Home (by design).
 """
 import json
 import os
@@ -51,6 +65,18 @@ RETRY_HOURS = 3.0
 SPLASH_WITHIN = "600s"
 STEP_WITHIN = "3600s"
 FUNNELS = ("home", "home_any", "language", "permission", "intro")
+ALT_WITHIN = "300s"                 # a step screen opened this soon after a Home: the user is not past the steps yet
+HOME_V = 2                          # the Home method on a record ("hv"): 2 = the users who end on the Home past the
+#                                     app's steps (owner, 17 Dec 2026: "splash uske bad permission/language and uske bad
+#                                     home screen aata he"); before: the first Home screen, wherever it came
+STEP_KINDS = ("language", "intro", "permission")    # the extra steps, in this order everywhere
+ALT = ("home1", "step1", "home2", "step2", "home3", "step3", "home4")    # the alternating Home funnel after the Splash
+REHOME_FLOOR = 0.75                 # the re-read of old days goes only while every hourly token bucket of the property is
+#                                     at least this full: the later GA4 stages of the build keep their share
+REHOME_CHUNKS = 3                   # … and at most this many 15-day chunks (2 calls each) per app per run: when every store
+#                                     migrates at once, no app waits long for its own normal read
+REHOME_SHARE = 0.5                  # … and only in this first share of the stage's clock (refresh_all): the rest is left to
+#                                     every app's normal reads (yesterday never late)
 FIELDS = ("first_open", "splash", "home", "splash_any", "home_any", "language", "permission", "intro")
 NEW_USERS = [{"filter": {"fieldName": "newVsReturning", "stringFilter": {"matchType": "EXACT", "value": "new"}}}]
 _NOT_HOME = re.compile(r"callercad|caller|audiencenetwork|adactivity|^ad[a-z]*activity$|fullscreenwebview|playcore|"
@@ -115,15 +141,103 @@ def _screen(cls):
         "eventParameterName": "firebase_screen_class", "stringFilter": {"matchType": "EXACT", "value": cls}}}}}
 
 
-def funnel_body(splash, cls, start, end, breakdown="date", any_time=False):
+def _screens(classes):
+    """Any of these screen classes (one: that screen's filter)."""
+    ex = [_screen(c) for c in classes]
+    return ex[0] if len(ex) == 1 else {"orGroup": {"expressions": ex}}
+
+
+def funnel_body(splash, cls, start, end, breakdown="date", any_time=False, after=None):
+    """first_open → Splash (within SPLASH_WITHIN; any time: any_time) → screen `cls` (within STEP_WITHIN), step names
+    first_open / splash / step. With `after` (the Home funnel of an app with step screens: after_of) the part after the
+    Splash ALTERNATES — home1, step1, home2, step2, home3, step3, home4: a Home (within STEP_WITHIN of what came before),
+    then any of the `after` screens within ALT_WITHIN of it, … — and home_rows turns the answer into the users who end
+    on the Home past the steps (final_home)."""
     sp = {"name": "splash", "filterExpression": _screen(splash)}
     if not any_time:
         sp["withinDurationFromPriorStep"] = SPLASH_WITHIN
+    home = lambda name: {"name": name, "withinDurationFromPriorStep": STEP_WITHIN, "filterExpression": _screen(cls)}
+    if after:
+        anyx = _screens(after)
+        tail = [home("home1")]
+        for k in (1, 2, 3):
+            tail += [{"name": "step%d" % k, "withinDurationFromPriorStep": ALT_WITHIN, "filterExpression": anyx},
+                     home("home%d" % (k + 1))]
+    else:
+        tail = [home("step")]
     return {"dateRanges": [{"startDate": start.isoformat(), "endDate": end.isoformat()}],
             "funnel": {"isOpenFunnel": False, "steps": [
-                {"name": "first_open", "filterExpression": {"funnelEventFilter": {"eventName": "first_open"}}}, sp,
-                {"name": "step", "withinDurationFromPriorStep": STEP_WITHIN, "filterExpression": _screen(cls)}]},
+                {"name": "first_open", "filterExpression": {"funnelEventFilter": {"eventName": "first_open"}}}, sp] + tail},
             "funnelBreakdown": {"breakdownDimension": {"name": breakdown}, "limit": str(CHUNK)}}
+
+
+_CLAMPS = [0]                       # final_home answers clamped since the last clamps(reset=True) (log_line: never silent)
+
+
+def final_home(n):
+    """The alternating funnel's counts of ONE breakdown value ({step name: users}) → the users whose deepest step is a
+    Home — they ended on the Home with no step screen opened after it: Σ (home_k − step_k) + home4. GA4 counts every
+    step as "reached it and all before, in order", so each user adds exactly 1 (deepest step a Home) or 0. Kept within
+    0 … home1 (only GA4's estimates — kam data — can step outside; such a value is counted: clamps)."""
+    g = lambda k: int(n.get(k) or 0)
+    tot = sum(g("home%d" % k) - g("step%d" % k) for k in (1, 2, 3)) + g("home4")
+    out = max(0, min(tot, g("home1")))
+    if out != tot:
+        _CLAMPS[0] += 1             # (a lost count between threads only under-reports a log number)
+    return out
+
+
+def clamps(reset=False):
+    n = _CLAMPS[0]
+    if reset:
+        _CLAMPS[0] = 0
+    return n
+
+
+def home_rows(t):
+    """parse_table's {step: {value: users}} of a Home funnel of EITHER shape (3 steps: "step"; alternating: home1 …) →
+    {value: [first_open, splash, home, first_home]} for every value GA4 named (its RESERVED_TOTAL row too, when there; a
+    step's row GA4 left out = 0). first_home = the first Home screen after the Splash (the Home before HOME_V 2); home =
+    final_home on the alternating shape, the "step" itself on the 3-step one."""
+    alt = "home1" in t
+    names = ("first_open", "splash") + (ALT if alt else ("step",))
+    vals = set()
+    for s in names:
+        vals |= set(t.get(s) or {})
+    out = {}
+    for v in vals:
+        g = lambda s: int((t.get(s) or {}).get(v, 0))
+        if alt:
+            n = {s: g(s) for s in ALT}
+            out[v] = [g("first_open"), g("splash"), final_home(n), n["home1"]]
+        else:
+            out[v] = [g("first_open"), g("splash"), g("step"), g("step")]
+    return out
+
+
+def after_of(store):
+    """The step screens the Home funnel waits on (funnel_body's `after`): the store's union "after" (grow_after), else
+    its picked extra steps (a store not looked at since HOME_V 2). Empty: the app has no step screen — the 3-step funnel."""
+    a = (store or {}).get("after")
+    if a:
+        return list(a)
+    st = (store or {}).get("steps") or {}
+    return [st[k] for k in STEP_KINDS if st.get(k)]
+
+
+def grow_after(store, disc, steps):
+    """The union of step screens grown by one look at the screens (step_app, every STEPS_DAYS): every class new users saw
+    that kind() reads as a step, the picked ones and the ones picked before (steps_changed) — so a weekly pick that flips
+    between two classes never changes the Home funnel, and a second screen of a kind (a permission library's own screen
+    next to the app's) is a step too. Never shrinks (a screen gone from the app has no views)."""
+    # shortcut: a FEATURE screen whose class reads as a step (e.g. "…Language…" in a translator app) counts as a step and
+    # pulls that app's Home down; no such app today; upgrade: leave out a step-like class most new users stay on
+    new = {c for c, _ in disc or [] if c and kind(c) in STEP_KINDS}
+    new |= {steps[k] for k in STEP_KINDS if steps.get(k)}
+    for ch in store.get("steps_changed") or []:
+        new |= {v for k, v in (ch.get("from") or {}).items() if k in STEP_KINDS and v}
+    store["after"] = sorted(set(store.get("after") or []) | new)
+    return store["after"]
 
 
 def parse_table(j):
@@ -309,39 +423,57 @@ def entry_screens(ga, today):
     return [[c, n] for c, n in (parse_table(j).get("screen") or {}).items() if c != "RESERVED_TOTAL"]
 
 
-def read_chunk(ga, steps, a, b):
+def _sig(steps, after):
+    """The Home method's mark on a record ("sg"): the country store's sig, so a country day and a main day can be paired
+    only when both were read the same way (imported here: that module imports this one)."""
+    from . import ga4_firstopen_cc as fc
+    return fc.sig(steps, after)
+
+
+def read_chunk(ga, steps, a, b, after=None, funnels=FUNNELS):
     """Every funnel of the app for days a … b → {YYYY-MM-DD: {field: users}} (only the days GA4 answered). GA4 leaves
-    out a step's row on a day nobody reached it: a day the funnel HAS (its first_open row) counts that step as 0."""
+    out a step's row on a day nobody reached it: a day the funnel HAS (its first_open row) counts that step as 0. The
+    Home funnels (home, home_any) wait on `after` (the app's step screens, after_of) — their record fields are the users
+    who ended on the Home, "h1" / "ha1" the old first-Home numbers; every day also gets "hv" and "sg" (module doc).
+    `funnels`: which ones to read (the re-read of old days asks only the two Home ones)."""
     days = {}
 
     def put(d, k, v):
-        if len(d) == 8 and d.isdigit():
-            days.setdefault("%s-%s-%s" % (d[:4], d[4:6], d[6:]), {})[k] = v
-    for f in FUNNELS:
+        days.setdefault("%s-%s-%s" % (d[:4], d[4:6], d[6:]), {})[k] = v
+    for f in funnels:
         step = "home" if f == "home_any" else f
         if step not in steps:
             continue
-        j = ga.funnel(funnel_body(steps["splash"], steps[step], a, b, "date", any_time=f == "home_any"))
-        t, smp = parse_table(j), sampling(j)
-        fo, sp, st = t.get("first_open") or {}, t.get("splash") or {}, t.get("step") or {}
-        if f == "home" and not (fo or sp or st):
+        j = ga.funnel(funnel_body(steps["splash"], steps[step], a, b, "date", any_time=f == "home_any",
+                                  after=after if step == "home" else None))
+        rows, smp = home_rows(parse_table(j)), sampling(j)
+        if f == "home" and not rows:
             return days                                 # no day at all (older than GA4 keeps): the other funnels neither
-        for d in set(fo) | set(sp) | set(st):
-            put(d, f, st.get(d, 0))
-            if smp is not None and len(d) == 8:
+        for d, (fo, sp, st, first) in rows.items():
+            if not (len(d) == 8 and d.isdigit()):       # (RESERVED_TOTAL)
+                continue
+            put(d, f, st)
+            if smp is not None:
                 r = days["%s-%s-%s" % (d[:4], d[4:6], d[6:])]
                 r["sample"] = min(r.get("sample", 1.0), smp)
             if f == "home":
-                put(d, "first_open", fo.get(d, 0))
-                put(d, "splash", sp.get(d, 0))
+                put(d, "first_open", fo)
+                put(d, "splash", sp)
+                put(d, "h1", first)
             if f == "home_any":
-                put(d, "splash_any", sp.get(d, 0))
+                put(d, "splash_any", sp)
+                put(d, "ha1", first)
+    if days:
+        sg = _sig(steps, after)
+        for r in days.values():
+            r["hv"], r["sg"] = HOME_V, sg
     return days
 
 
 def zero_day(steps):
-    """The record of a day nobody opened the app: every field read_chunk writes for these steps, at 0."""
-    z = {"first_open": 0, "splash": 0, "splash_any": 0}
+    """The record of a day nobody opened the app: every field read_chunk writes for these steps, at 0 (its Home method is
+    the current one: nobody opened anything)."""
+    z = {"first_open": 0, "splash": 0, "splash_any": 0, "hv": HOME_V}
     z.update((f, 0) for f in FUNNELS if ("home" if f == "home_any" else f) in steps)
     return z
 
@@ -364,9 +496,99 @@ def fill_zero_days(days, steps, zero):
     return len(new)
 
 
-def step_app(ga, store, today, hs, now):
-    """One app's run on its store → "fetched" (something read), "fresh" (nothing due) or "no_steps". Raises Stop."""
+def _day_screens(store, d):
+    """(Splash, Home) classes the LAST read of day d used — it reads a day again while it is RECENT_DAYS − 1 days old or
+    less: the "from" of the first screens change dated after that, else the current ones (firstopen_build._day_sig)."""
+    lim = (date.fromisoformat(d) + timedelta(days=RECENT_DAYS - 1)).isoformat()
+    for ch in store.get("steps_changed") or []:
+        if isinstance(ch, dict) and str(ch.get("at") or "") > lim and isinstance(ch.get("from"), dict):
+            return ch["from"].get("splash"), ch["from"].get("home")
+    st = store.get("steps") or {}
+    return st.get("splash"), st.get("home")
+
+
+def _migrate(store, today, hs=None):
+    """A store without the Home method of HOME_V 2: a new one, or an app with no step screen at all (its old Home IS the
+    new one), takes it at once; any other starts "rehome" (step_app) below the recent window and looks at its screens this
+    run. The recent window itself is read again this run by the normal read (no "recent_at"), so the re-read starts under it.
+    The backfill pointer first moves to where the recent rule had it (refresh_from: a break's not-final days included):
+    "recent_at" kept it lifted, and its stored "next" is months old — without the move this run would walk those months
+    with whole-record reads (old fields dropped, days of other screens overwritten) before today's days (dry run, 17 Dec)."""
+    if store.get("hv") == HOME_V:
+        return
+    if store.get("days") and grow_after(dict(store), None, store.get("steps") or {}):     # (a copy: the union, as a look
+        if store.get("recent_at"):                                                      # at the screens will make it)
+            bf, hs = store.setdefault("backfill", {}), hs or date.min
+            nxt = gu._d(bf.get("next") or bf.get("from") or max(hs, today - timedelta(days=BACKFILL_DAYS)))
+            bf["next"] = max(nxt, hs, gu.refresh_from(store, today - timedelta(days=RECENT_DAYS - 1),
+                                                      FINAL_LAG + 1)).isoformat()
+        store.update(hv=HOME_V, steps_at=None,
+                     rehome={"next": (today - timedelta(days=RECENT_DAYS)).isoformat()})
+        store.pop("recent_at", None)
+    else:
+        store["hv"] = HOME_V
+        for r in (store.get("days") or {}).values():    # a read with no step screen IS the new method: stamped, so a union
+            if isinstance(r, dict):                     # that grows later (an update) never makes these days "old" ("—")
+                r.setdefault("hv", HOME_V)
+
+
+def _fell(new, rec):
+    """A re-read's answer of a final day collapsed against the day's stored read: its first opens or Splash (the same
+    measure in both methods) under the country store's SHORT × the stored one (REF_MIN or more) — GA4 lost the day's data
+    for this call; merging it would put a wrong number over a right one for good."""
+    from . import ga4_firstopen_cc as fc
+    return any(int(rec.get(f) or 0) >= fc.REF_MIN and int(new.get(f) or 0) < fc.SHORT * int(rec.get(f) or 0)
+               for f in ("first_open", "splash", "splash_any"))      # (the home and the home_any call)
+
+
+def _rehome(ga, store, steps, after, today, go=None):
+    """One run of the re-read of the days read before the new Home: at most REHOME_CHUNKS 15-day chunks NEWEST first from
+    rehome.next back to the store's first day, only the two Home funnels (2 calls a chunk), MERGED into the records (the
+    other fields stay). `go`: () → whether the run's clock still leaves room (None: always).
+    A day the store does not hold is not added; a day GA4 does not answer keeps its record; a day read with other
+    Splash / Home screens than today's is read with those (its sg names them). rehome.next moves after each whole chunk, so a Stop (calls, clock,
+    quota) loses nothing; it also stops quietly while an hourly bucket of the property is under REHOME_FLOOR, or `go` says
+    no. Done:
+    "rehome" is deleted. → whether a chunk was read."""
+    days, rh = store["days"], store["rehome"]
+    if not after or not days:                           # (no step screen after all: the days stand as they are)
+        store.pop("rehome", None)
+        return False
+    first, did, n = date.fromisoformat(min(days)), False, 0
+    nxt = gu._d(rh.get("next") or today)
+    while nxt >= first:
+        if n >= REHOME_CHUNKS or (go and not go()) or gu._hour_low((getattr(ga, "prop", None) or {}).get("quota"), REHOME_FLOOR):
+            return did
+        a = max(first, nxt - timedelta(days=CHUNK - 1))
+        groups = {}                                     # the chunk's days by the Splash / Home of their last read: each is
+        for k in sorted(days):                          # read again with ITS screens (an app version of that time never
+            if (a.isoformat() <= k <= nxt.isoformat() and isinstance(days[k], dict)       # logged today's names) — a day
+                    and days[k].get("hv") != HOME_V):   # already read the new way (this run's break days, a young store's
+                groups.setdefault(_day_screens(store, k), []).append(k)   # backfill) stays: _day_screens only guesses
+        for (sp, hm), ks in sorted(groups.items(), key=lambda g: g[1][-1], reverse=True):
+            if not sp or not hm:                        # (screens unknown: the day stays as it was)
+                continue
+            got = read_chunk(ga, dict(steps, splash=sp, home=hm), gu._d(ks[0]), gu._d(ks[-1]), after=after,
+                             funnels=("home", "home_any"))
+            for k in ks:
+                new, rec = got.get(k), days[k]
+                if new is None or _fell(new, rec):          # (unanswered, or GA4's answer collapsed: the day stays as it
+                    continue                                # was — "—" in the new view, never a wrong number)
+                smp = new.pop("sample", None)
+                if smp is not None:
+                    rec["sample"] = min(rec.get("sample", 1.0), smp)
+                rec.update(new)
+        nxt = a - timedelta(days=1)
+        rh["next"] = nxt.isoformat()
+        did, n = True, n + 1
+    store.pop("rehome", None)
+    return did
+
+
+def step_app(ga, store, today, hs, now, go=None):
+    """One app's run on its store → "fetched" (something read), "fresh" (nothing due) or "no_steps". Raises Stop. go: see _rehome."""
     did, now_iso = False, gu._now_iso(now)
+    _migrate(store, today, hs)
     if not store.get("steps") or gu._hours_since(store.get("steps_at"), now) >= STEPS_DAYS * 24:
         disc = discover(ga, today)
         steps = pick_steps(disc)
@@ -376,11 +598,13 @@ def step_app(ga, store, today, hs, now):
             if store.get("steps") and store["steps"] != steps:
                 store.setdefault("steps_changed", []).append({"at": today.isoformat(), "from": store["steps"]})
             store["steps"] = steps
+        grow_after(store, disc, store.get("steps") or {})
         store["steps_at"] = now_iso
         did = True
     steps = store.get("steps") or {}
     if "splash" not in steps or "home" not in steps:
         return "no_steps"
+    after = after_of(store)
     days = store.setdefault("days", {})
     recent = today - timedelta(days=RECENT_DAYS - 1)
     bf = store.setdefault("backfill", {})
@@ -389,16 +613,18 @@ def step_app(ga, store, today, hs, now):
     if store.get("recent_at"):                          # the window was read once: only what a break left before it, from
         nxt = max(nxt, hs, gu.refresh_from(store, recent, FINAL_LAG + 1))   # the first day not final then
     for a, b in _chunks(nxt, recent - timedelta(days=1)):
-        for d, rec in read_chunk(ga, steps, a, b).items():
+        for d, rec in read_chunk(ga, steps, a, b, after=after).items():
             days[d] = rec
         bf["next"] = (b + timedelta(days=1)).isoformat()
         did = True
     bf["done"] = True
     if gu._hours_since(store.get("recent_at"), now) >= REFRESH_HOURS:
-        for d, rec in read_chunk(ga, steps, max(hs, recent), today).items():
+        for d, rec in read_chunk(ga, steps, max(hs, recent), today, after=after).items():
             days[d] = rec                               # the newest read of a still-changing day wins
         store["recent_at"] = now_iso
         did = True
+    if store.get("rehome"):
+        did = _rehome(ga, store, steps, after, today, go) or did
     return "fetched" if did else "fresh"
 
 
@@ -438,7 +664,8 @@ def save_state(data_dir, state):
     return True
 
 
-COUNTS = ("selected", "with_ga4", "fetched", "fresh", "no_steps", "failed", "deferred", "waiting", "calls", "tokens")
+COUNTS = ("selected", "with_ga4", "fetched", "fresh", "no_steps", "failed", "deferred", "waiting", "calls", "tokens",
+          "rehome", "clamped")      # … stores still re-reading their old days; answers final_home had to clamp
 
 
 def refresh_all(cfg, data_dir, apps, now=None, clock=time.monotonic, budget=BUDGET_SEC):
@@ -446,6 +673,7 @@ def refresh_all(cfg, data_dir, apps, now=None, clock=time.monotonic, budget=BUDG
     waiting}}. Never raises; never prints."""
     now = now or datetime.now(timezone.utc)
     t0 = clock()
+    clamps(reset=True)
     counts = dict.fromkeys(COUNTS, 0)
     out = {"counts": counts, "apps": {}}
     try:
@@ -503,7 +731,7 @@ def refresh_all(cfg, data_dir, apps, now=None, clock=time.monotonic, budget=BUDG
             store = load_store(path) or {"v": STORE_V}
             ga = App(access[owner], pid, r["stream_id"], prop, over=over)
             try:
-                res = step_app(ga, store, today, hs, now)
+                res = step_app(ga, store, today, hs, now, lambda: clock() - t0 < budget * REHOME_SHARE)
                 st.pop("deferred", None)
                 st.update(last_try=now_iso, fail=None)
                 if res == "fetched":
@@ -521,12 +749,14 @@ def refresh_all(cfg, data_dir, apps, now=None, clock=time.monotonic, budget=BUDG
                                  time_zone=tz)
                     os.makedirs(os.path.dirname(path), exist_ok=True)
                     write_json_gz_stable(path, store)
+                counts["rehome"] += bool(store.get("rehome"))
                 st["key"] = gu.file_key(aid)
                 counts["calls"] += ga.calls
                 counts["tokens"] += ga.tok
         save_state(data_dir, state)
     except Exception as e:                              # a bug here must never cost the build
         out["error"] = type(e).__name__
+    counts["clamped"] = clamps()
     for v in out["apps"].values():
         if v in counts:
             counts[v] += 1
@@ -534,10 +764,13 @@ def refresh_all(cfg, data_dir, apps, now=None, clock=time.monotonic, budget=BUDG
 
 
 def log_line(status):
-    """The build log's ONE line for this step — counts only."""
+    """The build log's ONE line for this step — counts only. Stores still re-reading their old days and clamped answers
+    are named only while there are some."""
     c = (status or {}).get("counts") or {}
+    more = "".join(", %s %d" % (w, gaud._int(c.get(k))) for k, w in (("rehome", "re-reading"), ("clamped", "clamped"))
+                   if gaud._int(c.get(k)))
     return ("ga4 first open: apps %d, with GA4 %d, fetched %d, fresh %d, no screens %d, failed %d, deferred %d, waiting %d, "
-            "calls %d, tokens %d%s" % tuple([gaud._int(c.get(k)) for k in ("selected", "with_ga4", "fetched", "fresh",
-                                                                             "no_steps", "failed", "deferred", "waiting",
-                                                                             "calls", "tokens")]
-                                            + [(", error " + status["error"]) if (status or {}).get("error") else ""]))
+            "calls %d, tokens %d%s%s" % tuple([gaud._int(c.get(k)) for k in ("selected", "with_ga4", "fetched", "fresh",
+                                                                               "no_steps", "failed", "deferred", "waiting",
+                                                                               "calls", "tokens")]
+                                              + [more, (", error " + status["error"]) if (status or {}).get("error") else ""]))

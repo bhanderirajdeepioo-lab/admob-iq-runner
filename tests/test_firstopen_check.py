@@ -883,3 +883,60 @@ def test_compose_without_version_data_is_none_and_no_release_is_empty():
     assert fck.compose(fck.build_ctx(week_store(), vv=one), now)["upd"] == []
     assert fck.compose(fck.build_ctx(week_store(), vv=one), now)["day"]["nv"] is None
     assert fck.compose(fck.build_ctx({"days": {}}), now)["w"]["res"] == "data"
+
+
+# ── HOME PAST THE STEPS: a day with no Home of the new method is no data — never a 0, never a "Gira" ─────────────────────────
+def test_a_null_home_day_is_no_data_never_a_gira_or_a_zero():
+    st = week_store()
+    assert wk(st)["res"] == "gira"                                  # (as before: no step screen, every record counts)
+    assert wk(st, after=True)["res"] == "data"                      # a step screen, no record read the new way: nothing to judge
+    for r in st["days"].values():
+        r["hv"] = 2
+    assert wk(st, after=True)["res"] == "gira"                      # every record read the new way: the same week, the same answer
+    for d in range(7):                                              # the week itself read the old way: no Home that week
+        st["days"][iso(MON + d * DAY)].pop("hv")
+    out = wk(st, after=True)
+    assert out["res"] == "data" and "wp" not in out                 # no number is made of the old Home
+
+
+def test_old_days_among_the_normal_days_are_left_out_not_counted_as_zero():
+    st = week_store()
+    for r in st["days"].values():
+        r["hv"] = 2
+    base = wk(st, after=True)
+    for d in range(10):                                             # 10 of the 28 normal days read the old way (a real 60 % Home)
+        st["days"][iso(MON - (28 - d) * DAY)].pop("hv")
+        st["days"][iso(MON - (28 - d) * DAY)]["t"][2] = 0           # (their Home would be a 0 if it were counted)
+    out = wk(st, after=True)
+    assert out["res"] == "gira" and out["np"] == base["np"] and out["wp"] == base["wp"]    # the 18 days with a Home judge it
+    assert fck.build_ctx(st, after=True)["raw_f"] == fck.build_ctx(st)["raw_f"]            # first opens stay every day's
+
+
+def test_the_update_check_and_the_daily_status_treat_an_old_day_as_missing():
+    st = week_store()
+    for r in st["days"].values():
+        r["hv"] = 2
+    d = MON + 2 * DAY
+    A = fck.build_ctx(st, after=True)
+    assert fck.update_check(A, d, "9.9")["res"] in ("normal", "fell", "rose")
+    for k in range(-7, 3):                                          # the days before and after the release: old method
+        st["days"][iso(d + k * DAY)].pop("hv")
+    A = fck.build_ctx(st, after=True)
+    assert fck.update_check(A, d, "9.9")["res"] == "na" and fck.update_check(A, d, "9.9")["why"] in ("before", "after")
+    assert fck.daily_status(A, MON + 4 * DAY)["rf"] is not None     # a day's first-open check never reads the Home
+
+
+def test_while_the_apps_page_is_old_the_checks_judge_no_home_even_a_day_read_the_new_way():
+    """The page still shows the old count: weekly and update have no Home to judge, so the card never prints a new-method %
+    beside an old-method table; once the page is new, the same days judge as before."""
+    st = week_store()
+    for r in st["days"].values():
+        r["hv"] = 2
+    assert wk(st, after=True)["res"] == "gira"                      # the page new: judged
+    out = wk(st, after=True, old=True)
+    assert out["res"] == "data" and "wp" not in out                 # the page old: no number made of the new Home
+    d = MON + 2 * DAY
+    assert fck.update_check(fck.build_ctx(st, after=True), d, "9.9")["res"] in ("normal", "fell", "rose")
+    assert fck.update_check(fck.build_ctx(st, after=True, old=True), d, "9.9")["res"] == "na"
+    assert fck.build_ctx(st, after=True, old=True)["raw_f"] == fck.build_ctx(st)["raw_f"]   # first opens stay every day's
+    assert wk(st, old=True)["res"] == "gira"                        # (no step screen: one meaning of Home, never left out)

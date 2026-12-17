@@ -7,6 +7,7 @@ import os
 from datetime import date, datetime, timedelta, timezone
 
 from admob_iq.fetch import ga4_firstopen as gf
+from admob_iq.fetch import ga4_firstopen_cc as fc
 
 NOW = datetime(2026, 10, 13, 6, 0, tzinfo=timezone.utc)
 TODAY = date(2026, 10, 13)
@@ -51,8 +52,11 @@ def test_screens_backfill_and_recent_refresh():
     assert disc[2] == "screen_view" and disc[3][0]["filter"]["fieldName"] == "newVsReturning"     # first sessions
     days = store["days"]
     assert min(days) == "2026-09-01" and max(days) == "2026-10-13" and len(days) == 43                 # from the history start
-    assert days["2026-10-01"] == {"first_open": 100, "splash": 90, "home": 60, "splash_any": 92, "home_any": 61, "language": 60}
+    sg = fc.sig(store["steps"], ["LanguageActivity"])
+    assert days["2026-10-01"] == {"first_open": 100, "splash": 90, "home": 60, "splash_any": 92, "home_any": 61, "language": 60,
+                                  "h1": 60, "ha1": 61, "hv": gf.HOME_V, "sg": sg}          # the Home method on every record
     funnels = [x[1] for x in ga.asked if x[0] == "funnel"]
+    assert [len(f["funnel"]["steps"]) for f in funnels[:3]] == [9, 9, 3]            # Home funnels alternate; Language: as before
     assert all(f["funnel"]["isOpenFunnel"] is False for f in funnels) and all(f["funnelBreakdown"]["limit"] == "15" for f in funnels)
     assert len(funnels) == 3 * 3                       # (backfill 2 chunks + recent 1) × (home, home_any, language)
     assert store["backfill"] == {"from": "2026-09-01", "next": "2026-09-29", "done": True}
@@ -84,7 +88,8 @@ def test_a_step_nobody_reached_is_zero_not_missing():
             j["funnelTable"]["rows"] = [r for r in j["funnelTable"]["rows"] if not r["dimensionValues"][0]["value"].startswith("3.")]
             return j
     days = gf.read_chunk(NoIntro(), {"splash": "S", "home": "H", "intro": "I"}, date(2026, 10, 1), date(2026, 10, 2))
-    assert days["2026-10-01"] == {"first_open": 100, "splash": 90, "home": 0, "splash_any": 92, "home_any": 0, "intro": 0}
+    assert days["2026-10-01"] == {"first_open": 100, "splash": 90, "home": 0, "splash_any": 92, "home_any": 0, "intro": 0,
+                                  "h1": 0, "ha1": 0, "hv": gf.HOME_V, "sg": fc.sig({"splash": "S", "home": "H"}, None)}
 
 
 def test_an_empty_chunk_costs_one_call():
@@ -244,7 +249,7 @@ class GapGA(FakeGA):
         return j
 
 
-ZERO = {"first_open": 0, "splash": 0, "home": 0, "splash_any": 0, "home_any": 0, "language": 0}
+ZERO = {"first_open": 0, "splash": 0, "home": 0, "splash_any": 0, "home_any": 0, "language": 0, "hv": gf.HOME_V}
 
 
 def test_a_day_nobody_opened_the_app_is_filled_with_zeros_never_made_up():
@@ -266,6 +271,6 @@ def test_a_day_nobody_opened_the_app_is_filled_with_zeros_never_made_up():
     assert "2026-09-20" not in days and days["2026-09-15"] == seen != ZERO     # never a made-up 0, a read day untouched
     assert min(days) == "2026-09-02" and max(days) == "2026-10-11" and len(days) == 39
     assert gf.zero_day({"splash": "S", "home": "H", "permission": "P"}) == {
-        "first_open": 0, "splash": 0, "splash_any": 0, "home": 0, "home_any": 0, "permission": 0}
+        "first_open": 0, "splash": 0, "splash_any": 0, "home": 0, "home_any": 0, "permission": 0, "hv": gf.HOME_V}
     assert gf.fill_zero_days({}, {"splash": "S", "home": "H"}, zero) == 0
     assert gf.fill_zero_days(dict(days), store["steps"], set()) == 0                # no GA4 daily report: nothing filled

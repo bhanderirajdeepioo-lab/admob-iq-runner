@@ -128,6 +128,7 @@ def test_country_pick(out):
     # said ONCE on the whole country view: why Language / Permission / late open are missing (the Every day card; the Steps
     # card points there, the board's note leaves it out) and the country data's dates (the note under the Country control)
     assert c["pick_cols_once"] and c["pick_dates_once"]
+    assert c["pick_home_line"]                                    # the Home line under the title: once, on a country view too
     assert c["pick_months"] == [["Sep 2026", "29", "8,700", "7,250", "5,800", "80%", "83%"],
                                 ["Aug 2026", "31", "9,300", "7,750", "6,200", "80%", "83%"]]
     assert c["pick_month_smp"] and c["pick_days"] == 60 and c["pick_nf"] and c["pick_smp_day"] and c["pick_board_on"]
@@ -419,3 +420,28 @@ def test_checks_code_rules():
     # D7: at <= 480 px the Checks card puts each row's label above its value (rows, cells and the table are blocks)
     i = css.index("@media (max-width:480px){.fo-t.fo-chk")
     assert ".fo-t.fo-chk,.fo-chk tbody,.fo-chk tr,.fo-t.fo-chk td{display:block;width:100%}" in css[i:i + 200]
+
+
+def test_a_null_home_is_a_dash_a_gap_and_never_a_zero(out):
+    """HOME PAST THE STEPS (17 Dec 2026): a day with no Home of the new method (home / home_any null). A Home share = Σ Home ÷
+    Σ Splash over the days whose Home is not null; null = "—" in every table, a gap in the chart, never 0; the country
+    rows and the period board follow; and ONE explanation line under the title (said once, after the lead)."""
+    n = out["nullhome"]
+    assert n["sum"] == [180, 600, None, None, 0]                  # the Home count skips a null day; none at all = null
+    assert n["note"]                                              # the line, once, between the lead and the page
+    assert n["note_rehome"] == [True, True]                       # … + "older days fill in" only while the app re-reads them
+    assert n["note_old"] == [True, True, True, True, True]       # an app not moved yet: "still the old count"; the all-apps count
+    assert n["mini"] == ["Splash → Home", "—", "40%", "60%", "60%"] and n["mini_late"][1:3] == ["—", "41%"]   # today null = "—"
+    assert n["month_aug"][-3:] == ["180", "60%", "83%"]           # Σ 180 ÷ Σ 300 over the 3 days with a Home (not ÷ 600 = 30 %)
+    assert n["month_sep"][-3:] == ["—", "—", "83%"]               # no day with a Home: nothing, not 0 / 0 %
+    assert n["day_null"][-3:] == ["—", "—", "—"] and n["day_ok"][-3:] == ["80", "80%", "80%"]
+    assert n["no_zero_pct"] and n["card"] == "Splash → Home — · usual —"      # the hub card of an app with no Home yet
+    assert n["chart"] == {"pieces": 3, "joined": False, "last": True}      # a gap at each null day; the last value = the last Home day
+    assert n["tip_null"].startswith("2 Aug 2026 Splash → Home — (Home not counted this day)") and "0%" not in n["tip_null"].split("Opened")[0]
+    assert n["tip_ok"].startswith("3 Aug 2026 Splash → Home 80% (80 of 100)")
+    assert n["ccrows"] == [[10, 8, 4], [10, 8, None], [0, 0, None]]       # a country's rows keep a null Home …
+    assert n["ccrows_absent"] == [[0, 0, 0], [0, 0, None], [0, 0, None]]  # … also where the country is absent
+    assert n["perfunnel"] == [[30, 24, 4, 8], [20, 16, 4, 8]]            # [first opens, Splash, Home, Splash of the days with a Home]
+    # the period board: a country's Splash → Home = Σ Home ÷ Σ Splash of the days IT has a Home (4 ÷ 8, never 4 ÷ 16); users no
+    # country is named for on days that have no Home: "—"
+    assert n["board"]["all"][7] == "50%" and n["board"]["xa"][7] == "50%" and n["board"]["un"][7] == "—"

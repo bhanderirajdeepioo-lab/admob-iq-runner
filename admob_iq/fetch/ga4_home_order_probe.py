@@ -96,12 +96,6 @@ def bodies(steps, events, start, end):
     return out
 
 
-def final_home(n):
-    """An alternating funnel's counts → the users whose deepest step is a Home: Σ (home_k − step_k), within 0 … home1."""
-    tot = sum(int(n.get("home%d" % k) or 0) - int(n.get("step%d" % k) or 0) for k in (1, 2, 3)) + int(n.get("home4") or 0)
-    return max(0, min(tot, int(n.get("home1") or 0)))
-
-
 def home_events(rows):
     """runReport rows (eventName, activeUsers) → the EV_TOP names that say home and are no ad / caller-ID event."""
     ev = [(r.get("eventName") or "", int(float(r.get("activeUsers") or 0))) for r in rows]
@@ -153,7 +147,7 @@ def probe_app(store, token, prop, over, today_of=None):
                 j = ga.funnel(body)
                 t = {"n": counts_of(j), "sample": gf.sampling(j)}
                 if name.startswith("alt"):
-                    t["final"] = final_home(t["n"])
+                    t["final"] = gf.final_home(t["n"])
                 if name == "base":
                     t["next"] = _sub(j.get("funnelVisualization"))
                 res["tests"][name] = t

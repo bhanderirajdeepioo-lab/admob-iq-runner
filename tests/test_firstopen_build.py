@@ -28,9 +28,9 @@ def _store(data, aid, days, home7, home28, splash=1000, langs=True):
         d = d0 + timedelta(days=i)
         last7 = date(2026, 10, 5) <= d <= date(2026, 10, 11)
         h = round(splash * (home7 if last7 or d > date(2026, 10, 11) else home28))
-        recs[d.isoformat()] = dict(first_open=splash + 20, splash=splash, home=h, splash_any=splash, home_any=h,
+        recs[d.isoformat()] = dict(first_open=splash + 20, splash=splash, home=h, splash_any=splash, home_any=h, hv=gf.HOME_V,
                                    **({"language": splash // 2} if langs else {}))
-    s = {"v": gf.STORE_V, "app_id": aid, "package": "com.example." + aid[-1], "time_zone": "Asia/Kolkata",
+    s = {"v": gf.STORE_V, "hv": gf.HOME_V, "app_id": aid, "package": "com.example." + aid[-1], "time_zone": "Asia/Kolkata",
          "steps": {"splash": "SplashActivity", "home": "MainActivity", **({"language": "LanguageActivity"} if langs else {})},
          "days": recs}
     write_json_gz_stable(gf.store_path(data, aid), s)
@@ -111,7 +111,7 @@ def _cc_store(data, aid, days=60, n=40, smp_day=None, broken=False):
         if d.isoformat() == NEG_DAY:
             t[0] = sum(v[0] for v in c.values()) - 3
         recs[d.isoformat()] = {"c": c, "t": t, "smp": 0.5 if d.isoformat() == smp_day else None, "fin": True,
-                               "sg": "s", "at": "x"}
+                               "sg": "s", "hv": 2, "at": "x"}
     if broken:
         recs[(d0 + timedelta(days=3)).isoformat()]["c"]["C00"] = "x"
     s = {"v": fc.STORE_V, "app_id": aid, "package": "com.example.x", "time_zone": "Asia/Kolkata", "days": recs}
@@ -332,7 +332,7 @@ def test_country_file_lists_the_days_ga4_no_longer_has():
     """A day the country fetch found gone from GA4's funnel ({"none": true, "why": "ga4"}) is listed in "gone" with the
     first opens GA4's report still gave per country ("gone_fo"; an older record without them: listed, no counts); a
     plain none day (GA4 named no country) in "nobody" — the page tells both from a day not read yet."""
-    rec = {"c": {"AA": [5, 4, 2]}, "t": [6, 5, 2], "smp": None, "fin": True, "sg": "x", "at": "t"}
+    rec = {"c": {"AA": [5, 4, 2]}, "t": [6, 5, 2], "smp": None, "fin": True, "sg": "x", "hv": 2, "at": "t"}
     store = {"days": {"2026-08-10": dict(rec),
                       "2026-08-01": {"none": True, "why": "ga4", "n": 2, "fo": {"AA": 7, "BB": 1}, "at": "t"},
                       "2026-08-02": {"none": True, "why": "ga4", "at": "t"}, "2026-08-05": {"none": True, "at": "t"}}}
@@ -448,7 +448,7 @@ def _chk_cc(data, aid, week_h=600, days=60, f_y=1000, tz="Asia/Kolkata", steps=(
             h = hh if d >= first and not WORSE_WEEK[0] <= d <= WORSE_WEEK[1] else h
         end = datetime(d.year, d.month, d.day, tzinfo=timezone.utc) + timedelta(days=1, hours=10)
         recs[d.isoformat()] = {"t": [f_y if d == date(2026, 10, 12) else 1000, 1000, h], "c": {"AA": [1000, 1000, h]},
-                               "fin": (date(2026, 10, 13) - d).days >= 7, "sg": "s", "smp": None,
+                               "fin": (date(2026, 10, 13) - d).days >= 7, "sg": "s", "hv": 2, "smp": None,
                                "at": end.strftime("%Y-%m-%dT%H:%M:%SZ")}
     write_json_gz_stable(fc.store_path(data, aid), {"v": fc.STORE_V, "app_id": aid, "package": "com.example.x",
                                                     "time_zone": tz, "days": recs})
@@ -711,3 +711,179 @@ def test_the_main_read_splash_changes_the_worst_step_in_the_checks(tmp_path):
         w = next(x for x in dd["summary"] if x["key"] == key)["chk"]["w"]
         worst[name] = (w["res"], w["st"], w["std"])
     assert worst == {"rows": ("gira", "home", 5.0), "exact": ("gira", "language", 25.0)}
+
+
+# ── HOME PAST THE STEPS (17 Dec 2026): OLD / NEW mode per app, a null Home = no data, shares over the days with a Home ────
+STEPS_L = {"splash": "SplashActivity", "home": "MainActivity", "language": "LanguageActivity"}
+STEPS_0 = {"splash": "SplashActivity", "home": "MainActivity"}
+
+
+def _hstore(data, aid, new_from, days=60, steps=STEPS_L, store_extra=None, after=None):
+    """`days` days to 13 Oct, Splash 1000. A record from day index `new_from` on is read the new way: Home 800, home_any 810, h1 /
+    ha1 (the old first-Home counts) 990 / 995, hv 2 and the method's sg; an earlier one the old way: Home 990, home_any 995."""
+    d0 = date(2026, 10, 13) - timedelta(days=days - 1)
+    aft = gf.after_of({"steps": steps}) if after is None else after
+    recs = {}
+    for i in range(days):
+        r = dict(first_open=1020, splash=1000, splash_any=1000, home=990, home_any=995)
+        if i >= new_from:
+            r.update(home=800, home_any=810, h1=990, ha1=995, hv=gf.HOME_V, sg=fc.sig(steps, aft))
+        recs[(d0 + timedelta(days=i)).isoformat()] = r
+    s = {"v": gf.STORE_V, "hv": gf.HOME_V, "app_id": aid, "package": "com.example.h", "time_zone": "Asia/Kolkata", "steps": steps,
+         "days": recs}                                      # (a store the fetch moved to HOME_V 2; OLD mode: store_extra)
+    s.update(store_extra or {})
+    write_json_gz_stable(gf.store_path(data, aid), s)
+
+
+def _rows_sum(tmp_path, data, out):
+    assert fb.run({}, data, out, {}, now=NOW) == ["/firstopen*"]
+    body = _read(os.path.join(out, fb.FILE))
+    return {r[0]: r for r in body["apps"][0]["days"]}, body["summary"][0]
+
+
+def test_new_mode_a_day_read_the_old_way_has_no_home_and_the_shares_skip_it(tmp_path):
+    data, out = _dirs(tmp_path)
+    _hstore(data, "a~1", new_from=20)                       # Aug 15 … Sep 3 old, Sep 4 … Oct 13 new
+    rows, x = _rows_sum(tmp_path, data, out)
+    old, new = rows["2026-08-20"], rows["2026-09-10"]
+    assert old[1:4] == [1020, 1000, None] and old[4] == 1000 and old[5] is None          # Splash stays, the Home is none (never 0)
+    assert new[1:6] == [1020, 1000, 800, 1000, 810]
+    assert x["s2h"] == 0.8 and x["usual"] == 0.8 and x["s2h_any"] == 0.81 and x["status"] == "Normal"
+    assert x["final_days"] == 38                            # "Too early" and final_days count the final days that HAVE a Home
+    assert abs(x["opened"] - 1000 / 1020) < 1e-6            # the Splash / first-open share is every day's, as before
+
+
+def test_new_mode_few_days_with_a_home_is_too_early_and_nothing_with_a_home_is_na_never_zero(tmp_path):
+    data, out = _dirs(tmp_path)
+    _hstore(data, "a~1", new_from=40)                       # only Sep 24 … Oct 13 are new: 18 final days with a Home
+    rows, x = _rows_sum(tmp_path, data, out)
+    assert x["status"] == "Too early" and x["why"] == "history 18 final days" and x["final_days"] == 18
+    assert x["s2h"] == 0.8 and x["usual"] == 0.8            # the 28 before: the 11 days with a Home, 17 without (not 0 ⇒ 0.8, not 0.3)
+    _hstore(data, "a~1", new_from=60)                       # no day read the new way at all
+    rows, x = _rows_sum(tmp_path, data, out)
+    assert x["s2h"] is None and x["usual"] is None and x["change"] is None and x["final_days"] == 0 and x["status"] == "Too early"
+    assert all(r[3] is None and r[5] is None for r in rows.values())
+
+
+def test_old_mode_until_the_re_read_passes_the_status_days_then_new_with_the_older_days_dashed(tmp_path):
+    """The re-read goes newest first; the page keeps the OLD method (h1 / ha1 on every day) until rehome.next — the newest
+    day not re-read yet — is older than the first of the status's MIN_DAYS days: then the status / 7 days / usual are the
+    new Home at once, and a day the re-read has not reached yet shows "—" (the app's "rehome" tells the page)."""
+    data, out = _dirs(tmp_path)
+    _hstore(data, "a~1", new_from=20, store_extra={"rehome": {"next": "2026-09-30"}})
+    rows, x = _rows_sum(tmp_path, data, out)
+    ft = _read(os.path.join(out, fb.FILE))["apps"][0]["final_till"]
+    ws = date.fromisoformat(ft) - timedelta(days=fb.MIN_DAYS - 1)                      # the status's first day
+    assert rows["2026-08-20"][3] == 990 and rows["2026-08-20"][5] == 995                # an old day: as it was
+    assert rows["2026-09-10"][3] == 990 and rows["2026-09-10"][5] == 995                # a re-read day: h1 / ha1, not the new Home
+    assert x["s2h"] == 0.99 and x["usual"] == 0.99 and x["final_days"] == 58            # one method on every day, none null
+    assert _read(os.path.join(out, fb.FILE))["apps"][0].get("old") is True              # (the page: "still the old count")
+    for nxt, new in ((ws, False), (ws - timedelta(days=1), True)):                      # the day itself not re-read yet: OLD
+        store = gf.load_store(gf.store_path(data, "a~1"))
+        store["rehome"]["next"] = nxt.isoformat()
+        write_json_gz_stable(gf.store_path(data, "a~1"), store)
+        rows, x = _rows_sum(tmp_path, data, out)
+        body = _read(os.path.join(out, fb.FILE))
+        assert (rows["2026-09-10"][3], rows["2026-08-20"][3], x["s2h"]) == ((800, None, 0.8) if new else (990, 990, 0.99))
+        assert (body["apps"][0].get("rehome"), body["apps"][0].get("old")) == ((True, None) if new else (None, True))
+    store.pop("rehome")                                                                 # the re-read is done
+    write_json_gz_stable(gf.store_path(data, "a~1"), store)
+    rows, x = _rows_sum(tmp_path, data, out)
+    assert rows["2026-09-10"][3] == 800 and rows["2026-08-20"][3] is None and x["s2h"] == 0.8
+    assert not {"rehome", "old"} & set(_read(os.path.join(out, fb.FILE))["apps"][0])
+
+
+def test_the_checks_change_method_with_the_apps_page(tmp_path):
+    """The checks card (and the team's copy of it) follows the page: while the app's page is OLD, weekly and update judge
+    no Home, even on country days read the new way; once the page is NEW, the same days are judged."""
+    data, out = _dirs(tmp_path)
+    _hstore(data, "a~1", new_from=0, store_extra={"rehome": {"next": "2026-10-10"}})   # the re-read is in the status days
+    _chk_cc(data, "a~1", 550)                               # every country day read the new way, a worse week
+    _, x = _rows_sum(tmp_path, data, out)
+    assert _read(os.path.join(out, fb.FILE))["apps"][0].get("old") is True
+    assert x["chk"]["w"]["res"] == "data" and "wp" not in x["chk"]["w"] and ", checks: apps 1, worse 0" in fb.pop_line()
+    store = gf.load_store(gf.store_path(data, "a~1"))
+    store.pop("rehome")                                     # the re-read is done: the page is NEW
+    write_json_gz_stable(gf.store_path(data, "a~1"), store)
+    _, x = _rows_sum(tmp_path, data, out)
+    assert x["chk"]["w"]["res"] == "gira" and ", checks: apps 1, worse 1" in fb.pop_line()
+
+
+def test_a_store_the_fetch_has_not_moved_yet_shows_the_old_method_never_a_dash(tmp_path):
+    """Deploy → the first runs: an app the fetch's clock left for the next run has no store "hv" yet — OLD mode, every day
+    as stored (never "—" for days its re-read will fill)."""
+    data, out = _dirs(tmp_path)
+    _hstore(data, "a~1", new_from=60)
+    store = gf.load_store(gf.store_path(data, "a~1"))
+    store.pop("hv")
+    write_json_gz_stable(gf.store_path(data, "a~1"), store)
+    rows, x = _rows_sum(tmp_path, data, out)
+    assert all(r[3] == 990 and r[5] == 995 for r in rows.values()) and x["s2h"] == 0.99 and x["final_days"] == 58
+    assert _read(os.path.join(out, fb.FILE))["apps"][0].get("old") is True
+
+
+def test_an_app_without_a_step_screen_is_as_before_old_records_keep_their_home(tmp_path):
+    data, out = _dirs(tmp_path)
+    _hstore(data, "a~1", new_from=60, steps=STEPS_0)        # no hv on any record, union empty
+    rows, x = _rows_sum(tmp_path, data, out)
+    assert all(r[3] == 990 and r[5] == 995 for r in rows.values()) and x["s2h"] == 0.99 and x["final_days"] == 58
+    store = gf.load_store(gf.store_path(data, "a~1"))
+    store["rehome"] = {"next": "2026-09-03"}                # (never present for such an app: still as stored)
+    write_json_gz_stable(gf.store_path(data, "a~1"), store)
+    rows, x = _rows_sum(tmp_path, data, out)
+    assert all(r[3] == 990 for r in rows.values())
+    assert not {"rehome", "old"} & set(_read(os.path.join(out, fb.FILE))["apps"][0])     # (one meaning of Home: no line)
+    store.pop("hv")                                         # (not moved yet either: still one meaning, no line)
+    write_json_gz_stable(gf.store_path(data, "a~1"), store)
+    rows, x = _rows_sum(tmp_path, data, out)
+    assert all(r[3] == 990 for r in rows.values()) and not {"rehome", "old"} & set(_read(os.path.join(out, fb.FILE))["apps"][0])
+
+
+def test_the_union_not_the_pick_decides_a_step_screen_kept_in_after(tmp_path):
+    data, out = _dirs(tmp_path)
+    _hstore(data, "a~1", new_from=30, steps=STEPS_0, store_extra={"after": ["LanguageActivity"]}, after=["LanguageActivity"])
+    rows, x = _rows_sum(tmp_path, data, out)                # this week's pick has no step, the union has: an old day has no Home
+    assert rows["2026-08-20"][3] is None and rows["2026-10-01"][3] == 800
+
+
+def _cc_hstore(data, aid, new_from, days=45):
+    """A country store: `days` days to 13 Oct, two countries; a record from day index `new_from` on carries hv 2 — Home 60 of a
+    Splash of 100 (XA 40 of 80, XB 20 of 20) — an earlier one is the old way: Home 100 (XA 80, XB 20)."""
+    d0 = date(2026, 10, 13) - timedelta(days=days - 1)
+    recs = {}
+    for i in range(days):
+        new = i >= new_from
+        c = {"XA": [90, 80, 40 if new else 80], "XB": [20, 20, 20 if new else 20]}
+        t = [112, 100, 60 if new else 100]
+        recs[(d0 + timedelta(days=i)).isoformat()] = dict({"c": c, "t": t, "smp": None, "fin": True, "sg": "s", "at": "x"},
+                                                           **({"hv": 2} if new else {}))
+    write_json_gz_stable(fc.store_path(data, aid), {"v": fc.STORE_V, "app_id": aid, "time_zone": "Asia/Kolkata", "days": recs})
+
+
+def test_country_file_a_record_without_hv_has_a_null_home_in_an_app_with_a_step_screen(tmp_path):
+    data, out = _dirs(tmp_path)
+    _hstore(data, "a~1", new_from=0, days=45)               # the main store: a step screen (language), every day new
+    _cc_hstore(data, "a~1", new_from=25)                    # the country store: the first 25 days the old way
+    store_before = _read(fc.store_path(data, "a~1"))
+    assert fb.run({}, data, out, {}, now=NOW) == ["/firstopen*"]
+    body = _read(os.path.join(out, "firstopen_cc_%s.json.gz" % gu.file_key("a~1")))
+    d = {r[0]: r for r in body["days"]}
+    assert d["2026-09-01"][3] is None and d["2026-09-01"][5]["XA"] == [90, 80, None] and d["2026-09-01"][5]["XB"] == [20, 20, None]
+    assert d["2026-09-01"][1:3] == [112, 100]               # first opens and Splash are real on that day
+    assert d["2026-10-05"][3] == 60 and d["2026-10-05"][5]["XA"] == [90, 80, 40]
+    S = {x["cc"]: x for x in body["summary"]}
+    assert S["XA"]["s2h"] == 0.5 and S["XA"]["usual"] == 0.5 and S["XB"]["s2h"] == 1.0   # Σ Home ÷ Σ Splash over the days that have one
+    assert S["XA"]["final_days"] == 18 and S["XA"]["status"] == "Too early"      # Sep 24 … Oct 11: the final days that hold a Home
+    assert body["unnamed"]["summary"]["s2h"] is None       # (the named countries use up the Splash and Home on those days)
+    assert _read(fc.store_path(data, "a~1")) == store_before         # the store is never touched (output only)
+    chk = _read(os.path.join(out, fb.FILE))["summary"][0]["chk"]
+    assert chk["w"]["res"] != "gira" and ", checks: apps 1, worse 0, update worse 0, update better 0, failed 0" in fb.pop_line()      # the checks ran, an old day is no data to them
+
+
+def test_country_file_without_a_step_screen_is_as_before(tmp_path):
+    data, out = _dirs(tmp_path)
+    _hstore(data, "a~1", new_from=60, days=45, steps=STEPS_0)
+    _cc_hstore(data, "a~1", new_from=45)                    # no record has hv: no step screen, so nothing is null
+    assert fb.run({}, data, out, {}, now=NOW) == ["/firstopen*"]
+    body = _read(os.path.join(out, "firstopen_cc_%s.json.gz" % gu.file_key("a~1")))
+    assert all(r[3] == 100 and r[5]["XA"] == [90, 80, 80] for r in body["days"]) and body["summary"][0]["s2h"] == 1.0

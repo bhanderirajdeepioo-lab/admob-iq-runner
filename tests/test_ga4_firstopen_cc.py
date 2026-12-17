@@ -311,3 +311,321 @@ def test_budget_default_is_this_modules(monkeypatch):
 def test_log_line_is_counts_only():
     line = fc.log_line({"counts": dict.fromkeys(fc.COUNTS, 2)})
     assert line.startswith("ga4 first open by country: apps 2") and line.count("2") == len(fc.COUNTS)
+
+
+# ── Home past the steps (HOME_V 2): the alternating funnel, the method marker, the re-reads ──────────────────────────
+import hashlib
+
+import pytest
+
+AFTER = ["LangScreen", "PermScreen"]
+# one country's counts: first_open, splash, home1, step1, home2, step2, home3, step3, home4 — its Home (users who end
+# on the Home) = (home1 − step1) + (home2 − step2) + (home3 − step3) + home4
+ALT_DATA = {"C00": (100, 90, 85, 10, 6, 2, 1, 0, 0), "C01": (50, 45, 40, 0, 0, 0, 0, 0, 0)}
+ALT_HOME = {"C00": 80, "C01": 40}
+
+
+class AltGa(FakeGa):
+    """FakeGa that answers the alternating funnel too (a 3-step body gets the first three counts); tok counts 59 a call.
+    empty: days its funnel answers nothing for; nocc: days its report names no country for; shrink: day → a factor."""
+
+    def __init__(self, data=None, empty=(), nocc=(), shrink=None, **k):
+        super().__init__(data=data or ALT_DATA, **k)
+        self.empty, self.nocc, self.shrink, self.prop, self.max_calls = set(empty), set(nocc), shrink or {}, {}, None
+
+    def report_all(self, body, event=None, **k):
+        return [r for r in super().report_all(body, event) if r["date"] not in {d.strftime("%Y%m%d") for d in self.nocc}]
+
+    def funnel(self, body):
+        self.calls += 1
+        self.tok += 59
+        self.bodies.append(body)
+        day = date.fromisoformat(body["dateRanges"][0]["startDate"])
+        n = len(body["funnel"]["steps"])
+        if day in self.empty:
+            return {"funnelTable": {"rows": []}}
+        f = self.shrink.get(day, 1)
+        names = ["first_open", "splash"] + [s["name"] for s in body["funnel"]["steps"][2:]]
+        steps = ["%d. %s" % (i + 1, s) for i, s in enumerate(names)]
+        dim = body["funnelBreakdown"]["breakdownDimension"]["name"]
+        if dim == "date":
+            vals = {"20261001": [sum(v[i] for v in self.data.values()) for i in range(n)]}
+        else:
+            grp = body["funnel"]["steps"][0]["filterExpression"]["andGroup"]["expressions"][1]["funnelFieldFilter"][
+                "inListFilter"]["values"]
+            vals = {c: list(self.data[c][:n]) for c in grp}
+        rows = [(s, b, int(v[i] * f)) for b, v in vals.items() for i, s in enumerate(steps)]
+        rows += [(s, fc.RT, sum(int(v[i] * f) for v in vals.values())) for i, s in enumerate(steps)]
+        return _table(rows, dim)
+
+
+def _old_rec(fo=100, **k):
+    """A day read on the old Home method: a funnel record with no "hv", final, whole."""
+    r = {"c": {"C00": [fo, fo - 10, fo - 20]}, "t": [fo, fo - 10, fo - 20], "smp": None, "fin": True,
+         "sg": fc.sig(STEPS), "at": "2026-10-10T00:01:00Z"}
+    r.update(k)
+    return r
+
+
+def test_sig_is_the_old_string_without_step_screens_and_a_method_marker_with_them():
+    old = hashlib.sha1(b"SplashScreen|HomeScreen").hexdigest()[:8]
+    assert fc.sig(STEPS) == fc.sig(STEPS, None) == fc.sig(STEPS, []) == old
+    new = hashlib.sha1(b"SplashScreen|HomeScreen|h2").hexdigest()[:8]
+    assert fc.sig(STEPS, ["L"]) == new != old
+    assert fc.sig(STEPS, ["L"]) == fc.sig(STEPS, ["P", "L", "I"])               # no class list: a weekly pick changes nothing
+    assert fc.sig({"splash": "S2", "home": "HomeScreen"}, ["L"]) != new         # a Splash / Home class change still does
+
+
+def test_group_body_alternates_with_step_screens_and_is_the_old_body_without():
+    d = TODAY - timedelta(days=2)
+    want = gf.funnel_body("SplashScreen", "HomeScreen", d, d, "countryId")
+    want["funnel"]["steps"][0]["filterExpression"] = {"andGroup": {"expressions": [
+        {"funnelEventFilter": {"eventName": "first_open"}},
+        {"funnelFieldFilter": {"fieldName": "countryId", "inListFilter": {"values": ["AA", "BB"]}}}]}}
+    assert fc.group_body(STEPS, d, ["BB", "AA"]) == fc.group_body(STEPS, d, ["AA", "BB"], []) == want
+    assert [s["name"] for s in want["funnel"]["steps"]] == ["first_open", "splash", "step"]
+    alt = fc.group_body(STEPS, d, ["BB", "AA"], AFTER)
+    st = alt["funnel"]["steps"]
+    assert [s["name"] for s in st] == ["first_open", "splash"] + list(gf.ALT)
+    assert st[0] == want["funnel"]["steps"][0] and alt["funnelBreakdown"] == want["funnelBreakdown"]
+    assert st[3]["filterExpression"] == gf.funnel_body("S", "H", d, d, after=AFTER)["funnel"]["steps"][3]["filterExpression"]
+
+
+def test_read_day_with_step_screens_reads_the_homes_that_end_on_the_home():
+    ga = AltGa()
+    d = TODAY - timedelta(days=5)
+    ccs = fc.countries(ga, d, d)[d.isoformat()]
+    rec = fc.read_day(ga, STEPS, d, ccs, TODAY, "now", None, AFTER)
+    assert [len(b["funnel"]["steps"]) for b in ga.bodies] == [9, 9]            # the day's total + its one group
+    assert rec["c"] == {"C00": [100, 90, ALT_HOME["C00"]], "C01": [50, 45, ALT_HOME["C01"]]}
+    assert rec["t"] == [150, 135, sum(ALT_HOME.values())]                        # the Homes of the values added up
+    assert rec["hv"] == gf.HOME_V and rec["sg"] == fc.sig(STEPS, AFTER) and rec["fin"] is True
+
+
+def test_read_day_without_step_screens_is_the_old_read_with_the_new_marker():
+    ga = AltGa()
+    d = TODAY - timedelta(days=5)
+    rec = fc.read_day(ga, STEPS, d, fc.countries(ga, d, d)[d.isoformat()], TODAY, "now")
+    assert [len(b["funnel"]["steps"]) for b in ga.bodies] == [3, 3]
+    assert rec["t"] == [150, 135, 125] and rec["c"]["C00"] == [100, 90, 85]     # the first Home, as before
+    assert rec["sg"] == fc.sig(STEPS) and rec["hv"] == gf.HOME_V
+
+
+# ── the re-reads ────────────────────────────────────────────────────────────────────────────────────────────────────
+NOW = datetime(2026, 10, 20, 6, tzinfo=timezone.utc)
+
+
+def _old_days(n=10, **k):
+    """n final days on the old method, TODAY − 3 (the newest final day) back."""
+    return {(TODAY - timedelta(days=3 + i)).isoformat(): _old_rec(**k) for i in range(n)}
+
+
+def _total_days(ga):
+    return [date.fromisoformat(b["dateRanges"][0]["startDate"]) for b in ga.bodies
+            if b["funnelBreakdown"]["breakdownDimension"]["name"] == "date"]
+
+
+def test_old_method_days_are_read_again_after_every_normal_read_newest_first():
+    store = {"days": _old_days()}                                       # no recent_at: today … 2 days back are due
+    ga, tally = AltGa(), {}
+    first = TODAY - timedelta(days=12)
+    assert fc.step_app(ga, store, STEPS, TODAY, NOW, first, tally=tally, after=AFTER) == "fetched"
+    assert _total_days(ga) == [TODAY - timedelta(days=i) for i in range(13)]  # the 3 normal reads, then T−3 … T−12
+    assert tally["rehome"] == 10
+    for k, v in store["days"].items():
+        assert v["hv"] == gf.HOME_V and v["sg"] == fc.sig(STEPS, AFTER) and "rs" not in v and "ho" not in v
+        assert v["t"][2] == sum(ALT_HOME.values())
+    assert fc.reread_due(store, STEPS, TODAY, NOW, AFTER) == [] and fc.old_left(store, AFTER) == 0
+
+
+def test_the_re_reads_are_per_day_two_tries_refresh_hours_apart_and_newest_first():
+    assert (fc.RS_MAX, fc.RE_TOKENS, fc.HOUR_KEEP) == (2, 3500, 0.75)
+    k = lambda i: (TODAY - timedelta(days=i)).isoformat()
+    store = {"days": {k(3): _old_rec(), k(4): _old_rec(rs=1, rsat="2026-10-20T03:00:00Z"),       # 3 h ago: not yet
+                      k(5): _old_rec(rs=1, rsat="2026-10-20T00:00:00Z"),                       # 6 h ago: second try
+                      k(6): _old_rec(rs=fc.RS_MAX, rsat="2026-10-01T00:00:00Z"),               # both tries used: never
+                      k(7): dict(_old_rec(), hv=2), k(8): {"none": True, "at": "t"},           # new method / no funnel
+                      TODAY.isoformat(): _old_rec(fin=False)}}                                 # not final: a normal read's
+    assert fc.reread_due(store, STEPS, TODAY, NOW, AFTER) == [TODAY - timedelta(days=3), TODAY - timedelta(days=5)]
+    assert fc.old_left(store, AFTER) == 5
+    assert fc.reread_due(store, STEPS, TODAY, NOW, []) == fc.reread_due(store, STEPS, TODAY, NOW, None) == []     # nothing to re-read
+    assert fc.old_left(store, []) == 0                                                              # (no step screens)
+
+
+def test_a_day_read_with_other_splash_or_home_classes_is_re_read_with_those_classes_and_an_unknown_one_stays():
+    """A class change: the day is read again with the classes it was read with (the main store's steps_changed names them;
+    today's would answer ≈ 0 for an app version that never logged them); a day whose classes nobody names stays."""
+    k = lambda i: (TODAY - timedelta(days=i)).isoformat()
+    past = [{"at": "2026-10-10", "from": {"splash": "SplashScreen", "home": "OldHomeScreen", "language": "L"}}]
+    other, unknown = fc.sig({"splash": "SplashScreen", "home": "OldHomeScreen"}), fc.sig({"splash": "X", "home": "Y"})
+    store = {"days": {k(3): _old_rec(), k(4): _old_rec(sg=other), k(5): _old_rec(sg=fc.sig(STEPS, AFTER)),
+                      k(6): _old_rec(sg=unknown)}}
+    assert other != fc.sig(STEPS)
+    assert fc.old_screens(STEPS, past) == {fc.sig(STEPS): {"splash": STEPS["splash"], "home": STEPS["home"]},
+                                           other: {"splash": "SplashScreen", "home": "OldHomeScreen"}}
+    assert fc.reread_due(store, STEPS, TODAY, NOW, AFTER) == [TODAY - timedelta(days=3)]              # (no past given)
+    assert fc.reread_due(store, STEPS, TODAY, NOW, AFTER, past) == [TODAY - timedelta(days=3), TODAY - timedelta(days=4)]
+    ga, tally = AltGa(), {}
+    old6 = dict(store["days"][k(6)])
+    fc.step_app(ga, store, STEPS, TODAY, NOW, TODAY - timedelta(days=6), tally=tally, after=AFTER, past=past)
+    rec = store["days"][k(4)]
+    assert rec["hv"] == 2 and rec["sg"] == fc.sig({"splash": "SplashScreen", "home": "OldHomeScreen"}, AFTER)
+    used = {b["dateRanges"][0]["startDate"]: b["funnel"]["steps"][1]["filterExpression"] for b in ga.bodies}
+    assert used[k(4)] == gf._screen("SplashScreen") and used[k(3)] == gf._screen(STEPS["splash"])
+    assert store["days"][k(6)] == old6 and k(6) not in used
+
+
+def test_the_re_reads_stop_at_the_token_cap_of_the_run(monkeypatch):
+    monkeypatch.setattr(fc, "RE_TOKENS", 300)
+    store = {"recent_at": "2026-10-20T05:00:00Z", "days": _old_days()}
+    ga, tally = AltGa(), {}
+    fc.step_app(ga, store, STEPS, TODAY, NOW, TODAY - timedelta(days=12), tally=tally, after=AFTER)
+    assert ga.tok == 6 * 59 and tally["rehome"] == 3                    # 2 calls a day: 118, 236, 354 ≥ 300 → stop
+    assert [k for k, v in store["days"].items() if v.get("hv")] == [(TODAY - timedelta(days=3 + i)).isoformat()
+                                                                     for i in range(3)]       # the newest three
+
+
+@pytest.mark.parametrize("quota,reads", [
+    ({"tokensPerHour": {"consumed": 11000, "remaining": 29000}}, 0),            # 72.5 % of 40,000 left: under 75 %
+    ({"tokensPerHour": {"consumed": 9000, "remaining": 31000}}, 10),            # 77.5 %
+    ({"tokensPerProjectPerHour": {"consumed": 4000, "remaining": 10000}}, 0),   # 71 % of 14,000
+    ({"tokensPerProjectPerHour": {"consumed": 3000, "remaining": 11000}}, 10),  # 78.6 %
+    (None, 10)])
+def test_the_re_reads_stop_under_75_percent_of_an_hourly_bucket(quota, reads):
+    store = {"recent_at": "2026-10-20T05:00:00Z", "days": _old_days()}
+    ga, tally = AltGa(), {}
+    ga.prop = {"quota": quota}
+    fc.step_app(ga, store, STEPS, TODAY, NOW, TODAY - timedelta(days=12), tally=tally, after=AFTER)
+    assert tally.get("rehome", 0) == reads
+
+
+def test_a_normal_read_is_never_held_back_by_the_re_read_floor():
+    store = {"days": _old_days()}                                       # the recent days are due as well
+    ga = AltGa()
+    ga.prop = {"quota": {"tokensPerHour": {"consumed": 30000, "remaining": 10000}}}
+    fc.step_app(ga, store, STEPS, TODAY, NOW, TODAY - timedelta(days=12), tally={}, after=AFTER)
+    assert _total_days(ga) == [TODAY - timedelta(days=i) for i in range(3)]       # today … 2 days back: read; no re-read
+
+
+def _redo(ga, rec, day, ref=None, after=AFTER, store=None):
+    """One re-read of `day` (stored as `rec`) through step_reread."""
+    store, tally = store or {"days": {day.isoformat(): rec}}, {}
+    did = fc.step_reread(ga, store, STEPS, [day], {}, set(), TODAY, "2026-10-20T06:00:00Z", after, ref, tally)
+    return store["days"][day.isoformat()], did, tally
+
+
+def test_a_re_read_GA4_cannot_answer_keeps_the_stored_day_and_never_holds_it():
+    d = TODAY - timedelta(days=5)
+    old = _old_rec()
+    for ga in (AltGa(empty=[d]),                                         # its funnel empty (a young day: not stored)
+               AltGa(nocc=[d]),                                          # its report names no country
+               AltGa(shrink={d: 0.1}),                                   # first opens collapsed to a tenth
+               AltGa(data={"C00": (100, 90, 85, 10, 6, 2, 1, 0, 0)}, shrink={d: 0.3})):
+        rec, did, tally = _redo(ga, dict(old), d)
+        assert did and tally == {"rehome": 1}
+        assert rec == dict(old, rs=1, rsat="2026-10-20T06:00:00Z") and "ho" not in rec and "hv" not in rec
+    gone = TODAY - timedelta(days=fc.AT_RISK_DAYS + 5)                    # old enough for the "gone" record: not stored either
+    rec, did, tally = _redo(AltGa(empty=[gone]), _old_rec(rs=1), gone)
+    assert rec == dict(_old_rec(), rs=2, rsat="2026-10-20T06:00:00Z") and not fc.is_gone(rec)
+
+
+def test_a_re_read_that_would_be_short_where_the_stored_day_was_not_keeps_it():
+    d = TODAY - timedelta(days=5)
+    ref = {d.isoformat(): 320}                                           # the main store counted 320: 150 first opens < half
+    rec, _, _ = _redo(AltGa(), _old_rec(170), d, ref)                    # (170 stored: whole, and 150 is no collapse of it)
+    assert fc.is_short(rec, 320) is False and rec["rs"] == 1 and "hv" not in rec
+    rec, _, _ = _redo(AltGa(), _old_rec(fo=120, ho=1), d, ref)           # a day that was short already may be replaced
+    assert rec["hv"] == gf.HOME_V and "ho" not in rec and "rs" not in rec
+
+
+def test_any_other_re_read_answer_replaces_the_day():
+    d = TODAY - timedelta(days=5)
+    rec, did, tally = _redo(AltGa(), _old_rec(rs=1, rsat="2026-10-19T00:00:00Z"), d)
+    assert did and tally == {"rehome": 1} and "rs" not in rec and "rsat" not in rec
+    assert rec["hv"] == gf.HOME_V and rec["sg"] == fc.sig(STEPS, AFTER) and rec["t"] == [150, 135, 120]
+    # (a day GA4 holds fewer first opens for, within noise of half: not collapsed)
+    rec, _, _ = _redo(AltGa(shrink={d: 0.6}), _old_rec(), d)
+    assert rec["hv"] == gf.HOME_V
+
+
+def test_is_short_on_a_home_v2_record_looks_at_first_opens_and_splash_only():
+    base = {"c": {"C00": [100, 100, 10]}, "t": [100, 100, 60], "fin": True, "at": "t"}
+    assert fc.is_short(base, None)                                       # the old method: Home 50 of 60 in no named country
+    assert not fc.is_short(dict(base, hv=gf.HOME_V), None)               # HOME_V 2: a country's Home is clamped by itself
+    assert fc.is_short({"c": {"C00": [100, 50, 10]}, "t": [100, 100, 60], "fin": True, "hv": gf.HOME_V}, None)   # splash
+    assert fc.is_short({"c": {"C00": [50, 50, 10]}, "t": [100, 100, 60], "fin": True, "hv": gf.HOME_V}, None)    # first opens
+    assert fc.is_short(dict(base, hv=gf.HOME_V, ho=1), None)             # held: short whatever its numbers
+
+
+def test_an_app_without_step_screens_is_read_and_stored_as_before():
+    store = {"recent_at": "2026-10-20T05:00:00Z", "days": _old_days()}
+    before = {k: dict(v) for k, v in store["days"].items()}
+    ga = AltGa()
+    assert fc.step_app(ga, store, STEPS, TODAY, NOW, TODAY - timedelta(days=12), tally={}, after=[]) == "fresh"
+    assert ga.calls == 0 and store["days"] == before                     # nothing to re-read, nothing touched
+    store.pop("recent_at")
+    fc.step_app(ga, store, STEPS, TODAY, NOW, TODAY - timedelta(days=12), tally={})
+    assert all(len(b["funnel"]["steps"]) == 3 for b in ga.bodies) and ga.calls == 3 * 2   # today … 2 days back, 3-step funnels
+    assert {k: v for k, v in store["days"].items() if k not in {(TODAY - timedelta(days=i)).isoformat() for i in range(3)}} == before
+    assert store["days"][TODAY.isoformat()]["sg"] == fc.sig(STEPS)
+
+
+def test_refresh_all_hands_the_main_stores_step_screens_down(tmp_path, monkeypatch):
+    import os
+    from admob_iq.db import write_json_gz_stable
+    from admob_iq.fetch import ga4_uninstall as gu
+    seen = {}
+    monkeypatch.setattr(fc, "step_app", lambda ga, store, steps, today, now, first=None, **k:
+                        seen.update(k) or "fresh")
+    monkeypatch.setattr(gf, "App", lambda tok, pid, sid, prop, over=None, max_calls=gf.MAX_CALLS:
+                        type("A", (), {"calls": 0, "tok": 0, "property_id": pid})())
+    monkeypatch.setattr(fc.ga4, "access_token", lambda *a: "tok")
+    monkeypatch.setattr(fc.ga4_probe, "owner_tokens", lambda env: ([("o", "rt")], None))
+    monkeypatch.setattr(gu, "load_state", lambda d: {"routes": {"by_package": {"pkg.a": {
+        "property_id": "P1", "stream_id": "s", "owner": "o"}}}, "tz": {}})
+    cfg, apps = {"client_id": "c", "client_secret": "s", "refresh_tokens": "x"}, [{"app_id": "ca-app-pub-0~a", "package": "pkg.a"}]
+    os.makedirs(os.path.join(str(tmp_path), fc.DIR))
+    for steps, after in ((dict(STEPS, language="LangScreen"), ["LangScreen"]), (STEPS, [])):
+        main = {"v": gf.STORE_V, "app_id": "ca-app-pub-0~a", "steps": steps, "time_zone": "UTC", "days": {"2026-10-01": {"first_open": 9}}}
+        write_json_gz_stable(gf.store_path(str(tmp_path), "ca-app-pub-0~a"), main)
+        fc.refresh_all(cfg, str(tmp_path), apps, now=NOW, workers=1)
+        assert seen["after"] == after and seen["past"] is None
+    main["steps_changed"] = [{"at": "2026-10-10", "from": {"splash": "S0", "home": "H0"}}]     # the screens of earlier picks
+    write_json_gz_stable(gf.store_path(str(tmp_path), "ca-app-pub-0~a"), main)
+    fc.refresh_all(cfg, str(tmp_path), apps, now=NOW, workers=1)
+    assert seen["past"] == main["steps_changed"]
+    main["after"] = ["A", "B"]                                           # the union the main store grew wins
+    write_json_gz_stable(gf.store_path(str(tmp_path), "ca-app-pub-0~a"), main)
+    fc.refresh_all(cfg, str(tmp_path), apps, now=NOW, workers=1)
+    assert seen["after"] == ["A", "B"]
+
+
+def test_refresh_all_counts_the_clamped_homes_of_its_own_stage_and_names_them_in_the_line(tmp_path, monkeypatch):
+    import os
+    from admob_iq.db import write_json_gz_stable
+    from admob_iq.fetch import ga4_uninstall as gu
+    clamp = {"home1": 5, "step1": 9}                                     # a country row GA4 left a step out of: Home < 0
+
+    def step(ga, store, steps, today, now, first=None, **k):
+        gf.final_home(clamp)
+        return "fresh"
+    monkeypatch.setattr(fc, "step_app", step)
+    monkeypatch.setattr(gf, "App", lambda tok, pid, sid, prop, over=None, max_calls=gf.MAX_CALLS:
+                        type("A", (), {"calls": 0, "tok": 0, "property_id": pid})())
+    monkeypatch.setattr(fc.ga4, "access_token", lambda *a: "tok")
+    monkeypatch.setattr(fc.ga4_probe, "owner_tokens", lambda env: ([("o", "rt")], None))
+    monkeypatch.setattr(gu, "load_state", lambda d: {"routes": {"by_package": {"pkg.a": {
+        "property_id": "P1", "stream_id": "s", "owner": "o"}}}, "tz": {}})
+    cfg, apps = {"client_id": "c", "client_secret": "s", "refresh_tokens": "x"}, [{"app_id": "ca-app-pub-0~a", "package": "pkg.a"}]
+    os.makedirs(os.path.join(str(tmp_path), fc.DIR))
+    main = {"v": gf.STORE_V, "app_id": "ca-app-pub-0~a", "steps": STEPS, "time_zone": "UTC", "days": {"2026-10-01": {"first_open": 9}}}
+    write_json_gz_stable(gf.store_path(str(tmp_path), "ca-app-pub-0~a"), main)
+    gf._CLAMPS[0] = 5                                                    # (another stage's count is not this stage's)
+    out = fc.refresh_all(cfg, str(tmp_path), apps, now=NOW, workers=1)
+    assert out["counts"]["clamped"] == 1 and fc.log_line(out).endswith("old method left 0, clamped 1")
+    assert "clamped" not in fc.log_line({"counts": dict.fromkeys(fc.COUNTS, 0)})
+
+
+def test_log_line_names_the_home_re_read_counts_only():
+    line = fc.log_line({"counts": dict(dict.fromkeys(fc.COUNTS, 0), rehome=7, old=9)})
+    assert line.endswith("tokens 0, home re-read 7, old method left 9")

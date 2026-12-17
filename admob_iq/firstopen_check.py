@@ -8,7 +8,8 @@ no data" from "fewer users" with the installs and a third check. Every threshold
 drop of 2.0 can be 1.996, not flagged); the output is rounded to 2 decimals.
 
 An app's context `A` (build_ctx) holds what the rules read:
-  U {date: (F, S, H, settled, {cc: (F, S, H)}, sg)}  the USABLE days of the country store (D1: three ints, S > 0, 0 ≤ H ≤ S)
+  U {date: (F, S, H, settled, {cc: (F, S, H)}, sg)}  the USABLE days of the country store (D1: three ints, S > 0, 0 ≤ H ≤ S;
+      in an app with step screens only a record read the new way — hv — has a Home: any other day is no data, never a 0)
   recs {date: record}, raw_f {date: first opens of any record with three ints}, recent_at, tz, first (its first day)
   rows / sp / steps / steps_changed   the First open page rows (language / permission / intro share of the main-read Splash)
   ins {date: [play, ads_fo, ga4_paid, ga4_all]}  installs per day (None = not read)
@@ -115,8 +116,12 @@ def is_read(A, d):
 
 
 # ── context ──────────────────────────────────────────────────────────────────────────────────────────────────────────
-def prep(store, tz=None):
-    """A country store (data/ga4_firstopen_cc) → the context's day parts (D1)."""
+def prep(store, tz=None, after=False, old=False):
+    """A country store (data/ga4_firstopen_cc) → the context's day parts (D1). after: the app has step screens — a record
+    without hv (read the old way: its Home counted a Home that Language / Permission still sat on) has no Home, so it is
+    not a usable day: never a 0 Home, never a "Gira" from an old number mixed with a new one. old: the app's page still
+    shows the old count (firstopen_build._old_mode) — no day has a Home here either, so the checks change method with the
+    page (until then weekly and update have nothing to judge); first opens (raw_f) stay every day's."""
     tz = tz or store.get("time_zone")
     recs, U, raw_f = {}, {}, {}
     for k, rec in (store.get("days") or {}).items():
@@ -129,6 +134,8 @@ def prep(store, tz=None):
         if not (isinstance(t, list) and len(t) == 3 and all(type(x) is int for x in t)):
             continue
         raw_f[d] = t[0]
+        if after and (old or (rec.get("hv") or 0) < gf.HOME_V):
+            continue
         if t[1] > 0 and 0 <= t[2] <= t[1]:
             cs = {cc: tuple(v) for cc, v in sorted((rec.get("c") or {}).items())
                   if isinstance(v, list) and len(v) == 3 and all(type(x) is int for x in v)}
@@ -147,9 +154,10 @@ def _iso_keys(m):
     return out
 
 
-def build_ctx(store, tz=None, rows=None, steps=None, steps_changed=None, sp=None, ins=None, vv=None, ev=None, req=None):
-    """The context of one app: prep(store) + the other inputs (ISO-day keys are turned into dates)."""
-    A = prep(store, tz)
+def build_ctx(store, tz=None, rows=None, steps=None, steps_changed=None, sp=None, ins=None, vv=None, ev=None, req=None,
+              after=False, old=False):
+    """The context of one app: prep(store, after, old) + the other inputs (ISO-day keys are turned into dates)."""
+    A = prep(store, tz, after, old)
     A.update(rows={r[0]: r for r in (rows or ()) if isinstance(r, (list, tuple)) and r}, steps=steps or {},
              steps_changed=steps_changed or [], sp=sp or {}, ins=_iso_keys(ins), vv=_iso_keys(vv), ev=_iso_keys(ev),
              req=_iso_keys(req))

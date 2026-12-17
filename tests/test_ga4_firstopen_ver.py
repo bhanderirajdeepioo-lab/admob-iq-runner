@@ -76,8 +76,10 @@ class World:
                 data = dict(vers)
             else:
                 data = {v: (x[0], x[1], x[1] // (2 if cls == "LangScreen" else 3)) for v, x in vers.items()}
-        rows = [(i, s, fc.RT, sum(x[i] for x in data.values())) for i, s in enumerate(("first_open", "splash", "step"))]
-        rows += [(i, s, k, x[i]) for k, x in data.items() for i, s in enumerate(("first_open", "splash", "step"))]
+        names = [s["name"] for s in steps]              # (the alternating Home funnel: all users end on its first Home)
+        val = lambda x, n: x[0] if n == "first_open" else x[1] if n == "splash" else x[2] if n in ("step", "home1") else 0
+        rows = [(i, n, fc.RT, sum(val(x, n) for x in data.values())) for i, n in enumerate(names)]
+        rows += [(i, n, k, val(x, n)) for k, x in data.items() for i, n in enumerate(names)]
         j = _table(rows, dim)
         kind = "cc" if dim == "countryId" else "home" if cls == STEPS["home"] else "step"
         smp = self.smp.get(kind) if isinstance(self.smp, dict) else (self.smp if dim == "appVersion" else None)
@@ -106,9 +108,9 @@ class FakeGa:
         return self.w.answer(body)
 
 
-def mkcc(first_back, last_back=0, sg=None, ccs=None, t=(300, 250, 120)):
+def mkcc(first_back, last_back=0, sg=None, ccs=None, t=(300, 250, 120), **kw):
     ccs = ccs or {"AA": [150, 120, 60], "BB": [110, 90, 40], "CC": [20, 15, 8]}
-    return {"v": 1, "days": {iso(n): {"t": list(t), "c": ccs, "sg": sg or fc.sig(STEPS), "fin": True}
+    return {"v": 1, "days": {iso(n): dict({"t": list(t), "c": ccs, "sg": sg or fc.sig(STEPS), "fin": True}, **kw)
                              for n in range(last_back, first_back + 1)}}
 
 
@@ -120,17 +122,22 @@ def prop(**kw):
     return dict({"quota": None, "stop": None}, **kw)
 
 
-def run(world=None, store=None, cc=None, main=None, steps=STEPS, now=NOW, today=TODAY, pr=None, ga=None, tally=None):
+def run(world=None, store=None, cc=None, main=None, steps=STEPS, now=NOW, today=TODAY, pr=None, ga=None, tally=None,
+        after=None):
     ga = ga or FakeGa(world)
     store = {"v": 1} if store is None else store
     res = gfv.step_app(ga, pr if pr is not None else prop(), store, steps, main if main is not None else mkmain(60),
-                       cc if cc is not None else mkcc(10), today, now, "UTC", tally)
+                       cc if cc is not None else mkcc(10), today, now, "UTC", tally, after)
     return res, ga, store
 
 
-def rec_of(vers, fin=True, sg=None, **kw):
-    return dict({"h": {k: list(v) for k, v in vers.items()}, "st": {}, "c": {}, "big": [], "n": len(vers), "smp": None,
-                 "fin": fin, "sg": sg or fc.sig(STEPS), "kg": {}, "at": "2026-10-01T00:00:00Z"}, **kw)
+def rec_of(vers, fin=True, sg=None, hv=gf.HOME_V, **kw):
+    """A stored day (hv None: read on the old Home method, before HOME_V 2)."""
+    r = dict({"h": {k: list(v) for k, v in vers.items()}, "st": {}, "c": {}, "big": [], "n": len(vers), "smp": None,
+              "fin": fin, "sg": sg or fc.sig(STEPS), "kg": {}, "at": "2026-10-01T00:00:00Z"}, **kw)
+    if hv:
+        r["hv"] = hv
+    return r
 
 
 # ── the requests and the parse ─────────────────────────────────────────────────────────────────────────────────────
@@ -148,7 +155,7 @@ def test_bodies_breakdown_step_funnels_and_the_group_with_both_filters():
     assert ex[2] == {"funnelFieldFilter": {"fieldName": "appVersion",
                                            "stringFilter": {"matchType": "EXACT", "value": "2.0"}}}
     assert g["funnelBreakdown"]["breakdownDimension"]["name"] == "countryId"
-    assert len(fc.group_body("SplashScreen", "HomeScreen", d, ["AA"])["funnel"]["steps"][0]["filterExpression"][
+    assert len(fc.group_body(PLAIN, d, ["AA"])["funnel"]["steps"][0]["filterExpression"][
         "andGroup"]["expressions"]) == 2                # the country fetch's own body is untouched
 
 
@@ -444,7 +451,8 @@ def _data_dir(tmp_path, monkeypatch, world, cc=True, n_apps=1, quota=None, props
         main = dict(mkmain(60), v=gf.STORE_V, app_id=aid, **({"time_zone": main_tz} if main_tz else {}))
         write_json_gz_stable(gf.store_path(str(tmp_path), aid), main)
         if cc:
-            write_json_gz_stable(fc.store_path(str(tmp_path), aid), dict(mkcc(10), app_id=aid))
+            write_json_gz_stable(fc.store_path(str(tmp_path), aid), dict(mkcc(10, sg=fc.sig(STEPS, gf.after_of(main)),
+                                                                              hv=gf.HOME_V), app_id=aid))
     monkeypatch.setattr(gfv.ga4, "_call", _api(world, quota))
     monkeypatch.setattr(gfv.ga4, "_sleep", lambda s: None)
     monkeypatch.setattr(gfv.ga4, "access_token", lambda *a: "tok")
@@ -470,7 +478,7 @@ def test_refresh_all_writes_the_store_and_state_prints_nothing_and_the_line_is_c
     assert set(st) == {a["app_id"] for a in apps[:2]} and all(v["last_ok"] == NOW_ISO and v["key"] and v["turn"] for v in st.values())
     line = gfv.log_line(out)
     assert re.fullmatch(r"ga4 first open by version: apps 2, fetched 2, fresh 0, no screens 0, failed 0, deferred 0, new days \d+, "
-                        r"no countries 0, held 0, short read again 0, calls \d+, tokens \d+", line), line
+                        r"no countries 0, held 0, short read again 0, calls \d+, tokens \d+, home re-read 0, old method left 0", line), line
     assert "ca-app" not in line and "pkg." not in line and "error" not in line
     cap = capsys.readouterr()
     assert cap.out == "" and cap.err == ""
@@ -514,7 +522,7 @@ def test_the_property_that_waited_longest_goes_first(tmp_path, monkeypatch):
               "pkg.a1": {"property_id": "P2", "stream_id": "S1", "owner": "o"}}
     monkeypatch.setattr(gu, "load_state", lambda d: {"routes": {"by_package": routes}, "tz": {}})
     order = []
-    monkeypatch.setattr(gfv, "step_app", lambda ga, pr, store, steps, main, cc, today, now, tz="UTC", tally=None:
+    monkeypatch.setattr(gfv, "step_app", lambda ga, pr, store, steps, main, cc, today, now, tz="UTC", tally=None, after=None:
                         order.append(ga.property_id) or "fresh")
     os.makedirs(os.path.join(str(tmp_path), gfv.DIR))
     json.dump({"v": 1, "fetch": {apps[0]["app_id"]: {"turn": "2026-10-20T05:00:00Z"}, apps[1]["app_id"]: {}}},
@@ -570,10 +578,10 @@ def hrs(h):
     return (NOW - timedelta(hours=h)).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
-def mkcc_old(from_back, extra=40):
+def mkcc_old(from_back, extra=40, **kw):
     """A country store whose newest unbroken run (current screens) starts `from_back` days back, with `extra` older days under
     other screens: every day of the run has 28 usable days before it (the big countries)."""
-    cc = mkcc(from_back + extra)
+    cc = mkcc(from_back + extra, **kw)
     for n in range(from_back + 1, from_back + extra + 1):
         cc["days"][iso(n)]["sg"] = "other"
     return cc
@@ -930,7 +938,7 @@ def _state(tmp_path, fetch):
 
 def _stub(monkeypatch, fn):
     """step_app replaced: fn(ga, pr, store, steps, main, cc, today, now, tz) → its result."""
-    monkeypatch.setattr(gfv, "step_app", lambda ga, pr, store, steps, main, cc, today, now, tz="UTC", tally=None:
+    monkeypatch.setattr(gfv, "step_app", lambda ga, pr, store, steps, main, cc, today, now, tz="UTC", tally=None, after=None:
                         fn(ga, pr, store, steps, main, cc, today, now, tz))
 
 
@@ -947,11 +955,20 @@ def test_apps_of_a_property_and_properties_go_by_who_waited_longest(tmp_path, mo
     assert all(st[x]["turn"] == NOW_ISO for x in a)      # everyone had a turn
 
 
+def test_refresh_all_counts_the_clamped_homes_of_its_own_stage_and_names_them_in_the_line(tmp_path, monkeypatch):
+    apps = _data_dir(tmp_path, monkeypatch, World())
+    _stub(monkeypatch, lambda *a: gf.final_home({"home1": 5, "step1": 9}) or "fresh")
+    gf._CLAMPS[0] = 5                                                    # (another stage's count is not this stage's)
+    out = gfv.refresh_all(CFG, str(tmp_path), apps, now=NOW, workers=1)
+    assert out["counts"]["clamped"] == 1 and gfv.log_line(out).endswith("old method left 0, clamped 1")
+    assert "clamped" not in gfv.log_line({"counts": dict.fromkeys(gfv.COUNTS, 0)})
+
+
 def test_a_failed_app_is_tried_again_after_exactly_three_hours_with_the_kind_cleared_by_a_good_run(tmp_path, monkeypatch):
     apps = _data_dir(tmp_path, monkeypatch, World())
     aid, calls, mode = apps[0]["app_id"], [], ["boom"]
 
-    def step(ga, pr, store, steps, main, cc, today, now, tz):
+    def step(ga, pr, store, steps, main, cc, today, now, tz, tally=None, after=None):
         calls.append(now)
         if mode[0] == "boom":
             raise RuntimeError("HTTP 403 secret detail")
@@ -977,7 +994,7 @@ def test_a_quota_stop_defers_the_rest_of_the_property_and_the_flag_goes_with_the
     apps = _data_dir(tmp_path, monkeypatch, World(), n_apps=2)
     seen, mode = [], ["stop"]
 
-    def step(ga, pr, store, steps, main, cc, today, now, tz):
+    def step(ga, pr, store, steps, main, cc, today, now, tz, tally=None, after=None):
         seen.append(main["app_id"])
         if mode[0] == "stop":
             pr["stop"] = "quota_low"
@@ -1104,9 +1121,9 @@ def test_the_stored_file_carries_its_identity_is_named_by_the_file_key_and_the_l
     s = gfv.load_store(path)
     assert s["package"] == "pkg.a0" and s["time_zone"] == "UTC" and s["v"] == gfv.STORE_V
     assert gfv.load_state(str(tmp_path))["fetch"][aid]["key"] == gu.file_key(aid)
-    c = dict(selected=1, fetched=2, fresh=3, no_steps=4, failed=5, deferred=6, days=7, no_c=8, held=9, reread=10, calls=11, tokens=12)
+    c = dict(selected=1, fetched=2, fresh=3, no_steps=4, failed=5, deferred=6, days=7, no_c=8, held=9, reread=10, calls=11, tokens=12, rehome=13, old=14)
     assert gfv.log_line({"counts": c}) == ("ga4 first open by version: apps 1, fetched 2, fresh 3, no screens 4, failed 5, deferred 6, "
-                                          "new days 7, no countries 8, held 9, short read again 10, calls 11, tokens 12")
+                                          "new days 7, no countries 8, held 9, short read again 10, calls 11, tokens 12, home re-read 13, old method left 14")
 
 
 def test_a_store_of_another_version_a_corrupt_state_and_an_unchanged_state_are_handled(tmp_path):
@@ -1132,7 +1149,7 @@ def test_a_store_of_another_version_a_corrupt_state_and_an_unchanged_state_are_h
 def test_the_counts_no_countries_held_and_short_read_again_reach_the_status(tmp_path, monkeypatch):
     apps = _data_dir(tmp_path, monkeypatch, World(step=421))
     aid = apps[0]["app_id"]
-    write_json_gz_stable(fc.store_path(str(tmp_path), aid), dict(mkcc_old(40), app_id=aid))
+    write_json_gz_stable(fc.store_path(str(tmp_path), aid), dict(mkcc_old(40, sg=fc.sig(STEPS, gf.after_of(mkmain(0))), hv=gf.HOME_V), app_id=aid))
     out = gfv.refresh_all(CFG, str(tmp_path), apps, now=NOW, workers=1)
     assert out["counts"]["no_c"] == 1 and out["counts"]["days"] == 1 and out["counts"]["held"] == out["counts"]["reread"] == 0
     tmp2, w = tmp_path / "b", World()
@@ -1181,3 +1198,209 @@ def test_a_first_day_that_answers_empty_with_real_tokens_far_above_the_run_budge
 
 def test_split_keeps_a_version_that_has_only_splash_users():
     assert gfv.split(_table([(1, "splash", "9.9", 5)], "appVersion"))[0] == {"9.9": [0, 5, 0]}
+
+
+# ══ the Home "past the steps" (17 Dec 2026): the alternating Home funnel, hv 2, the re-read of the days read before ═══
+AFTER = ["LangScreen", "IntroScreen"]               # the app's step screens (gf.after_of)
+SG_NEW = fc.sig(STEPS, AFTER)
+ALT_NAMES = ["first_open", "splash", "home1", "step1", "home2", "step2", "home3", "step3", "home4"]
+
+
+def _alt_dates(ga):
+    """The days of the alternating Home calls (by version, no country filter) in call order."""
+    return [b["dateRanges"][0]["startDate"] for b in ga.bodies if len(b["funnel"]["steps"]) == 9
+            and b["funnelBreakdown"]["breakdownDimension"]["name"] == "appVersion"]
+
+
+def old_days(*backs, **kw):
+    return {n: rec_of(VERS, hv=None, **kw) for n in backs}
+
+
+def test_the_home_funnel_alternates_with_step_screens_extra_steps_and_the_plain_app_stay_as_they_were():
+    d = dt(3)
+    plain = gf.funnel_body("SplashScreen", "HomeScreen", d, d, "appVersion")
+    assert gfv.version_body(STEPS, "home", d) == plain == gfv.version_body(STEPS, "home", d, []) == gfv.version_body(STEPS, "home", d, None)
+    b = gfv.version_body(STEPS, "home", d, AFTER)
+    assert b == gf.funnel_body("SplashScreen", "HomeScreen", d, d, "appVersion", after=AFTER)
+    assert [s["name"] for s in b["funnel"]["steps"]] == ALT_NAMES and b["funnelBreakdown"]["breakdownDimension"]["name"] == "appVersion"
+    assert gfv.version_body(STEPS, "language", d, AFTER) == gfv.version_body(STEPS, "language", d)      # an extra step's funnel never does
+    assert len(gfv.version_body(STEPS, "intro", d, AFTER)["funnel"]["steps"]) == 3
+    g = gfv.country_group_body(STEPS, d, ["BB", "AA"], "2.0", AFTER)
+    ex = g["funnel"]["steps"][0]["filterExpression"]["andGroup"]["expressions"]
+    assert [s["name"] for s in g["funnel"]["steps"]] == ALT_NAMES and g["funnelBreakdown"]["breakdownDimension"]["name"] == "countryId"
+    assert ex[1]["funnelFieldFilter"]["inListFilter"] == {"values": ["AA", "BB"]} and ex[2]["funnelFieldFilter"]["stringFilter"]["value"] == "2.0"
+    ex.pop()                                                    # (minus the version filter: the country fetch's own body)
+    assert g == fc.group_body(STEPS, d, ["BB", "AA"], AFTER)
+    assert len(gfv.country_group_body(STEPS, d, ["AA"], "2.0")["funnel"]["steps"]) == 3
+    assert gfv.country_group_body(STEPS, d, ["AA"], "2.0", []) == gfv.country_group_body(STEPS, d, ["AA"], "2.0")
+
+
+def test_split_reads_both_shapes_the_alternating_one_gives_the_users_who_end_on_the_home_the_total_row_the_same_way():
+    cols = {"1.0": [100, 90, 80, 30, 25, 5, 4, 0, 0], "2.0": [50, 40, 30, 0, 0, 0, 0, 0, 0]}
+    cols[fc.RT] = [sum(c[i] for c in cols.values()) for i in range(9)]
+    rows = [(i, n, k, c[i]) for k, c in cols.items() for i, n in enumerate(ALT_NAMES)]
+    j = _table(rows, "appVersion")
+    j["funnelTable"]["metadata"] = {"samplingMetadatas": [{"samplesReadCount": "1", "samplingSpaceSize": "4"}]}
+    h, rt, smp = gfv.split(j)
+    assert h == {"1.0": [100, 90, (80 - 30) + (25 - 5) + 4], "2.0": [50, 40, 30]} and smp == 0.25
+    assert rt == [150, 130, 74 + 30]                                # (RT's own row, same formula)
+    gf.clamps(reset=True)
+    h, _, _ = gfv.split(_table([(0, "first_open", "x", 10), (1, "splash", "x", 9), (2, "home1", "x", 5), (3, "step1", "x", 8)],
+                               "appVersion"))
+    assert h == {"x": [10, 9, 0]} and gf.clamps(reset=True) == 1    # (kam data: never below 0, and counted)
+    t3 = _table([(i, s, "1.0", v) for i, (s, v) in enumerate((("first_open", 10), ("splash", 9), ("step", 7)))], "appVersion")
+    assert gfv.split(t3) == ({"1.0": [10, 9, 7]}, [0, 0, 0], None)
+
+
+def test_a_day_read_with_step_screens_alternates_in_the_home_and_country_calls_not_in_the_step_calls_and_carries_hv_and_sg():
+    ga, d = FakeGa(World()), dt(5)
+    rec = gfv.read_day(ga, prop(), STEPS, d, ["language"], ["AA", "BB"], TODAY, "now", after=AFTER)
+    assert rec["hv"] == gf.HOME_V == 2 and rec["sg"] == SG_NEW != fc.sig(STEPS)
+    assert rec["h"] == {k: list(v) for k, v in VERS.items()} and set(rec["c"]) == {"1.0", "2.0"} and rec["c"]["1.0"]["AA"] == [30, 25, 12]
+    n = [len(b["funnel"]["steps"]) for b in ga.bodies]
+    assert n == [9, 3, 9, 9]                                    # Home (alternating), the language step, 2 main versions' groups
+    rec = gfv.read_day(FakeGa(World()), prop(), PLAIN, d, [], [], TODAY, "now")
+    assert rec["hv"] == 2 and rec["sg"] == fc.sig(PLAIN) == fc.sig(PLAIN, [])      # no step screens: the old signature
+
+
+def test_reread_due_is_newest_first_final_in_the_run_with_fewer_than_rs_max_tries_and_refresh_hours_apart():
+    L = gfv.FINAL_LAG
+    days = {iso(n): rec_of(VERS, hv=None) for n in range(L - 1, L + 8)}
+    days[iso(L + 1)] = rec_of(VERS)                                                 # on the new method
+    days[iso(L + 2)] = rec_of(VERS, hv=None, rs=gfv.RS_MAX)                         # tried RS_MAX times
+    days[iso(L + 3)] = rec_of(VERS, hv=None, rs=1, rsat=hrs(gfv.REFRESH_HOURS - 0.1))     # tried a little under 6 h ago
+    days[iso(L + 4)] = rec_of(VERS, hv=None, rs=1, rsat=hrs(gfv.REFRESH_HOURS))           # exactly 6 h ago: due
+    days[iso(L + 5)] = {"none": True, "why": "young", "at": NOW_ISO}
+    days[iso(L + 6)] = {"none": True, "why": "ga4", "n": 2, "fin": True, "at": NOW_ISO}
+    store, frm = {"v": 1, "days": days}, dt(L + 7)
+    got = gfv.reread_due(store, STEPS, frm, TODAY, NOW, AFTER)
+    assert got == [dt(L), dt(L + 4), dt(L + 7)] and got == sorted(got, reverse=True)       # (L − 1 is not final yet)
+    assert gfv.reread_due(store, STEPS, dt(L + 4), TODAY, NOW, AFTER) == [dt(L), dt(L + 4)]        # nothing before the run's first day
+    assert gfv.reread_due(store, STEPS, frm, TODAY, NOW, []) == gfv.reread_due(store, STEPS, frm, TODAY, NOW, None) == []
+    assert gfv.old_left(store, AFTER) == 6 and gfv.old_left(store, []) == 0 and gfv.old_left(None, AFTER) == 0
+
+
+def test_a_day_read_with_other_splash_or_home_classes_is_never_due_for_a_re_read():
+    L = gfv.FINAL_LAG
+    other = fc.sig({"splash": "SplashScreen", "home": "OldHomeScreen"})
+    assert other != fc.sig(STEPS)
+    days = {iso(L): rec_of(VERS, hv=None), iso(L + 1): rec_of(VERS, hv=None, sg=other)}
+    assert gfv.reread_due({"v": 1, "days": days}, STEPS, dt(L + 1), TODAY, NOW, AFTER) == [dt(L)]
+
+
+def test_the_old_days_are_read_again_after_every_normal_read_newest_first_and_replaced_by_the_new_method():
+    L = gfv.FINAL_LAG
+    store = fs(skip=(2,), put=old_days(L, L + 1, L + 2))
+    tally = {}
+    res, ga, store = run(World(), store=store, cc=mkcc(10, sg=SG_NEW, hv=2), after=AFTER, tally=tally)
+    assert res == "fetched" and _alt_dates(ga) == [iso(2), iso(L), iso(L + 1), iso(L + 2)]    # the missing day first
+    assert tally["rehome"] == 3 and gfv.old_left(store, AFTER) == 0
+    for n in (L, L + 1, L + 2):
+        r = store["days"][iso(n)]
+        assert r["hv"] == 2 and r["sg"] == SG_NEW and "rs" not in r and "ho" not in r and r["at"] == NOW_ISO
+    assert store["days"][iso(2)]["hv"] == 2 and store["days"][iso(2)]["sg"] == SG_NEW
+    res, ga, store = run(World(), store=store, cc=mkcc(10, sg=SG_NEW, hv=2), after=AFTER)   # nothing left: nothing asked
+    assert res == "fresh" and ga.calls == 0
+
+
+def test_an_app_without_step_screens_is_never_read_again_for_the_missing_hv():
+    res, ga, store = run(World(), store=fs(put=old_days(5, 6)), cc=mkcc(10), after=None)
+    assert res == "fresh" and ga.calls == 0 and "hv" not in store["days"][iso(5)]
+    res, ga, store = run(World(), store=fs(put=old_days(5, 6)), cc=mkcc(10), after=[])
+    assert res == "fresh" and ga.calls == 0
+
+
+def test_the_re_reads_stay_inside_the_runs_token_budget_and_call_cap(monkeypatch):
+    L = gfv.FINAL_LAG
+    put = old_days(L, L + 1, L + 2)
+    res, ga, store = run(World(step=500), store=fs(put=put), cc=mkcc(10, sg=SG_NEW, hv=2), after=AFTER)   # 3 calls × 500 a day
+    assert res == "fetched" and ga.tok == 1500 and gfv.old_left(store, AFTER) == 2          # a second day (3000) does not fit 2100
+    assert "hv" in store["days"][iso(L)] and "hv" not in store["days"][iso(L + 1)]            # … the newest went first
+    monkeypatch.setattr(gfv, "MAX_CALLS", 3)
+    res, ga, store = run(World(), store=fs(put=put), cc=mkcc(10, sg=SG_NEW, hv=2), after=AFTER)
+    assert ga.calls == 3 and gfv.old_left(store, AFTER) == 2
+
+
+def test_the_re_reads_wait_while_an_hourly_quota_bucket_is_under_75_percent_normal_reads_go_on():
+    L = gfv.FINAL_LAG
+    low = {"tokensPerHour": {"consumed": 20000, "remaining": 20000}}           # 50 % left of 40,000
+    ok = {"tokensPerHour": {"consumed": 8000, "remaining": 32000}}              # 80 %
+    res, ga, store = run(World(), store=fs(skip=(2,), put=old_days(L)), cc=mkcc(10, sg=SG_NEW, hv=2), after=AFTER, pr=prop(quota=low))
+    assert res == "fetched" and _alt_dates(ga) == [iso(2)] and gfv.old_left(store, AFTER) == 1
+    low = {"tokensPerProjectPerHour": {"consumed": 4000, "remaining": 9000}}   # 69 % of 13,000
+    res, ga, store = run(World(), store=fs(put=old_days(L)), cc=mkcc(10, sg=SG_NEW, hv=2), after=AFTER, pr=prop(quota=low))
+    assert res == "fresh" and ga.calls == 0
+    res, ga, store = run(World(), store=fs(put=old_days(L)), cc=mkcc(10, sg=SG_NEW, hv=2), after=AFTER, pr=prop(quota=ok))
+    assert res == "fetched" and _alt_dates(ga) == [iso(L)]
+
+
+def test_a_re_read_GA4_answers_empty_or_collapsed_or_shorter_than_the_old_one_keeps_the_old_day_with_its_try_never_held():
+    L = gfv.FINAL_LAG
+    cc = mkcc(10, sg=SG_NEW, hv=2)                                              # (the country store's first opens: 300 a day)
+    for how in ("empty", "collapsed", "short"):
+        w = World()
+        old = rec_of({"1.0": (200, 150, 80)} if how == "short" else VERS, hv=None)
+        if how == "empty":
+            w.empty.add(dt(L))
+        elif how == "collapsed":
+            w.by_day[dt(L)] = {"1.0": (30, 25, 10)}                             # under half of the old day
+        else:
+            w.by_day[dt(L)] = {"1.0": (120, 100, 60)}                           # not collapsed (≥ 100), under half of 300, old was not
+        tally = {}
+        res, ga, store = run(w, store=fs(put={L: old}), cc=cc, after=AFTER, tally=tally)
+        assert store["days"][iso(L)] == dict(old, rs=1, rsat=NOW_ISO), how
+        assert tally["rehome"] == 1 and res == "fetched" and "ho" not in store["days"][iso(L)]
+    old = rec_of({"1.0": (100, 90, 50)}, hv=None)                               # any other answer replaces it
+    res, ga, store = run(World(), store=fs(put={L: old}), cc=cc, after=AFTER)
+    assert store["days"][iso(L)]["hv"] == 2 and store["days"][iso(L)]["h"] == {k: list(v) for k, v in VERS.items()}
+
+
+def test_a_kept_old_day_is_tried_rs_max_times_refresh_hours_apart_and_then_left_as_it_is():
+    L, w = gfv.FINAL_LAG, World(empty={dt(gfv.FINAL_LAG)})
+    cc, store = mkcc(10, sg=SG_NEW, hv=2), fs(put=old_days(L))
+    seen = []
+    for h in (0, gfv.REFRESH_HOURS - 0.5, gfv.REFRESH_HOURS, 2 * gfv.REFRESH_HOURS, 3 * gfv.REFRESH_HOURS):
+        res, ga, store = run(w, store=store, cc=cc, after=AFTER, now=NOW + timedelta(hours=h))
+        seen.append((ga.calls > 0, store["days"][iso(L)].get("rs")))
+    assert seen == [(True, 1), (False, 1), (True, 2), (False, 2), (False, 2)]
+    assert "hv" not in store["days"][iso(L)] and "ho" not in store["days"][iso(L)] and gfv.old_left(store, AFTER) == 1
+
+
+def test_run_from_skips_a_country_day_kept_on_the_old_method_but_stops_at_one_still_to_be_read_again():
+    S = "newsg"
+    cc = mkcc(9, sg=S, hv=2)
+    cc["days"].update({iso(n): dict(cc["days"][iso(0)], sg="old", hv=None, rs=gfv.RS_MAX) for n in (10, 11)})
+    cc["days"].update({iso(n): dict(cc["days"][iso(0)]) for n in (12, 13)})
+    assert not cc["days"][iso(10)]["hv"] and gfv.run_from(cc, S) == dt(13)           # kept old: like a "none" day
+    cc["days"][iso(11)]["rs"] = gfv.RS_MAX - 1
+    assert gfv.run_from(cc, S) == dt(9)                                              # one more try to come: the run stops there
+    del cc["days"][iso(11)]["rs"]
+    assert gfv.run_from(cc, S) == dt(9)
+    cc["days"][iso(11)].update(rs=gfv.RS_MAX, hv=2)                                  # on the new method but under other screens
+    assert gfv.run_from(cc, S) == dt(9)
+    newest = {"days": {iso(0): dict(cc["days"][iso(9)], sg="old", hv=None, rs=gfv.RS_MAX)}}
+    assert gfv.run_from(newest, S) is None                                           # (a kept-old day never starts the run)
+    # a plain app (no step screens): nothing changes — the old signature and the old rule
+    plain = mkcc(9, sg=fc.sig(PLAIN))
+    assert gfv.run_from(plain, fc.sig(PLAIN, [])) == dt(9)
+
+
+def test_step_app_follows_the_country_store_under_the_new_signature_old_country_days_make_the_run_wait():
+    old_cc = mkcc(10)                                                               # every day on the old method (sg without after)
+    res, ga, store = run(World(), store=fs(put=old_days(5)), cc=old_cc, after=AFTER)
+    assert res == "fresh" and ga.calls == 0 and "hv" not in store["days"][iso(5)]
+
+
+def test_refresh_all_reads_the_old_days_again_counts_them_and_counts_those_of_an_app_it_did_not_read(tmp_path, monkeypatch):
+    L = gfv.FINAL_LAG
+    apps = _data_dir(tmp_path, monkeypatch, World(step=3), n_apps=2)
+    a0, a1 = [a["app_id"] for a in apps]
+    for aid in (a0, a1):
+        write_json_gz_stable(gfv.store_path(str(tmp_path), aid), dict(fs(put=old_days(L, L + 1, L + 2)), app_id=aid))
+    gfv.save_state(str(tmp_path), {"v": 1, "fetch": {a1: {"fail": "auth", "last_try": NOW_ISO}}})     # a1 waits its retry
+    out = gfv.refresh_all(CFG, str(tmp_path), apps, now=NOW, workers=1)
+    c = out["counts"]
+    assert out["apps"] == {a0: "fetched", a1: "failed"} and c["rehome"] == 3 and c["old"] == 3        # a1's 3 old days stay counted
+    s = gfv.load_store(gfv.store_path(str(tmp_path), a0))
+    assert all(s["days"][iso(n)]["hv"] == 2 and s["days"][iso(n)]["sg"] == SG_NEW for n in (L, L + 1, L + 2))
+    assert gfv.log_line(out).endswith("home re-read 3, old method left 3")

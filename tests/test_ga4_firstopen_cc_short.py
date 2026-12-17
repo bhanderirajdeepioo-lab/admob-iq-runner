@@ -447,7 +447,7 @@ def _one_app(tmp_path, monkeypatch, step=None):
 def test_refresh_all_passes_the_first_open_counts_and_counts_the_short_days(tmp_path, monkeypatch):
     got = {}
 
-    def step(ga, store, steps, today, now, first=None, ref=None, tally=None):
+    def step(ga, store, steps, today, now, first=None, ref=None, tally=None, after=None, past=None):
         got.update(ref=ref, first=first)
         tally["reread"], tally["healed"], tally["held"] = 2, 1, 1
         store["days"][K5]["rr"] = 1                             # (no call made: the try is kept all the same)

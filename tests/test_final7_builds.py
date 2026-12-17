@@ -138,7 +138,7 @@ def _cc_reads(data, ages, lag):
     for d, age in ages.items():
         at = date.fromisoformat(d) + timedelta(days=age)
         recs[d] = {"c": {"XA": list(TX.EXACT)}, "t": list(TX.EXACT), "smp": None, "fin": age >= lag,
-                   "sg": gfc.sig(TX.STEPS), "at": at.isoformat() + "T00:05:00Z"}
+                   "hv": 2, "sg": TX._NEW["sg"], "at": at.isoformat() + "T00:05:00Z"}
     write_json_gz_stable(gfc.store_path(data, TX.AID), {"v": gfc.STORE_V, "app_id": TX.AID, "days": recs})
 
 

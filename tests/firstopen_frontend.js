@@ -162,6 +162,7 @@ const tick = () => new Promise(r => setTimeout(r, 0));
   try { await byCountry(); } catch (e) { errors.push(String(e && e.stack || e)); }
   try { out.ads = await byAds(); } catch (e) { errors.push(String(e && e.stack || e)); }
   try { out.chk = await byChecks(); } catch (e) { errors.push(String(e && e.stack || e)); }
+  try { out.nullhome = await byNullHome(); } catch (e) { errors.push(String(e && e.stack || e)); }
   console.log(JSON.stringify({ errors, out }));
 })();
 
@@ -328,9 +329,11 @@ async function byCountry() {
   // ... across the WHOLE country view (crumb, notes, Steps card, board, cards): the reason once, the dates once (the note
   // under the Country control), the board's note without either (the tab's lead line, on every view, only DEFINES "incl.
   // late open" — not counted)
-  const cnt = (s, re) => (s.match(re) || []).length, hv = h.replace(/^<p class="fo-note fo-lead">.*?<\/p>/, '');
-  R.pick_cols_once = hv.length < h.length && h.split(FO._.CC_COLS).length === 2 && cnt(h, /country-wise nahi padhe/g) === 1
-    && cnt(h, /Language \/ Permission/g) === 1 && cnt(hv, /late open/g) === 1 && cnt(h, /Country view me sirf/g) === 1;
+  // (the Home line under the title — "Language / Permission ke baad Home …" — is the tab's own, said once on every view: not counted either)
+  const cnt = (s, re) => (s.match(re) || []).length, HN = /<p class="fo-note fo-homenote">.*?<\/p>/, hn = h.replace(HN, ''), hv = hn.replace(/^<p class="fo-note fo-lead">.*?<\/p>/, '');
+  R.pick_home_line = cnt(h, HN) === 1 && cnt(h, /Home<\/b> = Language \/ Permission ke baad Home tak pahunche new users \(17 Dec 2026 se\)\. Pehle Home screen khulte hi gin liya jaata tha\./g) === 1;
+  R.pick_cols_once = hv.length < hn.length && hn.split(FO._.CC_COLS).length === 2 && cnt(hn, /country-wise nahi padhe/g) === 1
+    && cnt(hn, /Language \/ Permission/g) === 1 && cnt(hv, /late open/g) === 1 && cnt(hn, /Country view me sirf/g) === 1;
   R.pick_dates_once = cnt(h, /1 Aug 2026 – 29 Sep 2026/g) === 1 && cnt(h, /GA4 sirf ~2 mahine/g) === 1
     && /Google Ads ne nahi batayi\.<\/p><\/div><\/div><div class="card fo-card"><div class="ct"><h3>Every month · /.test(h);
   R.pick_no_gap = !h.includes('fo-gap') && !h.includes('fo-ccgap');
@@ -826,5 +829,83 @@ async function byChecks() {
   c.fetchGzJson = () => Promise.resolve(JSON.parse(JSON.stringify(FW)));
   c.DATA = { ...c.DATA, firstopen: { file: 'firstopen.json.gz', v: 'c5', apps: {} } }; FO.paint(); await tick(); await tick();
   R.name_title = card(S.innerHTML, 'fo-wk').includes('<span title="Nu">Nu</span>');
+  return R;
+}
+
+// ── HOME PAST THE STEPS (17 Dec 2026): a day with no Home of the new method has home / home_any null. SYNTHETIC rows made up here.
+// A Home share = Σ Home ÷ Σ Splash over the days whose Home is not null; null = "—" in every table, a gap in the chart, never 0;
+// the one explanation line under the title. ──
+async function byNullHome() {
+  const R = {};
+  const S = el('firstopen');
+  const dd = i => { const d = new Date(Date.UTC(2026, 7, 1 + i)); return d.toISOString().slice(0, 10); };
+  // Aug 1 … 6: Home 60 / null / 80 / null / 40 / null of a Splash of 100 (home_any one more; null on the same days); Sep 1, 2: no Home at all
+  const H = [60, null, 80, null, 40, null];
+  const days = H.map((h, i) => [dd(i), 120, 100, h, 101, h == null ? null : h + 1, null, null, null, null])
+    .concat([['2026-09-01', 120, 100, null, 101, null, null, null, null, null], ['2026-09-02', 120, 100, null, 101, null, null, null, null, null]]);
+  const app = { key: 'kn', app: 'Nul App', app_id: 'id-n', steps: { splash: 'S', home: 'H', language: 'L' }, steps_changed: [], first_day: dd(0), final_till: '2026-09-02', td: '2026-08-06', days };
+  const sum = { key: 'kn', app: 'Nul App', status: 'Normal', why: '', s2h: 0.6, usual: 0.6, change: 0, s2h_any: 0.6, opened: 0.83, opened_usual: 0.83, fo_day: 120, fo_day_usual: 120, steps: {}, final_days: 3, sample: null };
+  const FILE = { v: 1, apps: [app], summary: [sum] };
+  // the chart's box: the svg + tooltip it queries, as stubs that keep what the module writes
+  const ev = {}, tip = { hidden: true, innerHTML: '', style: {}, offsetWidth: 100 };
+  const svg = { getBoundingClientRect: () => ({ left: 0, width: 600 }), addEventListener: (t, f) => { ev[t] = f; }, querySelector: () => ({ setAttribute() {} }) };
+  const box = { clientWidth: 600, _html: '', get innerHTML() { return box._html; }, set innerHTML(v) { box._html = String(v); }, querySelector: q => q === 'svg' ? svg : q === '.fo-tip' ? tip : null };
+  const c = { ...ctx, DATA: { firstopen: { file: 'firstopen.json.gz', v: 'n1', apps: {} }, apps_catalog: [{ app_id: 'id-n', app_name: 'Nul App' }] }, APP: 'Nul App',
+    document: { querySelector: q => q === '.screen.on' ? { dataset: { screen: 'firstopen' } } : (q === '.screen[data-screen=firstopen]' ? S : null),
+      getElementById: id => id === 'fo-chart' ? box : null },
+    screenDiv: () => S, appIdOf: n => n === 'Nul App' ? 'id-n' : '', fetchGzJson: () => Promise.resolve(JSON.parse(JSON.stringify(FILE))) };
+  vm.createContext(c); vm.runInContext(src, c);
+  const FO = c.FO, T = h => String(h).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+  const tr = (h, re) => { const m = h.match(re); return m ? (m[0].match(/<td[^>]*>.*?<\/td>/g) || []).map(T) : null; };
+  FO.render(); FO.paint(); await tick(); await tick();
+  const h = S.innerHTML;
+  // sum(): the Home count skips a null day, null when there is none; the other fields as ever
+  const rs = app.days.slice(0, 6);
+  R.sum = [FO._.sum(rs, 'home'), FO._.sum(rs, 'splash'), FO._.sum(app.days.slice(6), 'home'), FO._.sum(app.days.slice(6), 'home_any'), FO._.sum([], 'first_open')];
+  // the one explanation line, right under the lead, once
+  const NOTE = '<p class="fo-note fo-homenote"><b>Home</b> = Language / Permission ke baad Home tak pahunche new users (17 Dec 2026 se). Pehle Home screen khulte hi gin liya jaata tha.</p>';
+  R.note = h.split(NOTE).length === 2 && h.indexOf('fo-lead') < h.indexOf(NOTE) && h.indexOf(NOTE) < h.indexOf('class="fo-crumb"');
+  // an app still re-reading its older days ("rehome", NEW mode): the same line says their "—" fills in; gone when done
+  const ra = FO._.appOf(c.APP); ra.rehome = true; FO.paint(); await tick();
+  const RH = ' Is app ke purane din naye tareeke se dobara padhe ja rahe hain — jin dino me abhi “—” hai, wo padhe jaate hi bhar jayenge.</p>';
+  R.note_rehome = [S.innerHTML.split(NOTE.replace('</p>', RH)).length === 2, h.indexOf('dobara padhe ja rahe') < 0];
+  // an app the fetch has not moved yet ("old"): its line says its Home is still the old count, never the new meaning
+  delete ra.rehome; ra.old = true; FO.paint(); await tick();
+  const OLDL = '<p class="fo-note fo-homenote"><b>Home</b> (is app me abhi purana tareeka) = Home screen khulte hi gin liya. Naya tareeka (Language / Permission ke baad Home tak pahunche new users, 17 Dec 2026 se) iske purane din GA4 se dobara padhne ke baad aayega.</p>';
+  R.note_old = [S.innerHTML.split(OLDL).length === 2, S.innerHTML.indexOf(NOTE) < 0,
+    FO._.homeNote(null).endsWith(' Abhi 1 app me purana tareeka hai (unke page pe likha hai).')];
+  delete ra.old; FO.paint(); await tick();
+  R.note_old.push(FO._.homeNote(null) === NOTE.replace('<p class="fo-note fo-homenote">', '').replace('</p>', ''), S.innerHTML.split(NOTE).length === 2);
+  // Today (a null day) is "—", yesterday 40 %; the 7-day cell is the summary's
+  R.mini = tr(h, /<tr><td>Splash → Home<\/td>.*?<\/tr>/);
+  R.mini_late = tr(h, /<tr><td>Incl\. late open<\/td>.*?<\/tr>/);
+  // Every month: Aug = Σ 180 ÷ Σ 300 = 60 % over the 3 days with a Home (not 180 ÷ 600 = 30 %); Sep has none: "—" and "—"
+  const row = re => tr(h, re);
+  R.month_aug = row(/<tr><td class="fo-nm">Aug 2026 <small>· 6d<\/small><\/td>.*?<\/tr>/);
+  R.month_sep = row(/<tr><td class="fo-nm">Sep 2026 <small>· 2d<\/small><\/td>.*?<\/tr>/);
+  // Every day: a null Home = "—", its share "—", never 0 / 0 %
+  R.day_null = row(/<tr><td class="fo-nm">2 Aug 2026[^<]*<\/td>.*?<\/tr>/);
+  R.day_ok = row(/<tr><td class="fo-nm">3 Aug 2026[^<]*<\/td>.*?<\/tr>/);
+  R.no_zero_pct = !/<b>0%<\/b>/.test(h);
+  // the chart: the Home line has a gap at each null day (three separate pieces, no L), the last value is the last Home day's
+  const pathH = (box.innerHTML.match(/<path d="([^"]*)" class="h"\/>/) || [])[1] || '';
+  R.chart = { pieces: (pathH.match(/M/g) || []).length, joined: pathH.includes('L'), last: /class="hl">40%<\/text>/.test(box.innerHTML) };
+  const at = i => { ev.pointermove({ clientX: 38 + (600 - 84) * i / (days.length - 1) }); return T(tip.innerHTML); };
+  R.tip_null = at(1); R.tip_ok = at(2);
+  // the hub's card (the pointer's numbers): an app with no Home yet says "—", not 0%
+  c.DATA.firstopen.apps = { 'Nul App': { status: 'Too early', s2h: null, usual: null, change: null, fo_day: 120, id: 'id-n' } };
+  R.card = FO.card('Nul App').line.replace(/<[^>]+>/g, '');
+  // by country: a null Home day keeps null in the country's rows (never 0), a day with a Home is as before
+  const cd = { days: [['2026-08-01', 10, 8, 4, null, { XA: [10, 8, 4] }], ['2026-08-02', 10, 8, null, null, { XA: [10, 8, null] }], ['2026-08-03', 10, 8, null, null, {}]] };
+  R.ccrows = FO._.ccRows(cd, 'XA').map(r => r.slice(1, 4));
+  R.ccrows_absent = FO._.ccRows(cd, 'XB').map(r => r.slice(1, 4));
+  // the period board: the country's share = Σ Home ÷ Σ Splash of the days it HAS a Home (4 ÷ 8, not 4 ÷ 16); the unnamed users the same
+  const F = FO._.perFunnel(cd, '2026-08-01', '2026-08-03');
+  R.perfunnel = [F.tot, F.by.XA];
+  // … and the board's rows: XA 4 ÷ 8 = 50 % (Σ Home ÷ Σ Splash of day 1 only; never 4 ÷ 16), the All countries row the same 50 %, the unnamed row 0 users on that day
+  FO._.setPer('all');
+  const bd = { days: cd.days, final_till: '2026-09-02', first_day: '2026-08-01', summary: [{ cc: 'XA', status: 'Normal', why: '', s2h: 0.5, usual: 0.5, change: 0, opened: 0.8, opened_usual: 0.8, fo_day: 10, fo_day_usual: 10, final_days: 1, sample: null, share: 1 }] };
+  const tb = FO._.ccTable(app, bd), cell = (re) => { const m = tb.match(re); return m ? (m[0].match(/<td[^>]*>.*?<\/td>/g) || []).map(T) : null; };
+  R.board = { all: cell(/<tr class="fo-tot">.*?<\/tr>/), xa: cell(/<tr class="clk"[^>]*data-fo-ccr="XA".*?<\/tr>/), un: cell(/<tr class="fo-un">.*?<\/tr>/) };
   return R;
 }
