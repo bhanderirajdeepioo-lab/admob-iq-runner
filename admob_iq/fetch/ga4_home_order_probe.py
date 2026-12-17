@@ -14,7 +14,12 @@ store's own steps), over DAYS final days (property time zone), one funnel call e
   chain  first_open → Splash → each extra step in the order language, intro, permission → Home   (2+ extra steps)
   ev     the app's own events with "home" in the name (new users, by event name; ads and caller-ID events left out) and
   ev>H   first_open → Splash → any of them (the developer's own "home" event)
-Read-only against GA4; the only write is ga4/home_order_probe.json in the PRIVATE repo. This repo's Actions log is PUBLIC:
+ROUND 2 (17 Dec, after round 1 showed the Home screen opening right after the Splash and the steps on top of it in a few
+apps): only `base` and the alternating funnel the fix needs, per app with an extra step —
+  alt<W>  first_open → Splash → Home → any step (≤W) → Home → any step (≤W) → Home → any step (≤W) → Home, for W = 300 s
+          and 3600 s: a user whose deepest step is a Home ended on the Home with no step left after it, so
+          Σ (Home_k − step_k) = the users who got past the steps to the Home (round 1's report stays as it was).
+Read-only against GA4; the only write is ga4/home_order_probe2.json (round 1: home_order_probe.json) in the PRIVATE repo. This repo's Actions log is PUBLIC:
 one counts line, error types only (stderr hidden by the workflow step).
 """
 import os
@@ -30,7 +35,9 @@ from admob_iq.fetch import ga4_d1d7_probe as pr
 from admob_iq.fetch import ga4_firstopen as gf
 from admob_iq.fetch import ga4_uninstall as gu
 
-OUT_PATH = "ga4/home_order_probe.json"
+OUT_PATH = "ga4/home_order_probe2.json"
+ROUND = 2
+ALT_WITHIN = ("300s", "3600s")      # a step after a Home: within this of it
 DATA_DIR = "_private"
 BUDGET_SEC = 22 * 60
 DAYS = 14
@@ -77,7 +84,22 @@ def bodies(steps, events, start, end):
         out.append(("chain", f([scr(x) for x in xs] + [scr("home")])))
     if events:
         out.append(("ev>H", f([_step("ev", _any([_event(e) for e in events]), gf.STEP_WITHIN)])))
+    if ROUND == 2:
+        out = [x for x in out if x[0] == "base"]
+        if xs:
+            anyx = _any([gf._screen(steps[x]) for x in xs])
+            for w in ALT_WITHIN:
+                alt = [scr("home", "home1")]
+                for k in (1, 2, 3):
+                    alt += [_step("step%d" % k, anyx, w), scr("home", "home%d" % (k + 1))]
+                out.append(("alt" + w[:-1], f(alt)))
     return out
+
+
+def final_home(n):
+    """An alternating funnel's counts → the users whose deepest step is a Home: Σ (home_k − step_k), within 0 … home1."""
+    tot = sum(int(n.get("home%d" % k) or 0) - int(n.get("step%d" % k) or 0) for k in (1, 2, 3)) + int(n.get("home4") or 0)
+    return max(0, min(tot, int(n.get("home1") or 0)))
 
 
 def home_events(rows):
@@ -113,6 +135,8 @@ def probe_app(store, token, prop, over, today_of=None):
     ga = gf.App(token, store["property_id"], store["stream_id"], prop, over=over, max_calls=MAX_CALLS)
     try:
         try:
+            if ROUND == 2:
+                raise LookupError("round 2 reads no events")
             rows = ga.report({"dateRanges": [{"startDate": start.isoformat(), "endDate": end.isoformat()}],
                               "dimensions": [{"name": "eventName"}], "metrics": [{"name": "activeUsers"}],
                               "orderBys": [{"metric": {"metricName": "activeUsers"}, "desc": True}], "limit": 500},
@@ -120,12 +144,16 @@ def probe_app(store, token, prop, over, today_of=None):
             res["events"] = home_events(rows)
         except gf.Stop:
             raise
+        except LookupError:
+            pass
         except Exception as e:
             res["events_err"] = pr._err(e)
         for name, body in bodies(steps, [n for n, _ in res.get("events") or []], start, end):
             try:
                 j = ga.funnel(body)
                 t = {"n": counts_of(j), "sample": gf.sampling(j)}
+                if name.startswith("alt"):
+                    t["final"] = final_home(t["n"])
                 if name == "base":
                     t["next"] = _sub(j.get("funnelVisualization"))
                 res["tests"][name] = t
@@ -196,7 +224,7 @@ def main(env=None, clock=time.monotonic):
     c["not_read"] = len(stores) - len(out)
     report = {"at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "days": DAYS, "counts": c, "apps": out}
     print(public_line(c) + ", not read %d" % c["not_read"], flush=True)
-    if not pr.write_private(OUT_PATH, pr._dump(report), "ga4 first-open home order probe"):
+    if not pr.write_private(OUT_PATH, pr._dump(report), "ga4 first-open home order probe round %d" % ROUND):
         sys.exit("private repo write failed")
     print("home order probe: report written", flush=True)
 

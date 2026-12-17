@@ -11,7 +11,8 @@ def _names(b):
     return [s["name"] for s in b["funnel"]["steps"]]
 
 
-def test_bodies_ask_each_order_once_and_keep_the_page_funnel_windows():
+def test_bodies_ask_each_order_once_and_keep_the_page_funnel_windows(monkeypatch):
+    monkeypatch.setattr(hp, "ROUND", 1)
     got = dict(hp.bodies(STEPS, ["x_home_made", "home_shown"], date(2026, 11, 1), date(2026, 11, 14)))
     assert list(got) == ["base", "H>language", "language>H", "H>permission", "permission>H", "onb", "onb>H", "chain", "ev>H"]
     assert got["base"]["funnelNextAction"] == {"nextActionDimension": {"name": "unifiedScreenClass"}, "limit": "5"}
@@ -32,7 +33,8 @@ def test_bodies_ask_each_order_once_and_keep_the_page_funnel_windows():
     assert [e["funnelEventFilter"]["eventName"] for e in ev] == ["x_home_made", "home_shown"]
 
 
-def test_bodies_without_extra_steps_or_events_ask_the_base_only():
+def test_bodies_without_extra_steps_or_events_ask_the_base_only(monkeypatch):
+    monkeypatch.setattr(hp, "ROUND", 1)
     got = hp.bodies({"splash": "S", "home": "H"}, [], date(2026, 11, 1), date(2026, 11, 14))
     assert [k for k, _ in got] == ["base"]
     one = dict(hp.bodies({"splash": "S", "home": "H", "intro": "I"}, ["h1"], date(2026, 11, 1), date(2026, 11, 14)))
@@ -81,6 +83,7 @@ def _store():
 
 
 def test_probe_app_reads_each_test_and_keeps_the_counts(monkeypatch):
+    monkeypatch.setattr(hp, "ROUND", 1)
     monkeypatch.setattr(gf, "App", FakeApp)
     FakeApp.stop_at = None
     r = hp.probe_app(_store(), "tok", {}, None, today_of=lambda tz: date(2026, 12, 17))
@@ -92,6 +95,7 @@ def test_probe_app_reads_each_test_and_keeps_the_counts(monkeypatch):
 
 
 def test_a_stop_keeps_what_was_read_and_no_token_reads_nothing(monkeypatch):
+    monkeypatch.setattr(hp, "ROUND", 1)
     monkeypatch.setattr(gf, "App", FakeApp)
     FakeApp.stop_at = 3
     r = hp.probe_app(_store(), "tok", {}, None, today_of=lambda tz: date(2026, 12, 17))
@@ -106,3 +110,44 @@ def test_the_public_line_is_counts_only():
     line = hp.public_line(hp.counts(apps))
     assert line == ("home order probe: apps 1, complete 1, stopped 0, errors 0, test errors 1, calls 9, tokens 30")
     assert "secret" not in line and "123456" not in line and "ca-app-pub" not in line
+
+
+# ── round 2: the alternating funnel ─────────────────────────────────────────────────────────────────────────────────
+def test_round_2_asks_the_base_and_one_alternating_funnel_per_window():
+    got = dict(hp.bodies(STEPS, ["x_home_made"], date(2026, 11, 1), date(2026, 11, 14)))
+    assert list(got) == ["base", "alt300", "alt3600"]
+    for w, name in (("300s", "alt300"), ("3600s", "alt3600")):
+        st = got[name]["funnel"]["steps"]
+        assert [s["name"] for s in st] == ["first_open", "splash", "home1", "step1", "home2", "step2", "home3", "step3",
+                                           "home4"]
+        assert [s.get("withinDurationFromPriorStep") for s in st] == [None, gf.SPLASH_WITHIN] + [gf.STEP_WITHIN, w] * 3 + [
+            gf.STEP_WITHIN]
+        anyx = st[3]["filterExpression"]["orGroup"]["expressions"]
+        assert [e["funnelEventFilter"]["funnelParameterFilterExpression"]["funnelParameterFilter"]["stringFilter"]["value"]
+                for e in anyx] == ["LangScreen", "PermScreen"]
+        assert st[3]["filterExpression"] == st[5]["filterExpression"] == st[7]["filterExpression"]
+        assert all(s["filterExpression"] == gf._screen("HomeScreen") for s in st[2::2])
+    assert [k for k, _ in hp.bodies({"splash": "S", "home": "H"}, [], date(2026, 11, 1), date(2026, 11, 14))] == ["base"]
+
+
+def _deepest(seq):
+    """A user's screens after the Splash ('H' / 'x') → how far the alternating funnel H, x, H, x, H, x, H gets them."""
+    want, k = "H", 0
+    for c in seq:
+        if k < 7 and c == want:
+            k, want = k + 1, ("x" if want == "H" else "H")
+    return k
+
+
+def test_final_home_counts_the_users_whose_last_screen_is_the_home_skippers_included():
+    users = {"H": 30, "xH": 20, "Hx": 9, "HxH": 15, "HxHxH": 4, "HxHx": 3, "x": 7, "": 5, "xHx": 2, "HHxxH": 1,
+             "HxHxHxH": 2, "HxHxHx": 1}
+    n = {"home1": 0, "step1": 0, "home2": 0, "step2": 0, "home3": 0, "step3": 0, "home4": 0}
+    names = list(n)
+    for seq, c in users.items():
+        for i in range(_deepest(seq)):
+            n[names[i]] += c
+    want = sum(c for seq, c in users.items() if seq.endswith("H"))
+    assert hp.final_home(n) == want == 30 + 20 + 15 + 4 + 1 + 2
+    assert hp.final_home({"home1": 10, "step1": 14}) == 0                          # (kam data) never below 0
+    assert hp.final_home({"home1": 10, "step1": 0, "home2": 9, "step2": 0}) == 10   # never above the first Home
