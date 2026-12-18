@@ -93,7 +93,8 @@ function ccEv(i) {
       ['XB', /<tr class="clk[^"]*"[^>]*data-fo-ccr="XB".*?<\/tr>/], ['XC', /<tr class="clk[^"]*"[^>]*data-fo-ccr="XC".*?<\/tr>/],
       ['un', /<tr class="fo-un".*?<\/tr>/]]) { const m = tb.match(re); out.board[k] = m ? cells(m[0]) : null; }
     const bd = FO._.ccBoard(app, CC);
-    out.board_note = /Splash · app event<\/b> \/ <b>Home · app event<\/b> = app ke apne events \(app_splash_created \/ app_home_created\)/.test(bd);
+    out.board_note = /Splash · app event<\/b> \/ <b>Home · app event<\/b> = app ke apne events \(app_splash_created \/ app_home_created\) ke users: period me pehli baar aaye users \(install ka din\), event kisi bhi session ka, har user ek baar;/.test(bd)
+      && !/pehle session/.test(bd);
     FO._.setPer('all');
     const early = FO._.ccBoard(app, Object.assign({}, CC, { ev: CC.ev.slice(10) }));
     out.board_lim = /App events 11 Aug 2026 se/.test(early);

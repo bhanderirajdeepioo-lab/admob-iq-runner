@@ -949,6 +949,21 @@ def test_no_events_store_and_the_partner_build_are_byte_for_byte_as_before(tmp_p
     assert _fo_files(out) == partner and "events" not in fb.pop_line()
 
 
+def test_a_store_of_the_first_session_rule_v1_is_never_shown_beside_install_day_numbers(tmp_path):
+    """v1 (first-session users by event day, before 18 Dec 2026 evening) and v2 (install days, any session) count different
+    users: until the fetch reads an app again (v2, from scratch) the page shows no events for it, never a mix."""
+    from admob_iq.fetch import ga4_firstopen_ev as fe
+    data, out = _dirs(tmp_path)
+    _store(data, "a~1", 60, 0.57, 0.60)
+    _cc_store(data, "a~1")
+    _ev_store(data, "a~1")
+    s = fe.gu.load_store(fe.store_path(data, "a~1"))
+    write_json_gz_stable(fe.store_path(data, "a~1"), dict(s, v=1))
+    assert fe.STORE_V == 2 and fe.load_store(fe.store_path(data, "a~1")) is None
+    fb.run({}, data, out, {}, now=NOW)
+    assert all("ev" not in a for a in _read(os.path.join(out, fb.FILE))["apps"]) and "events" not in fb.pop_line()
+
+
 def test_a_broken_events_store_costs_only_its_ev(tmp_path, monkeypatch):
     from admob_iq.fetch import ga4_firstopen_ev as fe
     data, out = _dirs(tmp_path)

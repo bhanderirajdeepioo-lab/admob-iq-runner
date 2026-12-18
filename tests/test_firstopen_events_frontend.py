@@ -36,8 +36,9 @@ def test_the_small_table_has_the_event_rows_over_the_screens_windows(out):
 def test_the_note_names_the_events_and_says_why_they_differ(out):
     n = out["note"]
     assert "Splash = app_splash_created · Language = lang_open · Home = app_home_created · events badle 1 Sep" in n
-    assert "sirf pehli baar aaye users" in n and "Screen GA4 khud ginta hai, event app bhejta hai" in n
-    assert "Firebase ka Events report wapas aaye users bhi ginta hai" in n
+    assert "jo users us din pehli baar aaye (install ka din)" in n and "kisi bhi session me, har user ek baar" in n
+    assert "Screen GA4 khud ginta hai, event app bhejta hai" in n and "pehle session" not in n
+    assert "Firebase ka Events report period se pehle aaye purane users ko bhi ginta hai" in n
 
 
 def test_the_board_has_the_two_event_columns_users_and_share_this_month(out):
