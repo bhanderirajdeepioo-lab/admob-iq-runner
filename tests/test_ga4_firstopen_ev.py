@@ -160,6 +160,17 @@ def test_the_events_are_looked_at_again_after_7_days_and_a_changed_pick_is_kept(
     assert again["ev"]["splash"] == new["ev"]["splash"] == "app_splash_v2" and new["t"][3] is None
 
 
+def test_an_empty_re_pick_keeps_the_pick_and_its_days_and_logs_no_change():
+    store, first = {}, TODAY - timedelta(days=40)
+    fe.step_app(FakeGA(), store, main_store(first), TODAY, NOW)
+    picked, n = dict(store["events"]), len(store["days"])
+    for k, disc in ((7, []), (14, [["first_open", 100], ["app_home_created", 80]])):   # GA4 answered nothing / no splash
+        later, day = NOW + timedelta(days=k), TODAY + timedelta(days=k)
+        assert fe.step_app(FakeGA(disc=disc), store, main_store(first), day, later) == "fetched"
+        assert store["events"] == picked and "events_changed" not in store and len(store["days"]) >= n
+        assert store["days"][day.isoformat()]["ev"] == picked and store["events_at"] == fe.gu._now_iso(later)
+
+
 def test_no_step_event_reads_no_day_and_looks_again_only_a_week_later():
     ga, store = FakeGA(disc=[["first_open", 100], ["level_start", 90]]), {}
     assert fe.step_app(ga, store, main_store(TODAY - timedelta(days=30)), TODAY, NOW) == "no_events"

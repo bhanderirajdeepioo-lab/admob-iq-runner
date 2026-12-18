@@ -159,9 +159,11 @@ def step_app(ga, store, main, today, now):
     did, now_iso = False, gu._now_iso(now)
     if not store.get("events_at") or gu._hours_since(store.get("events_at"), now) >= EVENTS_DAYS * 24:
         ev = pick_events(discover(ga, today))
-        if store.get("events_at") and ev != (store.get("events") or {}):
-            store.setdefault("events_changed", []).append({"at": today.isoformat(), "from": store.get("events") or {}})
-        store["events"], store["events_at"], did = ev, now_iso, True
+        if ev or not store.get("events"):                 # an empty re-pick (GA4 answered nothing / a thin week) keeps
+            if store.get("events") and ev != store["events"]:   # the pick: an event the app stopped logging reads 0s
+                store.setdefault("events_changed", []).append({"at": today.isoformat(), "from": store["events"]})
+            store["events"] = ev
+        store["events_at"], did = now_iso, True
     ev = store.get("events") or {}
     if not ev:
         return "no_events"
