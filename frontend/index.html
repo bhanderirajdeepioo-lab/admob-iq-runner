@@ -55,8 +55,9 @@ html.teammode:not(.tm-ok) :is(.tb-ctl,.botbar){display:none!important}
 .tm-late{color:var(--bad);font-weight:700;white-space:nowrap}.tm-due,.tm-done{white-space:nowrap;font-size:12px}
 .tm-sl,.tm-lr{border-top:1px solid var(--line);padding:10px 0}.tm-sl:first-of-type{border-top:0}
 .tm-who{font-size:12.5px;margin:6px 0;color:var(--ink2);overflow-wrap:anywhere}.tm-quote{font-size:12.5px;margin:4px 0;color:var(--ink);overflow-wrap:anywhere}
+.tm-ct{flex-wrap:wrap;gap:2px 10px}.tm-ct h3{white-space:nowrap}
 .tm-snaph{font-size:12px;color:var(--muted);margin:8px 0 4px}.tm-snapw{max-height:232px;overflow:auto;border:1px solid var(--line);border-radius:9px}
-table.tm-snap{width:100%;border-collapse:collapse;font-size:12px}.tm-snap th,.tm-snap td{padding:5px 9px;text-align:right;white-space:nowrap;border-top:1px solid var(--line)}
+table.tm-snap{width:100%;border-collapse:collapse;font-size:12px}.tm-snap th,.tm-snap td{padding:5px 7px;text-align:right;white-space:nowrap;border-top:1px solid var(--line)}.tm-snap th,.tm-snap td:first-child{white-space:normal}
 .tm-snap thead th{border-top:0;color:var(--muted);font-weight:650}.tm-snap th:first-child,.tm-snap td:first-child{text-align:left}.tm-perw{max-height:none}
 .tm-tiles{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px}.tm-tile{border:1px solid var(--line);border-radius:10px;padding:8px 10px;min-width:0}
 .tm-tile b{display:block;font-size:20px;color:#fff}.tm-tile span{font-size:11.5px;color:var(--muted)}.tm-tile.bad b{color:var(--bad)}
@@ -29233,7 +29234,7 @@ function tmListHtml(){ const L=TML.list; if(!L) return tmWait('list');
   const open=L.filter(l=>!l.ans), done=L.filter(l=>l.ans);
   const row=l=>'<div class="uni-upd tm-ln" role="button" tabindex="0" data-tm-line="'+(+l.id)+'">'+tmAp(l)+'<span class="rl">'+puE(tmTitleT(l))+'</span>'+tmText(l)
     +(l.ans?'<span class="tm-done">'+tmAns(l)+'</span>':tmDue(l))+'<span class="lnk go">›</span></div>';
-  return '<div class="card fo-card"><div class="ct"><h3>📋 My list'+(open.length?' · '+open.length+' baaki':'')+'</h3><span class="faint" style="font-size:11.5px">line pe tap = us app ka First open page, upar jawab ka bar · jawab line ke din se 2 din baad 23:59 IST tak</span></div>'
+  return '<div class="card fo-card"><div class="ct tm-ct"><h3>📋 My list'+(open.length?' · '+open.length+' baaki':'')+'</h3><span class="faint" style="font-size:11.5px">line pe tap = us app ka First open page, upar jawab ka bar · jawab line ke din se 2 din baad 23:59 IST tak</span></div>'
     +(open.map(row).join('')||'<p class="fo-note">✅ Abhi koi line baaki nahi. Har Friday weekly check aata hai: jis app me Splash → Home gira ho, uski line yahan aayegi (naye version ke 3 din baad bhi).</p>')+'</div>'
     +(done.length?'<div class="card fo-card"><div class="ct"><h3>Jawab diye · pichhle 14 din</h3></div>'+done.map(row).join('')+'</div>':''); }
 // a line's app page (+ its answer bar while the line is open); the phone's Back = the list it came from
@@ -29250,7 +29251,7 @@ function tmBar(){ const b=document.getElementById('tm-bar'), l=TML.line, on=!!(l
 function tmBarHtml(l){ const wk=l.kind==='week', a=FO._.appOf(APP), st=(a&&a.steps)||{}, scr=['language','permission','intro'].filter(k=>st[k]).concat('home');
   const B=(k,t)=>'<button type="button" class="fo-pb" data-tm-per="'+k+'" aria-pressed="'+(TML.wb.on===k)+'">'+t+'</button>';
   const ch=(k,v,t)=>'<button type="button" class="fo-pb" data-tm-'+k+'="'+puE(v)+'" aria-pressed="'+(TML[k]===v)+'">'+t+'</button>';
-  return '<div class="card fo-card"><div class="ct"><h3>📝 '+puE(tmTitleT(l))+'</h3>'+tmDue(l)+'</div><div class="uni-upd tm-sys">'+tmText(l)+'</div>'
+  return '<div class="card fo-card"><div class="ct tm-ct"><h3>📝 '+puE(tmTitleT(l))+'</h3>'+tmDue(l)+'</div><div class="uni-upd tm-sys">'+tmText(l)+'</div>'
     +'<div class="tm-pts">'+TM_PARTS.map(p=>'<span class="tm-pt" data-tm-part="'+p+'"><span class="tm-ic">○</span>'+TM_PN[p]+'</span>').join('')+'</div>'
     +'<div class="tm-row">'+(wk?B('w',"📅 This week's data · "+puE(tmRg(l.ref,tmD(l.ref,6)))):B('b','📅 7 days before')+B('a','📅 First 3 days'))+'</div>'
     +'<p class="fo-note">Upar ke 4 hisse ✅ hone par jawab ke button chalenge: har hissa ~2 sec screen pe dekhein (📅 button = By country board me line ka period).</p>'
@@ -29323,7 +29324,7 @@ function tmSenHtml(){ const L=TML.sen; if(!L) return tmWait('sen');
       :'<textarea class="tm-note" id="tm-sn-'+(+l.id)+'" data-tm-sn="'+(+l.id)+'" maxlength="500" rows="2" placeholder="Note (zaroori): kyun?">'+puE(TML.sn[l.id]||'')+'</textarea>'
         +'<div class="tm-row"><button type="button" class="ac-btn" data-tm-open="'+puE(l.key)+'">Open ›</button><button type="button" class="ac-btn ac-pri" data-tm-sen="raj" data-id="'+(+l.id)+'">📤 Raj ko bhejo</button>'
         +'<button type="button" class="ac-btn" data-tm-sen="normal" data-id="'+(+l.id)+'">👌 Yahi normal hai</button></div>')+'</div>';
-  return '<div class="card fo-card"><div class="ct"><h3>👥 Senior'+(wait.length?' · '+wait.length+' baaki':'')+'</h3><span class="faint" style="font-size:11.5px">juniors ke jawab · Gira pehle · aapka faisla jawab ke agle din 23:59 IST tak</span></div>'
+  return '<div class="card fo-card"><div class="ct tm-ct"><h3>👥 Senior'+(wait.length?' · '+wait.length+' baaki':'')+'</h3><span class="faint" style="font-size:11.5px">juniors ke jawab · Gira pehle · aapka faisla jawab ke agle din 23:59 IST tak</span></div>'
     +(wait.map(one).join('')||'<p class="fo-note">✅ Abhi koi jawab aapke faisle ke liye nahi.</p>')+'</div>'
     +(done.length?'<div class="card fo-card"><div class="ct"><h3>Aapke faisle · pichhle 14 din</h3></div>'+done.map(one).join('')+'</div>':''); }
 async function tmSenSay(id,sen){ const l=(TML.sen||[]).find(x=>x.id===id); if(!l||(sen!=='raj'&&sen!=='normal')) return; const note=String(TML.sn[id]||'').trim();

@@ -258,7 +258,14 @@ test("[C-T11] the owner decides (Theek / Kaam / Band; Kaam and Band with a note)
   assert.equal(r.status, 200);
   assert.deepEqual(r.json.lines.filter((l) => l.id === w0).map((l) => [l.tag, l.dec, l.dec_note]), [["done", "kaam", "Dev ko Permission screen dikhao"]]);
   assert.equal((await admin(t, "decide", { line: w0, dec: "theek" })).status, 400, "decided once");
-  assert.deepEqual(acts(t, "decide").map((a) => [a.actor, a.line_id, JSON.parse(a.detail)]), [[OWNER, w0, { dec: "kaam" }]]);
+  // a junior's answer waits for their live senior first: not the owner's yet (400 line) — after the senior sends it, it is
+  const u0 = lineOf(t, `u:${K.a}:2.1.0`);
+  t.db.sqlite.prepare("UPDATE tm_lines SET ans = 'gira', ans_by = ?, ans_at = ?, ans_extra = '{}', email = ? WHERE id = ?").run(P2, iso(Date.now()), P2, u0);
+  const early = await admin(t, "decide", { line: u0, dec: "theek" });
+  assert.deepEqual([early.status, early.json.field], [400, "line"], "waiting for the senior");
+  assert.equal((await tm(t, P1, "POST", "senior", { line: u0, sen: "raj", note: "Raj dekhein" })).status, 200);
+  assert.equal((await admin(t, "decide", { line: u0, dec: "theek" })).status, 200, "sent to the owner");
+  assert.deepEqual(acts(t, "decide").map((a) => [a.actor, a.line_id, JSON.parse(a.detail)]), [[OWNER, w0, { dec: "kaam" }], [OWNER, u0, { dec: "theek" }]]);
 });
 
 test("[C-T11] the owner's counts = a recompute over tm_lines / tm_actions (today, at the owner, late, per person's last 7 days)", async () => {
@@ -276,6 +283,10 @@ test("[C-T11] the owner's counts = a recompute over tm_lines / tm_actions (today
     .run(`w:${K.b}:${WK0}`, K.b, "firstopen", "week", WK0, add(WK0, 11), iso(now - 5 * H), "{}", null, iso(now - 30 * H));
   t.db.sqlite.prepare("INSERT INTO tm_actions (at, actor, act, line_id, detail) VALUES (?,?,?,?,?)").run(iso(now), "system", "moved", id(`w:${K.b}:${WK0}`), JSON.stringify({ from: P3, to: null, late: 1 }));
   t.db.sqlite.prepare("UPDATE tm_access SET mode = 'view' WHERE app_key = ?").run(K.d);   // K.d's line stays answered, no holder
+  // three open lines held by P2 (K.c): one past its due (late), two not yet due (so "late" ≠ "not late" in number)
+  for (const [v, due] of [["9.9.1", now - H], ["9.9.2", now + 30 * H], ["9.9.3", now + 40 * H]]) t.db.sqlite.prepare("INSERT INTO tm_lines (line, app_key, feat, kind, ref, line_day, due_at, sys, email, made_at) VALUES (?,?,?,?,?,?,?,?,?,?)")
+    .run(`u:${K.c}:${v}`, K.c, "firstopen", "upd", v, add(WK0, 3), iso(due), "{}", P2, iso(now - 30 * H));
+  const heldOpen = t.db.q("SELECT id FROM tm_lines WHERE ans IS NULL AND email IS NOT NULL ORDER BY id");
   const o = (await admin(t, "lines")).json;
   // the recompute (plain JS over the rows)
   const L = t.db.q("SELECT * FROM tm_lines WHERE test = 0"), nowIso = o.now, today = istDay(nowIso);
@@ -288,7 +299,7 @@ test("[C-T11] the owner's counts = a recompute over tm_lines / tm_actions (today
     lines: L.length, made: L.filter((l) => l.made_at >= t0).length, answered: L.filter((l) => l.ans_at && l.ans_at >= t0).length,
     open: L.filter((l) => !l.ans).length, late_person: L.filter((l) => !l.ans && l.email && l.due_at < nowIso).length,
     late_senior: L.filter((l) => l.ans && !l.sen && !l.dec && live(l) && senDue(l) <= nowIso).length, nobody: L.filter((l) => !l.ans && !l.email).length });
-  assert.ok(o.today.late_senior >= 1 && o.today.nobody === 1 && o.today.late_person >= 0);
+  assert.ok(o.today.late_senior >= 1 && o.today.nobody === 1 && o.today.late_person === 1 && heldOpen.length === 3, JSON.stringify([o.today, heldOpen.length]));
   const ML = t.db.q("SELECT line_id, detail, at FROM tm_actions WHERE act = 'moved'").filter((a) => a.at >= w0).map((a) => [a.line_id, JSON.parse(a.detail)]).filter(([, d]) => d.late === 1);
   const over = (l) => (l.sen === "normal" && l.ans === "gira") || (l.sen === "raj" && l.ans === "theek") || (l.dec === "theek" && l.ans === "gira") || (["kaam", "band"].includes(l.dec) && l.ans === "theek");
   const exp = people.filter((p) => !p.disabled).sort((a, b) => (a.name < b.name ? -1 : 1)).map((p) => {
@@ -305,7 +316,7 @@ test("[C-T11] the owner's counts = a recompute over tm_lines / tm_actions (today
   assert.ok(o.per.filter((x) => x.overruled === 1).length === 2 && o.per.some((x) => x.late >= 1), "the seed reaches overruled and late");
   // the owner's lists: K.d (no live senior? P2's senior P1 is live → not at the owner; senior said normal + Gira → alag)
   assert.deepEqual(o.lines.map((l) => [l.ref, l.key, l.tag]).sort(), [
-    ["2.1.0", K.a, "alag"], [WK0, K.a, "done"], [WK0, K.b, "nobody"], [WK1, K.a, "raj"], [WK1, K.d, "senlate"]].sort());
+    ["2.1.0", K.a, "alag"], [WK0, K.a, "done"], [WK0, K.b, "nobody"], [WK1, K.a, "raj"], [WK1, K.d, "senlate"], ["9.9.1", K.c, "late"]].sort());
 });
 
 test("[C-T8] many lines at once (30 held apps × 4 Gira weeks + 2 fell releases): one read makes them all and every call stays inside the D1 Free budget (50 statements)", async () => {
