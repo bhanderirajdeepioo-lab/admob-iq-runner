@@ -89,10 +89,10 @@ only, never the store). A null Home is "no data": every Home share (s2h, usual, 
 users) is Σ Home ÷ Σ Splash over the days that HAVE a Home, "final days" for "Too early" counts such days, and the checks
 never read a null Home as a 0 or a "Gira". An app with no step screen: every number and byte as before.
 
-THE APP'S OWN EVENTS (owner, 18 Dec 2026: "app ka event vala bhi chahiye vo bhi kar do"; first-time users only): per app
+THE APP'S OWN EVENTS (owner, 18 Dec 2026: "app ka event vala bhi chahiye vo bhi kar do"; new users only, by install day): per app
 with a store of fetch.ga4_firstopen_ev that picked a step event — the owner's build only — the app's entry gets "ev" =
 {"n": {kind: event name}, "d": [[D, first_open, splash, home, language, permission, intro], …], "ch": [days the pick
-changed]} (ev_main: the users of the user's first session who logged first_open / the app's own step events, GA4's
+changed]} (ev_main: the users new that day who logged first_open / the app's own step events in any session, GA4's
 standard report, null = no such event read that day) and its country file "ev" = [[D, [first_open, splash, home], {cc:
 [first_open, splash, home]}], …] (ev_cc). The page shows them beside the screens. No events store: every byte as before.
 
@@ -649,7 +649,7 @@ def _ev_days(st):
 
 def ev_main(st):
     """An events store → the app entry's "ev": {"n": {kind: event name} (the current pick, the page's note), "d": [[D,
-    first_open, splash, home, language, permission, intro], …] (users of the user's first session; null = no such event
+    first_open, splash, home, language, permission, intro], …] (users new that day, any session; null = no such event
     read that day), "ch": [the days the pick changed] (only when it did)}, or None (no pick, no day)."""
     from .fetch import ga4_firstopen_ev as fe
     n, rows = (st or {}).get("events") or {}, _ev_days(st)
