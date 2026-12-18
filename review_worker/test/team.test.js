@@ -541,19 +541,17 @@ test("[C-T6] team rows change nothing for anyone else: the owner, staff, a partn
   assert.deepEqual(t.db.q("SELECT email FROM tm_people ORDER BY email"), [{ email: P1 }, { email: GONE }]);
 });
 
-test("one migration on a live database: the first request after the deploy (a cold isolate on a version 11 database: the schema check + migration 12 + the request) stays inside the D1 Free budget (50 statements) for every team request and /api/me", async () => {
+test("one migration on a live database: the first request after the deploy (a cold isolate on a version 12 database: the schema check + migration 13 + the request) stays inside the D1 Free budget (50 statements) for every team call", async () => {
   const t = await setupTeam();
-  const v11 = () => {   // the live database before this deploy: no migration 12 objects, version 11
-    for (const x of ["tm_sessions", "tm_fail", "tm_office_net", "tm_office_block"]) t.db.sqlite.exec(`DROP TABLE ${x}`);
-    for (const c of ["pass_hash", "office_free"]) t.db.sqlite.exec(`ALTER TABLE tm_people DROP COLUMN ${c}`);
-    t.db.sqlite.exec("UPDATE rv_meta SET v = '11' WHERE k = 'schema_version'");
+  const v12 = () => {   // the live database before this deploy (D35 T2): no migration 13 objects, version 12
+    for (const x of ["tm_lines", "tm_actions"]) t.db.sqlite.exec(`DROP TABLE IF EXISTS ${x}`);
+    t.db.sqlite.exec("UPDATE rv_meta SET v = '12' WHERE k = 'schema_version'");
   };
   const cost = async (fn) => {
-    v11();
+    v12();
     t.resetCaches();
     const n0 = t.db.statements.length, r = await fn();
     assert.ok(r.status < 500, r.text);
-    t.db.sqlite.exec("UPDATE tm_people SET pass_hash = ?1".replace("?1", `'${HASH}'`));   // migration 12 made no password: put one back
     return t.db.statements.length - n0;
   };
   const calls = {
@@ -564,6 +562,9 @@ test("one migration on a live database: the first request after the deploy (a co
     "POST office": () => admin(t, "office", { act: "add", net: "192.0.2.1" }),
     "login": () => login(t, P1, PW),
     "the page": () => t.call("GET", "/team/", { token: null, accept: HTML }),
+    "GET lines": () => admin(t, "lines"),
+    "My list": () => get(t, "p1", "/team/api/lines"),
+    "Senior": () => get(t, "p1", "/team/api/senior"),
   };
   for (const [name, fn] of Object.entries(calls)) {
     const n = await cost(fn);

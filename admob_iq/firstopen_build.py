@@ -748,6 +748,13 @@ def attach_checks(data, data_dir, counts, now):
                 chk = fck.compose(A, now)
                 json.dumps(chk, allow_nan=False)            # the output check: only plain numbers, dates, strings
                 by[key]["chk"] = chk
+                try:   # S1 (team T2): the 3 check weeks before this one, for the team file only (a Gira week nobody opened still makes its line)
+                    m = date.fromisoformat(chk["wk"])
+                    wks = [{"wk": (m - timedelta(days=7 * i)).isoformat(), "w": fck.weekly(A, m - timedelta(days=7 * i))} for i in (1, 2, 3)]
+                    json.dumps(wks, allow_nan=False)
+                    counts.setdefault("_wks", {})[key] = wks
+                except Exception as e:
+                    counts.setdefault("chk_err", type(e).__name__)     # the red "first open check skipped" line: never silent
                 counts["chk_apps"] += 1
                 counts["chk_worse"] += chk["w"]["res"] == "gira"
                 lim = (fck.today(store.get("time_zone"), now) - timedelta(days=14)).isoformat()
@@ -849,6 +856,8 @@ def write_team(data, dashboard, data_dir, out_dir, counts, pkgs=None, names=None
             sm["app"] = disp
             fo = {"v": 1, "key": k, "td": a.get("td"), "tz": tz.get(k), "id": ident,
                   "app": dict(a, app_id=k, app=disp), "sum": sm}
+            if (counts.get("_wks") or {}).get(k):
+                fo["wks"] = counts["_wks"][k]          # S1: the 3 check weeks before sum.chk.wk (the Worker's line window)
             mine = {"fo_%s.json.gz" % k: fo}
             for ptr, fn in (("cc", cc_file(k)), ("ads", ads_file(k))):
                 if a.get(ptr):

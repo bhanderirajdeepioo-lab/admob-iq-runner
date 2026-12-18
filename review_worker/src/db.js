@@ -13,7 +13,7 @@ import { ApiError } from "./auth.js";
 
 export const FEATS = ["kamai", "uninstall", "active", "value", "update", "ads", "deduct", "mediation", "health", "setup"];
 
-export const SCHEMA_VERSION = 12;
+export const SCHEMA_VERSION = 13;
 
 // The exact DDL of the spec (§B.5). review_worker/schema.sql must stay equal to this (a test checks).
 export const SCHEMA = `CREATE TABLE IF NOT EXISTS rv_meta (k TEXT PRIMARY KEY, v TEXT NOT NULL);
@@ -197,6 +197,22 @@ export const TEAM_LOGIN_DDL = [
   added_at TEXT NOT NULL, added_by TEXT NOT NULL)`,
   `CREATE TABLE IF NOT EXISTS tm_office_block (net TEXT NOT NULL, who TEXT NOT NULL, first_at TEXT NOT NULL, last_at TEXT NOT NULL,
   n INTEGER NOT NULL, org TEXT NOT NULL DEFAULT '', PRIMARY KEY (net, who))`];
+// 13 (D35 T2): the team's lines (team.js, "T2") — tm_lines: one line per app-feature check week (w:<K>:<wk>) or release
+//    (u:<K>:<v>) the build's First open check called Gira / fell; sys = its numbers when made (never rewritten); email = the
+//    review holder now (NULL = nobody); ans / sen / dec = the person's answer, the senior's word, the owner's decision (each set
+//    once); test stays 0 until T3. tm_actions: append-only (made, moved, answer, senior, decide).
+export const TEAM_LINES_DDL = [
+`CREATE TABLE IF NOT EXISTS tm_lines (id INTEGER PRIMARY KEY AUTOINCREMENT, line TEXT NOT NULL UNIQUE, app_key TEXT NOT NULL,
+  feat TEXT NOT NULL, kind TEXT NOT NULL CHECK (kind IN ('week','upd')), ref TEXT NOT NULL, line_day TEXT NOT NULL,
+  due_at TEXT NOT NULL, sys TEXT NOT NULL, email TEXT, made_at TEXT NOT NULL, test INTEGER NOT NULL DEFAULT 0 CHECK (test IN (0,1)),
+  ans TEXT CHECK (ans IN ('theek','gira')), ans_by TEXT, ans_at TEXT, ans_note TEXT, ans_extra TEXT,
+  sen TEXT CHECK (sen IN ('raj','normal')), sen_by TEXT, sen_at TEXT, sen_note TEXT,
+  dec TEXT CHECK (dec IN ('theek','kaam','band')), dec_by TEXT, dec_at TEXT, dec_note TEXT)`,
+"CREATE INDEX IF NOT EXISTS tm_lines_email ON tm_lines(email, ans)",
+"CREATE INDEX IF NOT EXISTS tm_lines_ans_by ON tm_lines(ans_by)",
+`CREATE TABLE IF NOT EXISTS tm_actions (id INTEGER PRIMARY KEY AUTOINCREMENT, at TEXT NOT NULL, actor TEXT NOT NULL,
+  act TEXT NOT NULL, line_id INTEGER, detail TEXT)`,
+"CREATE INDEX IF NOT EXISTS tm_actions_line ON tm_actions(line_id)"];
 export const MIGRATIONS = {
   2: ["ALTER TABLE rv_flags ADD COLUMN dec_day TEXT", "ALTER TABLE rv_flags ADD COLUMN done_day TEXT"],
   3: [CONFIG_LOG_DDL],
@@ -209,6 +225,7 @@ export const MIGRATIONS = {
   10: [CONNECT_PENDING_DDL],
   11: TEAM_DDL,
   12: TEAM_LOGIN_DDL,
+  13: TEAM_LINES_DDL,
 };
 
 /** One statement per entry (a ';' inside a trailing comment is not a statement end). */

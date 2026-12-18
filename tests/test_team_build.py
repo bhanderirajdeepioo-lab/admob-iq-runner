@@ -284,3 +284,18 @@ def test_leak_line_is_an_amber_data_check_and_a_whole_failure_is_red():
     health.scan("team files skipped: OSError")
     assert health.FAULTS["team files"] == "OSError"
     health.FAULTS.clear()
+
+
+@pytest.mark.check("C-T8")
+def test_team_file_carries_the_three_check_weeks_before_and_the_main_file_none(tmp_path):
+    """S1 (T2): fo_<K> has wks = the 3 check weeks before sum.chk.wk (each {wk, w} from weekly()), newest first; the owner's
+    main file never gets them."""
+    from datetime import date, timedelta
+    data, out = _setup(tmp_path)
+    _run(data, out)
+    fo = _read(os.path.join(_team(out), "fo_%s.json.gz" % K1))
+    m = date.fromisoformat(fo["sum"]["chk"]["wk"])
+    assert [x["wk"] for x in fo["wks"]] == [(m - timedelta(days=7 * i)).isoformat() for i in (1, 2, 3)]
+    assert all(isinstance(x["w"], dict) and x["w"]["res"] in ("gira", "theek", "data", "new", "small", "screens", "traffic", "fell")
+               and set(x["w"]) >= {"res", "n", "st", "cc"} for x in fo["wks"])
+    assert "wks" not in json.dumps(_read(os.path.join(out, fb.FILE)))

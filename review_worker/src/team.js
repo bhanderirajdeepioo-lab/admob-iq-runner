@@ -12,6 +12,7 @@
 import { ApiError, verifyAccess, isAdmin } from "./auth.js";
 import { REG } from "./sections.js";
 import { dbReady, auditStmt, assetHeaders, esc } from "./tenant.js";
+import { istDay } from "./db.js";
 import { json, readJsonBody, normNote, readMaybeGzipJson } from "./index.js";   // used at call time only (index.js imports this file)
 import { normId, newPassword, hashPassword, checkPassword, newToken, TOKEN_RE, sha256hex, cookieOf, netOf, takeTry } from "./teamauth.js";
 
@@ -223,6 +224,12 @@ async function personRoute(request, env, url, who, p, page, get) {
     if (request.method !== "GET") throw new ApiError(405, "method_not_allowed", { allow: "GET" });
     return json(200, await meOf(env, url, who), NO_STORE);
   }
+  // T2: My list (GET lines), the answer (POST answer), the senior's list and word (GET / POST senior)
+  const T2 = { "/team/api/lines": { GET: myLines }, "/team/api/answer": { POST: answer }, "/team/api/senior": { GET: seniorList, POST: seniorSay } }[p];
+  if (T2) {
+    if (!T2[request.method]) throw new ApiError(405, "method_not_allowed", { allow: Object.keys(T2).join(", ") });
+    return json(200, await T2[request.method](request, env, url, who), NO_STORE);
+  }
   const clean = page || (RAW_RE.test(p) && !p.includes(".."));
   if (!clean || !get || p.startsWith("/team/api/")) throw new ApiError(404, "not_found");
   const name = p.slice("/team/".length);
@@ -256,9 +263,9 @@ async function mayRead(env, who, name) {
     if (f.money && !who.person.money) continue;   // 💰/💸: never for money 0, whatever a row says
     const pf = f.prefixes.find((x) => name.startsWith(x) && FILE_RE.test(name.slice(x.length)));
     if (!pf) continue;
-    const db = await dbReady(env);
-    return !!(await db.prepare("SELECT 1 AS x FROM tm_access WHERE email = ? AND app_key = ? AND feat = ?")
-      .bind(who.email, name.slice(pf.length, pf.length + 12), f.id).first());
+    const db = await dbReady(env), key = name.slice(pf.length, pf.length + 12);
+    if (await db.prepare("SELECT 1 AS x FROM tm_access WHERE email = ? AND app_key = ? AND feat = ?").bind(who.email, key, f.id).first()) return true;
+    return f.id === FO && !!(await db.prepare(`SELECT 1 AS x FROM ${WAITING} AND l.app_key = ? LIMIT 1`).bind(who.email, key).first());   // M5
   }
   return false;
 }
@@ -301,6 +308,10 @@ async function mine(env, url, who) {
   const db = await dbReady(env);
   const rows = (await db.prepare("SELECT app_key, feat, mode, name, acct, icon FROM tm_access WHERE email = ? ORDER BY app_key, feat").bind(who.email).all())
     .results.filter((r) => REG.team.some((f) => f.id === r.feat && (!f.money || who.person.money)));
+  // M5: a senior also views the First open of each app with a junior's answered line waiting for their word — only while it waits
+  for (const d of (await db.prepare(`SELECT DISTINCT l.app_key FROM ${WAITING} ORDER BY l.app_key`).bind(who.email).all()).results) {
+    if (!rows.some((r) => r.app_key === d.app_key && r.feat === FO)) rows.push({ app_key: d.app_key, feat: FO, mode: "view", derived: true });
+  }
   const apps = await Promise.all([...new Set(rows.map((r) => r.app_key))].map(async (key) => {
     const own = rows.filter((r) => r.app_key === key);
     const bytes = await teamFile(env, url, "fo_" + key + ".json.gz");
@@ -308,7 +319,7 @@ async function mine(env, url, who) {
     return { key, rows: own, doc, bytes: doc ? bytes : null, id: doc ? doc.id : own[0] };   // no file: the identity kept at grant
   }));
   const nm = (a) => String(a.id.name || "").toLowerCase();
-  return apps.sort((a, b) => cmp(nm(a), nm(b)) || cmp(a.key, b.key));
+  return apps.filter((a) => a.doc || !a.rows.every((r) => r.derived)).sort((a, b) => cmp(nm(a), nm(b)) || cmp(a.key, b.key));   // a derived app without its file: nothing to view
 }
 
 const idOut = (id) => ({ name: str(id.name) || "", ...(str(id.acct) ? { acct: id.acct } : {}), ...(str(id.icon) ? { icon: id.icon } : {}) });
@@ -402,6 +413,25 @@ async function peopleOut(db, env, request) {
 
 // Every POST: its write + audit row in one batch; the answer is the whole list (as GET people) + ok (+ a new password, once).
 const ADMIN = {
+  // T2 (§3.5): the owner's 👥 Team page reads its lines (made here first) and counts; a decision on a line at the owner
+  async "GET lines"() {
+    return {};
+  },
+  async "POST decide"({ db, body: b, who, now }) {
+    const id = lineId(b);
+    if (!["theek", "kaam", "band"].includes(b.dec)) throw no("dec", "Theek / Kaam / Band chunein");
+    const note = noteOf(b.note);
+    if (b.dec !== "theek" && !note) throw no("note", b.dec === "kaam" ? "Kaam do — kya karna hai, kisko? (note zaroori)" : "Band karo — kya band karna hai? (note zaroori)");
+    // only a line at the owner: answered, undecided, and its senior sent it (raj) or it has no live senior (S10)
+    const r = await db.batch([
+      db.prepare(`UPDATE tm_lines AS l SET dec = ?, dec_by = ?, dec_at = ?, dec_note = ? WHERE l.id = ? AND l.test = 0 AND l.ans IS NOT NULL AND l.dec IS NULL
+        AND (l.sen = 'raj' OR (l.sen IS NULL AND NOT ${LIVE_SEN}))`).bind(b.dec, who.email, now, note || null, id),
+      act(db, now, who.email, "decide", id, { dec: b.dec }),
+    ]);
+    if (!r[0].meta.changes) throw no("line", "Ye line abhi aapke faisle ke liye nahi hai (ya faisla ho chuka) — page dobara kholein");
+    return { ok: true };
+  },
+
   async "GET people"({ db }) {
     await db.prepare("DELETE FROM tm_office_block WHERE last_at < ?").bind(new Date(Date.now() - 30 * 864e5).toISOString()).run();
     return {};
@@ -554,5 +584,261 @@ async function teamAdmin(request, env, url, who) {
   const body = request.method === "POST" ? await readJsonBody(request, url) : null;
   const db = await dbReady(env);
   const out = await ADMIN[`${request.method} ${name}`]({ db, env, url, request, body, who, now: new Date().toISOString() });
-  return json(200, { ...out, ...(await peopleOut(db, env, request)) }, NO_STORE);
+  // T2: the owner's lines (and a decision) answer with the lines view, everything else with the people list
+  return json(200, { ...out, ...(name === "lines" || name === "decide" ? await linesOut(db, env, url) : await peopleOut(db, env, request)) }, NO_STORE);
+}
+
+// ── T2 (spec §3): the lines — a held app's Gira check week or fell release, answered by its review holder, weighed by their
+// senior, decided by the owner ─────────────────────────────────────────────────────────────────────────────────────────────
+// Made on read (no cron): a person's My list, a senior's list and the owner's 👥 Team page first add the missing lines of the
+// held apps from their team files (INSERT OR IGNORE: idempotent) and move each open line to its app's holder now (nobody:
+// NULL). A line keeps the check's numbers as they were when made (sys), so its text never changes. Due = 23:59:59 IST two days
+// after the later of the line's day and the day its holder's clock started (their Review grant, or a move to them, S10): a
+// person is never late on a line from before they held the app. test stays 0 until T3.
+const IST_MS = 330 * 60000, DAY_MS = 864e5;
+const addDay = (d, n) => new Date(Date.parse(d + "T00:00:00Z") + n * DAY_MS).toISOString().slice(0, 10);
+const dueOf = (day) => new Date(Date.parse(day + "T00:00:00Z") + 3 * DAY_MS - IST_MS - 1).toISOString();
+const isDay = (s) => typeof s === "string" && /^\d{4}-\d{2}-\d{2}$/.test(s) && addDay(s, 0) === s;
+const VER_RE = /^\d+(\.\d+){0,5}$/;
+const CC_RE = /^([A-Z]{2}|--)$/;                                  // a country, or "--" = All countries (a Gira answer)
+const SCREENS = ["language", "permission", "intro", "home"];      // a Gira answer's screen (the page offers those the app has)
+const PARTS = ["card", "week", "screens", "countries"];           // §1.7; the version part comes with the version dropdown (step C)
+const NOTE_LEN = 500;
+const numv = (v) => (typeof v === "number" && Number.isFinite(v) ? v : null);
+// a junior's answered line waiting for this senior's word (bind: the senior), and "the line's person has a live senior" (S10)
+const WAITING = "tm_lines l JOIN tm_people j ON j.email = l.ans_by AND j.senior = ? AND j.disabled = 0 "
+  + "WHERE l.test = 0 AND l.feat = 'firstopen' AND l.ans IS NOT NULL AND l.sen IS NULL AND l.dec IS NULL";
+const LIVE_SEN = "EXISTS (SELECT 1 FROM tm_people j JOIN tm_people s ON s.email = j.senior AND s.disabled = 0 WHERE j.email = l.ans_by AND j.disabled = 0)";
+const act = (db, at, actor, what, id, detail) => db.prepare("INSERT INTO tm_actions (at, actor, act, line_id, detail) SELECT ?, ?, ?, ?, ? WHERE changes() = 1")
+  .bind(at, actor, what, id, JSON.stringify(detail));
+const lineId = (b) => {
+  if (!Number.isSafeInteger(b.line) || b.line <= 0) throw no("line", "Line sahi nahi");
+  return b.line;
+};
+const noteOf = (v) => {
+  const n = normNote(v, "note");
+  if ([...n].length > NOTE_LEN) throw no("note", `Note ${NOTE_LEN} akshar tak`);
+  return n;
+};
+
+/** The lines a team file asks for: its Gira check weeks (sum.chk + the 3 weeks before, S1) and fell releases of the last 28 days. */
+function wanted(doc, today) {
+  const c = doc.sum && doc.sum.chk, out = [];
+  if (!c || typeof c !== "object") return out;
+  for (const [wk, w] of [[c.wk, c.w], ...(Array.isArray(doc.wks) ? doc.wks.map((x) => [x && x.wk, x && x.w]) : [])]) {
+    if (!isDay(wk) || !w || typeof w !== "object" || w.res !== "gira") continue;
+    const sys = { res: "gira", st: SCREENS.includes(w.st) ? w.st : null, cc: typeof w.cc === "string" && CC_RE.test(w.cc) ? w.cc : null };
+    for (const k of ["np", "wp", "drop", "mix", "tr", "ag", "nb", "ud", "se", "n", "std", "ccd"]) sys[k] = numv(w[k]);
+    out.push({ line: `w:${doc.key}:${wk}`, kind: "week", ref: wk, day: addDay(wk, 11), sys });
+  }
+  for (const u of Array.isArray(c.upd) ? c.upd : []) {
+    if (!u || u.res !== "fell" || !isDay(u.d) || typeof u.v !== "string" || !VER_RE.test(u.v) || addDay(u.d, 3) < addDay(today, -27)) continue;
+    const sys = { res: "fell", v: u.v, d: u.d, fin: u.fin === false ? false : true };
+    for (const k of ["b", "a", "dl", "tr", "ag", "nb"]) sys[k] = numv(u[k]);
+    out.push({ line: `u:${doc.key}:${u.v}`, kind: "upd", ref: u.v, day: addDay(u.d, 3), sys });
+  }
+  return out;
+}
+
+/** Makes the missing lines of the held apps (keys: only these; null = every held app) and moves open lines to their app's holder
+ * now. A few set-wide statements whatever the number of lines (the D1 Free plan's 50 per request). → the identity
+ * ({name, acct?, icon?}) of each team file it read. */
+async function syncLines(env, url, db, keys) {
+  const now = new Date().toISOString(), today = istDay(now), ids = new Map(), want = [];
+  const held = (await db.prepare("SELECT a.app_key, a.email, a.set_at FROM tm_access a JOIN tm_people p ON p.email = a.email AND p.disabled = 0 "
+    + "WHERE a.feat = ? AND a.mode = 'review'").bind(FO).all()).results;
+  await Promise.all(held.filter((h) => !keys || keys.has(h.app_key)).map(async (h) => {
+    const bytes = await teamFile(env, url, "fo_" + h.app_key + ".json.gz");
+    const doc = bytes && (await foDoc(bytes, h.app_key));
+    if (!doc) return;
+    ids.set(h.app_key, doc.id);
+    for (const x of wanted(doc, today)) {
+      want.push({ line: x.line, key: h.app_key, kind: x.kind, ref: x.ref, day: x.day, due: dueOf([x.day, istDay(h.set_at)].sort()[1]), sys: JSON.stringify(x.sys), email: h.email });
+    }
+  }));
+  want.sort((p, q) => cmp(p.line, q.line));
+  const J = (k) => `json_extract(value, '$.${k}')`, W = JSON.stringify(want);
+  // the open lines whose holder changed: the move first (read before the update: from, to, late = the old holder's due passed),
+  // then the update (the new holder's clock starts today: due = the later of the line's day and today + 2 days, 23:59:59 IST)
+  const HOLDER = "(SELECT a.email FROM tm_access a JOIN tm_people p ON p.email = a.email AND p.disabled = 0 WHERE a.app_key = l.app_key AND a.feat = l.feat AND a.mode = 'review')";
+  const MOVED = `l.ans IS NULL AND l.test = 0 AND l.feat = '${FO}' AND l.email IS NOT ${HOLDER}`;
+  await db.batch([
+    db.prepare(`INSERT OR IGNORE INTO tm_lines (line, app_key, feat, kind, ref, line_day, due_at, sys, email, made_at) SELECT ${J("line")}, ${J("key")}, '${FO}', `
+      + `${J("kind")}, ${J("ref")}, ${J("day")}, ${J("due")}, ${J("sys")}, ${J("email")}, ? FROM json_each(?)`).bind(now, W),
+    db.prepare("INSERT INTO tm_actions (at, actor, act, line_id, detail) SELECT ?, 'system', 'made', l.id, json_object('to', l.email) FROM tm_lines l "
+      + `WHERE l.line IN (SELECT ${J("line")} FROM json_each(?)) AND NOT EXISTS (SELECT 1 FROM tm_actions a WHERE a.act = 'made' AND a.line_id = l.id)`).bind(now, W),
+    db.prepare(`INSERT INTO tm_actions (at, actor, act, line_id, detail) SELECT ?1, 'system', 'moved', l.id, json_object('from', l.email, 'to', ${HOLDER}, `
+      + `'late', CASE WHEN l.email IS NOT NULL AND l.due_at < ?1 THEN 1 ELSE 0 END) FROM tm_lines l WHERE ${MOVED} ORDER BY l.id`).bind(now),
+    db.prepare(`UPDATE tm_lines AS l SET email = ${HOLDER}, due_at = CASE WHEN ${HOLDER} IS NULL THEN l.due_at `
+      + `ELSE strftime('%Y-%m-%dT%H:%M:%fZ', max(l.line_day, ?), '+3 days', '-330 minutes', '-0.001 seconds') END WHERE ${MOVED}`).bind(today),
+  ]);
+  return ids;
+}
+
+const parse = (t) => {
+  try {
+    return t ? JSON.parse(t) : null;
+  } catch {
+    return null;
+  }
+};
+const wt = (l) => (l.kind === "week" ? (+l.sys?.drop || 0) * (+l.sys?.ud || 0) : Math.abs(+l.sys?.dl || 0));
+/** Open first: weekly by drop × users/day, then update lines by |change|, newest first inside; answered: newest answer first. */
+const sortLines = (L) => L.sort((p, q) => (!!p.ans - !!q.ans) || (p.ans ? cmp(q.ans_at, p.ans_at)
+  : (p.kind === q.kind ? 0 : p.kind === "week" ? -1 : 1) || wt(q) - wt(p) || cmp(q.day, p.day)) || p.id - q.id);
+/** A line as the pages get it: the app's identity, the check's numbers (sys), due / late, and the answer (+ the senior / owner word). */
+function lineOut(r, id, now, full) {
+  const x = parse(r.ans_extra) || {};
+  return {
+    id: r.id, key: r.app_key, ...idOut(id || {}), kind: r.kind, ref: r.ref, day: r.line_day, due: r.due_at, sys: parse(r.sys),
+    late: r.ans ? r.ans_at > r.due_at : r.due_at < now,
+    ...(r.ans ? { ans: r.ans, ans_at: r.ans_at, note: r.ans_note || "", screen: x.screen || null, cc: x.cc || null } : {}),
+    ...(full ? { snap: x.snap || null, sen: r.sen, sen_note: r.sen_note || "", sen_at: r.sen_at, dec: r.dec, dec_note: r.dec_note || "", dec_at: r.dec_at } : {}),
+  };
+}
+
+/** GET /team/api/lines: the person's open lines (+ those they answered in the last 14 days), only of apps they have now. */
+async function myLines(request, env, url, who) {
+  const db = await dbReady(env), apps = await mine(env, url, who);
+  const rev = new Set(apps.filter((a) => a.rows.some((r) => r.feat === FO && r.mode === "review")).map((a) => a.key));
+  if (rev.size) await syncLines(env, url, db, rev);
+  const now = new Date().toISOString(), by = new Map(apps.map((a) => [a.key, a.id]));
+  const rows = (await db.prepare("SELECT * FROM tm_lines WHERE test = 0 AND feat = ? AND ((email = ? AND ans IS NULL) OR (ans_by = ? AND ans_at >= ?))")
+    .bind(FO, who.email, who.email, new Date(Date.now() - 14 * DAY_MS).toISOString()).all()).results;
+  const lines = sortLines(rows.filter((r) => by.has(r.app_key)).map((r) => lineOut(r, by.get(r.app_key), now)));
+  return { now, lines };
+}
+
+/** snap (§3.3): the numbers on the person's screen — the Checks card's row and the By country rows of the line's period. Fixed
+ * keys; numbers, days and country codes only (M1); at most 2 KB. */
+function snapOf(s) {
+  const bad = () => no("snap", "Screen ke numbers sahi nahi — page reload karke dobara try karein");
+  const nn = (v) => v === null || numv(v) !== null;
+  if (!s || typeof s !== "object" || Array.isArray(s) || Object.keys(s).some((k) => !["ck", "lo", "hi", "rows"].includes(k))) throw bad();
+  if (!isDay(s.lo) || !isDay(s.hi)) throw bad();
+  if (s.ck !== undefined && !(Array.isArray(s.ck) && s.ck.length <= 3 && s.ck.every(nn))) throw bad();
+  if (!Array.isArray(s.rows) || s.rows.length > 50
+    || !s.rows.every((r) => Array.isArray(r) && r.length === 3 && typeof r[0] === "string" && /^([A-Z]{2}|--|ALL)$/.test(r[0]) && nn(r[1]) && nn(r[2]))) throw bad();
+  if (new TextEncoder().encode(JSON.stringify(s)).length > 2048) throw no("snap", "Screen ke numbers 2 KB se zyada");
+  return s;
+}
+
+/** POST /team/api/answer {line, ans, note, screen, cc, parts, secs, snap}: the person's own open line, while they hold its app. */
+async function answer(request, env, url, who) {
+  const b = await readJsonBody(request, url, 8192);
+  const id = lineId(b);
+  if (b.ans !== "theek" && b.ans !== "gira") throw no("ans", "✅ Theek ya 🔻 Gira chunein");
+  const note = noteOf(b.note);
+  if (b.ans === "gira") {
+    if (!SCREENS.includes(b.screen)) throw no("screen", "Kis screen pe gira — chunein");
+    if (typeof b.cc !== "string" || !CC_RE.test(b.cc)) throw no("cc", "Kis country me gira — chunein");
+  } else if (b.screen != null || b.cc != null) throw no("screen", "Theek me screen / country nahi");
+  const parts = b.parts;
+  if (!Array.isArray(parts) || parts.length > 10 || parts.some((x) => !PARTS.includes(x)) || PARTS.some((x) => !parts.includes(x))) throw no("parts", "Pehle saare hisse kholein");
+  if (numv(b.secs) === null || b.secs < 0 || b.secs > 86400) throw no("secs", "Samay sahi nahi");
+  const snap = snapOf(b.snap), db = await dbReady(env);
+  const l = await db.prepare("SELECT email, ans, test FROM tm_lines WHERE id = ?").bind(id).first();
+  if (!l || l.test) throw new ApiError(404, "not_found");
+  if (l.email !== who.email) throw new ApiError(403, "forbidden");
+  if (l.ans) throw new ApiError(409, "conflict", { msg: "Is line ka jawab ho chuka hai" });
+  const now = new Date().toISOString(), secs = Math.round(b.secs);
+  const r = await db.batch([
+    // still theirs, still open, still their Review app (a view-only or removed row answers nothing)
+    db.prepare("UPDATE tm_lines AS l SET ans = ?, ans_by = ?, ans_at = ?, ans_note = ?, ans_extra = ? WHERE l.id = ? AND l.email = ? AND l.ans IS NULL AND l.test = 0 "
+      + "AND EXISTS (SELECT 1 FROM tm_access a WHERE a.email = l.email AND a.app_key = l.app_key AND a.feat = l.feat AND a.mode = 'review')")
+      .bind(b.ans, who.email, now, note || null, JSON.stringify({ screen: b.ans === "gira" ? b.screen : null, cc: b.ans === "gira" ? b.cc : null, parts: PARTS, secs, snap }), id, who.email),
+    act(db, now, who.email, "answer", id, { ans: b.ans, secs }),
+  ]);
+  if (!r[0].meta.changes) throw new ApiError(403, "forbidden");
+  return { ok: true };
+}
+
+/** GET /team/api/senior: the juniors' answered lines waiting for this senior (Gira first), and their own words of the last 14 days. */
+async function seniorList(request, env, url, who) {
+  const db = await dbReady(env);
+  const keys = new Set((await db.prepare("SELECT a.app_key FROM tm_access a JOIN tm_people p ON p.email = a.email AND p.senior = ? AND p.disabled = 0 "
+    + "WHERE a.feat = ? AND a.mode = 'review'").bind(who.email, FO).all()).results.map((r) => r.app_key));
+  const ids = keys.size ? await syncLines(env, url, db, keys) : new Map();
+  const rows = (await db.prepare("SELECT l.*, j.name AS jname FROM tm_lines l JOIN tm_people j ON j.email = l.ans_by AND j.senior = ? AND j.disabled = 0 "
+    + "WHERE l.test = 0 AND l.feat = ? AND l.ans IS NOT NULL AND ((l.sen IS NULL AND l.dec IS NULL) OR (l.sen_by = ? AND l.sen_at >= ?))")
+    .bind(who.email, FO, who.email, new Date(Date.now() - 14 * DAY_MS).toISOString()).all()).results;
+  const now = new Date().toISOString();
+  await idsFor(env, url, ids, rows.map((r) => r.app_key));
+  const lines = rows.map((r) => ({ ...lineOut(r, ids.get(r.app_key), now, true), who: r.jname }))   // names only, never a login ID (S8)
+    .sort((p, q) => (!!p.sen - !!q.sen) || ((p.ans === "gira" ? 0 : 1) - (q.ans === "gira" ? 0 : 1)) || cmp(q.ans_at, p.ans_at) || p.id - q.id);
+  return { now, lines };
+}
+
+/** POST /team/api/senior {line, sen, note}: raj = "Raj ko bhejo", normal = "Yahi normal hai"; only the senior of the line's person. */
+async function seniorSay(request, env, url, who) {
+  const b = await readJsonBody(request, url, 4096);
+  const id = lineId(b);
+  if (b.sen !== "raj" && b.sen !== "normal") throw no("sen", "Raj ko bhejo ya Yahi normal hai chunein");
+  const note = noteOf(b.note);
+  if (!note) throw no("note", "Note likhein — kyun");
+  const db = await dbReady(env);
+  const l = await db.prepare(`SELECT l.sen, l.dec FROM ${WAITING.replace(" AND l.sen IS NULL AND l.dec IS NULL", "")} AND l.id = ?`).bind(who.email, id).first();
+  if (!l) throw new ApiError(403, "forbidden");
+  if (l.sen || l.dec) throw new ApiError(409, "conflict", { msg: "Is line pe faisla ho chuka hai" });
+  const now = new Date().toISOString();
+  const r = await db.batch([
+    db.prepare("UPDATE tm_lines AS l SET sen = ?, sen_by = ?, sen_at = ?, sen_note = ? WHERE l.id = ? AND l.test = 0 AND l.ans IS NOT NULL AND l.sen IS NULL AND l.dec IS NULL "
+      + "AND EXISTS (SELECT 1 FROM tm_people j WHERE j.email = l.ans_by AND j.senior = ? AND j.disabled = 0)").bind(b.sen, who.email, now, note, id, who.email),
+    act(db, now, who.email, "senior", id, { sen: b.sen }),
+  ]);
+  if (!r[0].meta.changes) throw new ApiError(409, "conflict", { msg: "Is line pe faisla ho chuka hai" });
+  return { ok: true };
+}
+
+/** The identities of the apps of `keys` not in `ids` yet (their team files; an app without one: its key only). */
+async function idsFor(env, url, ids, keys) {
+  await Promise.all([...new Set(keys)].filter((k) => !ids.has(k)).map(async (k) => {
+    const bytes = await teamFile(env, url, "fo_" + k + ".json.gz");
+    const doc = bytes && (await foDoc(bytes, k));
+    ids.set(k, doc ? doc.id : { name: "" });
+  }));
+}
+
+/** The owner's lines view (§3.5): today's counts, the lines at the owner, the senior-said-normal-but-Gira lines, the late lines,
+ * and each active person's last 7 days. Every number is a count over tm_lines / tm_actions (TA-17 recomputes them). */
+async function linesOut(db, env, url) {
+  const ids = await syncLines(env, url, db, null);
+  const now = new Date().toISOString(), today = istDay(now), t0 = new Date(Date.parse(today + "T00:00:00Z") - IST_MS).toISOString();
+  const w0 = addDay(today, -6), since = new Date(Date.now() - 14 * DAY_MS).toISOString();
+  // a senior is late at the end of the IST day after the answer
+  const SEN_DUE = "strftime('%Y-%m-%dT%H:%M:%fZ', date(l.ans_at, '+330 minutes', '+2 days'), '-330 minutes')";
+  const OVER = "((l.sen = 'normal' AND l.ans = 'gira') OR (l.sen = 'raj' AND l.ans = 'theek') OR (l.dec = 'theek' AND l.ans = 'gira') OR (l.dec IN ('kaam','band') AND l.ans = 'theek'))";
+  const MOVED_LATE = "SELECT a.line_id FROM tm_actions a WHERE a.act = 'moved' AND json_extract(a.detail, '$.late') = 1 AND json_extract(a.detail, '$.from') = p.email";
+  const [cnt, rows, per, times] = await db.batch([
+    db.prepare(`SELECT count(*) AS lines, coalesce(sum(made_at >= ?1), 0) AS made, coalesce(sum(ans_at >= ?1), 0) AS answered, coalesce(sum(ans IS NULL), 0) AS open,
+      coalesce(sum(ans IS NULL AND email IS NOT NULL AND due_at < ?2), 0) AS late_person,
+      coalesce(sum(ans IS NOT NULL AND sen IS NULL AND dec IS NULL AND ${LIVE_SEN} AND ${SEN_DUE} <= ?2), 0) AS late_senior,
+      coalesce(sum(ans IS NULL AND email IS NULL), 0) AS nobody FROM tm_lines l WHERE test = 0`).bind(t0, now),
+    db.prepare(`SELECT l.*, j.name AS jname, h.name AS hname, s.name AS sname, ${LIVE_SEN} AS live_sen, ${SEN_DUE} AS sen_due FROM tm_lines l
+      LEFT JOIN tm_people j ON j.email = l.ans_by LEFT JOIN tm_people h ON h.email = l.email LEFT JOIN tm_people s ON s.email = l.sen_by
+      WHERE l.test = 0 AND ((l.ans IS NOT NULL AND l.dec IS NULL AND (l.sen = 'raj' OR (l.sen IS NULL AND NOT ${LIVE_SEN})))
+        OR (l.sen = 'normal' AND l.ans = 'gira' AND l.sen_at >= ?1) OR (l.ans IS NULL AND (l.email IS NULL OR l.due_at < ?2))
+        OR (l.ans IS NOT NULL AND l.sen IS NULL AND l.dec IS NULL AND ${LIVE_SEN} AND ${SEN_DUE} <= ?2) OR l.dec_at >= ?1)`).bind(since, now),
+    db.prepare(`SELECT p.email, p.name,
+      (SELECT count(*) FROM tm_lines l WHERE l.test = 0 AND l.line_day >= ?1 AND (l.ans_by = p.email OR (l.ans IS NULL AND l.email = p.email) OR l.id IN (${MOVED_LATE}))) AS lines,
+      (SELECT count(*) FROM tm_lines l WHERE l.test = 0 AND l.line_day >= ?1 AND l.ans_by = p.email) AS answered,
+      (SELECT count(*) FROM tm_lines l WHERE l.test = 0 AND l.line_day >= ?1 AND ((l.ans_by = p.email AND l.ans_at > l.due_at)
+        OR (l.ans IS NULL AND l.email = p.email AND l.due_at < ?2) OR l.id IN (${MOVED_LATE}))) AS late,
+      (SELECT count(*) FROM tm_lines l WHERE l.test = 0 AND l.line_day >= ?1 AND l.ans_by = p.email AND ${OVER}) AS overruled
+      FROM tm_people p WHERE p.disabled = 0 ORDER BY p.name, p.email`).bind(w0, now),
+    db.prepare("SELECT ans_by, ans_at, due_at FROM tm_lines WHERE test = 0 AND line_day >= ? AND ans_by IS NOT NULL").bind(w0),
+  ]);
+  await idsFor(env, url, ids, rows.results.map((r) => r.app_key));
+  // the time to answer: from the start of the holder's clock (due − 3 days) to the answer, in hours; the median per person
+  const hrs = (r) => (Date.parse(r.ans_at) - (Date.parse(r.due_at) + 1 - 3 * DAY_MS)) / 36e5;
+  const med = (xs) => { const v = xs.sort((a, b) => a - b), n = v.length; return n ? Math.round(10 * (n % 2 ? v[(n - 1) / 2] : (v[n / 2 - 1] + v[n / 2]) / 2)) / 10 : null; };
+  const L = rows.results.map((r) => {
+    const tag = !r.ans ? (r.email ? "late" : "nobody") : r.dec ? "done" : r.sen === "raj" || (!r.sen && !r.live_sen) ? "raj" : r.sen === "normal" ? "alag" : "senlate";
+    return { ...lineOut(r, ids.get(r.app_key), now, true), tag, who: r.ans ? r.jname || "" : r.hname || "", sname: r.sname || "", ...(tag === "senlate" ? { sen_due: r.sen_due } : {}) };
+  });
+  return {
+    now, today: { ...cnt.results[0] },
+    lines: L.sort((p, q) => cmp(p.tag, q.tag) || (!!p.ans - !!q.ans) || cmp(q.ans_at || q.due, p.ans_at || p.due) || p.id - q.id),
+    per: per.results.map(({ email, ...x }) => ({ ...x, median_h: med(times.results.filter((t) => t.ans_by === email).map(hrs)) })),
+  };
 }

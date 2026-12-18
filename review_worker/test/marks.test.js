@@ -216,9 +216,9 @@ test("a schema_version 3 database is migrated to 11: the marks and compares work
   const before = ["rv_state", "rv_notes", "rv_actions", "config_log"].map((n) => db.q(`SELECT * FROM ${n}`));
   assert.equal(db.q("SELECT COUNT(*) AS n FROM sqlite_master WHERE name LIKE 'cmp_marks%'")[0].n, 0);
   const batches = db.batches;
-  assert.equal(await ensureSchema(db), 12);
-  assert.equal(db.batches, batches + 10, "the schema batch + one batch per migration (4, 5, 6, 7, 8, 9, 10, 11, 12)");
-  assert.deepEqual(db.q("SELECT v FROM rv_meta WHERE k = 'schema_version'"), [{ v: "12" }]);
+  assert.equal(await ensureSchema(db), 13);
+  assert.equal(db.batches, batches + 11, "the schema batch + one batch per migration (4, 5, 6, 7, 8, 9, 10, 11, 12, 13)");
+  assert.deepEqual(db.q("SELECT v FROM rv_meta WHERE k = 'schema_version'"), [{ v: "13" }]);
   assert.equal(db.q("SELECT COUNT(*) AS n FROM sqlite_master WHERE name IN ('cmp_marks','cmp_marks_one_live','cmp_marks_log')")[0].n, 3);
   assert.equal(db.q("SELECT COUNT(*) AS n FROM sqlite_master WHERE name IN ('cmp_ranges','cmp_ranges_one_live','cmp_ranges_log')")[0].n, 3);
   assert.deepEqual(["rv_state", "rv_notes", "rv_actions", "config_log"].map((n) => db.q(`SELECT * FROM ${n}`)), before, "data kept");
@@ -359,7 +359,7 @@ test("compares: at most CMPS_MAX live ones → 409; two people saving the same c
   assert.deepEqual(r.json, { error: "conflict", msg: MARK_MSG.too_many_cmp, why: "too_many" });
 });
 
-test("a schema_version 4 database → 12: every saved date kept and still listed / deletable, compares added", async () => {
+test("a schema_version 4 database → 13: every saved date kept and still listed / deletable, compares added", async () => {
   _resetSchemaForTests();
   const db = new FakeD1();
   const v4 = splitSql(SCHEMA).filter((s) => !s.includes("cmp_ranges") && !s.includes("lv_log") && !NEW7.test(s) && !s.startsWith("INSERT"));
@@ -370,9 +370,9 @@ test("a schema_version 4 database → 12: every saved date kept and still listed
   db.sqlite.exec(`INSERT INTO cmp_marks_log (at, who, act, mark, app, date, name) VALUES ('t', '${TEAMMATE}', 'add', 1, '${APP}', '${d}', 'Purani')`);
   const batches = db.batches;
   assert.equal(await ensureSchema(db), SCHEMA_VERSION);
-  assert.equal(SCHEMA_VERSION, 12);
-  assert.equal(db.batches, batches + 9, "the schema batch + migrations 5, 6, 7, 8, 9, 10, 11, 12");
-  assert.deepEqual(db.q("SELECT v FROM rv_meta WHERE k = 'schema_version'"), [{ v: "12" }]);
+  assert.equal(SCHEMA_VERSION, 13);
+  assert.equal(db.batches, batches + 10, "the schema batch + migrations 5, 6, 7, 8, 9, 10, 11, 12, 13");
+  assert.deepEqual(db.q("SELECT v FROM rv_meta WHERE k = 'schema_version'"), [{ v: "13" }]);
   _resetSchemaForTests();
   const t = await setup();
   t.env.REVIEW_DB = db;
