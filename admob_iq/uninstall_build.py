@@ -298,6 +298,19 @@ def run_uninstall(dashboard, data_dir, out_dir, s, now=None, clock=None, revenue
                     print("ga4 first open by version skipped: StuckAppError", file=sys.stderr)
         except Exception as e:
             print("ga4 first open by version skipped: %s" % type(e).__name__, file=sys.stderr)
+    if s.get("ga4_firstopen") and s.get("ga4_firstopen_ev") and not s.get("partner_build"):
+        try:                                            # 🆕 … the app's own events (GA4_FIRSTOPEN_EV): owner build only,
+            from .fetch import ga4_firstopen_ev as gfe      # after the First open fetch (its store: the apps, day 1)
+            from .fetch import ga4_paid
+            with _sc.stage("ga4_firstopen_ev"):
+                st_e = ga4_paid.streak(gfe, data_dir, gfe.refresh_all(cfg, data_dir, apps, now, clock or time.monotonic), now)
+                print(gfe.log_line(st_e), file=sys.stderr)
+                if st_e.get("error"):                   # its own bug: the health banner's line too
+                    print("ga4 first open events skipped: %s" % st_e["error"], file=sys.stderr)
+                elif (st_e.get("counts") or {}).get("stuck"):       # an app failing run after run: the banner too
+                    print("ga4 first open events skipped: StuckAppError", file=sys.stderr)
+        except Exception as e:
+            print("ga4 first open events skipped: %s" % type(e).__name__, file=sys.stderr)
     if s.get("ga4_source"):                             # 💰 Revenue by source (GA4_SOURCE): GA4 Traffic acquisition by
         try:                                            # session channel per app per day — own store, a failure costs
             from .fetch import ga4_source as gsr        # that step only

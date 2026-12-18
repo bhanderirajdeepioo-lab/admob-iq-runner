@@ -889,3 +889,88 @@ def test_country_file_without_a_step_screen_is_as_before(tmp_path):
     assert fb.run({}, data, out, {}, now=NOW) == ["/firstopen*"]
     body = _read(os.path.join(out, "firstopen_cc_%s.json.gz" % gu.file_key("a~1")))
     assert all(r[3] == 100 and r[5]["XA"] == [90, 80, 80] for r in body["days"]) and body["summary"][0]["s2h"] == 1.0
+
+
+# ── the app's own events (fetch.ga4_firstopen_ev): owner build, first-time users ─────────────────────────────────────
+EVN = {"splash": "app_splash_created", "home": "app_home_created", "language": "app_lang_open"}
+
+
+def _ev_store(data, aid, days=60, events=EVN, changed=None):
+    from admob_iq.fetch import ga4_firstopen_ev as fe
+    d0 = date(2026, 10, 13) - timedelta(days=days - 1)
+    recs = {(d0 + timedelta(days=i)).isoformat(): {"t": [1000 + i, 900 + i, 800, 700, None, None], "ev": events, "at": "x",
+                                                   "c": {"XB": [300, 280, 260], "XA": [600, 550, 500]}}
+            for i in range(days)}
+    recs["2026-01-01"] = {"t": [1, 2], "at": "x"}                              # a record without a whole "t": left out
+    s = {"v": fe.STORE_V, "app_id": aid, "events": events, "days": recs}
+    if changed:
+        s["events_changed"] = changed
+    write_json_gz_stable(fe.store_path(data, aid), s)
+
+
+def _fo_files(out):
+    return {f: open(os.path.join(out, f), "rb").read() for f in sorted(os.listdir(out)) if f.startswith("firstopen")}
+
+
+def test_the_events_reach_the_app_entry_its_country_file_and_the_line(tmp_path):
+    data, out = _dirs(tmp_path)
+    for a in ("a~1", "a~2"):
+        _store(data, a, 60, 0.57, 0.60)
+        _cc_store(data, a)
+    _ev_store(data, "a~1", changed=[{"at": "2026-10-01", "from": {"splash": "x"}}])
+    fb.run({}, data, out, {}, now=NOW)
+    k1, k2 = (gu.file_key(a) for a in ("a~1", "a~2"))
+    apps = {a["key"]: a for a in _read(os.path.join(out, fb.FILE))["apps"]}
+    ev = apps[k1]["ev"]
+    assert ev["n"] == {"splash": "app_splash_created", "home": "app_home_created", "language": "app_lang_open"}
+    assert len(ev["d"]) == 60 and ev["d"][0] == ["2026-08-15", 1000, 900, 800, 700, None, None] and ev["ch"] == ["2026-10-01"]
+    assert "ev" not in apps[k2]
+    cc1 = _read(os.path.join(out, "firstopen_cc_%s.json.gz" % k1))
+    assert cc1["ev"][0] == ["2026-08-15", [1000, 900, 800], {"XA": [600, 550, 500], "XB": [300, 280, 260]}] and len(cc1["ev"]) == 60
+    assert "ev" not in _read(os.path.join(out, "firstopen_cc_%s.json.gz" % k2))
+    line = fb.pop_line()
+    assert ", events: apps 1," in line and "app_splash" not in line
+
+
+def test_no_events_store_and_the_partner_build_are_byte_for_byte_as_before(tmp_path):
+    data, out = _dirs(tmp_path)
+    for a in ("a~1", "a~2"):
+        _store(data, a, 60, 0.57, 0.60)
+        _cc_store(data, a)
+    fb.run({}, data, out, {}, now=NOW)
+    before, line = _fo_files(out), fb.pop_line()
+    assert "events" not in line and b"app_splash" not in b"".join(before.values())
+    fb.run({}, data, out, {"partner_build": True}, now=NOW)
+    partner = _fo_files(out)
+    _ev_store(data, "a~1")
+    fb.run({}, data, out, {}, now=NOW)
+    assert _fo_files(out) != before                                            # (the store is read)
+    fb.run({}, data, out, {"partner_build": True}, now=NOW)
+    assert _fo_files(out) == partner and "events" not in fb.pop_line()
+
+
+def test_a_broken_events_store_costs_only_its_ev(tmp_path, monkeypatch):
+    from admob_iq.fetch import ga4_firstopen_ev as fe
+    data, out = _dirs(tmp_path)
+    for a in ("a~1", "a~2"):
+        _store(data, a, 60, 0.57, 0.60)
+        _cc_store(data, a)
+        _ev_store(data, a)
+    real = fe.load_store
+    monkeypatch.setattr(fe, "load_store", lambda p: 1 / 0 if "a~1" in p or gu.file_key("a~1") in p else real(p))
+    fb.run({}, data, out, {}, now=NOW)
+    apps = {a["app_id"]: a for a in _read(os.path.join(out, fb.FILE))["apps"]}
+    assert "ev" not in apps["a~1"] and apps["a~2"]["ev"]["n"]
+    assert "ev" not in _read(os.path.join(out, apps["a~1"]["cc"]["file"]))
+    assert ", events: apps 1, failed 1" in fb.pop_line()
+
+
+def test_ev_main_and_ev_cc_keep_only_whole_records():
+    st = {"events": {"splash": "s", "home": "h"},
+          "days": {"2026-10-02": {"t": [5, 4, 3, None, None, None], "c": {"XA": [3, 2, 1], "XB": [1, 2]}},
+                   "2026-10-01": {"t": [9, 8, 7, None, None, 0], "c": "x"}, "2026-10-03": {"t": "x"}, "2026-10-04": 5}}
+    assert fb.ev_main(st) == {"n": {"splash": "s", "home": "h"},
+                              "d": [["2026-10-01", 9, 8, 7, None, None, 0], ["2026-10-02", 5, 4, 3, None, None, None]]}
+    assert fb.ev_cc(st) == [["2026-10-01", [9, 8, 7], {}], ["2026-10-02", [5, 4, 3], {"XA": [3, 2, 1]}]]
+    for bad in (None, {}, {"events": {}, "days": st["days"]}, {"events": {"splash": "s"}, "days": {}}):
+        assert fb.ev_main(bad) is None and fb.ev_cc(bad) is None

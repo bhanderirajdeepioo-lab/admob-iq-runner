@@ -174,6 +174,10 @@ def settings() -> dict:
         # 🆕 First open BY APP VERSION: the same funnel per version per day (fetch.ga4_firstopen_ver; owner build only,
         # after the country step). Off (here): nothing of it is read, written or printed; the workflows pass 'true'
         "ga4_firstopen_ver": _env("GA4_FIRSTOPEN_VER", "false").lower() == "true",
+        # 🆕 First open — the app's OWN events (fetch.ga4_firstopen_ev: first-time users of the developer's step events, GA4's
+        # standard report; owner build only, after the First open fetch). Off (here): nothing of it is read, written or
+        # printed; the workflow passes 'true'
+        "ga4_firstopen_ev": _env("GA4_FIRSTOPEN_EV", "false").lower() == "true",
         # 💰 Revenue by source: GA4 Traffic acquisition by session channel, per app per day (fetch.ga4_source: the
         # newest ga4_final_days + 1 days (at least 5) every hour, the history newest first). Off: nothing of it is read,
         # written or printed; GA4_SOURCE_BUDGET_SEC = its own seconds per build (unset: 0 → the module's BUDGET_SEC)

@@ -614,6 +614,96 @@ def test_first_open_by_version_runs_in_its_own_stage_and_is_given_the_builds_clo
     assert seen["stage"] == ["ga4_firstopen_ver"] and seen["now"] == later
 
 
+def test_first_open_events_are_off_with_their_switch_the_first_open_switch_and_in_a_partner_build(site, monkeypatch, capsys):
+    """The app's own events: nothing of them is imported, read, written or printed unless GA4_FIRSTOPEN and
+    GA4_FIRSTOPEN_EV are on and it is the owner's build."""
+    import sys
+    import admob_iq.fetch as fetch_pkg
+    from admob_iq.fetch import ga4_firstopen as gfo
+    name = "admob_iq.fetch.ga4_firstopen_ev"
+    data, out, _ = site
+    monkeypatch.setattr(gfo, "refresh_all", lambda *a, **k: {"counts": {}, "apps": {}})
+    for kw in ({}, dict(ga4_firstopen=True, ga4_firstopen_ev=False), dict(ga4_firstopen=False, ga4_firstopen_ev=True),
+               dict(ga4_firstopen=True, ga4_firstopen_ev=True, partner_build=True)):
+        monkeypatch.delitem(sys.modules, name, raising=False)
+        monkeypatch.delattr(fetch_pkg, "ga4_firstopen_ev", raising=False)
+        run(data, out, ga4_settings(**kw))
+        assert name not in sys.modules, kw
+        assert "first open events" not in capsys.readouterr().err, kw
+        assert not os.path.exists(os.path.join(data, "ga4_firstopen_ev")), kw
+
+
+def test_first_open_events_run_after_the_version_step_with_their_line_and_their_health_lines(site, monkeypatch, capsys):
+    """On (owner build): after First open by version, with its counts line; its own bug, an app failing run after run or
+    an exception prints its health line and costs that step only."""
+    from admob_iq import health
+    from admob_iq.fetch import ga4_firstopen as gfo
+    from admob_iq.fetch import ga4_firstopen_cc as gfc
+    from admob_iq.fetch import ga4_firstopen_ev as gfe
+    from admob_iq.fetch import ga4_firstopen_ver as gfv
+    data, out, _ = site
+    order, line = [], gfe.log_line({"counts": {}})
+    for mod, tag in ((gfo, "fo"), (gfc, "cc"), (gfv, "ver")):
+        monkeypatch.setattr(mod, "refresh_all", lambda *a, _t=tag, **k: order.append(_t) or {"counts": {}, "apps": {}})
+
+    def step(status):
+        def refresh_all(cfg, d, apps, now, clock, budget=None):
+            order.append("ev")
+            return copy.deepcopy(status)
+        return refresh_all
+    state = os.path.join(data, "ga4_firstopen_ev")
+    os.makedirs(state)
+    with open(os.path.join(state, "state.json"), "w") as f:
+        json.dump({"v": 1, "fetch": {A1: {"last_try": gu._now_iso(NOW), "fails": 2}}}, f)
+    ok = {"counts": {}, "apps": {}}
+    for status, said in ((ok, [line]), (dict(ok, error="KeyError"), [line + ", error KeyError", "ga4 first open events skipped: KeyError"]),
+                         ({"counts": {}, "apps": {A1: "failed"}}, [line, "ga4 first open events skipped: StuckAppError"]),
+                         (None, ["ga4 first open events skipped: ZeroDivisionError"])):
+        order.clear()
+        monkeypatch.setattr(gfe, "refresh_all", step(status) if status else lambda *a, **k: 1 / 0)
+        dash, _ = run(data, out, ga4_settings(ga4_firstopen=True, ga4_firstopen_cc=True, ga4_firstopen_ver=True,
+                                              ga4_firstopen_ev=True))
+        assert order == (["fo", "cc", "ver", "ev"] if status else ["fo", "cc", "ver"])
+        assert [ln for ln in capsys.readouterr().err.splitlines() if "first open events" in ln] == said
+        assert len(dash["uninstall"]["apps"]) == 3                      # the tab as always
+        health.FAULTS.clear()
+        try:
+            for ln in said:
+                health.scan(ln)
+            assert health.FAULTS == ({} if said == [line] else {"ga4 first open events": said[-1].split(": ")[1]})
+        finally:
+            health.FAULTS.clear()
+
+
+def test_first_open_events_run_in_their_own_stage_and_are_given_the_builds_clock_day(site, monkeypatch):
+    """The stage clock records `ga4_firstopen_ev` around it, and refresh_all gets the build's `now`."""
+    from admob_iq.fetch import ga4_firstopen as gfo
+    from admob_iq.fetch import ga4_firstopen_ev as gfe
+    data, out, _ = site
+    stack, seen = [], {}
+
+    class Stage:
+        def __init__(self, name):
+            self.name = name
+
+        def __enter__(self):
+            stack.append(self.name)
+
+        def __exit__(self, *a):
+            stack.pop()
+            return False
+
+    def refresh_all(cfg, d, apps, now, clock, budget=None):
+        seen.update(stage=list(stack), now=now)
+        return {"counts": {}, "apps": {}}
+    monkeypatch.setattr(ub._sc, "stage", Stage)
+    monkeypatch.setattr(gfo, "refresh_all", lambda *a, **k: {"counts": {}, "apps": {}})
+    monkeypatch.setattr(gfe, "refresh_all", refresh_all)
+    later = NOW + timedelta(hours=7)
+    run(data, out, ga4_settings(ga4_firstopen=True, ga4_firstopen_ev=True), now=later)
+    assert seen["stage"] == ["ga4_firstopen_ev"] and seen["now"] == later
+
+
 # ── privacy + determinism ────────────────────────────────────────────────────────────────────────
 
 def test_the_log_line_counts_the_update_windows_that_crashed_and_only_then(site, capsys, monkeypatch):

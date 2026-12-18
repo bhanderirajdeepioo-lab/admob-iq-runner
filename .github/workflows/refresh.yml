@@ -178,6 +178,9 @@ jobs:
           # 🆕 First open by app version (admob_iq/fetch/ga4_firstopen_ver.py; data/ga4_firstopen_ver/, owner build only):
           # GA4_FIRSTOPEN_VER=false (repo variable) stops the reads without a code push
           GA4_FIRSTOPEN_VER:    ${{ vars.GA4_FIRSTOPEN_VER || 'true' }}
+          # 🆕 First open — the app's own events (admob_iq/fetch/ga4_firstopen_ev.py; data/ga4_firstopen_ev/, owner build
+          # only): GA4_FIRSTOPEN_EV=false (repo variable) stops the reads without a code push
+          GA4_FIRSTOPEN_EV:     ${{ vars.GA4_FIRSTOPEN_EV || 'true' }}
           # 💰 Revenue by source (admob_iq/fetch/ga4_source.py; data/ga4_source/ in the private repo, kept for good): GA4
           # Traffic acquisition by session channel per app per day. GA4_SOURCE=false stops the reads without a code push
           GA4_SOURCE:           ${{ vars.GA4_SOURCE || 'true' }}

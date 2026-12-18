@@ -89,6 +89,13 @@ only, never the store). A null Home is "no data": every Home share (s2h, usual, 
 users) is Σ Home ÷ Σ Splash over the days that HAVE a Home, "final days" for "Too early" counts such days, and the checks
 never read a null Home as a 0 or a "Gira". An app with no step screen: every number and byte as before.
 
+THE APP'S OWN EVENTS (owner, 18 Dec 2026: "app ka event vala bhi chahiye vo bhi kar do"; first-time users only): per app
+with a store of fetch.ga4_firstopen_ev that picked a step event — the owner's build only — the app's entry gets "ev" =
+{"n": {kind: event name}, "d": [[D, first_open, splash, home, language, permission, intro], …], "ch": [days the pick
+changed]} (ev_main: the users of the user's first session who logged first_open / the app's own step events, GA4's
+standard report, null = no such event read that day) and its country file "ev" = [[D, [first_open, splash, home], {cc:
+[first_open, splash, home]}], …] (ev_cc). The page shows them beside the screens. No events store: every byte as before.
+
 CHECKS (owner, 16 Dec 2026: the weekly check, the update check and yesterday's status; rules and numbers in
 firstopen_check): per app with a country store the summary entry gets "chk" = {td, wk (the checked week's Monday), w
 (the weekly result), upd (every release of the First open span, newest first; null: no version data), day (yesterday)} —
@@ -519,7 +526,7 @@ def cc_window(days, final_till):
     return run, missing
 
 
-def build_cc(store, key, aid, final_till, zero=(), after=False, old=False):
+def build_cc(store, key, aid, final_till, zero=(), after=False, old=False, ev=None):
     """One app's country store → its country file's body, or None (no real day). Every country GA4 named is kept; its
     status is the app's own rule (summarize() on rows in the app's row layout: first_open / splash / home filled, the
     other steps None) fed ONLY the unbroken calendar run ending at final_till (cc_window) — a hole or a lag inside the
@@ -566,9 +573,13 @@ def build_cc(store, key, aid, final_till, zero=(), after=False, old=False):
     gone_fo = {k: {str(c): int(n) for c, n in nones[k]["fo"].items()}  # … its report's first opens by country
                for k in gone if isinstance(nones[k].get("fo"), dict)}
     nobody = sorted(k for k, v in nones.items() if v.get("why") != "ga4" and k not in zero)  # GA4 named no country
-    return {"v": V, "key": key, "app_id": aid, "final_till": final_till, "first_day": days[0][0],
-            "last_day": days[-1][0], "missing": missing, "days": days, "gone": gone, "gone_fo": gone_fo,
-            "nobody": nobody, "summary": [z[3] for z in order], "unnamed": {"summary": unnamed}}
+    out = {"v": V, "key": key, "app_id": aid, "final_till": final_till, "first_day": days[0][0],
+           "last_day": days[-1][0], "missing": missing, "days": days, "gone": gone, "gone_fo": gone_fo,
+           "nobody": nobody, "summary": [z[3] for z in order], "unnamed": {"summary": unnamed}}
+    evd = ev_cc(ev)
+    if evd:
+        out["ev"] = evd
+    return out
 
 
 def _cc_clean(out_dir, keep):
@@ -598,7 +609,8 @@ def attach_cc(apps, data_dir, out_dir, counts):
                 if not store:
                     continue
                 body = build_cc(store, a["key"], a["app_id"], a["final_till"], {r[0] for r in a["days"] if r[1] == 0},
-                                (counts.get("_after") or {}).get(a["key"], False), (counts.get("_old") or {}).get(a["key"], False))
+                                (counts.get("_after") or {}).get(a["key"], False), (counts.get("_old") or {}).get(a["key"], False),
+                                (counts.get("_ev") or {}).get(a["key"]))
                 if body is None:
                     continue
                 raw = json.dumps(body, ensure_ascii=False, separators=(",", ":"), sort_keys=True).encode("utf-8")
@@ -625,6 +637,61 @@ def attach_cc(apps, data_dir, out_dir, counts):
         counts["cc_failed"] += 1
     counts["cc_countries"] = len(seen) if keep else 0
     _cc_clean(out_dir, keep)
+
+
+# ── the app's own events (fetch.ga4_firstopen_ev) ─────────────────────────────────────────────────────────────────
+def _ev_days(st):
+    """The events store's records, ascending, that hold a whole "t" (first_open … intro)."""
+    from .fetch import ga4_firstopen_ev as fe
+    return [(d, r) for d, r in sorted(((st or {}).get("days") or {}).items())
+            if isinstance(r, dict) and isinstance(r.get("t"), list) and len(r["t"]) == len(fe.KINDS)]
+
+
+def ev_main(st):
+    """An events store → the app entry's "ev": {"n": {kind: event name} (the current pick, the page's note), "d": [[D,
+    first_open, splash, home, language, permission, intro], …] (users of the user's first session; null = no such event
+    read that day), "ch": [the days the pick changed] (only when it did)}, or None (no pick, no day)."""
+    from .fetch import ga4_firstopen_ev as fe
+    n, rows = (st or {}).get("events") or {}, _ev_days(st)
+    if not n or not rows:
+        return None
+    out = {"n": {k: n[k] for k in fe.KINDS if n.get(k)}, "d": [[d] + list(r["t"]) for d, r in rows]}
+    ch = [str(c.get("at")) for c in (st.get("events_changed") or []) if isinstance(c, dict) and c.get("at")]
+    if ch:
+        out["ch"] = ch
+    return out
+
+
+def ev_cc(st):
+    """An events store → the country file's "ev": [[D, [first_open, splash, home] (the day's total), {country: [first_open,
+    splash, home]}], …] (every day, ascending; GA4's "(not set)" is in the total only), or None."""
+    from .fetch import ga4_firstopen_ev as fe
+    if not (st or {}).get("events"):
+        return None
+    out = [[d, list(r["t"][:fe.CC_N]), {str(c): list(v) for c, v in sorted((r["c"] if isinstance(r.get("c"), dict) else {}).items())
+                                        if isinstance(v, list) and len(v) == fe.CC_N}] for d, r in _ev_days(st)]
+    return out or None
+
+
+def attach_ev(apps, data_dir, counts):
+    """Every app with an events store that picked a step event: its "ev" (ev_main); the store kept in counts["_ev"] for
+    the country file (attach_cc). One app's failure costs only its "ev". Never raises."""
+    counts.update(ev_apps=0, ev_failed=0, _ev={})
+    try:
+        from .fetch import ga4_firstopen_ev as fe
+        for a in apps:
+            try:
+                st = fe.load_store(fe.store_path(data_dir, a["app_id"]))
+                e = ev_main(st)
+                if e:
+                    a["ev"] = e
+                    counts["_ev"][a["key"]] = st
+                    counts["ev_apps"] += 1
+            except Exception:
+                a.pop("ev", None)
+                counts["ev_failed"] += 1
+    except Exception:
+        counts["ev_failed"] += 1
 
 
 # ── installed but never opened ─────────────────────────────────────────────────────────────────────────────────────
@@ -919,7 +986,11 @@ def run(dashboard, data_dir, out_dir, s=None, now=None, names=None):
             _remove(out_dir)
             LINE = "first open: apps 0, skipped %d" % counts.get("skipped", 0)
             return []
+        evs = not (s or {}).get("partner_build")           # the app's own events: the owner's build only (its fetch too)
+        if evs:
+            attach_ev(data["apps"], data_dir, counts)
         attach_cc(data["apps"], data_dir, out_dir, counts)
+        counts.pop("_ev", None)
         pkgs = counts.pop("_pkg", {})
         attach_ads(data["apps"], pkgs, data_dir, out_dir, counts)
         checks = not (s or {}).get("partner_build")         # the owner's build only (BUILD_SPEC §0 decision 1)
@@ -958,6 +1029,8 @@ def run(dashboard, data_dir, out_dir, s=None, now=None, names=None):
         LINE += ", installs: apps %d, kb %d" % (counts["ads_apps"], counts["ads_kb"] // 1024)
         if counts["ads_failed"] or counts["ads_big"]:
             LINE += ", failed %d, too big %d" % (counts["ads_failed"], counts["ads_big"])
+        if evs and (counts["ev_apps"] or counts["ev_failed"]):     # (no events store yet: the line as before)
+            LINE += ", events: apps %d" % counts["ev_apps"] + (", failed %d" % counts["ev_failed"] if counts["ev_failed"] else "")
         if checks:                                          # counts only: no name, date or number of a user
             LINE += ", checks: apps %d, worse %d, update worse %d, update better %d, failed %d" % tuple(
                 counts[k] for k in ("chk_apps", "chk_worse", "chk_updw", "chk_updb", "chk_failed"))

@@ -84,6 +84,14 @@ def test_the_pick_is_the_step_event_with_the_most_users_a_created_one_on_a_tie()
     assert fe.pick_events([["first_open", 9], ["level_start", 8]]) == {} and fe.pick_events(None) == {}
 
 
+def test_an_event_under_2_in_100_new_users_is_no_step_and_without_a_splash_event_there_are_none():
+    disc = [["first_open", 1000], ["app_splash_created", 900], ["app_permission2_created", 19], ["app_intro_created", 20],
+            ["app_home_created", 600]]
+    assert fe.pick_events(disc) == {"splash": "app_splash_created", "intro": "app_intro_created", "home": "app_home_created"}
+    assert fe.pick_events([["first_open", 100], ["app_home_created", 80], ["permission_open", 50]]) == {}
+    assert fe.pick_events([["first_open", 1000], ["app_splash_created", 19], ["app_home_created", 800]]) == {}
+
+
 def test_the_events_read_is_first_sessions_by_event_name_over_28_days():
     ga = FakeGA()
     assert fe.discover(ga, TODAY)[:2] == [["first_open", 100], ["native_lang_sp_req", 95]]

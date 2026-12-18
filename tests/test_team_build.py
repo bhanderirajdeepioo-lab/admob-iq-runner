@@ -299,3 +299,15 @@ def test_team_file_carries_the_three_check_weeks_before_and_the_main_file_none(t
     assert all(isinstance(x["w"], dict) and x["w"]["res"] in ("gira", "theek", "data", "new", "small", "screens", "traffic", "fell")
                and set(x["w"]) >= {"res", "n", "st", "cc"} for x in fo["wks"])
     assert "wks" not in json.dumps(_read(os.path.join(out, fb.FILE)))
+
+
+def test_the_apps_own_events_go_to_the_team_as_in_the_main_file(tmp_path):
+    from tests.test_firstopen_build import _ev_store
+    data, out = _setup(tmp_path, labels={"pub-1": "Lab One"})
+    _ev_store(data, "a~1")
+    _run(data, out)
+    m_app = next(a for a in _read(os.path.join(out, fb.FILE))["apps"] if a["key"] == K1)
+    assert m_app["ev"]["n"]["splash"] == "app_splash_created"
+    assert _read(os.path.join(_team(out), "fo_%s.json.gz" % K1))["app"]["ev"] == m_app["ev"]
+    cc, mcc = (_read(os.path.join(d, "firstopen_cc_%s.json.gz" % K1)) for d in (_team(out), out))
+    assert cc["ev"] == mcc["ev"] and len(cc["ev"]) == 60

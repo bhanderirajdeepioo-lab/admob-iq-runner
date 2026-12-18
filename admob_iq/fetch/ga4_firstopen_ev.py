@@ -66,6 +66,7 @@ _NOISE = {"native", "ad", "ads", "banner", "inter", "interstitial", "reward", "r
           "click", "clicked", "tap", "btn", "button", "dialog", "done", "later", "skip", "skipped", "timeout", "consent",
           "default", "from", "cad", "caller", "notification", "select", "selected", "save", "saved", "next", "back",
           "close", "closed", "exit", "error", "crash", "purchase", "premium", "rate", "share", "feedback"}
+MIN_SHARE = 0.02                    # fewer than 2 in 100 of the window's new users: no step of their first visit
 _CREATED = {"created", "create", "oncreate"}    # the usual name of "the screen opened" (app_<step>_created): a tie's choice
 _AUTO = {"first_open", "screen_view", "session_start", "user_engagement", "app_remove", "app_update",
          "os_update", "app_clear_data", "app_exception", "dynamic_link_first_open", "firebase_campaign"}
@@ -91,16 +92,20 @@ def kind_of(name):
 def pick_events(disc):
     """disc = [[event name, first-session users], …] → {kind: event name}: per step the event that reads as it with the
     most users; a tie goes to a "…created" one, then to the first listed (a "created" name never beats more users: one
-    app logs app_splash_1 for 96 % of its new users and app_splash_created_1 for almost none)."""
+    app logs app_splash_1 for 96 % of its new users and app_splash_created_1 for almost none). An event fewer than
+    MIN_SHARE of the window's first_open users logged is left out (18 Dec 2026, 29 apps: six such picks, 0–1.3 % each,
+    e.g. app_permission2_created for 6 of 107,279; the real steps 3.7 % and up); no splash event, no events at all
+    (every step is read from it)."""
+    fo = max([n for name, n in disc or [] if name == "first_open" and isinstance(n, (int, float))] or [0])
     best = {}
     for name, n in disc or []:
         k = kind_of(name)
-        if not k or not isinstance(n, (int, float)) or n <= 0:
+        if not k or not isinstance(n, (int, float)) or n <= 0 or n < MIN_SHARE * fo:
             continue
         rank = (n, bool(set(words(name)) & _CREATED))
         if k not in best or rank > best[k][0]:
             best[k] = (rank, name)
-    return {k: v[1] for k, v in best.items()}
+    return {k: v[1] for k, v in best.items()} if "splash" in best else {}
 
 
 def discover(ga, today):
