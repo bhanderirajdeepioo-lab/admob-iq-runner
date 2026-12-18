@@ -279,7 +279,7 @@ test("[C-T11] the owner's counts = a recompute over tm_lines / tm_actions (today
   const o = (await admin(t, "lines")).json;
   // the recompute (plain JS over the rows)
   const L = t.db.q("SELECT * FROM tm_lines WHERE test = 0"), nowIso = o.now, today = istDay(nowIso);
-  const t0 = new Date(Date.parse(today + "T00:00:00Z") - IST).toISOString(), w0 = add(today, -6);
+  const t0 = new Date(Date.parse(today + "T00:00:00Z") - IST).toISOString(), w0 = new Date(Date.parse(add(today, -6) + "T00:00:00Z") - IST).toISOString();
   const people = t.db.q("SELECT email, name, senior, disabled FROM tm_people");
   const P = Object.fromEntries(people.map((p) => [p.email, p]));
   const live = (l) => { const j = P[l.ans_by]; return !!(j && !j.disabled && j.senior && P[j.senior] && !P[j.senior].disabled); };
@@ -289,15 +289,16 @@ test("[C-T11] the owner's counts = a recompute over tm_lines / tm_actions (today
     open: L.filter((l) => !l.ans).length, late_person: L.filter((l) => !l.ans && l.email && l.due_at < nowIso).length,
     late_senior: L.filter((l) => l.ans && !l.sen && !l.dec && live(l) && senDue(l) <= nowIso).length, nobody: L.filter((l) => !l.ans && !l.email).length });
   assert.ok(o.today.late_senior >= 1 && o.today.nobody === 1 && o.today.late_person >= 0);
-  const ML = t.db.q("SELECT line_id, detail FROM tm_actions WHERE act = 'moved'").map((a) => [a.line_id, JSON.parse(a.detail)]).filter(([, d]) => d.late === 1);
+  const ML = t.db.q("SELECT line_id, detail, at FROM tm_actions WHERE act = 'moved'").filter((a) => a.at >= w0).map((a) => [a.line_id, JSON.parse(a.detail)]).filter(([, d]) => d.late === 1);
   const over = (l) => (l.sen === "normal" && l.ans === "gira") || (l.sen === "raj" && l.ans === "theek") || (l.dec === "theek" && l.ans === "gira") || (["kaam", "band"].includes(l.dec) && l.ans === "theek");
   const exp = people.filter((p) => !p.disabled).sort((a, b) => (a.name < b.name ? -1 : 1)).map((p) => {
-    const W = L.filter((l) => l.line_day >= w0), ml = (l) => ML.some(([i, d]) => i === l.id && d.from === p.email);
-    const mine = W.filter((l) => l.ans_by === p.email);
+    // the last 7 IST days by event: answers in them, moves away when late in them, open lines held now (an old line answered today counts)
+    const ml = (l) => ML.some(([i, d]) => i === l.id && d.from === p.email);
+    const mine = L.filter((l) => l.ans_by === p.email && l.ans_at >= w0);
     const hrs = mine.map((l) => (Date.parse(l.ans_at) - (Date.parse(l.due_at) + 1 - 3 * DAY)) / 36e5).sort((a, b) => a - b);
     const m = hrs.length ? (hrs.length % 2 ? hrs[(hrs.length - 1) / 2] : (hrs[hrs.length / 2 - 1] + hrs[hrs.length / 2]) / 2) : null;
-    return { name: p.name, lines: W.filter((l) => l.ans_by === p.email || (!l.ans && l.email === p.email) || ml(l)).length, answered: mine.length,
-      late: W.filter((l) => (l.ans_by === p.email && l.ans_at > l.due_at) || (!l.ans && l.email === p.email && l.due_at < nowIso) || ml(l)).length,
+    return { name: p.name, lines: L.filter((l) => mine.includes(l) || (!l.ans && l.email === p.email) || ml(l)).length, answered: mine.length,
+      late: L.filter((l) => (mine.includes(l) && l.ans_at > l.due_at) || (!l.ans && l.email === p.email && l.due_at < nowIso) || ml(l)).length,
       overruled: mine.filter(over).length, median_h: m == null ? null : Math.round(10 * m) / 10 };
   });
   assert.deepEqual(o.per, exp);

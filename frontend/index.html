@@ -45,6 +45,22 @@ html.teammode:not(.tm-ok) :is(.tb-ctl,.botbar){display:none!important}
 .tm-top{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;margin:0 0 14px}.tm-brand{display:none;align-items:center;gap:8px;font-size:14px;margin-right:auto}
 .tm-brand svg{width:26px;height:26px;flex:none}.tm-me{margin-left:auto;min-width:0;font-size:13px;color:var(--ink2);overflow-wrap:anywhere}
 @media(max-width:760px){.tm-brand{display:inline-flex}.tm-me{margin-left:0}}   /* a phone has no sidebar: the brand rides on the page's first line */
+/* 👥 D35 T2: My list / the answer bar / Senior (team mode) and the owner's 📋 Lines card — the ticks keep their width (no page jump) */
+#tm-bar .fo-card{border-color:var(--cyan)}#tm-bar .tm-sys,.tm-sl .tm-sys,.tm-lr .tm-sys{cursor:default;border-top:0;padding-top:2px}
+.tm-pts{display:flex;flex-wrap:wrap;gap:6px 16px;margin:6px 0;font-size:12.5px;color:var(--ink2)}.tm-pt{display:inline-flex;align-items:center;white-space:nowrap}.tm-pt.ok{color:#fff}
+.tm-ic{display:inline-block;width:1.6em;text-align:center;flex:none}
+.tm-row{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}.tm-q{font-size:12px;font-weight:650;color:var(--muted);margin:10px 0 2px}
+.tm-row .ac-btn[aria-pressed=true]{outline:2px solid var(--cyan);outline-offset:-2px;color:#fff}.tm-row .ac-btn:disabled{opacity:.45;cursor:not-allowed}
+.tm-note{display:block;width:100%;box-sizing:border-box;min-height:54px;resize:vertical;font:inherit;font-size:13px;padding:8px 10px;margin:8px 0 0;border-radius:9px;border:1px solid var(--line2);background:var(--raise);color:var(--ink)}
+.tm-late{color:var(--bad);font-weight:700;white-space:nowrap}.tm-due,.tm-done{white-space:nowrap;font-size:12px}
+.tm-sl,.tm-lr{border-top:1px solid var(--line);padding:10px 0}.tm-sl:first-of-type{border-top:0}
+.tm-who{font-size:12.5px;margin:6px 0;color:var(--ink2);overflow-wrap:anywhere}.tm-quote{font-size:12.5px;margin:4px 0;color:var(--ink);overflow-wrap:anywhere}
+.tm-snaph{font-size:12px;color:var(--muted);margin:8px 0 4px}.tm-snapw{max-height:232px;overflow:auto;border:1px solid var(--line);border-radius:9px}
+table.tm-snap{width:100%;border-collapse:collapse;font-size:12px}.tm-snap th,.tm-snap td{padding:5px 9px;text-align:right;white-space:nowrap;border-top:1px solid var(--line)}
+.tm-snap thead th{border-top:0;color:var(--muted);font-weight:650}.tm-snap th:first-child,.tm-snap td:first-child{text-align:left}.tm-perw{max-height:none}
+.tm-tiles{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px}.tm-tile{border:1px solid var(--line);border-radius:10px;padding:8px 10px;min-width:0}
+.tm-tile b{display:block;font-size:20px;color:#fff}.tm-tile span{font-size:11.5px;color:var(--muted)}.tm-tile.bad b{color:var(--bad)}
+@media(max-width:600px){.tm-tiles{grid-template-columns:repeat(3,minmax(0,1fr))}}
   .spacer{flex:1}.ctrl{display:inline-flex;align-items:center;gap:7px;background:var(--panel);border:1px solid var(--line2);color:var(--ink2);font-size:12.5px;font-weight:600;padding:7px 12px;border-radius:9px;cursor:pointer;white-space:nowrap}
   .ctrl .cx{color:var(--muted);font-weight:500}
   .seg{display:inline-flex;background:var(--panel);border:1px solid var(--line2);border-radius:9px;overflow:hidden}
@@ -8362,7 +8378,7 @@ function paint(){ const s=(EL&&EL.isConnected!==false)?EL:document.querySelector
 function show(){ paint(); }
 function left(){ }
 return {ptr, ensure, render, paint, show, left, card, ready:()=>!!RAW&&!!ptr(), _:{homeNote, ccGapNote, appOf, nameOf, tableHtml, sum, rate, appHtml, ccTop, ccSlot, ccIn, ccWait, ccFrom, CC_COLS, pick, ccRows, ccData, ccFill, ccNone, noneTip, hold, cc:()=>CC, ccTable, ccBoard, monthTable, dayTable, perRange, perAds, perFunnel, adsData, per,
-  setPer:(k,f,t)=>{ PER=k; PF=f||''; PTO=t||''; }, ADS}};
+  setPer:(k,f,t)=>{ PER=k; PF=f||''; PTO=t||''; }, ADS, wkHead, wkTail, upNums, perRow, P1, PT1}};   // (the last six: the team's My list / answer bar, D35 T2)
 })();
 function renderFirstOpen(){ return FO.render(); }
 // ---- 🖼️ Screens (owner, 4 Nov 2026: "per app, per Activity: visits, the ad impressions against them, the ratio — a NEW
@@ -26454,7 +26470,7 @@ async function puClick(ev){ const t=ev.target&&ev.target.closest?ev.target.close
 // card (the office-only login, D35b, 17 Dec). Data: /api/team/admin/*. Every write is asked first (the D28 box); a
 // refusal shows the server's own words; every value through puE (M1). ONE persistent node, as Review's: a typed form survives the
 // 5-minute refresh. ("email" in the API and here = the person's user id, the D1 column's name.)
-const TMS={el:null,d:null,err:'',busy:false,again:false,ed:'',f:{},add:{email:'',name:'',senior:'',money:false},cred:null,net:''};
+const TMS={el:null,d:null,err:'',busy:false,again:false,ed:'',f:{},add:{email:'',name:'',senior:'',money:false},cred:null,net:'',l:null,lerr:'',dn:{}};   // l: the T2 lines view (GET lines), dn: the typed decision notes
 const TM_ML={review:'Review',view:'View'};
 function tmOwner(){ return !!(ME&&ME.admin_api)&&!tBase(); }
 const tmApi=(m,p,b)=>puApi(m,p,b,'/api/team/admin/');
@@ -26464,10 +26480,11 @@ function tmBoot(){ if(String(HUB.hash0||'')==='#team'){ if(tmOwner()) show('team
 function tmScreen(){ if(!TMS.el){ TMS.el=screenDiv('team'); TMS.el.innerHTML='<div id="tm-root" oninput="tmRead()" onchange="tmRead()" onclick="tmClick(event)">'+tmInner()+'</div>'; } return TMS.el; }
 function tmPaint(){ const r=document.getElementById('tm-root'); if(r){ uiSaveFocus(); r.innerHTML=tmInner(); uiRestoreFocus(); } }
 async function tmEnsure(){ if(TMS.busy){ TMS.again=true; return; } TMS.busy=true;   // (asked while the list is on its way: once more after it)
-  try{ do{ TMS.again=false; const r=await tmApi('GET','people');
+  try{ do{ TMS.again=false; const [r,rl]=await Promise.all([tmApi('GET','people'),tmApi('GET','lines')]);
       if(puOk(r)&&Array.isArray(r.data.people)){ TMS.d=r.data; TMS.err=''; }
       else if(TMS.d) puFail(r);
-      else TMS.err=(r.data&&r.data.msg)||(r.status===401?'Login zaroori — page reload karo':'Team ki list load nahi hui'); }while(TMS.again);
+      else TMS.err=(r.data&&r.data.msg)||(r.status===401?'Login zaroori — page reload karo':'Team ki list load nahi hui');
+      if(puOk(rl)&&Array.isArray(rl.data.lines)){ TMS.l=rl.data; TMS.lerr=''; } else if(!TMS.l) TMS.lerr=(rl.data&&rl.data.msg)||'Lines load nahi hui'; }while(TMS.again);
     tmPaint(); }
   finally{ TMS.busy=false; } }
 // a write's answer is the whole list again (as GET people): drawn at once; a refusal = the server's own words
@@ -26478,14 +26495,43 @@ function tmDone(r,msg){ if(!puOk(r)){ puFail(r); return false; }
 function tmApps(){ const M=new Map(), ptr=(typeof DATA!=='undefined'&&DATA&&DATA.firstopen&&DATA.firstopen.apps)||{};
   Object.keys(ptr).forEach(n=>{ const id=ptr[n]&&ptr[n].id; if(!id||!uniVis(id)) return; const k=hubSha1(String(id)).slice(0,12); if(!M.has(k)) M.set(k,{k,n,ic:appIconId(id,n,22)}); });
   return M; }
-function tmInner(){ const D=TMS.d, card=(n,body)=>'<div class="ac-card"><div class="ac-hd"><h3>👥 Team</h3>'+(n==null?'':'<span class="ac-n">'+n+'</span>')+'</div>'+body+'</div>';
+function tmInner(){ const D=TMS.d, card=(n,body)=>'<div class="ac-card tm-people"><div class="ac-hd"><h3>👥 Team</h3>'+(n==null?'':'<span class="ac-n">'+n+'</span>')+'</div>'+body+'</div>';
   if(!D) return card(null,'<div class="ac-in faint">'+(TMS.err?puE(TMS.err)+' <button type="button" data-tm-retry="1">🔄 Try again</button>':'Loading…')+'</div>');
   const P=(D.people||[]).filter(p=>p&&p.email), on=P.filter(p=>!p.disabled), F={}, AP=tmApps(); (D.feats||[]).forEach(f=>{ if(f&&f.id) F[f.id]=f; });
   const rows=P.slice().sort((a,b)=>(a.disabled?1:0)-(b.disabled?1:0)||String(a.name||a.email).localeCompare(String(b.name||b.email))).map(p=>tmRow(p,P,F,AP)).join('')
     ||'<div class="ac-urow faint">Abhi koi nahi — ＋ Add person se jodein</div>';
   const url=String(D.login_url||''), link=url?'<div class="ac-in"><div class="ac-line">Team login: <a href="'+puE(url)+'" target="_blank" rel="noopener">'+puE(url)+'</a>'
     +' <button type="button" data-tm-copy="'+puE(url)+'">Copy link</button> <span class="faint" data-tm-cl="1"></span></div></div>':'';
-  return card(on.length,tmCred(url,D.office&&D.office.on)+link+rows+tmAdd(on))+tmOffice(D.office||{},P); }
+  return tmLnHtml()+card(on.length,tmCred(url,D.office&&D.office.on)+link+rows+tmAdd(on))+tmOffice(D.office||{},P); }
+// ---- 👥 D35 T2 (§3.5): 📋 Lines, the page's first card — today's counts; Aapke faisle (the lines at the owner: the senior sent them, or
+// the person has no live senior) with ✅ Theek / 🛠️ Kaam / ⛔ Band, a note for Kaam and Band (POST decide); then, as information, the
+// lines whose senior said normal to a Gira (alag jawab), the late ones, nobody's, the owner's decisions of 14 days; each active person's
+// last 7 days. Every number is the Worker's SQL count (GET lines, TA-17); every value through puE (M1).
+const TM_DEC={theek:'✅ Theek',kaam:'🛠️ Kaam',band:'⛔ Band'};
+function tmLnRow(l,AP,act){ const a=AP.get(l.key), nm=a?a.n:(String(l.name||'')||'App'), sd=l.sen_due&&tmWhen(l.sen_due);
+  return '<div class="tm-lr"><div class="uni-upd tm-sys"><span class="ap"><span class="fo-an">'+(a?a.ic:_appIconHtml(null,nm,22))+'<span title="'+puE(nm)+'">'+puE(nm)+'</span></span></span>'
+    +'<span class="rl">'+puE(tmTitleT(l))+'</span>'+tmText(l)+'</div>'
+    +(l.ans?'<div class="tm-who"><b>'+puE(l.who||'')+'</b>: '+tmAns(l)+' <span class="faint">· '+tmWhen(l.ans_at)+(l.late?' · ⏰ late':'')+'</span></div>'+(l.note?'<div class="tm-quote">“'+puE(l.note)+'”</div>':'')+tmSnapHtml(l)
+      :'<div class="tm-who">'+(l.who?'<b>'+puE(l.who)+'</b> ke paas · jawab nahi':'Kisi ke paas nahi: is app ka Review kisi ko nahi diya')+(tmWhen(l.due)?' <span class="faint">· due '+tmWhen(l.due)+'</span>':'')+'</div>')
+    +(l.sen?'<div class="tm-who">Senior <b>'+puE(l.sname||'')+'</b>: '+(l.sen==='raj'?'📤 Raj ko bheja':'👌 Yahi normal hai')+(l.sen_note?' — “'+puE(l.sen_note)+'”':'')+'</div>'
+      :l.tag==='senlate'?'<div class="tm-who">Senior ka faisla baaki'+(sd?' <span class="faint">· due '+sd+'</span>':'')+'</div>':'')
+    +(l.dec?'<div class="tm-who">Aapka faisla: <b>'+(TM_DEC[l.dec]||'')+'</b>'+(l.dec_note?' — “'+puE(l.dec_note)+'”':'')+' <span class="faint">· '+tmWhen(l.dec_at)+'</span></div>':'')
+    +(act?'<textarea class="tm-note" id="tm-dn-'+(+l.id)+'" data-tm-dn="'+(+l.id)+'" maxlength="500" rows="2" placeholder="Note (Kaam / Band me zaroori: kya karna hai, kisko)">'+puE(TMS.dn[l.id]||'')+'</textarea>'
+      +'<div class="tm-row">'+Object.keys(TM_DEC).map(k=>'<button type="button" data-tm-dec="'+k+'" data-id="'+(+l.id)+'"'+(k==='band'?' class="ac-bad"':'')+'>'+TM_DEC[k]+'</button>').join('')+'</div>':'')+'</div>'; }
+function tmLnHtml(){ const D=TMS.l, card=b=>'<div class="ac-card tm-lines"><div class="ac-hd"><h3>📋 Lines</h3><span class="ac-sub faint">First open · weekly check / update check</span></div>'+b+'</div>';
+  if(!D) return card('<div class="ac-in faint">'+(TMS.lerr?puE(TMS.lerr)+' <button type="button" data-tm-lre="1">🔄 Try again</button>':'Loading…')+'</div>');
+  const t=D.today||{}, L=Array.isArray(D.lines)?D.lines:[], by=(...g)=>L.filter(l=>g.includes(l.tag)), AP=tmApps(), n=v=>Number.isFinite(+v)?String(+v):'0';
+  const tiles=[['made','Aaj bani'],['answered','Aaj jawab'],['open','Khuli'],['late_person','Late · person'],['late_senior','Late · senior']]
+    .map(([k,l])=>'<div class="tm-tile'+(/^late/.test(k)&&+t[k]>0?' bad':'')+'"><b>'+n(t[k])+'</b><span>'+l+'</span></div>').join('');
+  const R=by('raj'), fold=(k,nm,X,why)=>X.length?acDet('tm:l:'+k,'ac-row ac-fold','<span class="ac-nm">'+nm+'</span><span class="ac-sub">'+X.length+'</span>')+'<div class="ac-in">'+(why?'<div class="ac-line faint">'+why+'</div>':'')+X.map(l=>tmLnRow(l,AP,false)).join('')+'</div></details>':'';
+  const P=Array.isArray(D.per)?D.per:[], med=v=>v==null||!isFinite(+v)?'—':(+v<1?Math.round(+v*60)+' min':(Math.round(+v*10)/10)+' h');
+  const per=P.length?'<div class="ac-in"><div class="tm-q">Is hafte · har person (pichhle 7 din)</div><div class="tm-snapw tm-perw"><table class="tm-snap"><thead><tr><th>Person</th><th>Lines</th><th>Jawab</th><th>Late</th><th>Median time</th><th>Overruled</th><th>Tests</th></tr></thead><tbody>'
+    +P.map(p=>'<tr><td>'+puE(p.name||'')+'</td><td>'+n(p.lines)+'</td><td>'+n(p.answered)+'</td><td>'+n(p.late)+'</td><td>'+med(p.median_h)+'</td><td>'+n(p.overruled)+'</td><td>—</td></tr>').join('')
+    +'</tbody></table></div><div class="ac-line faint">Overruled = senior ya aapka faisla person ke jawab se alag · Median time = line milne se jawab tak · Tests = hidden test lines (abhi bane nahi)</div></div>':'';
+  return card('<div class="ac-in"><div class="tm-tiles">'+tiles+'</div>'+(+t.nobody>0?'<div class="ac-line" style="color:var(--bad)">'+n(t.nobody)+' line kisi ke paas nahi (Review kisi ko nahi) — neeche "Late"</div>':'')+'</div>'
+    +'<div class="ac-in"><div class="tm-q">Aapke faisle'+(R.length?' · '+R.length:'')+'</div>'+(R.map(l=>tmLnRow(l,AP,true)).join('')||'<div class="ac-line faint">✅ Koi line aapke faisle ke liye nahi.</div>')+'</div>'
+    +fold('alag','Alag jawab',by('alag'),'Senior ne "Yahi normal hai" kaha, person ne Gira')+fold('late','Late',by('late','nobody','senlate'),'Person ne due tak jawab nahi diya, line kisi ke paas nahi, ya senior ne agle din tak faisla nahi kiya')
+    +fold('done','Aapke faisle · pichhle 14 din',by('done'),'')+per); }
 // a password the website just made (a new person, one back, or 🔑): shown here once, until Done; the Worker keeps only its hash
 function tmCred(url,off){ const c=TMS.cred; if(!c) return '';
   const msg='HELSY Reports team login\nWebsite: '+url+'\nUser id: '+c.id+'\nPassword: '+c.password+(off?'\nLogin sirf office Wi-Fi se hoga.':'');
@@ -26567,10 +26613,18 @@ function tmAdd(on){ const a=TMS.add;
 // what is typed in the person's and the Add forms: a repaint (a write, the list asked again) keeps it
 function tmRead(){ document.querySelectorAll('#tm-root [data-tm-f]').forEach(x=>{ TMS.f[x.getAttribute('data-tm-f')]=x.type==='checkbox'?x.checked:x.value; });
   const on=document.querySelector('#tm-root [data-tm-o]'); if(on) TMS.net=on.value;
-  document.querySelectorAll('#tm-root [data-tm-a]').forEach(x=>{ TMS.add[x.getAttribute('data-tm-a')]=x.type==='checkbox'?x.checked:x.value; }); }
+  document.querySelectorAll('#tm-root [data-tm-a]').forEach(x=>{ TMS.add[x.getAttribute('data-tm-a')]=x.type==='checkbox'?x.checked:x.value; });
+  document.querySelectorAll('#tm-root [data-tm-dn]').forEach(x=>{ TMS.dn[x.getAttribute('data-tm-dn')]=x.value; }); }
 async function tmClick(ev){ const t=ev.target&&ev.target.closest?ev.target.closest('button'):null; if(!t||t.disabled) return;
   const P=(TMS.d&&TMS.d.people)||[], who=em=>P.find(x=>x.email===em), ML=m=>TM_ML[m]||'—';
   if(t.hasAttribute('data-tm-retry')){ TMS.err=''; tmPaint(); tmEnsure(); return; }
+  if(t.hasAttribute('data-tm-lre')){ TMS.lerr=''; tmPaint(); tmEnsure(); return; }
+  if(t.hasAttribute('data-tm-dec')){ const id=+t.getAttribute('data-id'), dec=t.getAttribute('data-tm-dec'), l=((TMS.l&&TMS.l.lines)||[]).find(x=>x.id===id); if(!l||!TM_DEC[dec]) return;
+    tmRead(); const note=String(TMS.dn[id]||'').trim(), a=tmApps().get(l.key);
+    if(dec!=='theek'&&!note){ bToast(dec==='kaam'?'Kaam do — kya karna hai, kisko? (note zaroori)':'Band karo — kya band karna hai? (note zaroori)'); const x=document.getElementById('tm-dn-'+id); if(x) x.focus({preventScroll:true}); return; }
+    if(await pkAsk({title:'Faisla: '+TM_DEC[dec]+'?',body:pkWho((a&&a.n)||l.name||'App',tmTitleT(l),l.who||'')+'<div class="pk-note">'+(note?'Note: '+puE(note):'Note nahi')+'<br>Save ke baad badla nahi ja sakta.</div>',yes:'Haan, save karo',bad:dec==='band'})!=='1') return;
+    const r=await tmApi('POST','decide',{line:id,dec,note});
+    if(puOk(r)&&Array.isArray(r.data.lines)){ TMS.l=r.data; delete TMS.dn[id]; tmPaint(); bToast('✅ Faisla save'); } else { puFail(r); tmEnsure(); } return; }
   if(t.hasAttribute('data-tm-ed')){ const em=t.getAttribute('data-tm-ed'), p=who(em);
     if(TMS.ed===em||!p) TMS.ed=''; else { TMS.ed=em; TMS.f={name:p.name||'',senior:p.senior||'',money:!!p.money}; } tmPaint(); return; }
   if(t.hasAttribute('data-tm-copy')){ const box=t.closest('.tm-cred'), ta=box&&box.querySelector('textarea'); SCR.copy(t.getAttribute('data-tm-copy'),ta,t.parentElement.querySelector('[data-tm-cl]')); return; }
@@ -29103,19 +29157,183 @@ async function teamLoad(){ const H=document.documentElement, q=id=>document.getE
     app_icons:Object.fromEntries(A.filter(a=>a.i).map(a=>[a.k,a.i])),generated_at:me.built_at||null,today_date:me.td||null,report_tz:me.tz||null};
   top(me);
   if(!A.length) return note('Aapko abhi koi app nahi di gayi — admin se baat karein.');
-  H.classList.add('tm-ok'); if(ts) ts.textContent=TITLES.firstopen[1];
-  const tab=(c,i)=>'<button type="button" class="'+c+'active" aria-current="page" onclick="setApp(\'\')"><span class="'+i+'">🆕</span>'+(i==='i'?' ':'')+'First open</button>';   // (a tap: All apps of First open)
-  const hn=q('hub-nav'), bb=document.querySelector('.botbar'); if(hn) hn.insertAdjacentHTML('afterend','<ul class="nav" id="tm-nav"><li>'+tab('','i')+'</li></ul>'); if(bb) bb.insertAdjacentHTML('beforeend',tab('tabbtn tm-tab ','ti'));
-  const S=q('screens'), s=renderFirstOpen(); S.innerHTML=''; s.classList.add('on'); S.append(s); document.body.setAttribute('data-screen','firstopen');
-  apkWire(); tmSel(); FO.show(); }
+  H.classList.add('tm-ok');
+  // T2: 📋 My list for a person with a Review app (their first screen), 👥 Senior for one with juniors; a tap on 🆕 First open = its All apps
+  const rev=me.apps.some(a=>a&&a.feats&&a.feats.firstopen==='review'), V=(rev?[['list','📋','My list']]:[]).concat([['fo','🆕','First open']],+me.juniors>0?[['sen','👥','Senior']]:[]);
+  const tab=(c,i)=>V.map(([v,e,l])=>'<button type="button" class="'+c+'" data-tm-go="'+v+'" onclick="tmGo(\''+v+'\',1)"><span class="'+i+'">'+e+'</span>'+(i==='i'?' ':'')+l+'</button>').join(i==='i'?'</li><li>':'');
+  const hn=q('hub-nav'), bb=document.querySelector('.botbar'); if(hn) hn.insertAdjacentHTML('afterend','<ul class="nav" id="tm-nav"><li>'+tab('','i')+'</li></ul>'); if(bb) bb.insertAdjacentHTML('beforeend',tab('tabbtn tm-tab','ti'));
+  const S=q('screens'), s=renderFirstOpen(), bar=document.createElement('div'); bar.id='tm-bar'; bar.hidden=true;
+  S.innerHTML=''; S.append(bar,s,screenDiv('tmlist'),screenDiv('tmsen'));
+  S.addEventListener('click',tmTap); S.addEventListener('input',tmType);
+  S.addEventListener('keydown',e=>{ const t=e.target; if((e.key==='Enter'||e.key===' ')&&t&&t.matches&&t.matches('[data-tm-line]')){ e.preventDefault(); tmTap(e); } });
+  apkWire(); tmSel(); tmGo(rev?'list':'fo'); }
 // the top bar's App picker: the person's apps only ("All apps" = theirs); a pick, a table row, "← All apps" → tmApp (setApp)
 function tmSel(){ const s=document.getElementById('appsel'), L=(DATA&&DATA.apps_catalog)||[]; if(!s) return;
   s.innerHTML='<option value="">All apps ('+L.length+')</option>'+L.map(a=>'<option value="'+hAttr(a.app_name)+'"'+(a.app_name===APP?' selected':'')+'>'+hAttr(a.app_name)+'</option>').join('');
   appSelIcon(); }
 // Logout: this browser's team login ends (the Worker deletes it), then the login form
 async function tmLogout(){ try{ await fetch('/team/api/logout',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:'{}'}); }catch(e){} location.replace('/team/'); }
-function tmApp(a){ const was=APP; APP=String(a||''); if(was===APP) return; tmSel(); FO.paint(); try{ window.scrollTo(0,0); }catch(e){}   // another app = a new page: its top
+function tmApp(a){ const was=APP, go=TML.view!=='fo'; APP=String(a||''); if(was===APP&&!go) return; tmSel();   // (from My list / Senior: the First open screen)
+  if(go) tmGo('fo'); else { FO.paint(); tmBar(); try{ window.scrollTo(0,0); }catch(e){} }   // another app = a new page: its top
   if(!was&&APP) hbPush('app',()=>tmApp('')); else if(was&&!APP) hbDrop('app'); }   // the phone's Back = All apps
+// ---- 👥 D35 T2 (18 Dec 2026; Raj: "mene ye review access diya he to kaha mark kar sakta he"): 📋 My list = the person's lines (GET
+// /team/api/lines; the Worker makes them from the team files: a Worse weekly check, a fallen update). A line's tap opens its app's
+// First open page with the answer bar on top: the parts (§1.7: each ≥ 50 % on screen for 2 s in total — of the screen's height when
+// the part is taller — or its button), ✅ Theek / 🔻 Gira (Gira: the screen + the country), a note → POST /team/api/answer with the
+// numbers on screen (snap). 👥 Senior (a person with juniors): the juniors' answers waiting for them → 📤 Raj ko bhejo / 👌 Yahi
+// normal hai, a note always (POST /team/api/senior). Every value a person wrote or the build passed through goes through puE (M1).
+// The bar sits outside the First open screen (#tm-bar, above it): FO's redraws never touch it, and it changes no height while its
+// ticks fill in (no page jump while the person reads further down).
+const TM_PARTS=['card','week','screens','countries'], TM_PN={card:'Checks card',week:"This week's data",screens:'Steps card',countries:'Countries table'};
+const TM_SCR={language:'Language',permission:'Permission',intro:'Intro',home:'Home'};
+const TML={view:'',list:null,elist:'',sen:null,esen:'',line:null,t0:0,ms:{},done:{},wb:{},ans:'',scr:'',cc:'',note:'',busy:false,tk:0,last:0,sn:{}};
+const tmD=(s,k)=>{ const t=new Date(String(s)+'T00:00:00Z'); t.setUTCDate(t.getUTCDate()+k); return isNaN(t)?'':t.toISOString().slice(0,10); };
+const tmIst=ms=>new Date(ms+330*60000).toISOString();   // a moment's IST wall clock, as ISO text
+const tmIsD=v=>typeof v==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(v);
+const tmRg=(a,b)=>a.slice(0,7)===b.slice(0,7)?(+a.slice(8))+' – '+fmtDY(b):fmtRange(a,b,' – ');
+const tmWhen=iso=>{ const t=Date.parse(iso||''); if(isNaN(t)) return ''; const z=tmIst(t); return fmtDY(z.slice(0,10))+', '+z.slice(11,16)+' IST'; };
+const tmCN=cc=>{ try{ return valCtyName(cc); }catch(e){ return cc; } }, tmFL=cc=>{ try{ return valFlag(cc); }catch(e){ return ''; } };
+const tmCc=cc=>cc==='--'||cc==='ALL'?'🌍 All countries':(puE(tmFL(cc))+' '+puE(tmCN(cc))).trim();
+const tmAns=l=>l.ans==='gira'?'🔻 Gira'+[TM_SCR[l.screen]||'',l.cc?tmCc(l.cc):''].filter(Boolean).map(x=>' · '+x).join(''):'✅ Theek';
+const tmNm=l=>String((l&&l.name)||'')+(l&&l.acct?' · '+l.acct:'');
+// a line in words: "Weekly check · 7 – 13 Dec" / "Update 2.1.0 · 9 Dec" (plain text: puE it), and the Weekly / Update card's own words from sys
+const tmTitleT=l=>l.kind==='week'?(tmIsD(l.ref)?'Weekly check · '+tmRg(l.ref,tmD(l.ref,6)):'Weekly check'):'Update '+String(l.ref||'')+(l.sys&&tmIsD(l.sys.d)?' · '+fmtDY(l.sys.d):'');
+function tmText(l){ const s=(l&&l.sys&&typeof l.sys==='object')?l.sys:{}, F=FO._;
+  if(l.kind==='week'){ const t=F.wkTail(s); return '<span class="hl down">'+F.wkHead(s)+'</span>'+(t?'<span class="faint">'+t+'</span>':''); }
+  return '<span class="hl down">'+(s.fin===false?'≈ ':'')+F.upNums(s)+'</span>'; }
+const tmAp=l=>{ const nm=tmNm(l)||'App'; return '<span class="ap"><span class="fo-an">'+appIconId(l.key,nm,22)+'<span title="'+puE(nm)+'">'+puE(nm)+'</span></span></span>'; };
+function tmDue(l){ const now=Date.now(), due=Date.parse(l.due||''); if(isNaN(due)) return '';
+  if(l.late||now>due) return '<span class="tm-late">⏰ late</span>';
+  const d=tmIst(due).slice(0,10), td=tmIst(now).slice(0,10); return '<span class="faint tm-due">'+(d===td?'aaj':d===tmD(td,1)?'kal':fmtDY(d))+' 23:59 tak</span>'; }
+// the numbers the person had on screen (snap): the line's check numbers + the board's rows of its period — shown on Senior and Raj's page
+function tmSnapHtml(l){ const s=l.snap; if(!s||typeof s!=='object'||!Array.isArray(s.rows)) return '';
+  const F=FO._, x=v=>v==null||!isFinite(+v)?null:+v, n=v=>x(v)==null?'—':Math.round(x(v)).toLocaleString('en-US'), p=v=>x(v)==null?'—':x(v).toFixed(1)+'%';
+  const ck=Array.isArray(s.ck)&&s.ck.length===3?s.ck.map(x):null, R=s.rows.filter(r=>Array.isArray(r)&&r.length===3&&/^([A-Z]{2}|ALL)$/.test(String(r[0])));
+  const head=ck?(l.kind==='week'?'Usual '+F.P1(ck[0])+' → this week '+F.P1(ck[1])+' ('+F.PT1(ck[2]==null?null:-ck[2])+')':'7 days before '+F.P1(ck[0])+' → first 3 days '+F.P1(ck[1])+' ('+F.PT1(ck[2])+')'):'';
+  return '<div class="tm-snaph">📸 Screen ke numbers'+(tmIsD(s.lo)&&tmIsD(s.hi)?' · '+tmRg(s.lo,s.hi):'')+(head?' · '+head:'')+'</div>'
+    +(R.length?'<div class="tm-snapw"><table class="tm-snap"><thead><tr><th>Country</th><th>First opens</th><th>Splash → Home</th></tr></thead><tbody>'
+      +R.map(r=>'<tr><td>'+tmCc(String(r[0]))+'</td><td>'+n(r[1])+'</td><td>'+p(r[2])+'</td></tr>').join('')+'</tbody></table></div>':''); }
+function tmGo(v,tap){ const sc=v==='fo'?'firstopen':'tm'+v, q=id=>document.getElementById(id);
+  const T={list:['My list','Aapki lines: kholein, dekhein, jawab dein'],sen:['Senior','Juniors ke jawab: Raj ko bhejo ya Yahi normal hai']}[v]||TITLES.firstopen;
+  TML.view=v; if(v!=='fo') hbDrop('tml');
+  document.querySelectorAll('#screens>.screen').forEach(x=>x.classList.toggle('on',x.dataset.screen===sc)); document.body.setAttribute('data-screen',sc);
+  document.querySelectorAll('[data-tm-go]').forEach(b=>{ const on=b.getAttribute('data-tm-go')===v; b.classList.toggle('active',on); if(on) b.setAttribute('aria-current','page'); else b.removeAttribute('aria-current'); });
+  if(q('tb-title')) q('tb-title').textContent=T[0]; if(q('tb-sub')) q('tb-sub').textContent=T[1];
+  if(v==='fo'){ if(tap&&APP){ APP=''; tmSel(); hbDrop('app'); } FO.show(); } else tmLoadV(v);
+  tmBar(); try{ window.scrollTo(0,0); }catch(e){} }
+function tmEnded(){ const S=document.getElementById('screens'); if(S) S.innerHTML='<div class="note">Login khatam ho gaya hai. <button type="button" class="in-again" onclick="location.reload()">Login again</button></div>'; }
+const tmWait=v=>'<div class="card fo-card"><p class="fo-note">'+(TML['e'+v]?'⚠️ '+puE(TML['e'+v])+' <button type="button" class="ac-btn" data-tm-re="'+v+'">🔄 Try again</button>':'⏳ Loading…')+'</p></div>';
+function tmPaintV(v){ const el=document.querySelector('.screen[data-screen=tm'+v+']'); if(!el) return; uiSaveFocus(); el.innerHTML=v==='list'?tmListHtml():tmSenHtml(); uiRestoreFocus(); }
+async function tmLoadV(v){ tmPaintV(v); const r=await puApi('GET',v==='list'?'lines':'senior',null,'/team/api/');
+  if(r.status===401) return tmEnded();
+  if(r.status===200&&r.data&&Array.isArray(r.data.lines)){ TML[v]=r.data.lines; TML['e'+v]=''; }
+  else if(!TML[v]) TML['e'+v]=(r.data&&r.data.msg)||'List load nahi hui'; else puFail(r);
+  tmPaintV(v); }
+function tmListHtml(){ const L=TML.list; if(!L) return tmWait('list');
+  const open=L.filter(l=>!l.ans), done=L.filter(l=>l.ans);
+  const row=l=>'<div class="uni-upd tm-ln" role="button" tabindex="0" data-tm-line="'+(+l.id)+'">'+tmAp(l)+'<span class="rl">'+puE(tmTitleT(l))+'</span>'+tmText(l)
+    +(l.ans?'<span class="tm-done">'+tmAns(l)+'</span>':tmDue(l))+'<span class="lnk go">›</span></div>';
+  return '<div class="card fo-card"><div class="ct"><h3>📋 My list'+(open.length?' · '+open.length+' baaki':'')+'</h3><span class="faint" style="font-size:11.5px">line pe tap = us app ka First open page, upar jawab ka bar · jawab line ke din se 2 din baad 23:59 IST tak</span></div>'
+    +(open.map(row).join('')||'<p class="fo-note">✅ Abhi koi line baaki nahi. Har Friday weekly check aata hai: jis app me Splash → Home gira ho, uski line yahan aayegi (naye version ke 3 din baad bhi).</p>')+'</div>'
+    +(done.length?'<div class="card fo-card"><div class="ct"><h3>Jawab diye · pichhle 14 din</h3></div>'+done.map(row).join('')+'</div>':''); }
+// a line's app page (+ its answer bar while the line is open); the phone's Back = the list it came from
+function tmShow(key,back){ const c=((DATA&&DATA.apps_catalog)||[]).find(a=>a.app_id===key); if(!c){ bToast('Is app ka page abhi aapke paas nahi'); return false; }
+  APP=c.app_name; tmSel(); tmGo('fo'); hbPush('tml',()=>tmGo(back)); return true; }
+function tmOpen(id){ const l=(TML.list||[]).find(x=>x.id===id); if(!l) return;
+  if(l.ans) TML.line=null; else if(!(TML.line&&TML.line.id===l.id)) Object.assign(TML,{line:l,t0:Date.now(),ms:{},done:{},wb:{},ans:'',scr:'',cc:'',note:''});   // the same line again: its ticks stay
+  tmShow(l.key,'list'); }
+const tmKey=()=>{ const c=((DATA&&DATA.apps_catalog)||[]).find(a=>a.app_name===APP); return c?c.app_id:''; };
+const tmAll=()=>TM_PARTS.every(p=>TML.done[p]);
+const tmReady=()=>tmAll()&&(TML.ans==='theek'||(TML.ans==='gira'&&!!TML.scr&&!!TML.cc));
+function tmBar(){ const b=document.getElementById('tm-bar'), l=TML.line, on=!!(l&&TML.view==='fo'&&tmKey()===l.key); if(!b) return;
+  uiSaveFocus(); b.hidden=!on; b.innerHTML=on?tmBarHtml(l):''; uiRestoreFocus(); if(on){ tmTicks(); tmRun(); } }
+function tmBarHtml(l){ const wk=l.kind==='week', a=FO._.appOf(APP), st=(a&&a.steps)||{}, scr=['language','permission','intro'].filter(k=>st[k]).concat('home');
+  const B=(k,t)=>'<button type="button" class="fo-pb" data-tm-per="'+k+'" aria-pressed="'+(TML.wb.on===k)+'">'+t+'</button>';
+  const ch=(k,v,t)=>'<button type="button" class="fo-pb" data-tm-'+k+'="'+puE(v)+'" aria-pressed="'+(TML[k]===v)+'">'+t+'</button>';
+  return '<div class="card fo-card"><div class="ct"><h3>📝 '+puE(tmTitleT(l))+'</h3>'+tmDue(l)+'</div><div class="uni-upd tm-sys">'+tmText(l)+'</div>'
+    +'<div class="tm-pts">'+TM_PARTS.map(p=>'<span class="tm-pt" data-tm-part="'+p+'"><span class="tm-ic">○</span>'+TM_PN[p]+'</span>').join('')+'</div>'
+    +'<div class="tm-row">'+(wk?B('w',"📅 This week's data · "+puE(tmRg(l.ref,tmD(l.ref,6)))):B('b','📅 7 days before')+B('a','📅 First 3 days'))+'</div>'
+    +'<p class="fo-note">Upar ke 4 hisse ✅ hone par jawab ke button chalenge: har hissa ~2 sec screen pe dekhein (📅 button = By country board me line ka period).</p>'
+    +'<div class="tm-row"><button type="button" class="ac-btn" data-tm-ans="theek" aria-pressed="'+(TML.ans==='theek')+'">✅ Theek</button><button type="button" class="ac-btn" data-tm-ans="gira" aria-pressed="'+(TML.ans==='gira')+'">🔻 Gira</button></div>'
+    +(TML.ans==='gira'?'<div class="tm-q">Kis screen pe gira?</div><div class="tm-row">'+scr.map(k=>ch('scr',k,TM_SCR[k])).join('')+'</div>'
+      +'<div class="tm-q">Kis country me?</div><div class="tm-row">'+['--'].concat(tmBig(l)).map(c=>ch('cc',c,tmCc(c))).join('')+'</div>':'')
+    +'<textarea class="tm-note" id="tm-note" data-tm-note="1" maxlength="500" rows="2" placeholder="Note (optional, 500 akshar tak)">'+puE(TML.note)+'</textarea>'
+    +'<div class="tm-row"><button type="button" class="ac-btn ac-pri" data-tm-send="1">📤 Jawab bhejo</button><button type="button" class="ac-btn" data-tm-back="list">← My list</button></div></div>'; }
+// the line's period(s) on the board: weekly wk … wk+6; update: 7 days before d … d−1, the first 3 days d … d+2 (firstopen_check)
+const tmPer=(l,k)=>{ if(l.kind==='week') return [l.ref,tmD(l.ref,6)]; const d=(l.sys&&tmIsD(l.sys.d))?l.sys.d:tmD(l.day,-3); return k==='b'?[tmD(d,-7),tmD(d,-1)]:[d,tmD(d,2)]; };
+// the board's rows of the line's period (an update: its first 3 days), the board's own sums: [cc | 'ALL', first opens, Splash → Home %]
+function tmRows(l){ const F=FO._, a=F.appOf(APP), d=a&&F.ccData(a); if(!d) return [];
+  const [lo,hi]=tmPer(l), f=F.perFunnel(d,lo,hi), A=F.perAds(F.adsData(a),lo,hi,a.final_till), foT=A.tot[3]!=null?A.tot[3]:f.tot[0];
+  const R=r=>[r.fo==null?null:Math.round(r.fo),r.s2h==null?null:Math.round(r.s2h*1000)/10];
+  const rows=[...new Set(Object.keys(f.by).concat(Object.keys(A.by)))].filter(c=>/^[A-Z]{2}$/.test(c))
+    .map(c=>[c,...R(F.perRow(c,null,f.by[c]||null,A.by[c]||null,foT))]).sort((p,q)=>(q[1]||0)-(p[1]||0)||(p[0]<q[0]?-1:1));
+  return [['ALL',...R(F.perRow('',null,f.n?f.tot:null,A.tot,foT))]].concat(rows.slice(0,29)); }
+const tmBig=l=>{ const r=tmRows(l).slice(1,9).map(x=>x[0]), c=l.sys&&l.sys.cc; return c&&/^[A-Z]{2}$/.test(c)&&!r.includes(c)?[c].concat(r):r; };   // big countries: the period's 8 largest (+ the check's "Most in")
+function tmSnap(l){ const s=l.sys||{}, r1=v=>v==null||!isFinite(+v)?null:Math.round(+v*10)/10, [lo,hi]=tmPer(l);
+  return {ck:(l.kind==='week'?[s.np,s.wp,s.drop]:[s.b,s.a,s.dl]).map(r1),lo,hi,rows:tmRows(l)}; }
+function tmTicks(){ const b=document.getElementById('tm-bar'); if(!b||b.hidden) return;
+  TM_PARTS.forEach(p=>{ const e=b.querySelector('[data-tm-part="'+p+'"]'), d=TML.done[p]; if(!e) return; e.classList.toggle('ok',!!d); e.firstChild.textContent=d==='na'?'—':d?'✅':'○'; });
+  b.querySelectorAll('[data-tm-ans]').forEach(x=>{ x.disabled=!tmAll()||TML.busy; });
+  const s=b.querySelector('[data-tm-send]'); if(s) s.disabled=!tmReady()||TML.busy; }
+function tmRun(){ if(TML.tk||!TML.line||tmAll()) return; TML.last=Date.now(); TML.tk=setInterval(tmTick,250); }
+// (a timer, not an IntersectionObserver: FO redraws these parts on every tap, and a part the person scrolled past still counts its 2 s)
+function tmTick(){ const l=TML.line, b=document.getElementById('tm-bar'), now=Date.now(), dt=Math.min(500,Math.max(0,now-TML.last)); TML.last=now;
+  if(!l||!b||tmAll()){ clearInterval(TML.tk); TML.tk=0; return; }
+  if(b.hidden||document.hidden) return;
+  const a=FO._.appOf(APP), S=document.querySelector('.screen.on[data-screen=firstopen]'), H=window.innerHeight||0, E={card:'#fo-chk',screens:'.fo-grid>.card',countries:'#fo-ccbw'};
+  let ch=false;
+  if(a&&!a.cc&&!TML.done.countries){ TML.done.week=TML.done.week||'na'; TML.done.countries='na'; ch=true; }   // an app with no country file: no board to see
+  for(const p of ['card','screens','countries']){ const e=!TML.done[p]&&S&&S.querySelector(E[p]); if(!e) continue; const r=e.getBoundingClientRect(), v=Math.min(r.bottom,H)-Math.max(r.top,0);
+    if(r.height>0&&v>=0.5*Math.min(r.height,H)&&(TML.ms[p]=(TML.ms[p]||0)+dt)>=2000){ TML.done[p]=1; ch=true; } }
+  if(ch) tmTicks(); }
+function tmType(e){ const t=e.target; if(!t||!t.hasAttribute) return; if(t.hasAttribute('data-tm-note')) TML.note=t.value; if(t.hasAttribute('data-tm-sn')) TML.sn[t.getAttribute('data-tm-sn')]=t.value; }
+async function tmTap(ev){ const t=ev.target&&ev.target.closest?ev.target.closest('[data-tm-line],[data-tm-re],[data-tm-back],[data-tm-open],[data-tm-sen],[data-tm-per],[data-tm-ans],[data-tm-scr],[data-tm-cc],[data-tm-send]'):null;
+  if(!t||t.disabled) return; const A=n=>t.getAttribute(n), l=TML.line;
+  if(t.hasAttribute('data-tm-line')) return tmOpen(+A('data-tm-line'));
+  if(t.hasAttribute('data-tm-re')){ TML['e'+A('data-tm-re')]=''; return tmLoadV(A('data-tm-re')); }
+  if(t.hasAttribute('data-tm-back')) return tmGo(A('data-tm-back'));
+  if(t.hasAttribute('data-tm-open')) return tmShow(A('data-tm-open'),'sen');
+  if(t.hasAttribute('data-tm-sen')) return tmSenSay(+A('data-id'),A('data-tm-sen'));
+  if(!l) return;
+  if(t.hasAttribute('data-tm-per')){ const k=A('data-tm-per'), [lo,hi]=tmPer(l,k); TML.wb[k]=1; TML.wb.on=k;
+    if(l.kind==='week'||(TML.wb.b&&TML.wb.a)) TML.done.week=TML.done.week||1;
+    t.parentElement.querySelectorAll('[data-tm-per]').forEach(x=>x.setAttribute('aria-pressed',String(x===t)));
+    FO._.per('cus',lo,hi); tmTicks(); bToast('By country board: '+tmRg(lo,hi)+' — neeche dekhein'); return; }
+  if(t.hasAttribute('data-tm-ans')){ TML.ans=A('data-tm-ans'); if(TML.ans!=='gira'){ TML.scr=''; TML.cc=''; } tmBar(); return; }
+  if(t.hasAttribute('data-tm-scr')){ TML.scr=A('data-tm-scr'); tmBar(); return; }
+  if(t.hasAttribute('data-tm-cc')){ TML.cc=A('data-tm-cc'); tmBar(); return; }
+  if(t.hasAttribute('data-tm-send')) return tmSend(); }
+async function tmSend(){ const l=TML.line; if(!l||TML.busy||!tmReady()) return; const note=TML.note.trim();
+  if(await pkAsk({title:'Jawab bhejein?',body:pkWho(tmNm(l)||'App',tmTitleT(l))+'<div class="pk-note">Jawab: <b>'+tmAns({ans:TML.ans,screen:TML.scr,cc:TML.cc})+'</b>'
+      +(note?'<br>Note: '+puE(note):'')+'<br>Bhejne ke baad badla nahi ja sakta.</div>',yes:'Haan, bhejo'})!=='1') return;
+  TML.busy=true; tmTicks();
+  const r=await puApi('POST','answer',{line:l.id,ans:TML.ans,note,screen:TML.ans==='gira'?TML.scr:null,cc:TML.ans==='gira'?TML.cc:null,parts:TM_PARTS.slice(),
+    secs:Math.min(86400,Math.round((Date.now()-TML.t0)/1000)),snap:tmSnap(l)},'/team/api/');
+  TML.busy=false;
+  if(r.status===401) return tmEnded();
+  if(puOk(r)||r.status===403||r.status===404||r.status===409){ bToast(puOk(r)?'✅ Jawab chala gaya':(r.data&&r.data.msg)||'Ye line ab aapke paas nahi'); TML.line=null; tmGo('list'); return; }
+  puFail(r); tmTicks(); }
+function tmSenHtml(){ const L=TML.sen; if(!L) return tmWait('sen');
+  const wait=L.filter(l=>!l.sen), done=L.filter(l=>l.sen), td=tmIst(Date.now()).slice(0,10);
+  const late=l=>!l.sen&&!isNaN(Date.parse(l.ans_at||''))&&td>tmD(tmIst(Date.parse(l.ans_at)).slice(0,10),1);   // no word by the end of the IST day after the answer
+  const one=l=>'<div class="tm-sl"><div class="uni-upd tm-sys">'+tmAp(l)+'<span class="rl">'+puE(tmTitleT(l))+'</span>'+tmText(l)+'</div>'
+    +'<div class="tm-who"><b>'+puE(l.who||'')+'</b>: '+tmAns(l)+' <span class="faint">· '+tmWhen(l.ans_at)+'</span>'+(late(l)?' <span class="tm-late">⏰ late</span>':'')+'</div>'
+    +(l.note?'<div class="tm-quote">“'+puE(l.note)+'”</div>':'')+tmSnapHtml(l)
+    +(l.sen?'<div class="tm-who">Aapne: <b>'+(l.sen==='raj'?'📤 Raj ko bheja':'👌 Yahi normal hai')+'</b>'+(l.sen_note?' — “'+puE(l.sen_note)+'”':'')+'</div>'
+      :'<textarea class="tm-note" id="tm-sn-'+(+l.id)+'" data-tm-sn="'+(+l.id)+'" maxlength="500" rows="2" placeholder="Note (zaroori): kyun?">'+puE(TML.sn[l.id]||'')+'</textarea>'
+        +'<div class="tm-row"><button type="button" class="ac-btn" data-tm-open="'+puE(l.key)+'">Open ›</button><button type="button" class="ac-btn ac-pri" data-tm-sen="raj" data-id="'+(+l.id)+'">📤 Raj ko bhejo</button>'
+        +'<button type="button" class="ac-btn" data-tm-sen="normal" data-id="'+(+l.id)+'">👌 Yahi normal hai</button></div>')+'</div>';
+  return '<div class="card fo-card"><div class="ct"><h3>👥 Senior'+(wait.length?' · '+wait.length+' baaki':'')+'</h3><span class="faint" style="font-size:11.5px">juniors ke jawab · Gira pehle · aapka faisla jawab ke agle din 23:59 IST tak</span></div>'
+    +(wait.map(one).join('')||'<p class="fo-note">✅ Abhi koi jawab aapke faisle ke liye nahi.</p>')+'</div>'
+    +(done.length?'<div class="card fo-card"><div class="ct"><h3>Aapke faisle · pichhle 14 din</h3></div>'+done.map(one).join('')+'</div>':''); }
+async function tmSenSay(id,sen){ const l=(TML.sen||[]).find(x=>x.id===id); if(!l||(sen!=='raj'&&sen!=='normal')) return; const note=String(TML.sn[id]||'').trim();
+  if(!note){ bToast('Note likhein — kyun'); const x=document.getElementById('tm-sn-'+id); if(x) x.focus({preventScroll:true}); return; }
+  if(await pkAsk({title:sen==='raj'?'Raj ko bhejein?':'Yahi normal hai?',body:pkWho(l.who||'',tmNm(l)||'App',tmTitleT(l))+'<div class="pk-note">Note: '+puE(note)
+      +'<br>'+(sen==='raj'?'Line Raj ke faisle ke liye jayegi.':'Line yahin band ho jayegi.')+' Baad me badla nahi ja sakta.</div>',yes:sen==='raj'?'Haan, Raj ko bhejo':'Haan, normal hai'})!=='1') return;
+  const r=await puApi('POST','senior',{line:id,sen,note},'/team/api/');
+  if(r.status===401) return tmEnded();
+  if(puOk(r)){ delete TML.sn[id]; bToast('✅ Save ho gaya'); } else puFail(r);
+  tmLoadV('sen'); }
 TEAM?teamLoad():load();
 </script></template>
 <script id="iqshell">

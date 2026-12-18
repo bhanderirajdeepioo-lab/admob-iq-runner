@@ -804,11 +804,12 @@ async function idsFor(env, url, ids, keys) {
 async function linesOut(db, env, url) {
   const ids = await syncLines(env, url, db, null);
   const now = new Date().toISOString(), today = istDay(now), t0 = new Date(Date.parse(today + "T00:00:00Z") - IST_MS).toISOString();
-  const w0 = addDay(today, -6), since = new Date(Date.now() - 14 * DAY_MS).toISOString();
+  const w0 = new Date(Date.parse(addDay(today, -6) + "T00:00:00Z") - IST_MS).toISOString(), since = new Date(Date.now() - 14 * DAY_MS).toISOString();
   // a senior is late at the end of the IST day after the answer
   const SEN_DUE = "strftime('%Y-%m-%dT%H:%M:%fZ', date(l.ans_at, '+330 minutes', '+2 days'), '-330 minutes')";
   const OVER = "((l.sen = 'normal' AND l.ans = 'gira') OR (l.sen = 'raj' AND l.ans = 'theek') OR (l.dec = 'theek' AND l.ans = 'gira') OR (l.dec IN ('kaam','band') AND l.ans = 'theek'))";
-  const MOVED_LATE = "SELECT a.line_id FROM tm_actions a WHERE a.act = 'moved' AND json_extract(a.detail, '$.late') = 1 AND json_extract(a.detail, '$.from') = p.email";
+  // a person's last 7 IST days go by what happened in them (an old line answered today counts): answers, moves away when late, and the open lines held now
+  const MOVED_LATE = "SELECT a.line_id FROM tm_actions a WHERE a.act = 'moved' AND a.at >= ?1 AND json_extract(a.detail, '$.late') = 1 AND json_extract(a.detail, '$.from') = p.email";
   const [cnt, rows, per, times] = await db.batch([
     db.prepare(`SELECT count(*) AS lines, coalesce(sum(made_at >= ?1), 0) AS made, coalesce(sum(ans_at >= ?1), 0) AS answered, coalesce(sum(ans IS NULL), 0) AS open,
       coalesce(sum(ans IS NULL AND email IS NOT NULL AND due_at < ?2), 0) AS late_person,
@@ -820,13 +821,13 @@ async function linesOut(db, env, url) {
         OR (l.sen = 'normal' AND l.ans = 'gira' AND l.sen_at >= ?1) OR (l.ans IS NULL AND (l.email IS NULL OR l.due_at < ?2))
         OR (l.ans IS NOT NULL AND l.sen IS NULL AND l.dec IS NULL AND ${LIVE_SEN} AND ${SEN_DUE} <= ?2) OR l.dec_at >= ?1)`).bind(since, now),
     db.prepare(`SELECT p.email, p.name,
-      (SELECT count(*) FROM tm_lines l WHERE l.test = 0 AND l.line_day >= ?1 AND (l.ans_by = p.email OR (l.ans IS NULL AND l.email = p.email) OR l.id IN (${MOVED_LATE}))) AS lines,
-      (SELECT count(*) FROM tm_lines l WHERE l.test = 0 AND l.line_day >= ?1 AND l.ans_by = p.email) AS answered,
-      (SELECT count(*) FROM tm_lines l WHERE l.test = 0 AND l.line_day >= ?1 AND ((l.ans_by = p.email AND l.ans_at > l.due_at)
+      (SELECT count(*) FROM tm_lines l WHERE l.test = 0 AND ((l.ans_by = p.email AND l.ans_at >= ?1) OR (l.ans IS NULL AND l.email = p.email) OR l.id IN (${MOVED_LATE}))) AS lines,
+      (SELECT count(*) FROM tm_lines l WHERE l.test = 0 AND l.ans_by = p.email AND l.ans_at >= ?1) AS answered,
+      (SELECT count(*) FROM tm_lines l WHERE l.test = 0 AND ((l.ans_by = p.email AND l.ans_at >= ?1 AND l.ans_at > l.due_at)
         OR (l.ans IS NULL AND l.email = p.email AND l.due_at < ?2) OR l.id IN (${MOVED_LATE}))) AS late,
-      (SELECT count(*) FROM tm_lines l WHERE l.test = 0 AND l.line_day >= ?1 AND l.ans_by = p.email AND ${OVER}) AS overruled
+      (SELECT count(*) FROM tm_lines l WHERE l.test = 0 AND l.ans_by = p.email AND l.ans_at >= ?1 AND ${OVER}) AS overruled
       FROM tm_people p WHERE p.disabled = 0 ORDER BY p.name, p.email`).bind(w0, now),
-    db.prepare("SELECT ans_by, ans_at, due_at FROM tm_lines WHERE test = 0 AND line_day >= ? AND ans_by IS NOT NULL").bind(w0),
+    db.prepare("SELECT ans_by, ans_at, due_at FROM tm_lines WHERE test = 0 AND ans_at >= ? AND ans_by IS NOT NULL").bind(w0),
   ]);
   await idsFor(env, url, ids, rows.results.map((r) => r.app_key));
   // the time to answer: from the start of the holder's clock (due − 3 days) to the answer, in hours; the median per person

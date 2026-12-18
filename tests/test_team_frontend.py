@@ -24,7 +24,7 @@ import re
 import shutil
 import subprocess
 import threading
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
@@ -141,6 +141,75 @@ def cc_file():
                          "fo_day_usual": 52, "final_days": 58, "sample": None, "share": 0.5} for cc, st in (("XA", "Worse"), ("XB", "Better"))]}
 
 
+# ---- D35 T2 (§3.3–3.5): a person with two Review apps who is also a senior (team_rv at 1280, team_rv375 at 375 px), and the owner's
+# 📋 Lines card. The made-up lines are what the Worker's /team/api/lines, /team/api/senior and /api/team/admin/lines answer.
+XSS = "<img src=x onerror=alert(1)>"
+TD = (datetime.now(timezone.utc) + timedelta(hours=5, minutes=30)).date()   # today in IST (the page's own clock)
+RV = ("team_rv", "team_rv375")
+
+
+def due_of(d):
+    """The due of a line whose clock ends on IST day d: 23:59:59.999 IST, in UTC."""
+    t = datetime(d.year, d.month, d.day, 23, 59, 59, 999000, tzinfo=timezone.utc) - timedelta(hours=5, minutes=30)
+    return t.isoformat(timespec="milliseconds").replace("+00:00", "Z")
+
+
+def ago(h):
+    return (datetime.now(timezone.utc) - timedelta(hours=h)).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+
+
+W_SYS = {k: CHK["w"][k] for k in ("res", "np", "wp", "drop", "mix", "tr", "ag", "nb", "ud", "se", "n", "st", "std", "cc", "ccd")}
+U_SYS = {"res": "fell", "v": "5.1.0", "d": day(47), "fin": True, "b": 61.2, "a": 55.0, "dl": -6.2, "tr": 1.02, "ag": 0.75, "nb": 4}
+SNAP = {"ck": [58.4, 51.9, 6.5], "lo": day(52), "hi": day(58), "rows": [["ALL", 1200, 51.9], ["XA", 500, 55.1], ["XB", 300, 40.2]]}
+NO_WORD = {"sen": None, "sen_note": "", "sen_at": None, "dec": None, "dec_note": "", "dec_at": None}
+
+
+def me_rv():
+    m = me(3)
+    for a in m["apps"][:2]:
+        a["feats"] = {"firstopen": "review"}   # (the third: a junior's app while its answer waits, the senior's derived view)
+    m["juniors"] = 1
+    return m
+
+
+def rv_lines(st):
+    L = [{"id": 7, "key": KEYS[1], "name": NAMES[1], "acct": "Example Dev", "kind": "week", "ref": day(52), "day": day(63), "due": due_of(TD), "sys": W_SYS, "late": False},
+         {"id": 5, "key": KEYS[0], "name": NAMES[0], "acct": "Example Dev", "kind": "upd", "ref": "5.1.0", "day": day(50), "due": due_of(TD - timedelta(days=2)),
+          "sys": U_SYS, "late": True},
+         {"id": 3, "key": KEYS[0], "name": XSS, "kind": "week", "ref": day(45), "day": day(56), "due": due_of(TD - timedelta(days=5)), "sys": W_SYS, "late": False,
+          "ans": "theek", "ans_at": ago(30), "note": "", "screen": None, "cc": None}]
+    a = st.get("answer")
+    if a:
+        L[0].update(ans=a["ans"], ans_at=ago(0), note=a["note"], screen=a["screen"], cc=a["cc"])
+    return {"now": ago(0), "lines": [x for x in L if not x.get("ans")] + [x for x in L if x.get("ans")]}
+
+
+def sen_lines(st):
+    x = {"id": 9, "key": KEYS[2], "name": NAMES[2], "acct": "Example Dev", "kind": "week", "ref": day(52), "day": day(63), "due": due_of(TD), "sys": W_SYS,
+         "late": False, "ans": "gira", "ans_at": ago(1), "note": XSS, "screen": "language", "cc": "XB", "snap": SNAP, **NO_WORD, "who": "Ravi " + XSS}
+    if st.get("senior"):
+        x.update(sen=st["senior"]["sen"], sen_note=st["senior"]["note"], sen_at=ago(0))
+    return {"now": ago(0), "lines": [x]}
+
+
+def lines_view(st):
+    """The owner's GET lines: today's counts, one line at the owner (its senior sent it), alag jawab, late, nobody's; two persons."""
+    k, d = st["keys"], st.get("decided")
+    raj = {"id": 11, "key": k[1], "name": "App", "kind": "week", "ref": day(52), "day": day(63), "due": due_of(TD), "sys": W_SYS, "late": False, "ans": "gira",
+           "ans_at": ago(20), "note": "Language pe ruk rahe", "screen": "language", "cc": "XA", "snap": SNAP, **NO_WORD,
+           "sen": "raj", "sen_note": XSS, "sen_at": ago(18), "tag": "raj", "who": XSS, "sname": "Dev One"}
+    if d:
+        raj.update(dec=d["dec"], dec_note=d["note"], dec_at=ago(0), tag="done")
+    alag = {**raj, "id": 14, "sen": "normal", "sen_note": "seasonal", "tag": "alag", "who": "Dev Two"}
+    late = {"id": 12, "key": k[0], "name": "App", "kind": "upd", "ref": "5.1.0", "day": day(50), "due": due_of(TD - timedelta(days=2)), "sys": U_SYS, "late": True,
+            **NO_WORD, "tag": "late", "who": "Dev One", "sname": ""}
+    nobody = {**late, "id": 13, "key": "f6a1b2c3d4e5", "name": "Zeta Cards", "tag": "nobody", "who": ""}
+    return {"now": ago(0), "today": {"lines": 6, "made": 2, "answered": 1, "open": 3, "late_person": 1, "late_senior": 0, "nobody": 1},
+            "lines": [alag, late, nobody, raj] if d else [raj, alag, late, nobody],
+            "per": [{"name": "Dev One", "lines": 3, "answered": 2, "late": 1, "overruled": 1, "median_h": 5.5},
+                    {"name": "Dev Two " + XSS, "lines": 1, "answered": 1, "late": 0, "overruled": 0, "median_h": 0.5}]}
+
+
 def people0(cat):
     """The owner's team at the start: keys of the mock build's two apps (sha1 of the app id, first 12 hex — the team files' key)."""
     k = [hashlib.sha1(a["app_id"].encode()).hexdigest()[:12] for a in cat]
@@ -173,6 +242,13 @@ def team_admin(method, name, body, st):
     bad = lambda msg: (400, {"error": "bad_request", "msg": msg})
     if method == "GET" and name == "people":
         return 200, out()
+    if method == "GET" and name == "lines":
+        return 200, lines_view(st)
+    if method == "POST" and name == "decide":
+        if body.get("dec") != "theek" and not (body.get("note") or "").strip():
+            return bad("Kaam do — kya karna hai, kisko? (note zaroori)")
+        st["decided"] = body
+        return 200, {"ok": True, **lines_view(st)}
     if method != "POST":
         return 405, {"error": "method_not_allowed"}
     if name == "person":
@@ -214,7 +290,15 @@ def api(method, path, case, body, st):
             return 401, {"error": "unauthorized", "login": True}
         if case == "team403":
             return 403, {"error": "office", "msg": OFFICE_MSG}
-        return 200, me({"team5": 5, "team1_375": 1, "team0": 0}.get(case, 0))
+        return 200, me_rv() if case in RV else me({"team5": 5, "team1_375": 1, "team0": 0}.get(case, 0))
+    if case in RV and path in ("/team/api/lines", "/team/api/answer", "/team/api/senior"):
+        if method == "POST" and path == "/team/api/answer":
+            st["answer"] = body
+            return 200, {"ok": True}
+        if method == "POST":
+            st["senior"] = body
+            return 200, {"ok": True}
+        return 200, (rv_lines if path.endswith("lines") else sen_lines)(st)
     if path == "/team/api/logout" and method == "POST":
         return 200, {"ok": True}
     owner = case.startswith("owner")
@@ -234,7 +318,7 @@ def api(method, path, case, body, st):
 def serve(site, posts, cat):
     check_js = open(os.path.join(ROOT, "tests", "team_check.js"), "rb").read()
     dg_js = open(os.path.join(ROOT, "tests", "design_guard.js"), "rb").read()
-    lock, log, st = threading.Lock(), {}, {"owner": {}, "owner_375": {}}
+    lock, log, st = threading.Lock(), {}, {"owner": {}, "owner_375": {}, "team_rv": {}, "team_rv375": {}}
     for s in st.values():
         s["keys"], s["people"] = people0(cat)
         s["office"] = office0()
@@ -279,7 +363,7 @@ def serve(site, posts, cat):
             if u.path in ("/team/", "/team/index.html", "/", "/index.html"):
                 return self.send(200, open(PAGE, "rb").read(), TYPES[".html"])
             if u.path == "/team/firstopen.json.gz":
-                return self.send(200, fo_file({"team5": 5, "team1_375": 1}.get(case, 0)))
+                return self.send(200, fo_file({"team5": 5, "team1_375": 1, "team_rv": 3, "team_rv375": 3}.get(case, 0)))
             if u.path == "/team/firstopen_cc_%s.json.gz" % KEYS[1]:
                 return self.send(200, cc_file())
             if u.path.startswith("/team/"):
@@ -338,7 +422,7 @@ def run(tmp_path_factory):
     return rep["cases"], posts, st["owner"]["keys"], cat
 
 
-TEAM = ("team5", "team1_375", "team0", "team401", "team403")
+TEAM = ("team5", "team1_375", "team0", "team401", "team403") + RV
 
 
 def test_team_page_five_apps(run):
@@ -506,3 +590,97 @@ def test_partner_has_no_team_page(run):
     c = run[0]["partner"]
     assert not c["navTeam"] and c["landed"] != "team" and c["hash"] != "#team" and not c["teamScreen"] and not c["tmRoot"]
     assert not c["moreTile"] and c["forced"] != "team" and not any(p.startswith("/api/team/") for p in c["reqs"])
+
+
+# ---------------------------------------------------------------- D35 T2: My list, the answer bar, Senior, the owner's 📋 Lines
+
+@pytest.mark.check("C-T9")
+@pytest.mark.parametrize("case", RV)
+def test_team_my_list_is_the_first_screen(run, case):
+    c = run[0][case]
+    assert c["landed"] == "tmlist" and c["title"] == "My list" and c["nav"] == ["📋Mylist", "🆕Firstopen", "👥Senior"]
+    assert c["listHeads"] == ["📋 My list · 2 baaki", "Jawab diye · pichhle 14 din"]
+    w, u, a = c["listRows"]
+    assert w.startswith("Beta Lens · Example Dev Weekly check · 22 – 28 Sep Usual 58.4% → this week 51.9% (−6.5 pts) for 2 weeks · Most in:")
+    assert w.endswith("aaj 23:59 tak ›") and u == "Alpha Notes · Example Dev Update 5.1.0 · 17 Sep 7 days before 61.2% → first 3 days 55.0% (−6.2 pts) ⏰ late ›"
+    assert a.startswith(XSS + " Weekly check · 15 – 21 Sep Usual") and a.endswith("✅ Theek ›") and c["xssList"] and not c["alerted"]   # a name is text (M1)
+
+
+@pytest.mark.check("C-T9")
+@pytest.mark.parametrize("case", RV)
+def test_team_answer_bar_waits_for_every_part(run, case):
+    c = run[0][case]
+    assert c["open"] == {"screen": "firstopen", "app": DISP[1], "bar": True, "above": True}
+    assert c["dis0"] == [True, True, True] and c["ticks0"] == ["○ Checks card", "○ This week's data", "○ Steps card", "○ Countries table"]
+    assert c["per"] == [day(52), day(58)] and c["perPressed"] == "true"   # 📅 This week's data = the By country board on the line's week
+    assert c["ticks1"] == ["○ Checks card", "✅ This week's data", "○ Steps card", "○ Countries table"]
+    assert c["ticks2"] == ["✅ Checks card", "✅ This week's data", "✅ Steps card", "✅ Countries table"] and c["dis1"] == [False, False, True]
+    assert c["scrChips"] == ["Home"] and c["ccChips"] == ["--", "XA", "XB"]   # the screens this app has; All countries + its big countries
+    assert c["dis2"] == [False, False, True] and c["dis3"] == [False, False, False]   # Gira sends only with its screen and country
+
+
+@pytest.mark.parametrize("case", RV)
+def test_team_answer_taps_keep_the_page_still(run, case):
+    c = run[0][case]
+    for k in ("perStays", "giraStays", "ccStays", "rajStays"):
+        assert abs(c[k][0] - c[k][1]) <= 1, (k, c[k])
+    assert all(abs(p - q) <= 1 for p, q in c["partStays"]), c["partStays"]   # a part ticking never moves what the person is reading
+    assert c["barH"][0] == c["barH"][1]
+
+
+@pytest.mark.check("C-T9")
+@pytest.mark.parametrize("case", RV)
+def test_team_answer_body_and_back_to_the_list(run, case):
+    c, posts = run[0][case], [p for p in run[1] if p["case"] == case]
+    ans = [p["body"] for p in posts if p["path"] == "/team/api/answer"]
+    assert len(ans) == 1, ans
+    b = ans[0]
+    assert {k: b[k] for k in ("line", "ans", "note", "screen", "cc", "parts")} == {"line": 7, "ans": "gira", "note": "Language screen pe users ruk rahe hain",
+                                                                                 "screen": "home", "cc": "XA", "parts": ["card", "week", "screens", "countries"]}
+    assert isinstance(b["secs"], int) and 5 <= b["secs"] <= 900, b["secs"]
+    # the numbers on screen: the check's row + the board's rows of the line's week (cc_file: 7 days × XA 50/45/30, XB 30/25/15, all 90/80/50)
+    assert b["snap"] == {"ck": [58.4, 51.9, 6.5], "lo": day(52), "hi": day(58), "rows": [["ALL", 630, 62.5], ["XA", 350, 66.7], ["XB", 210, 60]]}
+    assert c["sendBox"].startswith("Jawab bhejein?") and "Beta Lens · Example Dev" in c["sendBox"] and "🔻 Gira · Home · " in c["sendBox"] and "badla nahi" in c["sendBox"]
+    assert c["afterAns"]["screen"] == "tmlist" and not c["afterAns"]["bar"] and c["afterAns"]["toast"] == "✅ Jawab chala gaya"
+    assert c["afterAns"]["heads"] == ["📋 My list · 1 baaki", "Jawab diye · pichhle 14 din"] and any("🔻 Gira · Home · " in r for r in c["afterAns"]["rows"])
+
+
+@pytest.mark.check("C-T10")
+@pytest.mark.parametrize("case", RV)
+def test_team_senior_sees_the_juniors_answer(run, case):
+    c, posts = run[0][case], [p for p in run[1] if p["case"] == case]
+    assert c["senTitle"] == "Senior" and c["senXss"] and not c["alerted"]   # the junior's name and note as text (M1); a name, never a login ID (S8)
+    assert "Ravi " + XSS + ": 🔻 Gira · Language · " in c["sen"] and "“" + XSS + "”" in c["sen"]
+    s = c["senSnap"]
+    assert s[0] == "🌍 All countries 1,200 51.9%" and s[1].endswith(" 500 55.1%") and s[2].endswith(" 300 40.2%") and len(s) == 3
+    assert c["senOpen"] == {"screen": "firstopen", "app": DISP[2], "bar": False} and c["senBack"] == "tmsen"
+    assert c["noNote"] == "Note likhein — kyun" and not c["noNoteBox"]
+    assert [p["body"] for p in posts if p["path"] == "/team/api/senior"] == [{"line": 9, "sen": "raj", "note": "Language screen dekho"}]
+    assert c["senBox"].startswith("Raj ko bhejein?") and "Aapne: 📤 Raj ko bheja — “Language screen dekho”" in c["senAfter"]
+
+
+@pytest.mark.parametrize("case", RV)
+def test_design_guard_t2_pages(run, case):
+    c = run[0][case]
+    for k in ("dgList", "dgBar", "dgSen"):
+        assert c[k] == {"ids": [], "dump": [], "noIcon": [], "wide": []}, (case, k, c[k])
+    for k in ("widthList", "widthBar", "widthSen"):
+        assert c[k]["sw"] <= c[k]["cw"], (case, k, c[k])
+
+
+@pytest.mark.check("C-T11")
+def test_owner_team_page_lines(run):
+    c, cat = run[0]["owner_375"]["t2"], run[3]
+    assert c["first"] and c["tiles"] == ["2 Aaj bani", "1 Aaj jawab", "3 Khuli", "1 Late · person", "0 Late · senior"]
+    assert c["heads"] == ["Aapke faisle · 1", "Alag jawab", "Late", "Is hafte · har person (pichhle 7 din)"]
+    r = c["raj"]
+    assert r.startswith(cat[1]["app_name"] + " Weekly check · 22 – 28 Sep Usual 58.4%") and XSS + ": 🔻 Gira · Language · " in r
+    assert "Senior Dev One: 📤 Raj ko bheja — “" + XSS + "”" in r and r.endswith("✅ Theek 🛠️ Kaam ⛔ Band") and len(c["snap"]) == 3
+    assert c["per"] == ["Dev One 3 2 1 5.5 h 1 —", "Dev Two " + XSS + " 1 1 0 30 min 0 —"]
+    assert c["xss"] and c["imgs"] == 0 and not run[0]["owner_375"]["alerted"]
+    assert c["noNote"] == "Kaam do — kya karna hai, kisko? (note zaroori)" and not c["noNoteBox"] and abs(c["kaamStays"][0] - c["kaamStays"][1]) <= 1
+    assert c["box"].startswith("Faisla: 🛠️ Kaam?") and "Dev Two: Language screen ka text theek karo" in c["box"]
+    assert [(p["path"], p["body"]) for p in run[1] if p["case"] == "owner_375" and p["path"].endswith("/decide")] == [
+        ("/api/team/admin/decide", {"line": 11, "dec": "kaam", "note": "Dev Two: Language screen ka text theek karo"})]
+    assert "✅ Koi line aapke faisle ke liye nahi." in c["after"] and "Aapke faisle · pichhle 14 din" in c["after"]
+

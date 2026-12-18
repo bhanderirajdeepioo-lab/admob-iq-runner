@@ -8,7 +8,8 @@
   const sleep = ms => new Promise(r => setTimeout(r, ms));
   const until = async (f, n = 150, ms = 100) => { for (let i = 0; i < n; i++) { try { const v = f(); if (v) return v; } catch (e) {} await sleep(ms); } return null; };
   const CASES = [['owner', '/#team', 1280], ['owner_375', '/#team', 375], ['partner', '/#team', 1280],
-    ['team5', '/team/', 1280], ['team1_375', '/team/', 375], ['team0', '/team/', 1280], ['team401', '/team/', 1280], ['team403', '/team/', 1280]];
+    ['team5', '/team/', 1280], ['team1_375', '/team/', 375], ['team0', '/team/', 1280], ['team401', '/team/', 1280], ['team403', '/team/', 1280],
+    ['team_rv', '/team/', 1280], ['team_rv375', '/team/', 375]];   // D35 T2: My list, the answer bar, Senior
   const LS0 = { navstate: '{"s":"overview","t":1}', iq2: '1', curview: 'inr', iq_seen: 'x' };   // an owner's saved view on this device
   const dumpLS = () => JSON.stringify(Object.keys(localStorage).sort().map(k => [k, localStorage.getItem(k)]));
   // a store / service-worker call runs on the real clock while the run's own clock is virtual (a timer would pass at once): its
@@ -34,7 +35,7 @@
     f.src = path;
     document.body.appendChild(f);
     await Promise.race([loaded, sleep(30000)]);
-    try { await (team ? runTeam : runOwner)(f, name, w, R); } catch (e) { R.errors.push(String((e && e.stack) || e)); }
+    try { await (team ? (name.startsWith('team_rv') ? runReview : runTeam) : runOwner)(f, name, w, R); } catch (e) { R.errors.push(String((e && e.stack) || e)); }
     if (team) {   // (the page's own clean-up runs on the real clock too: given up to 5 s)
       for (let i = 0; i < 50; i++) { const k = (await T(caches.keys(), 'keys', R)) || [], g = (await T(navigator.serviceWorker.getRegistrations(), 'regs', R)) || [];
         if (!k.some(x => /^iq-/.test(x)) && !g.length) break; await real(); }
@@ -84,13 +85,23 @@
       R.editStays = [y0, top(root().querySelector('[data-tm-ed="dev1"]'))];
       const s0 = root().querySelector('.tm-seg button[data-m="view"]:not(.on)'); const y1 = top(s0), k = s0 && s0.getAttribute('data-tm-acc');
       if (s0) { s0.click(); R.box = await yes(); await sleep(600); R.segStays = [y1, top(root().querySelector('.tm-seg button[data-tm-acc="' + k + '"][data-m="view"]'))]; }
+      // D35 T2: 📋 Lines — today's counts, the line at the owner (Kaam needs a note: refused here first, no box), the decision's body
+      const LC = () => root().querySelector('.ac-card.tm-lines');
+      R.t2 = { first: root().firstElementChild === LC(), tiles: [...LC().querySelectorAll('.tm-tile')].map(txt), heads: [...LC().querySelectorAll('.tm-q,.ac-nm')].map(txt),
+        raj: txt(LC().querySelector('.tm-lr')), snap: [...LC().querySelector('.tm-lr').querySelectorAll('.tm-snap tbody tr')].map(txt), per: [...LC().querySelectorAll('.tm-perw tbody tr')].map(txt),
+        xss: LC().innerText.includes('<img src=x onerror=alert(1)>'), imgs: LC().querySelectorAll('img').length };
+      const kb = LC().querySelector('[data-tm-dec="kaam"]'), yk = top(kb); kb.click(); await sleep(500);
+      R.t2.noNote = txt(D.getElementById('btoast')); R.t2.noNoteBox = !!D.querySelector('#pk-layer'); R.t2.kaamStays = [yk, top(LC().querySelector('[data-tm-dec="kaam"]'))];
+      const dn = LC().querySelector('[data-tm-dn]'); dn.value = 'Dev Two: Language screen ka text theek karo'; dn.dispatchEvent(new W.Event('input', { bubbles: true }));
+      LC().querySelector('[data-tm-dec="kaam"]').click(); R.t2.box = await yes(); await sleep(700);
+      R.t2.after = txt(LC()); R.alerted = !!W.__alerted;
       await g.openAll(T()); R.dg = g.design(T(), g.facts()); R.width2 = wide();
       ev("hubNavPage('more')"); await sleep(600); R.moreTile = !!D.querySelector('#more-grid [data-more="team"]');
       return;
     }
     // ---- the 1280 owner: the list, the login link, the office card, every write
     const card = () => root().querySelector('.ac-card.tm-office');
-    R.rows = [...root().querySelectorAll('.ac-card:first-child .ac-urow')].map(r => txt(r));
+    R.rows = [...root().querySelectorAll('.ac-card.tm-people .ac-urow')].map(r => txt(r));
     R.title = txt(D.getElementById('tb-title'));
     R.imgs = root().querySelectorAll('img').length; R.xssText = root().innerText.includes('<img src=x onerror=alert(1)>');
     const ln = root().querySelector('[data-tm-copy]'); R.link = txt(ln && ln.closest('.ac-line')); R.linkHref = ln && ln.closest('.ac-line').querySelector('a').getAttribute('href');
@@ -167,6 +178,63 @@
     const t2 = D.querySelector('#more-grid [data-more="team"]'); if (t2) { t2.click(); await sleep(900); }
     // the design guard with every fold open (C-U6)
     await g.openAll(T()); R.dg = g.design(T(), g.facts()); R.width = wide();
+    R.alerted = !!W.__alerted;
+  }
+
+  // D35 T2: a person with two Review apps who is a senior too — My list first, a line's answer bar, the parts, Gira, the answer's
+  // body; Senior: a junior's answer (escaped), a word needs a note. Every tapped control stays put (375 + 1280); the design guard.
+  async function runReview(f, name, w, R) {
+    const { W, D, ev, vis, txt, top, yes, wide } = kit(f, R);
+    if (!await until(() => D.querySelector('.screen.on[data-screen=tmlist] [data-tm-line]'), 200)) throw new Error('no My list');
+    await sleep(800);
+    const scr = () => { const o = D.querySelector('#screens > .screen.on'); return o ? o.dataset.screen : ''; };
+    const L = () => D.querySelector('.screen.on[data-screen=tmlist]'), S = () => D.querySelector('.screen.on[data-screen=firstopen]'), B = () => D.getElementById('tm-bar');
+    const g = window.__DG(W, sleep), dis = () => [...B().querySelectorAll('[data-tm-ans],[data-tm-send]')].map(b => b.disabled), ticks = () => [...B().querySelectorAll('[data-tm-part]')].map(txt);
+    R.landed = scr(); R.title = txt(D.getElementById('tb-title'));
+    R.nav = [...D.querySelectorAll('aside button,aside a,.botbar button,.hamb')].filter(vis).map(e => txt(e).replace(/\s/g, ''));
+    R.listHeads = [...L().querySelectorAll('h3')].map(txt); R.listRows = [...L().querySelectorAll('[data-tm-line]')].map(txt);
+    R.xssList = L().innerText.includes('<img src=x onerror=alert(1)>');
+    R.dgList = g.design(L(), g.facts()); R.widthList = wide();
+    // the weekly line → its app's First open page with the answer bar on top; nothing answers until every part is seen
+    L().querySelector('[data-tm-line="7"]').click(); await sleep(1200);
+    await until(() => S() && S().querySelector('#fo-ccbw table'), 80);
+    R.open = { screen: scr(), app: ev('APP'), bar: vis(B()), above: B().nextElementSibling === D.querySelector('.screen[data-screen=firstopen]') };
+    R.bar0 = txt(B()); R.dis0 = dis(); R.ticks0 = ticks();
+    const pb = B().querySelector('[data-tm-per]'), y0 = top(pb); pb.click(); await sleep(700);
+    R.perStays = [y0, top(B().querySelector('[data-tm-per]'))]; R.perPressed = B().querySelector('[data-tm-per]').getAttribute('aria-pressed');
+    R.per = JSON.parse(ev("JSON.stringify(FO._.perRange(FO._.appOf(APP),FO._.adsData(FO._.appOf(APP))))")); R.ticks1 = ticks();
+    const h0 = B().getBoundingClientRect().height; R.partStays = [];
+    for (const sel of ['#fo-chk', '.fo-grid>.card', '#fo-ccbw']) { const e = S().querySelector(sel); e.scrollIntoView({ block: 'center' }); await sleep(300);
+      const t0 = top(e); await sleep(2600); R.partStays.push([t0, top(S().querySelector(sel))]); }
+    R.barH = [h0, B().getBoundingClientRect().height]; R.ticks2 = ticks(); R.dis1 = dis();
+    W.scrollTo(0, 0); await sleep(300);
+    const gb = B().querySelector('[data-tm-ans="gira"]'), y1 = top(gb); gb.click(); await sleep(400);
+    R.giraStays = [y1, top(B().querySelector('[data-tm-ans="gira"]'))];
+    R.scrChips = [...B().querySelectorAll('[data-tm-scr]')].map(txt); R.ccChips = [...B().querySelectorAll('[data-tm-cc]')].map(b => b.getAttribute('data-tm-cc'));
+    R.dis2 = dis();
+    B().querySelector('[data-tm-scr="home"]').click(); await sleep(300);
+    const cb = B().querySelector('[data-tm-cc="XA"]'), y2 = top(cb); cb.click(); await sleep(300);
+    R.ccStays = [y2, top(B().querySelector('[data-tm-cc="XA"]'))]; R.dis3 = dis();
+    const nt = B().querySelector('[data-tm-note]'); nt.value = 'Language screen pe users ruk rahe hain'; nt.dispatchEvent(new W.Event('input', { bubbles: true }));
+    await g.openAll(B()); R.dgBar = g.design(B(), g.facts()); R.widthBar = wide();
+    B().querySelector('[data-tm-send]').click(); R.sendBox = await yes(); await sleep(1200);
+    R.afterAns = { screen: scr(), bar: vis(B()), heads: [...D.querySelectorAll('.screen.on[data-screen=tmlist] h3')].map(txt),
+      rows: [...D.querySelectorAll('.screen.on[data-screen=tmlist] [data-tm-line]')].map(txt), toast: txt(D.getElementById('btoast')) };
+    // 👥 Senior: the junior's answer and note as text, the numbers they had on screen; a word with no note is refused here
+    [...D.querySelectorAll('[data-tm-go="sen"]')].find(vis).click();
+    await until(() => D.querySelector('.screen.on[data-screen=tmsen] [data-tm-sen]'), 80); await sleep(400);
+    const SN = () => D.querySelector('.screen.on[data-screen=tmsen]');
+    R.sen = txt(SN()); R.senXss = SN().innerText.includes('Ravi <img src=x onerror=alert(1)>'); R.senSnap = [...SN().querySelectorAll('.tm-snap tbody tr')].map(txt);
+    R.senTitle = txt(D.getElementById('tb-title')); R.dgSen = g.design(SN(), g.facts()); R.widthSen = wide();
+    // Open › = the junior's app page (the derived view, no answer bar); the phone's Back = the Senior list
+    SN().querySelector('[data-tm-open]').click(); await sleep(1200);
+    R.senOpen = { screen: scr(), app: ev('APP'), bar: vis(B()) };
+    W.history.back(); await until(() => D.querySelector('.screen.on[data-screen=tmsen] [data-tm-sen]'), 80); await sleep(300); R.senBack = scr();
+    const rb = SN().querySelector('[data-tm-sen="raj"]'), y3 = top(rb); rb.click(); await sleep(500);
+    R.noNote = txt(D.getElementById('btoast')); R.noNoteBox = !!D.querySelector('#pk-layer'); R.rajStays = [y3, top(SN().querySelector('[data-tm-sen="raj"]'))];
+    const sn = SN().querySelector('[data-tm-sn]'); sn.value = 'Language screen dekho'; sn.dispatchEvent(new W.Event('input', { bubbles: true }));
+    SN().querySelector('[data-tm-sen="raj"]').click(); R.senBox = await yes(); await sleep(900);
+    R.senAfter = txt(SN());
     R.alerted = !!W.__alerted;
   }
 
