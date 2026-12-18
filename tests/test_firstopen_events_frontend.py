@@ -26,7 +26,7 @@ def out():
 
 
 def test_the_small_table_has_the_event_rows_over_the_screens_windows(out):
-    assert out["head"] == [["📲 App events sirf pehli baar aaye users", "", "", "", ""]]
+    assert out["head"] == [["📲 App events · sirf pehli baar aaye users"]]          # one cell across the table
     assert out["ev_rows"] == [["Opened app", "50%", "90%", "80%", "70%"],          # Today · Yesterday · last 7 final days · the 28 before
                               ["Splash → Language", "40%", "33%", "50%", "50%"],   # usual: only the days Language was read (not 35 ÷ 70 × 21/28)
                               ["Splash → Home", "80%", "50%", "75%", "50%"]]

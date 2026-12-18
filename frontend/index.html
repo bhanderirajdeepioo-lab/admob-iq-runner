@@ -3161,9 +3161,9 @@ body[data-screen="firstopen"] #rangectl,body[data-screen="firstopen"] #rangecust
 .fo-t tr.fo-tot td{background:var(--panel2);font-weight:700}.fo-t tr.fo-tot td.fo-nm{color:#fff}
 .fo-t td small.fo-np{display:inline;margin-left:5px}
 #fo-ccbw .fo-t td.fo-stc{white-space:normal;min-width:118px;max-width:150px}   /* the status + its 7-day line wrap: the board's new columns stay in sight */
-/* 🆕 the app's own events under the screens (First open's small table): a quiet sub-head, its rows indented */
-.fo-t tr.fo-evh td{padding-top:14px;padding-bottom:4px;border-top:1px solid var(--line);color:var(--cyan);font-weight:600;font-size:12px}
-.fo-t tr.fo-evh td small{display:inline;margin-left:6px;font-weight:400}.fo-t tr.fo-ev td:first-child{padding-left:22px}
+/* 🆕 the app's own events under the screens (First open's small table): a quiet sub-head across the table (one line on a phone) */
+.fo-t tr.fo-evh td{padding-top:14px;padding-bottom:4px;border-top:1px solid var(--line);color:var(--cyan);font-weight:600;font-size:12px;max-width:none;white-space:nowrap}
+.fo-t tr.fo-evh td small{display:inline;margin-left:4px;font-weight:400}
 /* the same control inside Every month / Every day (.fo-cci: the .fo-cc look and one height); the card title's ✕ as the ROI card's */
 .fo-card .ct .fo-ccx{min-height:30px;padding:2px 10px;font-size:12px}
 @media (max-width:760px){.fo-grid{grid-template-columns:minmax(0,1fr)}
@@ -7879,7 +7879,7 @@ function evRate(rows,lo,hi,j,b){ let x=0, y=0, n=0; for(const r of rows||[]){ if
 function evMini(rows,n,T,ft){ if(!rows||!rows.length||!(n||{}).splash) return '';
   const W=[[T,T],[addD(T,-1),addD(T,-1)],[addD(ft,-6),ft],[addD(ft,-34),addD(ft,-7)]];
   const tr=(l,j,b)=>`<tr class="fo-ev"><td>${l}</td>${W.map(([lo,hi])=>`<td>${P(evRate(rows,lo,hi,j,b))}</td>`).join('')}</tr>`;
-  return `<tr class="fo-evh"><td>📲 App events <small>sirf pehli baar aaye users</small></td><td></td><td></td><td></td><td></td></tr>`+tr('Opened app',2,1)
+  return `<tr class="fo-evh"><td colspan="5">📲 App events <small>· sirf pehli baar aaye users</small></td></tr>`+tr('Opened app',2,1)
     +['intro','language','permission','home'].filter(k=>n[k]).map(k=>tr('Splash → '+STEP_NAME[k],EV_IX[k],2)).join(''); }
 // the note under it: which events, and why they are not the screens' numbers (nor Firebase's Events report's)
 function evNote(n,ch){ if(!(n||{}).splash) return '';
