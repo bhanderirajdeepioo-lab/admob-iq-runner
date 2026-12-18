@@ -1,7 +1,8 @@
 """🆕 First open — the app's own events (admob_iq.fetch.ga4_firstopen_ev), offline with a fake GA4 and made-up apps /
 events / numbers: which event names read as a step, the pick (most users, "created" on a tie), the two reports a chunk asks
-(first-session users only, the countries without GA4's "(not set)"), the one-time backfill + the recent refresh every 6
-hours, the weekly look at the events, and a counts-only log line."""
+(users by install day — GA4's firstSessionDate — their events from any session up to today; the countries without GA4's
+"(not set)"), the one-time backfill + the recent refresh every 6 hours, the weekly look at the events, and a counts-only
+log line."""
 import gzip
 import json
 import os
@@ -21,7 +22,8 @@ DISC = [["first_open", 100], ["native_lang_sp_req", 95], ["app_splash_created", 
 
 
 class FakeGA:
-    """Answers the events read (DISC) and every day report: VALS per day; per country XA = n − 10, XB = 7, "(not set)" 3."""
+    """Answers the events read (DISC) and every install-day report (the days of its firstSessionDate filter): VALS per
+    day; per country XA = n − 10, XB = 7, "(not set)" 3. Records each report's dates and install days ("first", "last")."""
 
     def __init__(self, disc=DISC, stop_after=None, miss=()):
         self.calls, self.asked, self.stop_after, self.tok, self.thresholded = 0, [], stop_after, 0, False
@@ -33,24 +35,26 @@ class FakeGA:
         self.calls += 1
         dims = [d["name"] for d in body["dimensions"]]
         rng = body["dateRanges"][0]
+        inst = [f["filter"]["inListFilter"]["values"] for f in extra or []
+                if f["filter"]["fieldName"] == "firstSessionDate"]
+        days = [date(int(v[:4]), int(v[4:6]), int(v[6:])) for v in inst[0]] if inst else []
         self.asked.append({"dims": dims, "from": rng["startDate"], "to": rng["endDate"], "events": list(events or []),
-                           "extra": extra, "page_rows": page_rows, "metric": body["metrics"][0]["name"]})
+                           "extra": extra, "page_rows": page_rows, "metric": body["metrics"][0]["name"],
+                           "first": days[0].isoformat() if days else None, "last": days[-1].isoformat() if days else None})
         if dims == ["eventName"]:
             return [{"eventName": e, "totalUsers": n} for e, n in self.disc]
-        a, b = date.fromisoformat(rng["startDate"]), date.fromisoformat(rng["endDate"])
-        rows, d = [], a
-        while d <= b:
+        rows = []
+        for d in days:
             k = d.strftime("%Y%m%d")
             for e in events if d not in self.miss else ():
                 n = VALS.get(e, 0)
                 if not n:
                     continue
                 if "countryId" in dims:
-                    rows += [{"date": k, "countryId": c, "eventName": e, "totalUsers": v}
+                    rows += [{"firstSessionDate": k, "countryId": c, "eventName": e, "totalUsers": v}
                              for c, v in (("XA", n - 10), ("XB", 7), ("(not set)", 3))]
                 else:
-                    rows.append({"date": k, "eventName": e, "totalUsers": n})
-            d += timedelta(days=1)
+                    rows.append({"firstSessionDate": k, "eventName": e, "totalUsers": n})
         return rows
 
 
@@ -101,25 +105,28 @@ def test_the_events_read_is_first_sessions_by_event_name_over_28_days():
 
 
 # ── the day reports ─────────────────────────────────────────────────────────────────────────────────────────────────
-def test_a_chunk_is_two_first_session_reports_totals_and_three_events_by_country():
+def test_a_chunk_is_two_install_day_reports_totals_and_three_events_by_country_any_session_up_to_today():
     ga = FakeGA(miss={date(2026, 12, 2)})
     ev = {"splash": "app_splash_created", "home": "app_home_created", "language": "screen_lang_open"}
-    days = fe.read_days(ga, ev, date(2026, 12, 1), date(2026, 12, 3), "T")
+    days = fe.read_days(ga, ev, date(2026, 12, 1), date(2026, 12, 3), "T", TODAY)
     assert sorted(days) == ["2026-12-01", "2026-12-03"]                     # a day GA4 has no row for: not stored
     r = days["2026-12-01"]
     assert r["t"] == [100, 90, 80, 70, None, None]                          # not picked: null
     assert r["c"] == {"XA": [90, 80, 70], "XB": [7, 7, 7]}                  # "(not set)" left out; language not per country
     assert r["ev"] == ev and r["at"] == "T"
     tot, cc = ga.asked
-    assert tot["dims"] == ["date", "eventName"] and cc["dims"] == ["date", "countryId", "eventName"]
-    assert tot["extra"] == cc["extra"] == gf.NEW_USERS and tot["metric"] == cc["metric"] == "totalUsers"
+    assert tot["dims"] == ["firstSessionDate", "eventName"] and cc["dims"] == ["firstSessionDate", "countryId", "eventName"]
+    assert tot["extra"] == cc["extra"] == [{"filter": {"fieldName": "firstSessionDate", "inListFilter": {
+        "values": ["20261201", "20261202", "20261203"]}}}]                   # the users who FIRST came on those days …
+    assert (tot["from"], tot["to"]) == (cc["from"], cc["to"]) == ("2026-12-01", "2026-12-18")   # … any session since
+    assert tot["metric"] == cc["metric"] == "totalUsers"
     assert tot["events"] == ["first_open", "app_splash_created", "app_home_created", "screen_lang_open"]
     assert cc["events"] == ["first_open", "app_splash_created", "app_home_created"] and cc["page_rows"] == fe.PAGE_ROWS
 
 
 def test_a_picked_event_nobody_logged_that_day_is_zero_and_an_app_without_a_splash_event_has_null_there():
     ga = FakeGA()
-    days = fe.read_days(ga, {"home": "app_home_created", "intro": "app_intro_created"}, TODAY, TODAY, "T")
+    days = fe.read_days(ga, {"home": "app_home_created", "intro": "app_intro_created"}, TODAY, TODAY, "T", TODAY)
     assert days[TODAY.isoformat()]["t"] == [100, None, 80, None, None, 0]
     assert days[TODAY.isoformat()]["c"]["XA"] == [90, None, 70]
 
@@ -132,15 +139,17 @@ def test_first_run_backfills_from_the_first_open_stores_first_day_then_reads_the
     assert store["events"] == {"splash": "app_splash_created", "home": "app_home_created", "language": "screen_lang_open"}
     assert min(store["days"]) == first.isoformat() and max(store["days"]) == TODAY.isoformat()
     assert len(store["days"]) == 61 and store["backfill"] == {"from": first.isoformat(), "next": recent.isoformat(), "done": True}
-    reads = [(q["from"], q["to"]) for q in ga.asked if q["dims"] == ["date", "eventName"]]
+    reads = [(q["first"], q["last"]) for q in ga.asked if q["dims"] == ["firstSessionDate", "eventName"]]
     assert reads == [(first.isoformat(), (first + timedelta(days=30)).isoformat()),
                      ((first + timedelta(days=31)).isoformat(), (recent - timedelta(days=1)).isoformat()),
                      (recent.isoformat(), TODAY.isoformat())]
+    assert all(q["from"] == q["first"] and q["to"] == TODAY.isoformat() for q in ga.asked if q["first"])
     assert ga.calls == 1 + 2 * 3
     ga2 = FakeGA()
     assert fe.step_app(ga2, store, main_store(first), TODAY, NOW + timedelta(hours=5)) == "fresh" and ga2.calls == 0
     assert fe.step_app(ga2, store, main_store(first), TODAY, NOW + timedelta(hours=6)) == "fetched"
-    assert [(q["from"], q["to"]) for q in ga2.asked] == [(recent.isoformat(), TODAY.isoformat())] * 2
+    assert [(q["first"], q["last"], q["to"]) for q in ga2.asked] == [(recent.isoformat(), TODAY.isoformat(),
+                                                                      TODAY.isoformat())] * 2
 
 
 def test_the_events_are_looked_at_again_after_7_days_and_a_changed_pick_is_kept():
@@ -154,8 +163,8 @@ def test_the_events_are_looked_at_again_after_7_days_and_a_changed_pick_is_kept(
     assert store["events_changed"] == [{"at": "2026-12-25", "from": {"splash": "app_splash_created",
                                                                      "home": "app_home_created",
                                                                      "language": "screen_lang_open"}}]
-    # a day out of the recent window keeps the events it was read with; a day read again (≤ 14 days old) takes the new ones
-    old, again, new = store["days"]["2026-12-08"], store["days"]["2026-12-18"], store["days"]["2026-12-25"]
+    # a settled day (the last read had it 14 days old) keeps the events it was read with; a day read again takes the new ones
+    old, again, new = store["days"]["2026-12-04"], store["days"]["2026-12-08"], store["days"]["2026-12-25"]
     assert old["ev"]["splash"] == "app_splash_created" and old["t"][3] == 70
     assert again["ev"]["splash"] == new["ev"]["splash"] == "app_splash_v2" and new["t"][3] is None
 
@@ -187,7 +196,7 @@ def test_a_stop_keeps_every_whole_chunk_and_the_next_run_goes_on_from_there():
     assert max(store["days"]) == (first + timedelta(days=30)).isoformat()
     ga = FakeGA()
     assert fe.step_app(ga, store, main_store(first), TODAY, NOW + timedelta(minutes=30)) == "fetched"
-    assert ga.asked[0]["from"] == (first + timedelta(days=31)).isoformat() and len(store["days"]) == 91
+    assert ga.asked[0]["first"] == (first + timedelta(days=31)).isoformat() and len(store["days"]) == 91
 
 
 def test_the_first_open_store_reaching_further_back_starts_the_backfill_there():
@@ -196,19 +205,25 @@ def test_the_first_open_store_reaching_further_back_starts_the_backfill_there():
     ga = FakeGA()
     fe.step_app(ga, store, main_store(TODAY - timedelta(days=50)), TODAY, NOW + timedelta(hours=1))
     assert store["backfill"]["from"] == (TODAY - timedelta(days=50)).isoformat()
-    assert ga.asked[0]["from"] == (TODAY - timedelta(days=50)).isoformat() and len(store["days"]) == 51
+    assert ga.asked[0]["first"] == (TODAY - timedelta(days=50)).isoformat() and len(store["days"]) == 51
 
 
-def test_after_a_break_the_days_the_last_read_left_young_are_read_again():
+def test_after_a_break_every_install_day_the_last_read_left_unsettled_is_read_again():
     store, first = {}, TODAY - timedelta(days=40)
     fe.step_app(FakeGA(), store, main_store(first), TODAY, NOW)
     later, today2 = NOW + timedelta(days=20), TODAY + timedelta(days=20)
     ga = FakeGA()
     fe.step_app(ga, store, main_store(first), today2, later)
-    reads = [(q["from"], q["to"]) for q in ga.asked if q["dims"] == ["date", "eventName"]]
+    reads = [(q["first"], q["last"]) for q in ga.asked if q["dims"] == ["firstSessionDate", "eventName"]]
     recent2 = today2 - timedelta(days=fe.RECENT_DAYS - 1)
-    assert reads == [((TODAY - timedelta(days=2)).isoformat(), (recent2 - timedelta(days=1)).isoformat()),
+    # the last read (TODAY) left the install days TODAY−13 … TODAY younger than RECENT_DAYS − 1 (their users' later
+    # sessions still to come): read again up to today; TODAY−14 was read 14 days old, settled
+    assert reads == [((TODAY - timedelta(days=fe.RECENT_DAYS - 2)).isoformat(), (recent2 - timedelta(days=1)).isoformat()),
                      (recent2.isoformat(), today2.isoformat())]
+    ga2 = FakeGA()                                                     # no break (the next 6 hours): nothing before the window
+    fe.step_app(ga2, store, main_store(first), today2 + timedelta(days=1), later + timedelta(hours=20))
+    assert [(q["first"], q["last"]) for q in ga2.asked if q["first"]] == [
+        ((recent2 + timedelta(days=1)).isoformat(), (today2 + timedelta(days=1)).isoformat())] * 2
 
 
 # ── the run ─────────────────────────────────────────────────────────────────────────────────────────────────────────

@@ -5,23 +5,28 @@ hota he").
 The First open page counts GA4's own screen_view (fetch.ga4_firstopen: first_open → Splash screen → Home screen). Most apps
 also log events of their own on those screens (Firebase's Events report: a splash, a language, a home "…_created" event),
 and those can miss users the screens counted (one app, 1–17 Dec 2026: ~9 % of its new users). This store keeps them, for
-FIRST-TIME users only — the user's first session (newVsReturning == "new": the probe's and the page's "first time"):
+NEW users only, on their install day — GA4's firstSessionDate — with the event from ANY of their sessions (18 Dec 2026, Raj:
+"Haan, ginwa do": first-session-only sat ~7 % under Firebase's Events report; a user whose event came in a later session
+counts too). One user, one install day: a period's days add up without counting anybody twice, and a user who came before
+the period never counts (an app that logs its splash event on every launch still counts first-time users only):
   * which events: the app's own event names that read as a first-open step (pick_events: splash / home / language /
     permission / intro — no app or event name is fixed here), from the first-session users by event name over the last
     DISC_DAYS days, looked at again every EVENTS_DAYS days (a pick that changes: "events_changed");
   * the users: GA4's standard report (runReport — not a funnel: no sampling, not cut by the property's event retention),
-    Total users (as Firebase's Events report) of first_open and of every picked event, two calls a chunk of days: the day
-    totals (date × eventName) and the countries (date × countryId × eventName — first_open, splash and home only: the By
-    country board has no other step; GA4's "(not set)" is left out, the build's "Not named" = total − the countries);
-  * every REFRESH_HOURS the last RECENT_DAYS days again (a young day still grows in GA4; after a break the days the last
-    read left young too: gu.refresh_from); once, the days from the First open store's own first day up to them,
+    Total users (as Firebase's Events report) of first_open and of every picked event, two calls a chunk of install days
+    (their events from the chunk's first day up to today): the day totals (firstSessionDate × eventName) and the countries
+    (firstSessionDate × countryId × eventName — first_open, splash and home only: the By country board has no other step;
+    GA4's "(not set)" is left out, the build's "Not named" = total − the countries);
+  * every REFRESH_HOURS the last RECENT_DAYS install days again (a young day still grows: GA4's late events and the users'
+    later sessions; after a break every day the last read left younger than that too: gu.refresh_from — a day is settled
+    once read RECENT_DAYS − 1 days old); once, the install days from the First open store's own first day up to them,
     CHUNK_DAYS a chunk, oldest first, resumable (the First open store reaching further back later starts it again there).
 Plain counts, not a funnel (no time limits): an event can count a user whose screen GA4 did not see, and the other way
 round — the page says so. A day's record keeps the event names it was read with ("ev"), so a later pick never relabels it.
 Store, private, kept for good: data/ga4_firstopen_ev/<key>.json.gz (+ state.json next to it)
     {"v", "app_id", "package", "property_id", "stream_id", "time_zone", "events": {kind: event name}, "events_at",
      "events_changed": [{"at", "from"}], "recent_at", "backfill": {"from", "next", "done"},
-     "days": {D: {"t": [first_open, splash, home, language, permission, intro] (users; null: no such event picked),
+     "days": {install day: {"t": [first_open, splash, home, language, permission, intro] (users; null: not picked),
                   "c": {country: [first_open, splash, home]}, "ev": {kind: event name}, "at"}}}
 Owner build only (GA4_FIRSTOPEN_EV, after the First open fetch: its store gives the apps and their first day). Per app and
 run at most MAX_CALLS calls through the First open fetch's App (the property's quota floors, the run's clock). Never
@@ -42,7 +47,7 @@ from . import ga4_firstopen as gf
 from . import ga4_uninstall as gu
 
 DIR = "ga4_firstopen_ev"
-STORE_V = 1
+STORE_V = 2                         # 2 (18 Dec 2026): install days, any session (1: first-session users by event day)
 KINDS = ("first_open", "splash", "home", "language", "permission", "intro")   # a record's "t", in this order
 CC_N = 3                            # per country: the first three (first_open, splash, home)
 DISC_DAYS = 28
@@ -121,27 +126,35 @@ def _day(v):
     return "%s-%s-%s" % (v[:4], v[4:6], v[6:]) if len(v) == 8 and v.isdigit() else None
 
 
-def read_days(ga, events, a, b, now_iso):
-    """The picked events' first-session users for the days a … b → {D: record} (only the days GA4 answered; on such a day
-    a picked event with no row = 0, an event not picked = null)."""
+def installed_on(a, b):
+    """GA4's own filter: the users whose FIRST session was on one of the days a … b (firstSessionDate: the property's
+    days, as the report's dates)."""
+    return [ga4._in_list("firstSessionDate", [(a + timedelta(days=i)).strftime("%Y%m%d") for i in range((b - a).days + 1)])]
+
+
+def read_days(ga, events, a, b, now_iso, upto):
+    """The users who first came on the days a … b (their install day) and logged first_open / each picked event in any
+    session from then up to `upto` (today) → {install day: record} (only the days GA4 answered; on such a day a picked
+    event with no row = 0, an event not picked = null)."""
     names = dict(events, first_open="first_open")
     have = [k for k in KINDS if names.get(k)]
     kind = {names[k]: k for k in have}
-    body = {"dateRanges": [{"startDate": a.isoformat(), "endDate": b.isoformat()}],
-            "dimensions": [{"name": "date"}, {"name": "eventName"}], "metrics": [{"name": USERS}]}
-    tot = ga.report_all(body, events=[names[k] for k in have], extra=gf.NEW_USERS)
-    by_cc = ga.report_all(dict(body, dimensions=[{"name": "date"}, {"name": "countryId"}, {"name": "eventName"}]),
-                          events=[names[k] for k in have if KINDS.index(k) < CC_N], extra=gf.NEW_USERS,
-                          page_rows=PAGE_ROWS)
+    new_on, lo, hi = installed_on(a, b), a.isoformat(), b.isoformat()
+    body = {"dateRanges": [{"startDate": lo, "endDate": upto.isoformat()}],
+            "dimensions": [{"name": "firstSessionDate"}, {"name": "eventName"}], "metrics": [{"name": USERS}]}
+    tot = ga.report_all(body, events=[names[k] for k in have], extra=new_on)
+    by_cc = ga.report_all(dict(body, dimensions=[{"name": "firstSessionDate"}, {"name": "countryId"},
+                                                 {"name": "eventName"}]),
+                          events=[names[k] for k in have if KINDS.index(k) < CC_N], extra=new_on, page_rows=PAGE_ROWS)
     days = {}
     for r in tot:
-        d, k = _day(r.get("date")), kind.get(r.get("eventName"))
-        if d and k:
+        d, k = _day(r.get("firstSessionDate")), kind.get(r.get("eventName"))
+        if d and k and lo <= d <= hi:
             rec = days.setdefault(d, {"t": [0 if names.get(x) else None for x in KINDS], "c": {},
                                       "ev": dict(events), "at": now_iso})
             rec["t"][KINDS.index(k)] = int(r.get(USERS) or 0)
     for r in by_cc:
-        d, k, cc = _day(r.get("date")), kind.get(r.get("eventName")), r.get("countryId")
+        d, k, cc = _day(r.get("firstSessionDate")), kind.get(r.get("eventName")), r.get("countryId")
         if d in days and k and cc not in ga4.NOT_SET:
             v = days[d]["c"].setdefault(cc, [0 if names.get(x) else None for x in KINDS[:CC_N]])
             v[KINDS.index(k)] = int(r.get(USERS) or 0)
@@ -173,15 +186,15 @@ def step_app(ga, store, main, today, now):
     if not bf.get("from") or first < gu._d(bf["from"]):      # (the First open store reached further back: from there)
         bf.update({"from": first.isoformat(), "next": first.isoformat(), "done": False})
     nxt = gu._d(bf["next"])
-    if bf.get("done") and store.get("recent_at"):            # caught up: only what a break left young before the window
-        nxt = max(nxt, gu.refresh_from(store, recent, gf.FINAL_LAG + 1))
+    if bf.get("done") and store.get("recent_at"):            # caught up: only what a break left unsettled before the window
+        nxt = max(nxt, gu.refresh_from(store, recent, RECENT_DAYS))
     for a, b in gf._chunks(nxt, recent - timedelta(days=1), CHUNK_DAYS):
-        days.update(read_days(ga, ev, a, b, now_iso))
+        days.update(read_days(ga, ev, a, b, now_iso, today))
         bf["next"] = (b + timedelta(days=1)).isoformat()
         did = True
     bf["done"] = True
     if gu._hours_since(store.get("recent_at"), now) >= REFRESH_HOURS:
-        days.update(read_days(ga, ev, max(first, recent), today, now_iso))   # the newest read of a young day wins
+        days.update(read_days(ga, ev, max(first, recent), today, now_iso, today))   # the newest read of a young day wins
         store["recent_at"] = now_iso
         did = True
     return "fetched" if did else "fresh"
