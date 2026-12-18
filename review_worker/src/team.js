@@ -701,7 +701,7 @@ function lineOut(r, id, now, full) {
 async function myLines(request, env, url, who) {
   const db = await dbReady(env), apps = await mine(env, url, who);
   const rev = new Set(apps.filter((a) => a.rows.some((r) => r.feat === FO && r.mode === "review")).map((a) => a.key));
-  if (rev.size) await syncLines(env, url, db, rev);
+  await syncLines(env, url, db, rev);   // even with no Review app left: its set-wide move takes this person's open lines away now
   const now = new Date().toISOString(), by = new Map(apps.map((a) => [a.key, a.id]));
   const rows = (await db.prepare("SELECT * FROM tm_lines WHERE test = 0 AND feat = ? AND ((email = ? AND ans IS NULL) OR (ans_by = ? AND ans_at >= ?))")
     .bind(FO, who.email, who.email, new Date(Date.now() - 14 * DAY_MS).toISOString()).all()).results;
@@ -764,7 +764,8 @@ async function seniorList(request, env, url, who) {
     .bind(who.email, FO, who.email, new Date(Date.now() - 14 * DAY_MS).toISOString()).all()).results;
   const now = new Date().toISOString();
   await idsFor(env, url, ids, rows.map((r) => r.app_key));
-  const lines = rows.map((r) => ({ ...lineOut(r, ids.get(r.app_key), now, true), who: r.jname }))   // names only, never a login ID (S8)
+  // names only, never a login ID (S8); the owner's decision and note stay the owner's
+  const lines = rows.map((r) => { const { dec, dec_note, dec_at, ...o } = lineOut(r, ids.get(r.app_key), now, true); return { ...o, who: r.jname }; })
     .sort((p, q) => (!!p.sen - !!q.sen) || ((p.ans === "gira" ? 0 : 1) - (q.ans === "gira" ? 0 : 1)) || cmp(q.ans_at, p.ans_at) || p.id - q.id);
   return { now, lines };
 }
@@ -831,7 +832,7 @@ async function linesOut(db, env, url) {
   ]);
   await idsFor(env, url, ids, rows.results.map((r) => r.app_key));
   // the time to answer: from the start of the holder's clock (due − 3 days) to the answer, in hours; the median per person
-  const hrs = (r) => (Date.parse(r.ans_at) - (Date.parse(r.due_at) + 1 - 3 * DAY_MS)) / 36e5;
+  const hrs = (r) => Math.max(0, (Date.parse(r.ans_at) - (Date.parse(r.due_at) + 1 - 3 * DAY_MS)) / 36e5);   // ≥ 0: a zone ahead of IST makes lines before their day
   const med = (xs) => { const v = xs.sort((a, b) => a - b), n = v.length; return n ? Math.round(10 * (n % 2 ? v[(n - 1) / 2] : (v[n / 2 - 1] + v[n / 2]) / 2)) / 10 : null; };
   const L = rows.results.map((r) => {
     const tag = !r.ans ? (r.email ? "late" : "nobody") : r.dec ? "done" : r.sen === "raj" || (!r.sen && !r.live_sen) ? "raj" : r.sen === "normal" ? "alag" : "senlate";

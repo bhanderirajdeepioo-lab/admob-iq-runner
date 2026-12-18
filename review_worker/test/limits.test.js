@@ -39,6 +39,9 @@ test("every endpoint stays under the D1 Free budget of 50 queries per request (c
     assert.ok(n <= D1_FREE_QUERIES, `${name} used ${n} D1 statements`);
     seen[name] = n;
   };
+  // the brand-new database's tables first (once in its life, 56 statements since migration 13; see marks.test.js): the cold
+  // isolates below meet a database as old as the live one; a deploy's upgrade is measured in team.test.js
+  assert.equal((await t.get("me")).status, 200);
   await run("me", () => t.get("me"));
   await run("ok", () => t.act({ act: "ok", app: A }));
   await run("kal", () => t.act({ act: "kal", app: A }));
@@ -120,7 +123,7 @@ test("multi-publisher endpoints stay under the D1 Free budget (cold isolate)", a
   await run("partner asset", () => t.raw("GET", "/sec/_core.json.gz", { base: A, token: null, cookie }));
   const e = await setup({ files: partnerSite(), env: PARTNER_ENV });             // no tenant yet
   _setJwksForTests(jwksOf(t.key));   // setup() turned the partner hosts' test keys off: t's partner requests still need them
-  // the brand-new database's tables first (once in its life, 50 statements since migration 12; see marks.test.js): the cold
+  // the brand-new database's tables first (once in its life, 56 statements since migration 13; see marks.test.js): the cold
   // isolate below meets a database as old as the live one
   assert.equal((await e.call("GET", "/api/me", { token: e.tokens.owner })).status, 200);
   const add = await cost(e, () => e.call("POST", "/api/admin/tenants", { token: e.tokens.owner, body: { id: "gamma", name: "Gamma Demo", host: "gamma.example.test" } }));

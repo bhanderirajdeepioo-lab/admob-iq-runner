@@ -137,6 +137,16 @@ test("[C-T8] a holder change moves only the open lines (the new holder's clock s
   assert.deepEqual(o.json.lines.filter((l) => l.key === K.a && !l.ans).map((l) => [l.ref, l.tag, l.who]).sort(), [[WK0, "nobody", ""], [WK1, "nobody", ""]].sort());
 });
 
+test("[C-T8] a person whose last Review app turns View sees none of its lines; that read moves the open lines away (nobody)", async () => {
+  const t = await setupLines();
+  await tm(t, P1, "GET", "lines");
+  const open = rows(t, `app_key = '${K.a}' AND ans IS NULL`).length;
+  assert.ok(open >= 2 && rows(t, `app_key = '${K.a}' AND ans IS NULL`).every((l) => l.email === P1));
+  t.db.sqlite.prepare("UPDATE tm_access SET mode = 'view' WHERE email = ? AND app_key = ?").run(P1, K.a);   // K.a was P1's only Review app
+  assert.deepEqual((await tm(t, P1, "GET", "lines")).json.lines, [], "view-only: no lines");
+  assert.deepEqual(rows(t, `app_key = '${K.a}' AND ans IS NULL`).map((l) => l.email), Array(open).fill(null), "moved to nobody on this read");
+});
+
 test("[C-T9] an answer: own open line, every part, Gira = screen + country, note ≤ 500, snap ≤ 2 KB of fixed keys; one tm_actions row", async () => {
   const t = await setupLines();
   await tm(t, P1, "GET", "lines");
@@ -264,8 +274,11 @@ test("[C-T11] the owner decides (Theek / Kaam / Band; Kaam and Band with a note)
   const early = await admin(t, "decide", { line: u0, dec: "theek" });
   assert.deepEqual([early.status, early.json.field], [400, "line"], "waiting for the senior");
   assert.equal((await tm(t, P1, "POST", "senior", { line: u0, sen: "raj", note: "Raj dekhein" })).status, 200);
-  assert.equal((await admin(t, "decide", { line: u0, dec: "theek" })).status, 200, "sent to the owner");
-  assert.deepEqual(acts(t, "decide").map((a) => [a.actor, a.line_id, JSON.parse(a.detail)]), [[OWNER, w0, { dec: "kaam" }], [OWNER, u0, { dec: "theek" }]]);
+  assert.equal((await admin(t, "decide", { line: u0, dec: "kaam", note: "Owner only: Language text badlo" })).status, 200, "sent to the owner");
+  // the senior still sees the line they sent (14 days), never the owner's decision or note
+  const sl = await tm(t, P1, "GET", "senior"), su = sl.json.lines.find((l) => l.id === u0);
+  assert.ok(su && su.sen === "raj" && !("dec" in su) && !("dec_note" in su) && !("dec_at" in su) && !sl.text.includes("Owner only"), "the owner's word stays the owner's");
+  assert.deepEqual(acts(t, "decide").map((a) => [a.actor, a.line_id, JSON.parse(a.detail)]), [[OWNER, w0, { dec: "kaam" }], [OWNER, u0, { dec: "kaam" }]]);
 });
 
 test("[C-T11] the owner's counts = a recompute over tm_lines / tm_actions (today, at the owner, late, per person's last 7 days)", async () => {
@@ -306,7 +319,7 @@ test("[C-T11] the owner's counts = a recompute over tm_lines / tm_actions (today
     // the last 7 IST days by event: answers in them, moves away when late in them, open lines held now (an old line answered today counts)
     const ml = (l) => ML.some(([i, d]) => i === l.id && d.from === p.email);
     const mine = L.filter((l) => l.ans_by === p.email && l.ans_at >= w0);
-    const hrs = mine.map((l) => (Date.parse(l.ans_at) - (Date.parse(l.due_at) + 1 - 3 * DAY)) / 36e5).sort((a, b) => a - b);
+    const hrs = mine.map((l) => Math.max(0, (Date.parse(l.ans_at) - (Date.parse(l.due_at) + 1 - 3 * DAY)) / 36e5)).sort((a, b) => a - b);
     const m = hrs.length ? (hrs.length % 2 ? hrs[(hrs.length - 1) / 2] : (hrs[hrs.length / 2 - 1] + hrs[hrs.length / 2]) / 2) : null;
     return { name: p.name, lines: L.filter((l) => mine.includes(l) || (!l.ans && l.email === p.email) || ml(l)).length, answered: mine.length,
       late: L.filter((l) => (mine.includes(l) && l.ans_at > l.due_at) || (!l.ans && l.email === p.email && l.due_at < nowIso) || ml(l)).length,

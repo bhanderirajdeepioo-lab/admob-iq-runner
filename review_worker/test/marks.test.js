@@ -237,7 +237,7 @@ test("the marks endpoints stay inside the D1 Free budget (cold isolate) and neve
   const t = await setup({ index: makeIndex(D1) });
   const day = addD(TODAY(), -12);
   const cost = async (fn) => { t.resetCaches(); const n0 = t.db.statements.length; const r = await fn(); return [t.db.statements.length - n0, r]; };
-  // a brand-new database's first request creates every table once (50 statements since migration 12; each migration commits its
+  // a brand-new database's first request creates every table once (56 statements since migration 13; each migration commits its
   // own version, so a stopped one goes on next time): the budget is measured on a database as old as the live one, in a cold
   // isolate; the upgrade a deploy brings is measured in team.test.js ("one migration on a live database")
   await list(t);
