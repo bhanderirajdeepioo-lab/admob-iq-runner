@@ -3161,6 +3161,9 @@ body[data-screen="firstopen"] #rangectl,body[data-screen="firstopen"] #rangecust
 .fo-t tr.fo-tot td{background:var(--panel2);font-weight:700}.fo-t tr.fo-tot td.fo-nm{color:#fff}
 .fo-t td small.fo-np{display:inline;margin-left:5px}
 #fo-ccbw .fo-t td.fo-stc{white-space:normal;min-width:118px;max-width:150px}   /* the status + its 7-day line wrap: the board's new columns stay in sight */
+/* 🆕 the app's own events under the screens (First open's small table): a quiet sub-head, its rows indented */
+.fo-t tr.fo-evh td{padding-top:14px;padding-bottom:4px;border-top:1px solid var(--line);color:var(--cyan);font-weight:600;font-size:12px}
+.fo-t tr.fo-evh td small{display:inline;margin-left:6px;font-weight:400}.fo-t tr.fo-ev td:first-child{padding-left:22px}
 /* the same control inside Every month / Every day (.fo-cci: the .fo-cc look and one height); the card title's ✕ as the ROI card's */
 .fo-card .ct .fo-ccx{min-height:30px;padding:2px 10px;font-size:12px}
 @media (max-width:760px){.fo-grid{grid-template-columns:minmax(0,1fr)}
@@ -7865,6 +7868,29 @@ function perFunnel(d,lo,hi){ const by={}, tot=[0,0,0,0]; let n=0;   // [first op
   for(const r of (d&&d.days)||[]){ if(r[0]<lo||r[0]>hi) continue; n++; for(let j=0;j<3;j++) tot[j]+=+r[1+j]||0; if(r[3]!=null) tot[3]+=+r[2]||0;
     for(const c in (r[5]||{})){ const v=r[5][c]||[], e=by[c]||(by[c]=[0,0,0,0]); for(let j=0;j<3;j++) e[j]+=+v[j]||0; if(v[2]!=null) e[3]+=+v[1]||0; } }
   return {by,tot,n}; }
+// 🆕 the app's own events (owner, 18 Dec 2026: "app ka event vala bhi chahiye vo bhi kar do"; first-time users only): users of
+// the user's FIRST session who logged first_open / the app's own step event (GA4's standard report, not the screens' funnel:
+// firstopen_build ev_main / ev_cc). Rows [day, first_open, splash, home(, language, permission, intro)]; a share = Σ step ÷
+// Σ its base over the days that have both (a step picked later is never read off days without it)
+const EV_IX={splash:2,home:3,language:4,permission:5,intro:6};
+function evRate(rows,lo,hi,j,b){ let x=0, y=0, n=0; for(const r of rows||[]){ if(r[0]<lo||r[0]>hi||r[j]==null||r[b]==null) continue; n++; x+=+r[j]||0; y+=+r[b]||0; } return n?rate(x,y):null; }
+// the small table's event rows: Opened app (Splash event ÷ first_open) and Splash → every picked step event, over the
+// screens' own windows (Today, Yesterday, the last 7 final days, the 28 before them); n = the picked {kind: event name}
+function evMini(rows,n,T,ft){ if(!rows||!rows.length||!(n||{}).splash) return '';
+  const W=[[T,T],[addD(T,-1),addD(T,-1)],[addD(ft,-6),ft],[addD(ft,-34),addD(ft,-7)]];
+  const tr=(l,j,b)=>`<tr class="fo-ev"><td>${l}</td>${W.map(([lo,hi])=>`<td>${P(evRate(rows,lo,hi,j,b))}</td>`).join('')}</tr>`;
+  return `<tr class="fo-evh"><td>📲 App events <small>sirf pehli baar aaye users</small></td><td></td><td></td><td></td><td></td></tr>`+tr('Opened app',2,1)
+    +['intro','language','permission','home'].filter(k=>n[k]).map(k=>tr('Splash → '+STEP_NAME[k],EV_IX[k],2)).join(''); }
+// the note under it: which events, and why they are not the screens' numbers (nor Firebase's Events report's)
+function evNote(n,ch){ if(!(n||{}).splash) return '';
+  const nm=['splash','language','permission','intro','home'].filter(k=>n[k]).map(k=>`${STEP_NAME[k]} = <b>${E(n[k])}</b>`).join(' · ');
+  return `<p class="fo-note">📲 <b>App events</b> = app ke apne Firebase events (${nm}${(ch||[]).length?' · events badle '+ch.map(fmtDY).join(', '):''}), sirf pehli baar aaye users ke pehle session ke. Screen GA4 khud ginta hai, event app bhejta hai: jis phone se app ne event nahi bheja wo screen me gina gaya, event me nahi. Firebase ka Events report wapas aaye users bhi ginta hai, isliye wahan event users zyada.</p>`; }
+// the period's event sums from the country file's "ev", per country and the day totals: [first_open, splash, home, splash of
+// the days that HAVE a home event] (null: no day of the period has that event)
+function perEv(d,lo,hi){ if(!d||!Array.isArray(d.ev)) return null; const by={}, tot=[null,null,null,null]; let n=0;
+  const add=(e,v)=>{ for(let j=0;j<3;j++) if(v[j]!=null) e[j]=(e[j]||0)+(+v[j]||0); if(v[1]!=null&&v[2]!=null) e[3]=(e[3]||0)+(+v[1]||0); };
+  for(const r of d.ev){ if(r[0]<lo||r[0]>hi) continue; n++; add(tot,r[1]||[]); for(const c in (r[2]||{})) add(by[c]||(by[c]=[null,null,null,null]),r[2][c]||[]); }
+  return {by,tot,n}; }
 // one day's [installs, Google Ads' first opens, GA4's first opens of Google Ads users, GA4's of everyone] added to e (a part
 // no day has stays null); a FINAL day (≤ the file's final till) also to Not opened's bases: e[4] / e[5] = Google Ads'
 // installs / its first opens (one count, one click day), e[6] / e[7] = installs / GA4's first opens, on final days that
@@ -7882,8 +7908,8 @@ function perAds(ad,lo,hi,ft){ const by={}, tot=E8(), nd=[0,0,0];
 // one row from the period's sums: f = the funnel's [first_open, splash, home] (or null), g = the ads part (E8, or null), foT
 // = the app's first opens (the share's whole). First opens = GA4's report (every day it has), else the funnel's; Not opened
 // on the final days (no / nop: by Google Ads' own count; nog: by GA4's)
-function perRow(cc,x,f,g,foT){ g=g||[]; const v=j=>g[j]==null?null:g[j];
-  return {cc, x, status:x?x.status:null, ins:v(0), afo:v(1), opf:v(2), no:v(4)!=null&&v(5)!=null?v(4)-v(5):null,
+function perRow(cc,x,f,g,foT,e){ g=g||[]; const v=j=>g[j]==null?null:g[j];
+  return {cc, x, status:x?x.status:null, evs:e?e[1]:null, evo:e&&e[0]>0&&e[1]!=null?e[1]/e[0]:null, evh:e?e[2]:null, evhs:e&&e[3]>0&&e[2]!=null?e[2]/e[3]:null, ins:v(0), afo:v(1), opf:v(2), no:v(4)!=null&&v(5)!=null?v(4)-v(5):null,
     nop:v(4)>0&&v(5)!=null?(v(4)-v(5))/v(4):null, nog:v(6)>0&&v(7)!=null?(v(6)-v(7))/v(6):null, fo:v(3)!=null?v(3):(f?f[0]:null),
     s2h:f&&(f.length>3?f[3]:f[1])>0?f[2]/(f.length>3?f[3]:f[1]):null, opened:f&&f[0]>0?f[1]/f[0]:null, share:(v(3)!=null?v(3):(f?f[0]:null))!=null&&foT>0?(v(3)!=null?v(3):f[0])/foT:null}; }
 // Not opened = Google Ads' installs − its own first opens (one count, one click day), FINAL days only: 10 %+ of the installs
@@ -7892,6 +7918,7 @@ function perRow(cc,x,f,g,foT){ g=g||[]; const v=j=>g[j]==null?null:g[j];
 function noCell(r,w,nf){ if(r.no==null) return `<td>${w||nf?'⏳':'—'}</td>`;
   const t=r.nog!=null?` title="Firebase (GA4) ke first opens se: not opened ${PS(r.nog)}"`:'';
   return `<td class="${r.nop!=null&&r.nop>=0.1?'down':''}"${t}>${N(r.no)}<small class="fo-np">${PS(r.nop)}</small></td>`; }
+const evCell=(u,s)=>u==null?'<td>—</td>':`<td>${N(u)}<small class="fo-np">${P(s)}</small></td>`;
 // Every month / Every day: the ads file's days for All countries ('') or one country — a day the file has but the country
 // not = 0 for the parts the day has
 function adsDays(ad,cc){ const m={}; for(const r of (ad&&ad.days)||[]){ const t=r[1]||[]; m[r[0]]=cc?((r[2]||{})[cc]||t.map(x=>x==null?null:0)):t; } return m; }
@@ -8067,8 +8094,8 @@ function appHtml(a,x,top,board,inM,inD){ const rows=a.days||[], T=isD(a.td)?a.td
     +`<tr><td>First opens <small class="faint">/ day</small></td><td>${cell(t,r=>N(r[IX.first_open]))}</td><td>${cell(y,r=>N(r[IX.first_open]))}</td><td>${N(x.fo_day)}</td><td>${N(x.fo_day_usual)}</td></tr>`
     +`<tr><td>Opened app</td><td>${cell(t,op)}</td><td>${cell(y,op)}</td><td>${P(x.opened)}</td><td>${P(x.opened_usual)}</td></tr>`
     +`<tr><td>Splash → Home</td><td>${cell(t,sh)}</td><td>${cell(y,sh)}</td><td><b>${P(x.s2h)}</b></td><td>${P(x.usual)}</td></tr>`
-    +`<tr><td>Incl. late open</td><td>${cell(t,sa)}</td><td>${cell(y,sa)}</td><td>${SMP(x.sample_other)}${P(x.s2h_any)}</td><td>—</td></tr></tbody></table></div>`
-    +`<p class="fo-note">${foNfW(foNfN(a),a.final_till)} Screens counted: ${scr}.${smpLow(x)!=null?` <span class="fo-smp">≈</span> = GA4 ne is app ke funnel me sirf ~${Math.max(1,Math.round(smpLow(x)*100))}% data padha (sampling): users ki ginti lagbhag hai, % ka direction sahi.${x.sample_other!=null&&x.sample==null?' First opens · Splash · Home is hafte exact hain (country wale padhne se); ≈ sirf baaki steps par.':x.sample_other!=null&&x.sample>x.sample_other?` First opens · Splash · Home is hafte ~${Math.round(x.sample*100)}% data se hain (country wale padhne se), baaki steps kam se.`:''}`:''}</p>`;
+    +`<tr><td>Incl. late open</td><td>${cell(t,sa)}</td><td>${cell(y,sa)}</td><td>${SMP(x.sample_other)}${P(x.s2h_any)}</td><td>—</td></tr>${a.ev?evMini(a.ev.d,a.ev.n,T,a.final_till):''}</tbody></table></div>`
+    +`<p class="fo-note">${foNfW(foNfN(a),a.final_till)} Screens counted: ${scr}.${smpLow(x)!=null?` <span class="fo-smp">≈</span> = GA4 ne is app ke funnel me sirf ~${Math.max(1,Math.round(smpLow(x)*100))}% data padha (sampling): users ki ginti lagbhag hai, % ka direction sahi.${x.sample_other!=null&&x.sample==null?' First opens · Splash · Home is hafte exact hain (country wale padhne se); ≈ sirf baaki steps par.':x.sample_other!=null&&x.sample>x.sample_other?` First opens · Splash · Home is hafte ~${Math.round(x.sample*100)}% data se hain (country wale padhne se), baaki steps kam se.`:''}`:''}</p>`+(a.ev?evNote(a.ev.n,a.ev.ch):'');
   return `<div class="fo-crumb"><button type="button" class="fo-back" data-fo-all="1">← All apps</button><span>${TV?'History':`${chip(x.status)}${x.why?` <small>${E(x.why)}</small>`:''} · history`} ${fmtD(a.first_day)} ${a.first_day.slice(0,4)} se${(a.steps_changed||[]).length?' · screens badle '+(a.steps_changed||[]).map(c=>fmtDY(c.at)).join(', '):''}</span></div>`
     +chkCard(a)+(top||'')+`<div class="card fo-card"><div class="ct"><h3>Today · Yesterday · last 7 days · usual</h3></div>${mini}</div>`
     +`<div class="fo-grid"><div class="card fo-card"><div class="ct"><h3>Steps · last 7 days vs usual</h3><span class="faint" style="font-size:11.5px">Splash dekhne walon me se kitne kram me aage aaye · patli bar = usual</span></div>${stepBars(a,x)}</div>`
@@ -8136,17 +8163,21 @@ function ccTable(a,d){ const ad=adsData(a), w=AW(a), [lo,hi]=perRange(a,ad), F=p
   S.forEach(x=>{ sm[x.cc]=x; });
   const foT=A.tot[3]!=null?A.tot[3]:F.tot[0], ccs=new Set(S.map(x=>x.cc));
   Object.keys(A.by).forEach(c=>{ if(c!=='--') ccs.add(c); });
-  const rows=ccSort([...ccs].map(cc=>perRow(cc,sm[cc]||null,F.by[cc]||null,A.by[cc]||null,foT)).filter(r=>!CFILT||r.status===CFILT));
-  const cols=[['cc','Country'],['rank','Status'],['ins','Ads installs'],['nop','Not opened'],['afo','Opened · Ads'],['opf','Opened · Firebase'],['fo','First opens'],['s2h','Splash → Home'],['opened','Opened app'],['share','Share']].filter(c=>!TV||c[0]!=='rank');
+  const EN=Array.isArray((d||{}).ev)?((a.ev||{}).n||{}):null, EVS=EN?perEv(d,lo,hi):null;   // the app's own events (owner build)
+  if(EVS) Object.keys(EVS.by).forEach(c=>ccs.add(c));
+  const EC=EVS?[['evo','Splash · app event']].concat(EN.home||EVS.tot[2]!=null?[['evhs','Home · app event']]:[]):[];
+  const rows=ccSort([...ccs].map(cc=>perRow(cc,sm[cc]||null,F.by[cc]||null,A.by[cc]||null,foT,EVS?EVS.by[cc]||null:null)).filter(r=>!CFILT||r.status===CFILT));
+  const cols=[['cc','Country'],['rank','Status'],['ins','Ads installs'],['nop','Not opened'],['afo','Opened · Ads'],['opf','Opened · Firebase'],['fo','First opens'],['s2h','Splash → Home'],['opened','Opened app'],...EC,['share','Share']].filter(c=>!TV||c[0]!=='rank');
   const head=cols.map(([k,l])=>`<th aria-sort="${CSORT.k===k?(CSORT.dir>0?'ascending':'descending'):'none'}"><button type="button" data-fo-ccsort="${k}">${l}</button></th>`).join('');
   const q=v=>v==null&&w?'⏳':N(v);
-  const tr=(r,cls,nm,stc,attr)=>`<tr class="${cls}"${attr||''}><td class="fo-nm">${nm}</td>${TV?'':`<td class="fo-stc">${stc}</td>`}<td>${q(r.ins)}</td>${noCell(r,w,nf)}<td>${q(r.afo)}</td><td>${q(r.opf)}</td><td>${N(r.fo)}</td><td><b>${P(r.s2h)}</b></td><td>${P(r.opened)}</td><td>${PS(r.share)}</td></tr>`;
+  const tr=(r,cls,nm,stc,attr)=>`<tr class="${cls}"${attr||''}><td class="fo-nm">${nm}</td>${TV?'':`<td class="fo-stc">${stc}</td>`}<td>${q(r.ins)}</td>${noCell(r,w,nf)}<td>${q(r.afo)}</td><td>${q(r.opf)}</td><td>${N(r.fo)}</td><td><b>${P(r.s2h)}</b></td><td>${P(r.opened)}</td>${EC.map(([k])=>evCell(k==='evo'?r.evs:r.evh,k==='evo'?r.evo:r.evhs)).join('')}<td>${PS(r.share)}</td></tr>`;
   const stc=x=>x?`${SMP(x.sample)}${chip(x.status)}${x.why?`<small>${E(x.why)}</small>`:''}<small>7 din ${P(x.s2h)} · usual ${P(x.usual)}${x.change!=null?' · '+PT(x.change):''}</small>`:'<small>—</small>';
-  let body=CFILT?'':tr(perRow('',null,F.n?F.tot:null,A.tot,foT),'fo-tot','🌍 All countries','<small>period ka total</small>');
+  let body=CFILT?'':tr(perRow('',null,F.n?F.tot:null,A.tot,foT,EVS&&EVS.n?EVS.tot:null),'fo-tot','🌍 All countries','<small>period ka total</small>');
   body+=rows.map(r=>tr(r,'clk'+(r.cc===CC?' on':''),`<span class="fo-an"><span class="fo-fl">${FL(r.cc)}</span><span>${E(CN(r.cc))}</span></span>`,stc(r.x),
-    ` data-fo-ccr="${E(r.cc)}"${r.cc===CC?' aria-current="true"':''}`)).join('')||`<tr><td colspan="${TV?9:10}" class="faint">${TV?'Koi country nahi':'Is status me koi country nahi'}</td></tr>`;
+    ` data-fo-ccr="${E(r.cc)}"${r.cc===CC?' aria-current="true"':''}`)).join('')||`<tr><td colspan="${(TV?9:10)+EC.length}" class="faint">${TV?'Koi country nahi':'Is status me koi country nahi'}</td></tr>`;
   if(!CFILT){ const un=F.n?[0,1,2,3].map(j=>F.tot[j]-Object.values(F.by).reduce((t,v)=>t+v[j],0)):null, g=A.by['--']||null;
-    if(g||(un&&un.some(v=>v))) body+=tr(perRow('--',null,un,g,foT),'fo-un','<span class="fo-an"><span class="fo-fl">❔</span><span>Not named</span></span>','<small>no status</small>'); }
+    const ue=EVS&&EVS.n?[0,1,2,3].map(j=>EVS.tot[j]==null?null:EVS.tot[j]-Object.values(EVS.by).reduce((t,v)=>t+(v[j]||0),0)):null;   // GA4's "(not set)"
+    if(g||(un&&un.some(v=>v))||(ue&&ue.some(v=>v))) body+=tr(perRow('--',null,un,g,foT,ue),'fo-un','<span class="fo-an"><span class="fo-fl">❔</span><span>Not named</span></span>','<small>no status</small>'); }
   return `<table class="fo-t"><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table>`; }
 // the country file's days: first – last (its days can have holes: the backfill reads the oldest and the newest day in
 // turn, a fetch can fall behind) and, when the status window (final till − 34 … final till) is not whole, ONE warning
@@ -8168,6 +8199,8 @@ function ccBoard(a,d){ const S=d.summary||[], c=k=>S.filter(x=>x.status===k).len
   if(p&&ad&&ad.ads_from&&lo<ad.ads_from) lim.push(`Google Ads installs ${yd(ad.ads_from)} se`);
   if(p&&ad&&ad.ga4_from&&lo<ad.ga4_from) lim.push(`GA4 first opens ${yd(ad.ga4_from)} se`);
   if(lo<d.first_day) lim.push(`Splash → Home / Opened app country-wise ${yd(d.first_day)} se`);
+  const EN=Array.isArray(d.ev)?((a.ev||{}).n||{}):null;
+  if(EN&&d.ev.length&&lo<d.ev[0][0]) lim.push(`App events ${yd(d.ev[0][0])} se`);
   if(hi>a.final_till){ const s0=lo>a.final_till?lo:addD(a.final_till,1);   // the first day of the period not final yet
     lim.push(`${yd(s0)}${hi>s0?' – '+yd(hi):''} abhi final nahi (GA4 aur Google Ads dono baad me bhi jodte hain): Not opened ${lo>a.final_till?`final hone ke baad (${foNfN(a)} din)`:'sirf '+yd(a.final_till)+' tak ke dino ka'}`); }
   const ads=!p?'<p class="fo-note">Google Ads installs ka data abhi nahi bana — agle robot run me aayega.</p>'
@@ -8177,7 +8210,7 @@ function ccBoard(a,d){ const S=d.summary||[], c=k=>S.filter(x=>x.status===k).len
     +(TV?'':`<div class="fo-chips" role="group" aria-label="Filter countries by status">${['Worse','Watch','Better','Normal','Too early','N/A'].map(k=>`<button type="button" class="fo-chip st-${ST_KEY[k]}" data-fo-ccfilt="${k}" aria-pressed="${CFILT===k}"><span>${WD.sti[ST_KEY[k]]}</span> <b>${c(k)}</b></button>`).join('')}</div>`)
     +`<div class="fo-tw fo-tall" id="fo-ccbw">${ccTable(a,d)}</div>`
     +(lim.length?`<p class="fo-note fo-plim" style="margin-top:10px">⏳ ${lim.join(' · ')}.</p>`:'')
-    +`<p class="fo-note" style="${lim.length?'':'margin-top:10px'}"><b>Ads installs</b> = Google Play ne gine installs jo Google Ads campaigns se aaye. <b>Opened · Ads</b> = unme se kitno ne app khola, Google Ads ki ginti (dono ad click ke din, Google Ads account ke time zone me). <b>Opened · Firebase</b> = GA4 me Google Ads se aaye first opens (GA4 ke din; din-wise thoda upar-neeche, hafte me 1–3 pts). <b>Not opened</b> = Ads installs − Opened · Ads: install karke app khola hi nahi (10%+ laal; mouse / tap = Firebase ke hisaab se). <b>First opens</b> = GA4 ke sab first opens (organic bhi). <b>Share</b> = period ke first opens me us country ka hissa. ${TV?'':'<b>Status</b> = pichhle 7 final din vs pehle ke 28 din (period se nahi badalta). '}<b>Not named</b> = jin users ki country GA4 / Google Ads ne nahi batayi.${CC?'':` Country funnel <b>${ccWhen(d)}</b> ka hai, sirf First open → Splash → Home.`}</p></div>`; }
+    +`<p class="fo-note" style="${lim.length?'':'margin-top:10px'}"><b>Ads installs</b> = Google Play ne gine installs jo Google Ads campaigns se aaye. <b>Opened · Ads</b> = unme se kitno ne app khola, Google Ads ki ginti (dono ad click ke din, Google Ads account ke time zone me). <b>Opened · Firebase</b> = GA4 me Google Ads se aaye first opens (GA4 ke din; din-wise thoda upar-neeche, hafte me 1–3 pts). <b>Not opened</b> = Ads installs − Opened · Ads: install karke app khola hi nahi (10%+ laal; mouse / tap = Firebase ke hisaab se). <b>First opens</b> = GA4 ke sab first opens (organic bhi). <b>Share</b> = period ke first opens me us country ka hissa. ${TV?'':'<b>Status</b> = pichhle 7 final din vs pehle ke 28 din (period se nahi badalta). '}<b>Not named</b> = jin users ki country GA4 / Google Ads ne nahi batayi.${EN?` <b>Splash · app event</b> / <b>Home · app event</b> = app ke apne events${EN.splash?` (${E(EN.splash)}${EN.home?' / '+E(EN.home):''})`:''} ke users, sirf pehli baar aaye users ke pehle session ke; % = Splash event ÷ first_open event, Home event ÷ Splash event.`:''}${CC?'':` Country funnel <b>${ccWhen(d)}</b> ka hai, sirf First open → Splash → Home.`}</p></div>`; }
 function ccWait(){ return `<div class="card fo-card"><div class="fo-ccm"><p class="fo-note">🌍 <b>${FL(CC)} ${E(CN(CC))}</b> chuna hai — is app ka country data aate hi uska view khulega; tab tak neeche <b>All countries</b> ke numbers.</p><button type="button" class="fo-back" data-fo-ccx="1">✕ All countries</button></div></div>`; }
 function ccCrumb(a,x){ return `<div class="fo-crumb"><button type="button" class="fo-back" data-fo-all="1">← All apps</button><span class="fo-cct">${FL(CC)} ${E(CN(CC))}</span>`
     +(x&&!TV?`<span>${chip(x.status)}${x.why?` <small>${E(x.why)}</small>`:''}</span>`:'')
@@ -8219,11 +8252,13 @@ function ccAppHtml(a,x,d,c){ const rows=c.days, ft=c.final_till, T=isD(a.td)?a.t
   const by={}; for(const r of rows) by[r[0]]=r; const t=by[T], y=by[addD(T,-1)];
   const cell=(r,f)=>r?f(r):'—', op=r=>P(rate(+r[IX.splash],+r[IX.first_open])), sh=r=>P(hday(r,'home'));
   const low=rs=>{ const v=rs.map(r=>r[IX.sample]).filter(s=>s!=null); return v.length?Math.min(...v):null; };
+  const evn=Array.isArray((d||{}).ev)&&a.ev?{splash:a.ev.n.splash,home:a.ev.n.home}:null;   // the country file has first_open / splash / home only
+  const evc=evn?d.ev.map(r=>[r[0]].concat((r[2]||{})[CC]||(r[1]||[]).map(v=>v==null?null:0))):null;   // a day the country had nobody: 0
   const mini=miniHead(t,y,x)
     +`<tr><td>First opens <small class="faint">/ day</small></td><td>${cell(t,r=>N(r[IX.first_open]))}</td><td>${cell(y,r=>N(r[IX.first_open]))}</td><td>${FD(x.fo_day)}</td><td>${FD(x.fo_day_usual)}</td></tr>`
     +`<tr><td>Opened app</td><td>${cell(t,op)}</td><td>${cell(y,op)}</td><td>${P(x.opened)}</td><td>${P(x.opened_usual)}</td></tr>`
-    +`<tr><td>Splash → Home</td><td>${cell(t,sh)}</td><td>${cell(y,sh)}</td><td><b>${P(x.s2h)}</b></td><td>${P(x.usual)}</td></tr></tbody></table></div>`
-    +`<p class="fo-note">${foNfW(nf,ft)}${x.sample!=null?` <span class="fo-smp">≈</span> = GA4 ne is country ke funnel me sirf ~${Math.max(1,Math.round(x.sample*100))}% data padha (sampling): users ki ginti lagbhag hai, % ka direction sahi.`:''}</p>`;
+    +`<tr><td>Splash → Home</td><td>${cell(t,sh)}</td><td>${cell(y,sh)}</td><td><b>${P(x.s2h)}</b></td><td>${P(x.usual)}</td></tr>${evc?evMini(evc,evn,T,ft):''}</tbody></table></div>`
+    +`<p class="fo-note">${foNfW(nf,ft)}${x.sample!=null?` <span class="fo-smp">≈</span> = GA4 ne is country ke funnel me sirf ~${Math.max(1,Math.round(x.sample*100))}% data padha (sampling): users ki ginti lagbhag hai, % ka direction sahi.`:''}</p>`+(evn?evNote(evn,null):'');
   const home=`<div class="fo-bar"><span class="fo-bl">Home</span><span class="fo-bt"><i style="width:${Math.max(0,Math.min(100,(x.s2h||0)*100))}%" class="h"></i><u style="width:${Math.max(0,Math.min(100,(x.usual||0)*100))}%"></u></span><span class="fo-bv"><b>${P(x.s2h)}</b> <small>usual ${P(x.usual)}</small></span></div>`;
   // EVERY calendar day from the app's day 1 (the All countries table's first day) to the newest country day, each told
   // apart (ccNone): a country row; a day GA4's funnel no longer has (its report's first opens only, the funnel "—"); a
@@ -8378,7 +8413,7 @@ function paint(){ const s=(EL&&EL.isConnected!==false)?EL:document.querySelector
   if(a&&CHART) drawChart(CHART); }
 function show(){ paint(); }
 function left(){ }
-return {ptr, ensure, render, paint, show, left, card, ready:()=>!!RAW&&!!ptr(), _:{homeNote, ccGapNote, appOf, nameOf, tableHtml, sum, rate, appHtml, ccTop, ccSlot, ccIn, ccWait, ccFrom, CC_COLS, pick, ccRows, ccData, ccFill, ccNone, noneTip, hold, cc:()=>CC, ccTable, ccBoard, monthTable, dayTable, perRange, perAds, perFunnel, adsData, per,
+return {ptr, ensure, render, paint, show, left, card, ready:()=>!!RAW&&!!ptr(), _:{homeNote, ccGapNote, appOf, nameOf, tableHtml, sum, rate, appHtml, ccTop, ccSlot, ccIn, ccWait, ccFrom, CC_COLS, pick, ccRows, ccData, ccFill, ccNone, noneTip, hold, cc:()=>CC, ccTable, ccBoard, monthTable, dayTable, perRange, perAds, perFunnel, adsData, per, evRate, evMini, perEv,
   setPer:(k,f,t)=>{ PER=k; PF=f||''; PTO=t||''; }, ADS, wkHead, wkTail, upNums, perRow, P1, PT1}};   // (the last six: the team's My list / answer bar, D35 T2)
 })();
 function renderFirstOpen(){ return FO.render(); }
