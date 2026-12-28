@@ -33,7 +33,7 @@ def test_worker_node_suite_passes():
     assert tests, "no review_worker/test/*.test.js"
     out = subprocess.run([NODE, "--test", *[os.path.join("test", n) for n in tests]], cwd=WDIR, capture_output=True,
                          text=True, timeout=600)
-    assert out.returncode == 0, (out.stdout[-4000:], out.stderr[-2000:])
+    assert out.returncode == 0, out.stdout.rpartition("failing tests:")[2][:4000] + out.stderr[-2000:]   # (which one, and its own message)
     assert re.search(r"^ℹ fail 0$", out.stdout, re.M), out.stdout[-2000:]
 
 

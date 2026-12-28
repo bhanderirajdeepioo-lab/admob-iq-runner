@@ -150,7 +150,7 @@ def sites(tmp_path_factory):
     return tmp, site_a, site_b
 
 
-def chrome(sites, mode, extra=()):
+def chrome(sites, mode, extra=("--force-prefers-no-reduced-motion",)):   # (a machine set to "Reduce motion" must not decide what is checked)
     tmp, site_a, site_b = sites
     done = threading.Event()
     srv = serve(site_a, site_b, done)
@@ -388,10 +388,10 @@ def test_on_the_real_clock_late_data_never_holds_the_splash(rt):
 
 
 @pytest.mark.check("C-U15")
-def test_no_splash_on_a_company_switch(vt):
+def test_no_splash_on_a_company_switch(vt, rt):
     s = vt["switch_1300"]
     assert not s["held"]["splash"] and not s["sawSplash"] and not s["b"]["splash"], s
-    s = vt["switchsp_1300"]   # a switch while it is still up: it goes at once, out of the old body too
+    s = rt["switchsp_1300"]   # a switch while it is still up: it goes at once, out of the old body too
     assert s["spBefore"] and s["spAfter"] == {"parent": True, "inPage": False} and not s["spB"] and s["path"] == "/t/partner-b/", s
 
 

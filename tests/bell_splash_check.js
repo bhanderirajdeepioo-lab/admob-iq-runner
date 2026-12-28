@@ -12,12 +12,13 @@
   const ON = EventTarget.prototype.addEventListener;   // this page's own (the dashboard's shell takes back what its own pages add)
   const CASES = {
     vt: [['own_375', '/', 375], ['own_1000', '/', 1000], ['own_1470', '/', 1470], ['ownb_375', '/t/partner-b/', 375], ['all_1470', '/t/all/', 1470],
-      ['admin_375', '/', 375], ['viewer_1470', '/', 1470], ['switch_1300', '/', 1300], ['switchsp_1300', '/', 1300],
+      ['admin_375', '/', 375], ['viewer_1470', '/', 1470], ['switch_1300', '/', 1300],
       // (where the top bar's controls take two or three lines — this mock's 🔔 goes to a line of its own at ~1001–1021 px: it must never share the tab row's line)
       ['wide_1004', '/', 1004], ['wide_1012', '/', 1012], ['wide_1020', '/', 1020], ['wide_1080', '/', 1080]],
     // the real clock: every splash time and place (on the virtual clock a later iframe's CSS clock and a page without frames stand still)
     rt: [['rt_own_375', '/', 375], ['rt_fast_1000', '/', 1000], ['rt_own_1470', '/', 1470], ['rt_ownb_375', '/t/partner-b/', 375], ['rt_all_1470', '/t/all/', 1470],
-      ['admin_rt_375', '/', 375], ['viewer_rt_1470', '/', 1470], ['rt_slow_375', '/', 375], ['lock_375', '/', 375], ['fail_1470', '/', 1470], ['nojs_375', '/', 375], ['nojs_1470', '/', 1470]],
+      ['admin_rt_375', '/', 375], ['viewer_rt_1470', '/', 1470], ['rt_slow_375', '/', 375], ['lock_375', '/', 375], ['fail_1470', '/', 1470], ['nojs_375', '/', 375], ['nojs_1470', '/', 1470],
+      ['switchsp_1300', '/', 1300]],   // (needs the splash still up at the first screen: the virtual clock runs past it while the data is unpacked)
     rm: [['rm_375', '/', 375]] }[M] || [];
 
   const R4 = e => { if (!e) return null; const x = e.getBoundingClientRect(); return { l: +x.left.toFixed(1), t: +x.top.toFixed(1), r: +x.right.toFixed(1), b: +x.bottom.toFixed(1) }; };
@@ -191,7 +192,7 @@
     R.store2 = JSON.parse(G.W.localStorage.getItem('iq_nt_seen_v1') || '{}'); R.today = G.ev('new Date().toISOString().slice(0,10)');
   }
 
-  for (const [name, path, w] of CASES) {
+  for (const [name, path, w] of CASES) for (let go = 1; go <= 5; go++) {   // (once, but switchsp: again where a busy machine drew the first screen after the splash had gone)
     const R = OUT.cases[name] = { errors: [], pageErrors: [] };
     document.cookie = 'bs=' + name + '; path=/';
     try { localStorage.clear(); sessionStorage.clear(); } catch (e) {}
@@ -203,6 +204,7 @@
     try { await Promise.race([loaded, sleep(30000)]); await run(f, name, R, sw); } catch (e) { R.errors.push(String((e && e.stack) || e)); }
     if (name.startsWith('rt_slow')) R.late = await until(() => !f.contentDocument.getElementById('bootload'), 200, 50) ? true : false;   // the data came after all
     sw.stop(); if (!R.splash) R.splash = sw.S; f.remove(); await sleep(300);
+    if (!name.startsWith('switchsp') || R.spBefore) break;
   }
   const pre = document.createElement('pre'); pre.id = 'bs'; pre.textContent = JSON.stringify(OUT); document.body.appendChild(pre);
 })().catch(e => { const pre = document.createElement('pre'); pre.id = 'bs'; pre.textContent = JSON.stringify({ errors: [String(e)], cases: {} }); document.body.appendChild(pre); })
