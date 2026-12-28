@@ -76,6 +76,17 @@ def test_a_day_ga4_named_only_partly_is_scaled_and_carries_a_fraction(tmp_path, 
     assert a["d1"][40] is None and a["d30"][11] is None and a["d1"][41] == 43
 
 
+def test_a_whole_0_beside_users_of_the_countries_is_their_sum(tmp_path, monkeypatch):
+    # one stored day has it (its whole read came without a day 60): that install day was not 0 %
+    r = recs()
+    r[iso(60)]["w"][5] = 0
+    r[iso(61)]["w"][5], r[iso(61)]["f"] = 0, rc.gcu.F_SMP
+    for v in (r[iso(62)]["w"], *r[iso(62)]["c"].values()):          # nobody back, whole and by country: a real 0
+        v[5] = 0
+    _, apps, cc, _ = run(tmp_path, monkeypatch, {"k1": r})
+    assert apps["k1"]["d60"][:4] == [61, 61, 0, 61] and cc["XA"]["app-k1"]["d60"][:4] == [60, 60, 0, 60]
+
+
 def test_a_day_ga4_answered_from_a_part_of_the_users_adds_up_to_the_whole_number(tmp_path, monkeypatch):
     r = recs()
     r[iso(40)].update(f=rc.gcu.F_SMP, w=[21, 8, 16, 31, 0, 0])      # day 1: 41 + 1 named, 21 in all · the others: as named

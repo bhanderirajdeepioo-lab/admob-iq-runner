@@ -223,7 +223,8 @@ def country_step(out_dir, data_dir, parts):
                 j = i - a
                 if not r or j < 0 or back0[k][j] is None:
                     continue
-                w, named = r["w"][k], sum(v[k] for v in r["c"].values())
+                named = sum(v[k] for v in r["c"].values())
+                w = r["w"][k] or named                                  # (a whole 0 beside users of its countries: not read)
                 whole[k][j] = w
                 x = w / named if named and (r["f"] & rc.gcu.F_SMP or named < CC_SHORT * w and w - named >= CC_FEW) else 1
                 if not named and w >= CC_FEW:                           # nobody named at all: no country has a number

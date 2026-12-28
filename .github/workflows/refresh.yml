@@ -73,9 +73,6 @@ jobs:
           cp -a _private/data/.   data/   2>/dev/null || true
           cp -a _private/site/.   site/   2>/dev/null || true
           cp -a _private/config/. config/ 2>/dev/null || true
-          # ga4_retcc's history, read by a one-off job: an app's folder is taken while it has more months than the store's own
-          for d in _private/ga4_retcc_seed/*/; do k="data/ga4_retcc/$(basename "$d")"
-            if [ "$(ls "$d" 2>/dev/null | wc -l)" -gt "$(ls "$k" 2>/dev/null | wc -l)" ]; then rm -rf "$k"; mkdir -p "$k"; cp -a "$d". "$k"; fi; done
           rm -rf site/t   # partner dashboards (multi-publisher Phase 3): never part of the root tenant's build
           echo "pulled: $(ls -1 data 2>/dev/null | wc -l) data file(s)"
 
