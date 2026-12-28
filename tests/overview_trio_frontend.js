@@ -158,7 +158,7 @@ const CASES = {
   await step('gap', () => { set({ pfk: 'pf_gap' }); return J(`(()=>{ const g=trioGa4(ACTPF); return [g.ret(1,'2026-03-01'), g.ret(1,'2026-03-02')]; })()`); });
   // … and that day's users of Day 7: not on the day itself, nor from its installs a week later; then 28 Feb's Day 7 not known / nobody installed
   await step('gap_dau', () => { set({ pfk: 'pf_gap' }); const f = (nw, one) => J(`(()=>{ const F=JSON.parse(JSON.stringify(ACTPF)), a=F.apps[0]; a.d7[58]=null; a.new[58]=${nw}; APP='${one}'; const v=trioGa4(F).back(7,'2026-03-07'); APP=''; return v; })()`);
-    return { all: J(`(()=>{ const g=trioGa4(ACTPF); return ['2026-03-01','2026-03-07','2026-03-08'].map(d=>g.back(7,d)); })()`), late: [f(200, ''), f(200, 'Demo Gallery')], none: [f(0, ''), f(0, 'Demo Gallery')] }; });
+    return { all: J(`(()=>{ const g=trioGa4(ACTPF); return ['2026-03-01','2026-03-07','2026-03-08'].map(d=>g.back(7,d)); })()`), new: J(`(()=>{ const g=trioGa4(ACTPF); return ['2026-03-01','2026-03-07'].map(d=>g.back(0,d)); })()`), late: [f(200, ''), f(200, 'Demo Gallery')], none: [f(0, ''), f(0, 'Demo Gallery')] }; });
   // Day N: the pick (kept on this device), and an app too young for it
   await step('dayn', () => { const out = {}, go = (k, o) => { set({ app: 'Demo Gallery', pfk: 'pf_cc', ...o }); out[k] = run('trioHtml()'); };
     go('d7', {}); run('trioDn(30); 1'); out.kept = ctx.localStorage.getItem('iq_trio_n'); go('d30', {}); go('d30_all', { app: '' }); go('d30_short', { app: 'Short App' });
@@ -215,12 +215,13 @@ const CASES = {
     set({ app: 'Demo Gallery', pfk: 'pf_cc', dashk: 'dash_dn' });
     run(`__fg=fetchGzJson; __tp=trioPaint; trioPaint=()=>{ __drawn++; }; __drawn=0; __asked=[]; __p={}; fetchGzJson=u=>{ __asked.push(u); return new Promise((a,b)=>{ __p[u.split('?')[0]]=[a,b]; }); }; 1`);
     out.first = h(); out.none = J('__asked'); pick('dau', 7); pick('rev', 7); out.loading = h(); h(); out.asked = J('__asked'); await settle('roi_dn.json.gz', 0, FX.roi_dn); out.drawn = J('__drawn');
-    out.d7 = h(); pick('rev', 0); pick('dau', 60); out.d0_60 = h(); pick('rev', 7); pick('dau', 7); app(''); out.all = h(); pick('rev', 30); pick('dau', 30); run("RANGE='custom'; RCUSTOM={from:'2026-01-01',to:'2026-01-05'}; 1"); out.young = h(); run("RCUSTOM.to='2026-02-02'; 1"); out.young2 = h(); run("RANGE='yesterday'; 1"); pick('rev', 7); pick('dau', 7); app('Short App'); out.short = h(); pick('rev', 30); pick('dau', 60); out.short30 = h(); app('Quiet App'); out.quiet = h();
+    out.d7 = h(); pick('dau', 0); out.new0 = h(); app(''); out.new0_all = h(); app('Demo Gallery'); pick('rev', 0); pick('dau', 60); out.d0_60 = h(); pick('rev', 7); pick('dau', 7); app(''); out.all = h(); pick('rev', 30); pick('dau', 30); run("RANGE='custom'; RCUSTOM={from:'2026-01-01',to:'2026-01-05'}; 1"); out.young = h(); run("RCUSTOM.to='2026-02-02'; 1"); out.young2 = h(); run("RANGE='yesterday'; 1"); pick('rev', 7); pick('dau', 7); app('Short App'); out.short = h(); pick('rev', 30); pick('dau', 60); out.short30 = h(); app('Quiet App'); out.quiet = h();
     app('Demo Gallery'); pick('dau', 7); pick('rev', 7); run('RANGE="all"; 1'); out.life = h(); run('RANGE="lastyear"; 1'); out.nd = h(); run('RANGE="yesterday"; CURVIEW="INR"; 1'); out.inr = h(); run('DATA.fx_month={r:{"2026-02":80,"2026-03":100}}; 1'); out.inr_m = h(); run('delete DATA.fx_month; CURVIEW=null; window.__DEV_VIEW__=true; 1'); out.dev = h(); run("window.__DEV_VIEW__=false; TABS_OFF=new Set(['value']); 1"); out.off = h();
     run("TABS_OFF=new Set(['active']); 1"); out.alone = h(); run('TABS_OFF=new Set(); TRIOX.a.j.apps[0].r7[45]=null; 1'); out.hole = h(); app(''); out.hole_all = h(); run('TRIOX.a.j.apps[0].r7[45]=.3; 1');
     run("__q=DATA.placements.find(p=>p.app==='Quiet App'); __d=__q.daily; __q.daily=__d.map(r=>[r[0],1e5].concat(r.slice(2))); 1"); out.tiny = h(); run('__q.daily=__d; 1');
     // one country: its own two files; a country nobody brought money from has no file
     run("trioCc('XA'); __asked=[]; 1"); out.cc_loading = h(); out.cc_asked = J('__asked'); await settle('active_cc_XA.json.gz', 0, FX.cc_xa); await settle('roi_dn_XA.json.gz', 0, FX.roi_dn_xa); out.cc = h();
+    for (const k of ['half', 'few']) { ctx.__x = FX['roi_dn_xa_' + k]; run('TRIOX.c.j=__x; 1'); out['cc_' + k] = h(); } ctx.__x = FX.roi_dn_xa; run('TRIOX.c.j=__x; 1');
     app('Demo Gallery'); out.cc_app = h(); app('Puzzle Quest'); out.cc_puzzle = h(); app('Short App'); out.cc_short = h(); app(''); run("trioCc('XC'); 1"); h(); await settle('active_cc_XC.json.gz', 0, { apps: [] }); await settle('roi_dn_XC.json.gz', 1, 'http 404'); out.cc_nobody = h(); run("trioCc(''); 1");
     // new data: the older money stays until its file is here, and when that fails; the five-minute check asks again; the very first file failing says so
     run("DATA.roi.dn.v='r2'; __asked=[]; 1"); out.newer = h(); await settle('roi_dn.json.gz', 1, 'net'); out.failed = h(); out.asked2 = J('__asked'); out.bad = J('trioBad()'); pick('rev', ''); out.bad_all = J('trioBad()'); pick('rev', 7); run('trioCcAgain(); 1'); h(); out.asked3 = J('__asked.length');
@@ -255,5 +256,28 @@ const CASES = {
     const s=bTrendChart(m,m.map((x,i)=>i%7+1),{cw:390,xlab:d=>d,spend:m.map(()=>1),dim:m.map((x,i)=>i<3)});
     return [s.split('</circle>').length-1,(s.match(/<circle [^>]*r="4.5"/g)||[]).length,(s.match(/<circle [^>]*r="(1.8|2.4)"/g)||[]).length,
       (s.match(/fill-opacity=".35"><title>/g)||[]).length]; })()`)])));
+  // the share: of(day) = [what of the value has a known whole, that whole]; none when over 2% of the value has no whole, past its whole, or without one
+  await step('share', () => { const c = (v, w) => run(`trioCard('x','X','','#111',{cur:['2026-01-01','2026-01-02'],prev:null},d=>(${v})[+d.slice(-1)-1],trioSum,x=>String(x),x=>String(x),0,1,{},'',d=>(${w})[+d.slice(-1)-1],'it')`);
+    return Object.fromEntries([['half', '[1,1]', '[[1,4],[1,4]]'], ['hole', '[1,null]', '[[1,4],[1,4]]'], ['part', '[50,50]', '[[49,196],[49,196]]'], ['less', '[50,50]', '[[49,196],[48,192]]'], ['tiny', '[1,1]', '[[1,5000],[1,5000]]'],
+      ['zero', '[0,0]', '[[0,5],[0,5]]'], ['past', '[3,3]', '[[3,2],[3,2]]'], ['none', '[1,1]', '[[0,0],[0,0]]']].map(([k, v, w]) => { const h = c(v, w);
+      return [k, [(/<span class="trio-sh">([^<]*)</.exec(h) || [])[1] || null, JSON.parse(/data-pts='([^']*)'/.exec(h)[1].replace(/&amp;/g, '&')).map(p => p.v)]]; })); });
+  // the end value stays by its dot, on no line and no other text, and the scale uses the height: 400 made-up charts, by turns alone, with a dashed
+  // line, with ad spend and a shaded end, with a number at every point
+  await step('ends', () => { let z = 7; const rnd = () => (z = z * 48271 % 2147483647) / 2147483647, em = t => [...t].reduce((a, c) => a + ('.,'.includes(c) ? .3 : c === '%' ? 1 : .62), 0);
+    const look = (v, o, cw) => { ctx.__v = v; ctx.__o = Object.assign({ cw, color: '#111', gaps: true }, o); const s = run(`bTrendChart(__v.map((x,i)=>uniAdd('2026-01-01',i)),__v,Object.assign({xlab:d=>d.slice(5),fmt:x=>x.toFixed(1)},__o))`);
+      const T = [...s.matchAll(/<text x="([\d.]+)" y="([\d.]+)" text-anchor="(\w+)" font-size="([\d.]+)" font-weight="[67]00" fill="([^"]*)"[^>]*>([^<]*)</g)].map(m => { const w = em(m[6]) * m[4], x = m[1] - (m[3] === 'end' ? w : w / 2); return { x, r: x + w, y: m[2] - m[4] * .72, b: +m[2], c: m[5] }; });
+      const e = T.find(t => t.c === '#eaf6ff'), [, dx, dy] = /<circle cx="([\d.]+)" cy="([\d.]+)" r="4.5"/.exec(s);
+      const hit = d => (d.match(/M[^M]*/g) || []).some(m => { const p = m.slice(1).split('L').map(a => a.trim().split(' ').map(Number)); return p.some((b, i) => i && [...Array(41).keys()].some(k => { const X = p[i - 1][0] + (b[0] - p[i - 1][0]) * k / 40, Y = p[i - 1][1] + (b[1] - p[i - 1][1]) * k / 40; return X > e.x && X < e.r && Y > e.y && Y < e.b; })); });
+      const L = [...s.matchAll(/<path d="([^"]*)" fill="none" stroke="([^"]*)"/g)], ys = [...s.matchAll(/<line x1="[\d.]+" y1="([\d.]+)"[^>]*stroke="#22314f"/g)].map(m => +m[1]), P = L.map(m => m[1]).join(' ').match(/[\d.]+ [\d.]+/g).map(a => +a.split(' ')[1]);
+      return { own: hit(L[0][1]), dash: L.slice(1).some(m => hit(m[1])), text: T.some(t => t !== e && t.x < e.r && t.r > e.x && t.y < e.b && t.b > e.y), far: Math.max(Math.abs((e.y + e.b) / 2 - dy), dx - 7 - e.r), fill: (Math.max(...P) - Math.min(...P)) / (Math.max(...ys) - Math.min(...ys)), steps: ys.length - 1, side: e.b < +dy ? 'over' : e.y > +dy ? 'under' : 'beside' }; };
+    const out = { own: 0, dash: 0, text: 0, far: 0, fill: 1, steps: [] };
+    for (let n = 0; n < 400; n++) { const walk = a => { let v = a; return Array.from({ length: 30 }, () => { v = Math.max(5, v + (rnd() - .5) * 30); return v; }); }, k = n % 4, v = walk(100).slice(0, k === 3 ? 9 : 30);
+      const r = look(v, [{ auto: true }, { auto: true, lines: [{ v: walk(100) }] }, { spend: walk(60), shade: { from: 29, label: 'live' } }, { ptLabels: true }][k], [270, 340, 464, 900][(n >> 2) % 4]);
+      out.own += r.own; out.dash += r.dash; out.text += r.text; out.far = Math.max(out.far, r.far); if (k < 2) { out.fill = Math.min(out.fill, r.fill); out.steps = [...new Set([...out.steps, r.steps])].sort(); } }
+    const up = Array.from({ length: 30 }, (_, i) => 90 + i), top = up.concat(114, 110), au = { auto: true }, W = k => [...up].fill(k), at = (v, o) => { const r = look(v, o || au, 464); return [r.side, Math.round(r.far), r.own || r.dash || r.text]; };
+    out.where = { up: at(up), down: at(top), floor: at(up.slice().reverse()), dashed: at(top, { auto: true, lines: [{ v: up.map(x => x - 8).concat(98, 97) }] }), drop: at(W(100).concat(115, 12), { spend: W(50).concat(50, 8), shade: { from: 31, label: 'live' } }), steep: at([90, 100, 95, 100, 5], au) };
+    out.same = ['2050,2270', '950,1010', '99400,100900', '0.1,0.4'].map(q => { const [a, b] = q.split(',').map(Number); ctx.__v = [a, b, a, b]; const s = run(`bTrendChart(['2026-01-01','2026-01-02','2026-01-03','2026-01-04'],__v,{cw:400,gaps:true,auto:true,color:'#111',xlab:d=>d,fmt:trioK})`);
+      return [...s.matchAll(/text-anchor="end" font-size="11" fill="#8496b5">([^<-]*)</g)].map(m => m[1]); });
+    return out; });
   process.stdout.write(JSON.stringify({ errors, rep }));
 })().catch(e => { errors.push('MAIN ' + (e.stack || e.message)); process.stdout.write(JSON.stringify({ errors, rep })); });

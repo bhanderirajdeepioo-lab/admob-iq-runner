@@ -128,10 +128,10 @@ def _roi_dn():
                              app("Short App", 31, None, r0=.1, r1=.1, r7=.05, r14=0, r30=0)]}
 
 
-def _roi_dn_xa():
-    """… from country XA: Demo's first money there on the installs of 5 Jan ($0.02 on day 7); nothing from Puzzle's."""
-    return {"v": 1, "apps": [{"app_id": IDS["Demo Gallery"], "app": "Demo Gallery", "start": DAYS[4],
-                              **{"r%d" % n: [.02] * (62 - n) for n in (0, 1, 7, 14, 30)}}]}
+def _roi_dn_xa(puzzle=None):
+    """… from country XA: Demo's first money there on the installs of 5 Jan ($0.02 on day 7); nothing from Puzzle's, or `puzzle` $ a day."""
+    return {"v": 1, "apps": [{"app_id": IDS[n], "app": n, "start": DAYS[4], **{"r%d" % k: [x] * (62 - k) for k in (0, 1, 7, 14, 30)}}
+                             for n, x in (("Demo Gallery", .02), ("Puzzle Quest", puzzle)) if x]}
 
 
 def _dash_gap():
@@ -176,7 +176,8 @@ def rep(tmp_path_factory, page_html):
         pytest.skip("node is not installed")
     tmp = tmp_path_factory.mktemp("trio")
     (tmp / "fx.json").write_text(json.dumps({"dash": _dash(), "dash_gap": _dash_gap(), "pf": _pf(), "pf_lag": _pf_lag(), "pf_bad": _pf_bad(), "pf_gap": _pf_gap(),
-                                             "pf_cc": _pf_cc(), "cc_xa": _cc_xa(), "dash_dn": _dash_dn(), "roi_dn": _roi_dn(), "roi_dn_xa": _roi_dn_xa()}))
+                                             "pf_cc": _pf_cc(), "cc_xa": _cc_xa(), "dash_dn": _dash_dn(), "roi_dn": _roi_dn(), "roi_dn_xa": _roi_dn_xa(),
+                                             "roi_dn_xa_half": _roi_dn_xa(.02), "roi_dn_xa_few": _roi_dn_xa(.0002)}))
     (tmp / "app.js").write_text(max(re.findall(r"<script>(.*?)</script>", page_html, re.S), key=len), encoding="utf-8")
     out = subprocess.run([NODE, os.path.join(ROOT, "tests", "overview_trio_frontend.js"), str(tmp / "app.js"), str(tmp / "fx.json")],
                          check=True, capture_output=True, text=True, timeout=300, env={**os.environ, "LC_ALL": "en_US.UTF-8"})
@@ -580,9 +581,23 @@ def test_a_hole_in_the_country_report_and_a_previous_window_over_100_give_no_num
 
 
 def test_the_axis_of_tiny_numbers_never_repeats_a_label(rep):
-    ticks = lambda e, k, u: re.findall(r">([\d.]+)%s</text>" % u, cards(rep["edges"][e])[k]["svg"])[:5]
-    assert ticks("tiny", "dau", "") == ["0", "1", "2", "3", "4"] and ticks("tiny", "d1", "%") == ["0", "0.1", "0.2", "0.3", "0.4"]
-    assert ticks("tiny8", "dau", "") == ["0", "2.5", "5", "7.5", "10"]
+    ticks = lambda e, k, u: re.findall(r'text-anchor="end" font-size="11" fill="#8496b5">([\d.]+)%s</text>' % u, cards(rep["edges"][e])[k]["svg"])
+    assert ticks("tiny", "dau", "") == ["0", "1", "2", "3"] and ticks("tiny", "d1", "%") == ["0", "0.1", "0.2", "0.3"]
+    assert ticks("tiny8", "dau", "") == ["0", "2", "4", "6", "8", "10"]
+
+
+def test_the_scale_uses_the_height_and_the_end_value_covers_no_line(rep):
+    e = rep["ends"]                         # 400 made-up charts, half of them with another line
+    assert (e["own"], e["dash"], e["text"], e["steps"]) == (0, 0, 0, [3, 4, 5, 6]) and e["fill"] > 0.55 and e["far"] < 50
+    w = e["where"]                          # [where, how far from its dot, on a line or a text]
+    assert {k: v[0] for k, v in w.items()} == {"up": "over", "down": "beside", "floor": "over", "dashed": "under", "drop": "beside", "steep": "beside"}
+    assert all(v[1] <= 24 and not v[2] for v in w.values()), w
+    assert all(len(set(x)) == len(x) >= 4 for x in e["same"]), e["same"]    # 2,050 and 2,100 both read "2.1k": a bigger step
+
+
+def share(h, w):
+    """what a card says after its change: its share of the whole, or None"""
+    return _one(r'<span class="trio-sh">([^<]*)</span>', h.split('data-trio="%s"' % w)[1].split('data-trio="')[0])
 
 
 def _pick(h, w):
@@ -593,7 +608,7 @@ def _pick(h, w):
 
 def test_days_since_install_are_all_until_one_is_picked(rep):
     R, ids = rep["days"], lambda h: re.sub(r"(btc|gBT)\d+", r"\1", h)
-    assert _pick(R["first"], "dau") == (["All", "Day 1", "Day 7", "Day 14", "Day 30", "Day 45", "Day 60"], ["All"])
+    assert _pick(R["first"], "dau") == (["All", "Day 0", "Day 1", "Day 7", "Day 14", "Day 30", "Day 45", "Day 60"], ["All"])
     assert _pick(R["first"], "rev") == (["All", "Day 0", "Day 1", "Day 7", "Day 14", "Day 30"], ["All"]) and R["none"] == []
     a, b = cards(R["first"]), cards(rep["dayn"]["d7"])
     assert all({k: v for k, v in a[c].items() if k != "svg"} == {k: v for k, v in b[c].items() if k != "svg"} for c in ("dau", "d1", "dn", "rev"))
@@ -614,6 +629,33 @@ def test_users_of_a_day_by_days_since_install(rep):
     x = cards(rep["days"]["cc"])                        # a country: Demo's 5, Puzzle's nobody; one day GA4 named only partly
     assert x["dau"]["n"] == "5" and "≈ Jin users" in rep["days"]["cc"].split('data-trio="d1"')[0]
     assert cards(rep["days"]["dev"])["dau"]["n"] == "20" and "$" not in rep["days"]["dev"]
+
+
+def test_new_users_are_day_0_of_the_users(rep):
+    a, b, x = cards(rep["days"]["new0"])["dau"], cards(rep["days"]["new0_all"])["dau"], rep["days"]["new0"]
+    assert (a["n"], a["ch"], share(x, "dau")) == ("200", "0.0%", "12.0% of DAU") and _pick(x, "dau")[1] == ["Day 0"]      # of 1,660
+    assert "Day 0 = usi din install karne wale users" in x and a["foot"] == "7 Feb–8 Mar | 8 Jan–6 Feb"
+    assert (b["n"], share(rep["days"]["new0_all"], "dau")) == ("350", "14.2% of DAU")                                      # 200 + 100 + 50 of 2,460
+    assert rep["gap_dau"]["new"] == [None, 350]             # the big app has no 1 Mar
+
+
+def test_a_day_since_install_says_its_share_of_the_whole(rep):
+    R, tip = rep["days"], lambda h, w: [(p["v"], p["s"]) for p in json.loads(H.unescape(re.search(r"data-pts='([^']*)'", h.split('data-trio="%s"' % w)[1]).group(1)))]
+    assert [share(R["first"], w) for w in ("dau", "d1", "dn", "rev")] == [None] * 4         # All is the whole
+    # Demo: 20 of 1,660 on 8 Mar (16 of 1,360 on 6 Feb); $9 of $10 + 29 × $12, day by day $0.30 of $12 ($0.20 of $10 on 6 Feb)
+    assert (share(R["d7"], "dau"), share(R["d7"], "rev")) == ("1.2% of DAU", "2.5% of revenue")
+    assert tip(R["d7"], "dau")[-1] == ("20 · 1.2%", "16 · 1.2%") and tip(R["d7"], "rev")[-1] == ("$0.3 · 2.5%", "$0.2 · 2.0%")
+    assert share(R["d0_60"], "rev") == "8.4% of revenue" and share(R["inr"], "rev") == share(R["inr_m"], "rev") == "2.5% of revenue"
+    # all apps: 32 of 2,460 · $13.45 of $448, the revenue of the three apps it is from ($478 with Quiet's, which has no GA4)
+    assert (share(R["all"], "dau"), share(R["all"], "rev")) == ("1.3% of DAU", "3.0% of revenue")
+    # a country, of its own users and money: 5 of 105 · $0.60 of 29 × $3. AdMob has no row of it for Puzzle (outside its top 50): with half of
+    # the money from there no share, with 1% of it the share of the rest
+    assert (share(R["cc"], "dau"), share(R["cc"], "rev")) == ("4.8% of DAU", "0.7% of revenue") and share(R["cc_puzzle"], "rev") is None
+    assert (cards(R["cc_half"])["rev"]["n"], share(R["cc_half"], "rev"), tip(R["cc_half"], "rev")[-1][0]) == ("$1.2", None, "$0.04")
+    assert (cards(R["cc_few"])["rev"]["n"], share(R["cc_few"], "rev"), tip(R["cc_few"], "rev")[-1][0]) == ("$0.61", "0.7% of revenue", "$0.02 · 0.7%")
+    assert rep["share"] == {"half": ["25.0% of it", ["1 · 25.0%"] * 2], "hole": ["25.0% of it", ["1 · 25.0%"]], "part": ["25.0% of it", ["50 · 25.0%"] * 2],
+                            "less": [None, ["50 · 25.0%", "50"]], "tiny": ["&lt;0.1% of it", ["1 · <0.1%"] * 2],
+                            "zero": ["0.0% of it", ["0 · 0.0%"] * 2], "past": [None, ["3", "3"]], "none": [None, ["1", "1"]]}
 
 
 def test_users_of_day_7_never_without_a_big_app(rep):
