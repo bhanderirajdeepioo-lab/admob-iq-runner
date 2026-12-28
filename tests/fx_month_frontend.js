@@ -166,6 +166,7 @@ for (const [k, c] of [['', ''], ['_sp', SPENT]]) {
 tryRun('late units', OLD + page('placements', `s.classList={add(){}}; const d=__ELS['pl-detail']=document.createElement('div'); __ELS['pl-apps']=document.createElement('div'); try{ openApp(${J(APP)}); }finally{ delete __ELS['pl-detail']; delete __ELS['pl-apps']; } s.innerHTML=d.innerHTML;`), out.nd, 'late_units');
 const rcd = c => LY + c + page('reportcard', `goPlacement(DATA.placements[0].id);`), only = f => `DATA.placements[0].daily=DATA.placements[0].daily.filter(r=>r[0]${f}); `;
 tryRun('nd unit', rcd(''), out.nd, 'unit');
+tryRun('nd cards', LY + `APP=''; renderPlacements().innerHTML`, out.nd, 'cards'); tryRun('late cards', OLD + `APP=''; renderPlacements().innerHTML`, out.nd, 'late_cards');   // the app cards of Revenue & Ad units
 tryRun('nd ended', rcd(only(`<'2026-02-01'`)), out.nd, 'ended');                                                        // no day of the Period, the unit itself stopped
 const two = `DATA.placements.push(Object.assign({},DATA.placements[0],{id:'ca-app-pub-0000000000000001/2222222222'})); `;   // (a second unit keeps the company's days)
 tryRun('nd before', rcd(two + only(`<'2026-02-01'`) + `RANGE='custom'; RCUSTOM={from:'2026-02-01',to:'2026-02-02'}; `), out.nd, 'before');

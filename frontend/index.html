@@ -5473,6 +5473,8 @@ function sumDaily(daily, winSet){
           // AdMob's own ratio, so no 100% cap (an ad matched one day and shown the next can pass it)
           show: ma? im/ma : 0, ctr: im? ck/im : 0};
 }
+// each app's sums over its ad units in the top bar's Period ws (All: its own company's days): e = revenue in micros, i = impressions
+function appSums(ws){ const G={}; (DATA.placements||[]).forEach(p=>{ const g=G[p.app]=G[p.app]||{e:0,i:0}, m=sumDaily(p.daily,winOf(p.app)||ws); g.e+=m.earn; g.i+=m.impr; }); return G; }
 function pRangeLabel(r){return perWord(r)||{today:'Today',yesterday:'Yesterday','7d':'7 days','30d':'30 days','60d':'60 days','90d':'90 days',month:'This month',lastmonth:'Last month',all:'All time',custom:'Custom'}[r]||r;}
 // portfolio calendar axis (all placement dates), cached; invalidated each render()
 function gAxis(){ const ci=allCoI(); if(ci!=null) return allAxis(ci);   // All: the company in context's own axis (as on its page)
@@ -6368,7 +6370,7 @@ function renderOverview(){
     return `<div class="al ${sev}"><span>${ICON[x.severity]}</span><span><b>${x.place}</b> ${what}${lost}${geo}${x.app?`<div class="faint" style="font-size:11px;margin-top:3px">${appChip(x.app,14)}</div>`:''}</span></div>`;}).join('')||'<div class="al good"><span>✓</span><span>Koi alert nahi.</span></div>';
   const appsShown=APP?DATA.apps.filter(x=>x.name===APP):DATA.apps;
   // per-app windowed revenue + eCPM (summed from that app's placements)
-  const appAgg={};(DATA.placements||[]).forEach(p=>{const g=appAgg[p.app]=appAgg[p.app]||{e:0,i:0};const m=sumDaily(p.daily,winOf(p.app)||winSet);g.e+=m.earn;g.i+=m.impr;});
+  const appAgg=appSums(winSet);
   // Google Ads marketing spend for the SAME window. Totalled only over the apps actually on screen,
   // so the KPI always matches the table below it (and the app filter, when one is picked).
   const SHOWSP=roasOn(), SPA=spendByApp(winSet), INST=installsByApp(winSet), CVAL=convvalByApp(winSet), CVAL1=convvalDay1ByApp(winSet), CV1R=convvalDay1ByApp(winSet,true);   // (CV1R: D0 at one rate, for D0 ROAS)
@@ -14041,17 +14043,15 @@ function fmtCount(ps){const b={};ps.forEach(p=>b[p.format]=(b[p.format]||0)+1);r
 function renderPlacements(){
   const s=screenDiv('placements');
   const apps=APP?DATA.apps.filter(a=>a.name===APP):DATA.apps;
-  // 💱 an app card's revenue = its ad units' latest complete day each (the build's sum): each at that day's month rate,
-  // its eCPM the newest complete day's (rule A; $: as shipped — the factor is exactly 1)
-  const lc=DATA.latest_complete||'', kA=ap=>{ let a=0,b=0; (DATA.placements||[]).forEach(p=>{ if(p.app!==ap.name) return;
-    let d=''; (p.daily||[]).forEach(r=>{ if(r[0]<=lc&&r[0]>d) d=r[0]; }); const v=+p.revenue||0; a+=v*kR(d||lc); b+=v; }); return b>0?a/b:kR(lc); };
-  const cards=apps.map(ap=>{const g=ap.avg_health, kap=kA(ap);const hd=ap.health_dist||[0,0,0];const tot=(hd[0]+hd[1]+hd[2])||1;
+  // an app card's revenue and eCPM = the top bar's Period, as the page behind the card; no day of the app in it: "—" and why
+  const w0=curWin(), G=appSums(w0), rev=v=>v>=10?money(v):cm(+v);
+  const cards=apps.map(ap=>{const g=ap.avg_health, q=G[ap.name]||{e:0,i:0}, w=winOf(ap.name)||w0, lt=apLate(ap.name,w), no=!w.size?'is range me data nahi':lt?apFrom(lt):'';const hd=ap.health_dist||[0,0,0];const tot=(hd[0]+hd[1]+hd[2])||1;
     const dist=[Math.round(hd[0]/tot*100),Math.round(hd[1]/tot*100),Math.round(hd[2]/tot*100)];
-    return `<div class="card appcard" onclick="openApp('${ap.name.replace(/'/g,'')}')"><div style="display:flex;justify-content:space-between"><div><div class="appname">${appIcon(ap.name,22,'ail')}${ap.name}</div><div class="muted" style="font-size:12px">${ap.platform||''}</div></div><span class="pill ${(ap.change_pct||0)>=0?'p-g':'p-y'}">${signed(ap.change_pct||0)} WoW</span></div>
-      <div class="appstat" style="margin-top:10px"><div><div class="n">${money(ap.revenue*kap)}</div><div class="t">Revenue</div></div><div><div class="n">${ap.ecpm!=null?cm(ap.ecpm*kR(lc)):'—'}</div><div class="t">eCPM</div></div><div><div class="n" style="color:${g>=75?'var(--good)':g>=50?'var(--watch)':'var(--bad)'}">${ap.avg_health}</div><div class="t">Avg health</div></div></div>
+    return `<div class="card appcard" onclick="openApp('${ap.name.replace(/'/g,'')}')"><div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px"><div style="min-width:0;overflow-wrap:anywhere"><div class="appname">${appIcon(ap.name,22,'ail')}${ap.name}</div><div class="muted" style="font-size:12px">${ap.platform||''}</div></div><span class="pill ${(ap.change_pct||0)>=0?'p-g':'p-y'}" style="flex:none">${signed(ap.change_pct||0)} WoW</span></div>
+      <div class="appstat" style="margin-top:10px;flex-wrap:wrap;gap:6px 20px"><div><div class="n">${no?'—':rev(q.e/1e6)}</div><div class="t">Revenue${no?' · '+no:''}</div></div><div><div class="n">${!no&&q.i?cm(q.e/(q.i*1000)):'—'}</div><div class="t">eCPM</div></div><div><div class="n" style="color:${g>=75?'var(--good)':g>=50?'var(--watch)':'var(--bad)'}">${ap.avg_health}</div><div class="t">Avg health</div></div></div>
       <div class="hbar"><i style="width:${dist[0]}%;background:var(--good)"></i><i style="width:${dist[1]}%;background:var(--watch)"></i><i style="width:${dist[2]}%;background:var(--bad)"></i></div>
-      <div style="display:flex;justify-content:space-between;align-items:center"><span class="muted" style="font-size:12px">🟢 ${hd[0]} good · 🟡 ${hd[1]} watch · 🔴 ${hd[2]} risk</span><span class="lnk">Open ${ap.placements} placements →</span></div></div>`;}).join('');
-  s.innerHTML=`<h2 class="sc">Placements${APP?' · '+appIcon(APP,20,'ail')+APP:''}</h2><p class="scd">App card pe click karke uske placements format-wise dekho. Har row → Report Card.</p>
+      <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:4px 10px"><span class="muted" style="font-size:12px">🟢 ${hd[0]} good · 🟡 ${hd[1]} watch · 🔴 ${hd[2]} risk</span><span class="lnk">Open ${ap.placements} placements →</span></div></div>`;}).join('');
+  s.innerHTML=`<h2 class="sc">Placements${APP?' · '+appIcon(APP,20,'ail')+APP:''}</h2><p class="scd">App card pe click karke uske placements format-wise dekho. Har row → Report Card. Revenue aur eCPM: ${curWinLabel()}.</p>
     <div id="pl-apps" class="row c3">${cards}</div>
     <div id="pl-detail" style="display:none"></div>`;
   return s;

@@ -89,6 +89,7 @@ for (const v of V) {
   tryRun('g3 ' + v, out.g3, v, set(v) + 'MED=null; MEDLOADING=false; renderMediation().innerHTML');
   // G4 · the Placements app card
   tryRun('g4 ' + v, out.g4, v, set(v) + 'renderPlacements().innerHTML');
+  if (v === 'USD') tryRun('g4 day', out.g4, 'day', set(v) + "RANGE='yesterday'; renderPlacements().innerHTML");
   // G6 · the Countries fallback (no countries_daily) and a placement's lifetime geo mix (no acd)
   tryRun('g6 ' + v, out.g6, v, set(v) + `JSON.stringify({cty:renderCountries().innerHTML, geo:(()=>{ ACD=null; const g=placementGeo(DATA.placements[0]);
     return {rows:g.rows.map(x=>[x.country, x.revenue*cfx(), x.ecpm*cfx()]), kc:!!g.kc}; })()})`);

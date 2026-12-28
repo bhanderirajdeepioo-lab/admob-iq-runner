@@ -272,6 +272,9 @@ def test_last_year_of_a_company_that_began_later_is_a_dash(rep):
     r = rep["years"]
     assert r["last"] == [["$5", "$5.00"], ["—", "—"]], r
     assert all(x[0].startswith("$") for x in r["year"]) and len(r["year"]) == 2
+    # the app cards: each on its own company's days
+    assert r["lastc"] == [["$5.00", "Revenue", "$5.00", "eCPM"], ["—", "Revenue · is range me data nahi", "—", "eCPM"]], r
+    assert len(r["yearc"]) == 2 and all(c[0].startswith("$") and c[1] == "Revenue" for c in r["yearc"])
 
 
 @pytest.mark.check("C-U20")

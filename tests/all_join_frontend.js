@@ -541,7 +541,9 @@ const tAll = () => FETCHED.filter(u => / \/t\/all\//.test(u));
     world({ a, b }); await open('/t/all/'); await settle();
     const at = k => { run(`RANGE='${k}'; window.__ax=null; WINM=null; 1`); return [...run('renderOverview().innerHTML').matchAll(/<tr class="clk"[^>]*>([\s\S]*?)<\/tr>/g)]
       .map(m => [...m[1].matchAll(/<td[^>]*>([\s\S]*?)<\/td>/g)].map(x => x[1].replace(/<[^>]+>/g, ' ').trim()).slice(1, 3)); };
-    run(`__cv=CURVIEW; CURVIEW='USD'; 1`); const r = { last: at('lastyear'), year: at('year') }; run(`CURVIEW=__cv; RANGE='7d'; window.__ax=null; WINM=null; 1`); return r;
+    const cards = () => [...run('renderPlacements().innerHTML').matchAll(/<div class="appstat"[^>]*>([\s\S]*?)<div class="hbar">/g)]   // the app cards of Revenue & Ad units
+      .map(m => [...m[1].matchAll(/<div class="[nt]"[^>]*>([\s\S]*?)<\/div>/g)].map(x => x[1]).slice(0, 4));
+    run(`__cv=CURVIEW; CURVIEW='USD'; 1`); const r = { last: at('lastyear'), lastc: cards(), year: at('year'), yearc: cards() }; run(`CURVIEW=__cv; RANGE='7d'; window.__ax=null; WINM=null; 1`); return r;
   });
 
   // ── C-A20 (second half): an unmatched Google Ads app of one company that another company's app spends on (same store, same

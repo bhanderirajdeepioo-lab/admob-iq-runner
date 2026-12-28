@@ -52,11 +52,12 @@ def test_g3_mediation_lifetime_rows(rep):
 
 
 def test_g4_placements_app_card(rep):
-    # splash_open $12 on 2 Feb (₹150) + old_banner $6 on 31 Jan (₹60) = ₹1,800 + ₹360 = ₹2,160 (old: $18 × 90 = ₹1,620);
-    # eCPM $1.20 of 2 Feb → ₹180.00
+    # the top bar's Period (here All time, 30 Jan – 2 Feb), as the page behind the card: splash_open 4 × $12 + old_banner
+    # 2 × $6 = $60 → ₹ 36 × 60 + 24 × 150 = ₹5,760 (one rate: ₹5,400); ÷ 60,000 impressions: eCPM $1.00, ₹96.00
     u, i = txt(rep["g4"]["USD"]), txt(rep["g4"]["INR"])
-    assert "$18" in u and "$1.20" in u
-    assert "₹2,160" in i and "₹180.00" in i and "₹1,620" not in i
+    assert "$60 Revenue" in u and "$1.00 eCPM" in u and "Revenue aur eCPM: 30 Jan–2 Feb" in u
+    assert "₹5,760 Revenue" in i and "₹96.00 eCPM" in i and "₹5,400" not in i
+    assert "$12 Revenue $1.20 eCPM" in txt(rep["g4"]["day"])            # one day, 2 Feb: old_banner had stopped
 
 
 def test_g6_country_fallback_and_placement_geo(rep):

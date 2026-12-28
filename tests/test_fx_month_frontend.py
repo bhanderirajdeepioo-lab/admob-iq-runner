@@ -254,6 +254,7 @@ def test_a_period_before_the_first_day_of_data_says_dash_never_0(rep):
     assert set(_kpis(n["app"]).values()) == {"—"} and f"<b style=\"color:var(--ink2)\">—</b> <span class=\"faint\">({no})</span>" in n["app"]
     row = ["70", "splash_open"] + ["—"] * 7 + ["+10%"]
     assert _rows(n["app"]) == [row + ["Banner"]] and _rows(n["units"]) == [row + ["stable"]] and "$0" not in n["units"]
+    assert f"— Revenue · {no} — eCPM" in " ".join(TAG.sub(" ", n["cards"]).split()) and "$" not in n["cards"]     # Revenue & Ad units: the app cards
     rev = {x: _kpis(n[x])["Revenue"] for x in ("unit", "ended", "before", "after", "gap")}
     assert rev == {"unit": "—", "ended": "—", "before": "$0.00", "after": "—", "gap": "$0.00"}   # (after: the unit began later)
     note = {x: TAG.sub("", re.search(r"koi data nahi diya — (.*?)\. Neeche", n[x])[1]) for x in rev}
@@ -269,6 +270,8 @@ def test_an_app_that_began_after_the_period_says_dash_and_its_first_day(rep):
         v = _kpis(n[k]); v.pop("Placements", None)
         assert set(v.values()) == {"—"} and frm in n[k] and f"No spend this period · {frm}" not in n[k], k
     assert 'class="spark' not in n["late_ov"] and "$0" not in n["late_units"] + n["late_roas"] and frm in n["late_units"]
+    cards = " ".join(TAG.sub(" ", n["late_cards"]).split())
+    assert f"— Revenue · {frm} — eCPM" in cards and "$11 Revenue $5.50 eCPM" in cards
     rows = {r[0].split("↗")[0]: r[1:] for r in _rows(n["late_all"])}
     assert rows["Demo Gallery"][:8] == ["—"] * 8 and "$11" in rows["Old App"] and _kpis(n["late_all"])["Revenue"] == "$11"
     v = {k: _kpis(n[k + "_sp"]) for k in ("late_ov", "late_app", "late_roas")}
