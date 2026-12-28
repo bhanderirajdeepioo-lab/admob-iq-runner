@@ -3510,7 +3510,7 @@ def _mlast(d):
 def pwin(td, d0):
     """The periods the page offers (its rng(): the property's calendar, its latest day pe = td − PE_LAG) → [(key, lo,
     hi, kind)]: today, yesterday, the last 7 / 30 / 60 / 90 days ending pe (their days after ft not final yet), this
-    month (… today), all time (d0 … today), then every calendar month from d0's, newest first (the first from d0); lo
+    month (… today), all time (d0 … today), this year (… today), last year, then every calendar month from d0's, newest first (the first from d0); lo
     never before d0; key "<lo>_<hi>". The fetch's pu_wanted, our own copy (never imported: a test keeps the two
     equal)."""
     td, d0 = _d(td), _d(d0)
@@ -3529,6 +3529,9 @@ def pwin(td, d0):
         add(pe - timedelta(days=n - 1), pe, "roll")
     add(td.replace(day=1), td, "day")
     add(d0, td, "all")
+    y1 = td.replace(month=1, day=1)
+    add(y1, td, "year")
+    add((y1 - timedelta(days=1)).replace(month=1, day=1), y1 - timedelta(days=1), "year")
     m = td.replace(day=1)
     while True:
         m = (m - timedelta(days=1)).replace(day=1)

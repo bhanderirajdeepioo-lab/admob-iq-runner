@@ -2478,6 +2478,11 @@ def test_v4_periods_are_the_fetchs_and_the_pages():
     w = {k: (lo, hi, kd) for k, lo, hi, kd in sb.pwin("2026-11-04", "2026-08-01")}
     assert w["2026-10-27_2026-11-02"] == ("2026-10-27", "2026-11-02", "roll")           # 7 days ending td − 2
     assert w["2026-10-01_2026-10-31"][2] == "month" and w["2026-11-01_2026-11-04"][2] == "day"
+    # this year / last year (owner, 28 Dec 2026), from the app's first day; an app of this year: This year is All time's window
+    y = {k: kd for k, _, _, kd in sb.pwin("2026-11-04", "2025-03-10")}
+    assert [k for k, kd in y.items() if kd == "year"] == ["2026-01-01_2026-11-04", "2025-03-10_2025-12-31"]
+    assert "year" not in {kd for *_, kd in w.values()} and w["2026-08-01_2026-11-04"][2] == "all"
+    assert sb._prev("2025-01-01", "2025-12-31", "year") == ("2024-01-02", "2024-12-31")     # the same number of days before
     assert sb._prev("2026-10-01", "2026-10-31", "month") == ("2026-09-01", "2026-09-30")
     assert sb._prev("2026-11-01", "2026-11-04", "day") == ("2026-10-01", "2026-10-31")   # this month: the month before
     assert sb._prev("2026-10-27", "2026-11-02", "roll") == ("2026-10-20", "2026-10-26")

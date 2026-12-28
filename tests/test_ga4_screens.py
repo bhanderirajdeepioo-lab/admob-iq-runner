@@ -1614,6 +1614,14 @@ def test_the_periods_the_page_offers():
     months = [k for k, _, _, kd in got if kd == "month"]
     assert months == ["2026-10-01_2026-10-31", "2026-09-01_2026-09-30", "2026-08-20_2026-08-31"]   # newest first
     assert all(gu._d(k[:10]) >= d0 for k in keys)
+    # this year (… today) and last year, for a store that reaches back that far (28 Dec 2026); a whole last year is read once
+    old = {k: kd for k, _, _, kd in gs.pu_wanted(today, date(2024, 5, 6))}
+    assert [k for k, kd in old.items() if kd == "year"] == ["2026-01-01_2026-11-04", "2025-01-01_2025-12-31"]
+    now = datetime(2026, 11, 4, 9, 0, tzinfo=timezone.utc)
+    rec = {"st": "w", "fin": 1, "at": "2026-01-10T00:00:00Z"}
+    assert not gs._pu_due(rec, "year", date(2025, 12, 31), date(2026, 10, 28), now)
+    assert gs._pu_due(dict(rec, fin=0, at="2026-11-03T08:00:00Z"), "year", today, date(2026, 10, 28), now)      # a day old
+    assert not gs._pu_due(dict(rec, fin=0, at="2026-11-03T12:00:00Z"), "year", today, date(2026, 10, 28), now)
     # a store younger than 60 days: the clamped windows come once (60 = 90 = from d0)
     young = gs.pu_wanted(today, date(2026, 10, 10))
     assert [k for k, *_ in young].count("2026-10-10_%s" % ft) == 1

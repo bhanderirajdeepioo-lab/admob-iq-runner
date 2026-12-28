@@ -172,7 +172,7 @@ DATA_ROOT = "_private"                  # the history job's private clone (SCREE
 # this month · the rolling ones · all time — its read is the costly one), past months this many per app per run, and
 # at most this many calls per app per run for all of it; the property's currency / time zone once a day
 PU_FILE, PU_V = "users.json.gz", 1
-PU_HOURS = {"day": 3.0, "roll": 6.0, "all": 24.0, "month": 6.0}
+PU_HOURS = {"day": 3.0, "roll": 6.0, "all": 24.0, "year": 24.0, "month": 6.0}
 PU_MONTHS = 4
 PU_CALLS = 24
 PU_LAG = 2                              # the page's latest day, where its periods end: td − 2 ("GA4 data till ft";
@@ -1259,8 +1259,8 @@ def _month_last(d):
 def pu_wanted(today, d0):
     """The periods the Screens page offers (its rng(): the property's calendar, ft = td − PU_LAG, its latest day — at
     any GA4_FINAL_DAYS) → [(key, lo, hi, kind)]: today, yesterday, the last 7 / 30 / 60 / 90 days ending ft, every
-    calendar month from d0's (this month … today; the first one from d0, as the page's sums start there) and all time
-    (d0 … today); key "<lo>_<hi>" (ISO). Days before d0 are never asked."""
+    calendar month from d0's (this month … today; the first one from d0, as the page's sums start there), all time
+    (d0 … today), this year (… today) and last year; key "<lo>_<hi>" (ISO). Days before d0 are never asked."""
     d0 = gu._d(d0) if isinstance(d0, str) else d0
     ft = today - timedelta(days=PU_LAG)
     out, seen = [], set()
@@ -1277,6 +1277,9 @@ def pu_wanted(today, d0):
         add(ft - timedelta(days=n - 1), ft, "roll")
     add(today.replace(day=1), today, "day")                        # this month
     add(d0, today, "all")
+    y1 = today.replace(month=1, day=1)
+    add(y1, today, "year")
+    add((y1 - timedelta(days=1)).replace(month=1, day=1), y1 - timedelta(days=1), "year")
     m = today.replace(day=1)
     while True:                                                    # last month, then older ones, newest first
         m = (m - timedelta(days=1)).replace(day=1)
