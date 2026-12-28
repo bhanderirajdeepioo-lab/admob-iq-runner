@@ -156,6 +156,9 @@ const CASES = {
     const k = errors.length; for (let i = errors.length - 1; i >= 0; i--) if (/trio-x/.test(errors[i])) errors.splice(i, 1);
     return { h, logged: k - errors.length }; });
   await step('gap', () => { set({ pfk: 'pf_gap' }); return J(`(()=>{ const g=trioGa4(ACTPF); return [g.ret(1,'2026-03-01'), g.ret(1,'2026-03-02')]; })()`); });
+  // … and that day's users of Day 7: not on the day itself, nor from its installs a week later; then 28 Feb's Day 7 not known / nobody installed
+  await step('gap_dau', () => { set({ pfk: 'pf_gap' }); const f = (nw, one) => J(`(()=>{ const F=JSON.parse(JSON.stringify(ACTPF)), a=F.apps[0]; a.d7[58]=null; a.new[58]=${nw}; APP='${one}'; const v=trioGa4(F).back(7,'2026-03-07'); APP=''; return v; })()`);
+    return { all: J(`(()=>{ const g=trioGa4(ACTPF); return ['2026-03-01','2026-03-07','2026-03-08'].map(d=>g.back(7,d)); })()`), late: [f(200, ''), f(200, 'Demo Gallery')], none: [f(0, ''), f(0, 'Demo Gallery')] }; });
   // Day N: the pick (kept on this device), and an app too young for it
   await step('dayn', () => { const out = {}, go = (k, o) => { set({ app: 'Demo Gallery', pfk: 'pf_cc', ...o }); out[k] = run('trioHtml()'); };
     go('d7', {}); run('trioDn(30); 1'); out.kept = ctx.localStorage.getItem('iq_trio_n'); go('d30', {}); go('d30_all', { app: '' }); go('d30_short', { app: 'Short App' });
@@ -206,6 +209,26 @@ const CASES = {
     go('ended', { app: '' }, XA('') + "delete ACTPF.apps[2].cc; ACTPF.apps[2].data_till='2025-11-01'"); go('none45', { pf: 'none' }, 'trioDn(45)');
     set({ pfk: 'pf_cc' }); const v = "trioRevCc('XA','2026-03-09').v('2026-02-20')", h0 = J(v);
     run("Object.values(DATA.countries_daily).forEach(C=>Object.keys(C).forEach(c=>{ C[c]=C[c].filter(r=>r[0]!=='2026-02-20'); })); 1"); out.hole = [h0, J(v)]; return out; });
+  // days since install on Daily active users and Revenue: All until one is picked; Revenue's files are asked only then
+  await step('days', async () => { const out = {}, h = () => run('trioHtml()'), pick = (w, v) => run(`trioDay('${w}','${v}')`), app = a => run(`APP='${a}'; 1`);
+    const settle = async (u, how, f) => { ctx.__f = f || null; run(`__p['${u}'][${how}](${how ? "new Error('" + f + "')" : 'JSON.parse(JSON.stringify(__f))'})`); await tick(); await tick(); }, FX = ctx.__FX;
+    set({ app: 'Demo Gallery', pfk: 'pf_cc', dashk: 'dash_dn' });
+    run(`__fg=fetchGzJson; __tp=trioPaint; trioPaint=()=>{ __drawn++; }; __drawn=0; __asked=[]; __p={}; fetchGzJson=u=>{ __asked.push(u); return new Promise((a,b)=>{ __p[u.split('?')[0]]=[a,b]; }); }; 1`);
+    out.first = h(); out.none = J('__asked'); pick('dau', 7); pick('rev', 7); out.loading = h(); h(); out.asked = J('__asked'); await settle('roi_dn.json.gz', 0, FX.roi_dn); out.drawn = J('__drawn');
+    out.d7 = h(); pick('rev', 0); pick('dau', 60); out.d0_60 = h(); pick('rev', 7); pick('dau', 7); app(''); out.all = h(); pick('rev', 30); pick('dau', 30); run("RANGE='custom'; RCUSTOM={from:'2026-01-01',to:'2026-01-05'}; 1"); out.young = h(); run("RCUSTOM.to='2026-02-02'; 1"); out.young2 = h(); run("RANGE='yesterday'; 1"); pick('rev', 7); pick('dau', 7); app('Short App'); out.short = h(); pick('rev', 30); pick('dau', 60); out.short30 = h(); app('Quiet App'); out.quiet = h();
+    app('Demo Gallery'); pick('dau', 7); pick('rev', 7); run('RANGE="all"; 1'); out.life = h(); run('RANGE="lastyear"; 1'); out.nd = h(); run('RANGE="yesterday"; CURVIEW="INR"; 1'); out.inr = h(); run('DATA.fx_month={r:{"2026-02":80,"2026-03":100}}; 1'); out.inr_m = h(); run('delete DATA.fx_month; CURVIEW=null; window.__DEV_VIEW__=true; 1'); out.dev = h(); run("window.__DEV_VIEW__=false; TABS_OFF=new Set(['value']); 1"); out.off = h();
+    run("TABS_OFF=new Set(['active']); 1"); out.alone = h(); run('TABS_OFF=new Set(); TRIOX.a.j.apps[0].r7[45]=null; 1'); out.hole = h(); app(''); out.hole_all = h(); run('TRIOX.a.j.apps[0].r7[45]=.3; 1');
+    run("__q=DATA.placements.find(p=>p.app==='Quiet App'); __d=__q.daily; __q.daily=__d.map(r=>[r[0],1e5].concat(r.slice(2))); 1"); out.tiny = h(); run('__q.daily=__d; 1');
+    // one country: its own two files; a country nobody brought money from has no file
+    run("trioCc('XA'); __asked=[]; 1"); out.cc_loading = h(); out.cc_asked = J('__asked'); await settle('active_cc_XA.json.gz', 0, FX.cc_xa); await settle('roi_dn_XA.json.gz', 0, FX.roi_dn_xa); out.cc = h();
+    app('Demo Gallery'); out.cc_app = h(); app('Puzzle Quest'); out.cc_puzzle = h(); app('Short App'); out.cc_short = h(); app(''); run("trioCc('XC'); 1"); h(); await settle('active_cc_XC.json.gz', 0, { apps: [] }); await settle('roi_dn_XC.json.gz', 1, 'http 404'); out.cc_nobody = h(); run("trioCc(''); 1");
+    // new data: the older money stays until its file is here, and when that fails; the five-minute check asks again; the very first file failing says so
+    run("DATA.roi.dn.v='r2'; __asked=[]; 1"); out.newer = h(); await settle('roi_dn.json.gz', 1, 'net'); out.failed = h(); out.asked2 = J('__asked'); out.bad = J('trioBad()'); pick('rev', ''); out.bad_all = J('trioBad()'); pick('rev', 7); run('trioCcAgain(); 1'); h(); out.asked3 = J('__asked.length');
+    run('TRIOX={}; 1'); h(); await settle('roi_dn.json.gz', 1, 'net'); out.never = h();
+    app('Demo Gallery'); pick('dau', ''); pick('rev', ''); out.back = h(); run('trioPaint=__tp; fetchGzJson=__fg; TRIOX={}; TRIOF=null; TRIOCC=""; 1'); return out; });
+  // … the DAU card on a young history: Day 45 while its older days are still being read
+  await step('days_wait', () => { const go = (d, cc) => { set({ pfk: 'pf_cc' }); run(`ACTPF=JSON.parse(JSON.stringify(ACTPF)); ACTPF.apps.forEach(a=>{ a.cc_from='2026-03-08'; ['d45','d60'].forEach(k=>{ a[k]=a[k].map((x,i,q)=>i<q.length-1?null:x); }); }); TRIOD=${d}; 1`);
+      const h = run('trioHtml()'); run('TRIOD=null; 1'); return h; }; return { d45: go(45), d7: go(7) }; });
   // All companies: the window ends on the EARLIEST visible company's last full day; the chart's live part from its today
   await step('allco', () => { set({}); const norm = { rev: J('trioRev().last'), ov: run('renderOverview().innerHTML') };
     run(`__ad=allD; allD=x=>x==='Puzzle Quest'?{latest_complete:'2026-03-08',today_date:'2026-03-09'}:DATA; 1`);

@@ -111,6 +111,29 @@ def _cc_xa():
          "d7": [0] * 57, "d14": [0] * 50, "d30": [0] * 34, "d45": [0] * 19, "d60": [0] * 4}]}
 
 
+def _dash_dn():
+    """… with the ROI section's money by days since install (roi_dn.json.gz)."""
+    return dict(_dash(), roi={"file": "roi.json.gz", "v": 1, "apps": {}, "dn": {"v": "r1", "n": [0, 1, 7, 14, 30]}})
+
+
+def _roi_dn():
+    """The money each install day's users brought on day N, read through 8 Mar (AdMob: 9 Mar). Demo: day 7 $0.20 for the installs
+    to 30 Jan, $0.30 after; Puzzle $0.10; Short App (GA4 from 1 Feb) $0.05. Quiet and New App: no GA4. The countries: read
+    through 7 Mar, Short App's not at all."""
+    def app(n, at, cty, **r):
+        w = {k: [v(DAYS[at + i]) if callable(v) else v for i in range(67 - at - int(k[1:]))] for k, v in r.items()}
+        return dict({"app_id": IDS[n], "app": n, "start": DAYS[at], **w}, **({"cty": cty} if cty else {}))
+    return {"v": 1, "apps": [app("Demo Gallery", 0, "2026-03-07", r0=1, r1=.5, r7=lambda d: .2 if d <= "2026-01-30" else .3, r14=.1, r30=.05),
+                             app("Puzzle Quest", 0, "2026-03-07", r0=.4, r1=.2, r7=.1, r14=.1, r30=0),
+                             app("Short App", 31, None, r0=.1, r1=.1, r7=.05, r14=0, r30=0)]}
+
+
+def _roi_dn_xa():
+    """… from country XA: Demo's first money there on the installs of 5 Jan ($0.02 on day 7); nothing from Puzzle's."""
+    return {"v": 1, "apps": [{"app_id": IDS["Demo Gallery"], "app": "Demo Gallery", "start": DAYS[4],
+                              **{"r%d" % n: [.02] * (62 - n) for n in (0, 1, 7, 14, 30)}}]}
+
+
 def _dash_gap():
     """No app has an AdMob row on 14 Feb (the date axis skips that day)."""
     d = _dash()
@@ -153,7 +176,7 @@ def rep(tmp_path_factory, page_html):
         pytest.skip("node is not installed")
     tmp = tmp_path_factory.mktemp("trio")
     (tmp / "fx.json").write_text(json.dumps({"dash": _dash(), "dash_gap": _dash_gap(), "pf": _pf(), "pf_lag": _pf_lag(), "pf_bad": _pf_bad(), "pf_gap": _pf_gap(),
-                                             "pf_cc": _pf_cc(), "cc_xa": _cc_xa()}))
+                                             "pf_cc": _pf_cc(), "cc_xa": _cc_xa(), "dash_dn": _dash_dn(), "roi_dn": _roi_dn(), "roi_dn_xa": _roi_dn_xa()}))
     (tmp / "app.js").write_text(max(re.findall(r"<script>(.*?)</script>", page_html, re.S), key=len), encoding="utf-8")
     out = subprocess.run([NODE, os.path.join(ROOT, "tests", "overview_trio_frontend.js"), str(tmp / "app.js"), str(tmp / "fx.json")],
                          check=True, capture_output=True, text=True, timeout=300, env={**os.environ, "LC_ALL": "en_US.UTF-8"})
@@ -560,6 +583,112 @@ def test_the_axis_of_tiny_numbers_never_repeats_a_label(rep):
     ticks = lambda e, k, u: re.findall(r">([\d.]+)%s</text>" % u, cards(rep["edges"][e])[k]["svg"])[:5]
     assert ticks("tiny", "dau", "") == ["0", "1", "2", "3", "4"] and ticks("tiny", "d1", "%") == ["0", "0.1", "0.2", "0.3", "0.4"]
     assert ticks("tiny8", "dau", "") == ["0", "2.5", "5", "7.5", "10"]
+
+
+def _pick(h, w):
+    """a card's days-since-install picker: (its options, the picked one)"""
+    o = re.findall(r'<option value="\d*"( selected)?>([^<]*)</option>', h.split('id="trio-k%s"' % w)[1].split("</select>")[0])
+    return [t for _, t in o], [t for on, t in o if on]
+
+
+def test_days_since_install_are_all_until_one_is_picked(rep):
+    R, ids = rep["days"], lambda h: re.sub(r"(btc|gBT)\d+", r"\1", h)
+    assert _pick(R["first"], "dau") == (["All", "Day 1", "Day 7", "Day 14", "Day 30", "Day 45", "Day 60"], ["All"])
+    assert _pick(R["first"], "rev") == (["All", "Day 0", "Day 1", "Day 7", "Day 14", "Day 30"], ["All"]) and R["none"] == []
+    a, b = cards(R["first"]), cards(rep["dayn"]["d7"])
+    assert all({k: v for k, v in a[c].items() if k != "svg"} == {k: v for k, v in b[c].items() if k != "svg"} for c in ("dau", "d1", "dn", "rev"))
+    assert ids(R["back"]) == ids(R["first"])                                        # All again: the row as it was
+    assert 'id="trio-krev"' not in rep["dayn"]["d7"] and 'id="trio-kdau"' in rep["dayn"]["d7"]        # no such money from the build: no picker
+
+
+def test_users_of_a_day_by_days_since_install(rep):
+    c = cards(rep["days"]["d7"])["dau"]
+    # 8 Mar: the 200 of 1 Mar, 20 of them back; 6 Feb: those of 30 Jan, 16
+    assert (c["n"], c["ch"], c["sub"]) == ("20", "+25.0%", "8 Mar · GA4 · not final") and "not final</text>" in c["svg"]
+    assert "7 Feb–8 Mar" in c["foot"] and "Day 7 = 7 din pehle install karne wale users" in rep["days"]["d7"].split('data-trio="d1"')[0]
+    d = cards(rep["days"]["d0_60"])["dau"]              # Day 60: from 2 Mar (the installs of 1 Jan) on
+    assert (d["n"], d["ch"]) == ("6", None) and "2 Mar–8 Mar" in d["foot"]
+    a = cards(rep["days"]["all"])["dau"]                # 20 + 10 + 2 vs 16 + 10 (Short App: nobody that old yet)
+    assert (a["n"], a["ch"]) == ("32", "+23.1%")
+    assert cards(rep["days"]["short30"])["dau"]["none"] == "Day 60 ka data nahi: 60 din purani install abhi nahi"
+    x = cards(rep["days"]["cc"])                        # a country: Demo's 5, Puzzle's nobody; one day GA4 named only partly
+    assert x["dau"]["n"] == "5" and "≈ Jin users" in rep["days"]["cc"].split('data-trio="d1"')[0]
+    assert cards(rep["days"]["dev"])["dau"]["n"] == "20" and "$" not in rep["days"]["dev"]
+
+
+def test_users_of_day_7_never_without_a_big_app(rep):
+    g = rep["gap_dau"]                                  # the big app has no 1 Mar: no 1 Mar, and no 8 Mar (its Day 7 = those of 1 Mar)
+    assert g["all"] == [None, 32, None]                 # 7 Mar: 20 + 10 + 2
+    assert g["late"] == [None, None]                    # its Day 7 of 28 Feb not read yet: no 7 Mar, for the app either
+    assert g["none"] == [12, 0]                         # nobody installed it on 28 Feb: the others' 10 + 2, its own 0
+
+
+def test_day_45_of_the_users_waits_for_its_history(rep):
+    w = rep["days_wait"]
+    assert "⏳ Day 45 ka data abhi aa raha hai: Demo Gallery (8 Mar se hai)" not in w["d7"] and "⏳" not in w["d7"]
+    assert "⏳ Day 45 ka data abhi aa raha hai: " in w["d45"]
+
+
+def test_revenue_of_the_users_of_one_day_since_install(rep):
+    R = rep["days"]
+    w = cards(R["loading"])["rev"]
+    assert (w["none"], w["sub"]) == ("⏳ Data load ho raha hai…", "AdMob-matched") and _pick(R["loading"], "rev")[1] == ["Day 7"]
+    assert R["asked"] == ["roi_dn.json.gz?v=r1"] and R["drawn"] == 3               # asked once; the two picks and the file: the row drawn
+    c = cards(R["d7"])["rev"]
+    # GA4's money ends on 8 Mar: 7 Feb … 8 Mar = the installs of 31 Jan … 1 Mar × $0.30; before: 1 … 30 Jan × $0.20
+    assert (c["n"], c["ch"], c["sub"]) == ("$9", "+50.0%", "30-day total · AdMob-matched") and "not final</text>" in c["svg"]
+    assert "7 Feb–8 Mar" in c["foot"] and "Day 7 = 7 din pehle install karne wale users" in R["d7"].split('data-trio="rev"')[1]
+    z = cards(R["d0_60"])["rev"]
+    assert (z["n"], z["ch"]) == ("$30", "0.0%") and "Day 0 = usi din install karne wale users" in R["d0_60"]
+    assert cards(R["inr"])["rev"]["n"] == "₹810" and cards(R["inr_m"])["rev"]["n"] == "₹768"     # 22 × .3 × 80 + 8 × .3 × 100
+    # all apps: 9 + 3 + 29 × 0.05; no %: before 1 Feb GA4 lacks Short App (7% of the money from 20 Jan on), 12 of those 30 days are not
+    # known. The app GA4 has no revenue of is named (6% of the money), New App (none of it) is not
+    a = cards(R["all"])["rev"]
+    assert (a["n"], a["ch"]) == ("$13", None) and " · Quiet App ke bina: unka GA4 revenue nahi</span>" in R["all"]
+    assert "ke bina" not in R["tiny"]                                                # … nor an app with 1% of it
+    o = cards(R["off"])["rev"]                          # a login without 💸 Install value: its files are not theirs — no picker, all the revenue
+    assert 'id="trio-krev"' not in R["off"] and (o["n"], o["sub"]) == (cards(R["first"])["rev"]["n"], "30-day total · AdMob")
+    assert cards(R["alone"])["rev"]["n"] == "$9" and cards(R["alone"])["_row"] == "trio-r trio-1"      # without the 👥 tab too
+
+
+def test_an_app_too_young_for_the_day_shows_its_own_days(rep):
+    s = cards(rep["days"]["short"])["rev"]              # from 1 Feb: Day 7 from 8 Feb on, never zeros before it
+    assert (s["n"], s["ch"], s["sub"]) == ("$1.5", None, "29-day total · AdMob-matched") and "8 Feb–8 Mar" in s["foot"]
+    assert cards(rep["days"]["short30"])["rev"]["sub"] == "6-day total · AdMob-matched"
+    assert "8 Jan–8 Mar" in cards(rep["days"]["life"])["rev"]["foot"]                   # All time: from its first Day 7
+    assert cards(rep["days"]["quiet"])["rev"]["none"] == "GA4 revenue data nahi"
+    assert cards(rep["days"]["nd"])["rev"]["none"] == "Is period me data nahi"
+    y, z = (cards(rep["days"][k]) for k in ("young", "young2"))                         # all apps, before any is 30 days old:
+    assert y["dau"]["none"] == y["rev"]["none"] == "Day 30 data nahi"                   # no number, never $0 …
+    assert (z["dau"]["foot"][:12], z["rev"]["foot"], z["rev"]["n"]) == ("31 Jan–2 Feb", "1 Feb–2 Feb", "$0.1")      # … and none of those
+    #                                                                 days in a longer one (31 Jan: Short App's money, GA4 a day later)
+
+
+def test_a_day_without_a_big_apps_money_is_no_point_never_a_drop(rep):
+    pts = lambda h: [p["l"][:6] for p in json.loads(H.unescape(re.search(r"data-pts='([^']*)'", h.split('data-trio="rev"')[1]).group(1)))]
+    for k, n in (("hole", "$8.7"), ("hole_all", "$13")):          # 29 × 0.3 · … + 29 × 0.1 + 28 × 0.05 = 13.0
+        assert cards(rep["days"][k])["rev"]["n"] == n and len(pts(rep["days"][k])) == 29 and "22 Feb" not in pts(rep["days"][k])
+
+
+def test_one_countrys_money_by_days_since_install(rep):
+    R, flag = rep["days"], "\U0001F1FD\U0001F1E6 XA · "
+    assert sorted(R["cc_asked"]) == ["active_cc_XA.json.gz?v=p1", "roi_dn_XA.json.gz?v=r1"]
+    assert cards(R["cc_loading"])["rev"]["none"] == "⏳ Data load ho raha hai…"
+    c = cards(R["cc"])["rev"]          # countries read through 7 Mar: 6 Feb … 7 Mar 30 × 0.02; before: 25 days (the first installs there: 5 Jan)
+    assert (c["n"], c["ch"], c["sub"]) == ("$0.6", "+20.0%", flag + "30-day total · AdMob-matched")
+    assert "6 Feb–7 Mar" in c["foot"] and " · Short App, Quiet App ke bina: unka country data nahi</span>" in R["cc"]
+    assert cards(R["cc_app"])["rev"]["n"] == "$0.6" and cards(R["cc_short"])["rev"]["none"] == "Is country ka data nahi"
+    z = cards(R["cc_puzzle"])["rev"]   # an app nobody from there used: 0 a day, to the last day its countries are read
+    assert z["n"] == "$0" and "6 Feb–7 Mar" in z["foot"]
+    assert cards(R["cc_nobody"])["rev"]["n"] == "$0"            # no file: nobody from there brought money, not an error
+
+
+def test_new_money_never_takes_the_older_away_and_a_failed_file_says_so(rep):
+    R, ids = rep["days"], lambda h: re.sub(r"(btc|gBT)\d+", r"\1", h)
+    sign = ' · ⚠️ Naya data load nahi hua. <button type="button" class="lnk" onclick="trioCcAgain()">Try again</button>'
+    assert ids(R["newer"]) == ids(R["all"]) and ids(R["failed"].replace(sign, "")) == ids(R["all"]) and R["failed"].count(sign) == 1
+    assert R["asked2"] == ["roi_dn.json.gz?v=r2"] and R["asked3"] == 2 and (R["bad"], R["bad_all"]) == (True, False)
+    assert R["never"].count('<div class="trio-none">⚠️ Data load nahi hua. <button type="button" class="lnk" onclick="trioCcAgain()">') == 1
 
 
 def test_a_failed_country_file_is_asked_again_only_while_a_country_is_picked(rep):
