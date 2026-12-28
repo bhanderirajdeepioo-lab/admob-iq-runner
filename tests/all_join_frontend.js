@@ -1054,6 +1054,14 @@ const tAll = () => FETCHED.filter(u => / \/t\/all\//.test(u));
     const dn = (id, v) => gz({ v: 1, apps: [{ app_id: id, app: 'x', start: '2026-11-01', r0: [v] }] }), askR = f => run(`fetchGzJson('${f}').then(j=>j.apps.map(x=>x.r0[0]),e=>String(e.message))`);
     FILES['/roi_dn.json.gz'] = dn(A1.id, 3); FILES['/t/beta/roi_dn.json.gz'] = dn(B1.id, 4); FILES['/t/beta/roi_dn_XA.json.gz'] = dn(B1.id, 2);
     r.dn = { ptr, jod, all: await askR('roi_dn.json.gz'), xa: await askR('roi_dn_XA.json.gz'), none: await askR('roi_dn_XB.json.gz'), lines: lines().map(l => l.t).filter(t => /roi_dn/.test(t)) };
+    const cty = (app, to) => gz({ v: 1, to, apps: [{ app, rows: [['2026-11-01', 5]] }] }); world(); FILES['/cty_XA.json.gz'] = cty('P', '2026-11-27'); FILES['/t/beta/cty_XA.json.gz'] = cty('Q', '2026-11-26'); await open('/t/all/');
+    r.cty = await run('fetchGzJson(\'cty_XA.json.gz\')');
+    // … what is known of each app's money there: an app of a company whose build made no files (its older ones are still served), or whose file fails, is not known
+    const know = async (till, code) => { world({ a: dash([A1, A2], { extra: { cty_to: '2026-11-27' } }), b: dash([B1, B2, B3], { extra: till ? { cty_to: till } : {} }) });
+      FILES['/cty_XA.json.gz'] = cty('Calc', '2026-11-27'); FILES['/t/beta/cty_XA.json.gz'] = gz({ v: 1, to: '2026-11-26', apps: [{ app: 'Calc', rows: [['2026-11-01', 7]] }] }); if (code) STATUS['/t/beta/cty_XA.json.gz'] = code;
+      await open('/t/all/'); run("TRIOX={}; TRIOCC='XA'; trioMf(); 1"); await settle();
+      return JSON.parse(run(`JSON.stringify((()=>{ const q=trioCty('XA'); return DATA.placements.map(p=>[p.app,q.to(p.app),((q.rows(p.app)||[])[0]||[])[1]||0]); })())`)); };
+    r.cty2 = { both: await know('2026-11-26'), old: await know(''), fail: await know('2026-11-26', 500), none: await know('2026-11-26', 404) }; run("TRIOX={}; TRIOCC=''; 1");
     world(); FILES['/active_cc_XA.json.gz'] = ccf(A1.id, 5); STATUS['/t/beta/active_cc_XA.json.gz'] = 500; await open('/t/all/'); await ask('XA'); r.cc.bad = lines().map(l => l.t).filter(t => /active_cc/.test(t));
     world(); FILES['/deductions_daily.json'] = Buffer.from(JSON.stringify(dd)); STATUS['/t/beta/deductions_daily.json'] = 500;
     await open('/t/all/');

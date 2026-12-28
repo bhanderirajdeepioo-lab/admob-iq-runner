@@ -527,6 +527,47 @@ def test_the_revenue_inputs_are_the_history_rows_with_the_same_numbers(tmp_path,
     assert {k: v for k, v in revenue.items() if k != "adsrc"} == old
 
 
+def test_every_country_is_on_the_page_or_in_its_own_file(tmp_path, live, monkeypatch, capsys):
+    """🌍 The Overview's Revenue in one country: the money countries_daily leaves out past an app's top 50 countries is in
+    cty_<CC>.json.gz — under the page's app names, without the hidden app and the part-day; written again it is the same file,
+    one nobody has rows for any more goes, and a failing step leaves no "cty_to" (the page then says what is missing)."""
+    data, out = os.path.join(str(tmp_path), "data"), os.path.join(str(tmp_path), "site")
+    os.makedirs(data), os.makedirs(out)
+    r, ccs = FileRepo(data), [a + b for a in "XY" for b in "ABCDEFGHIJKLMNOPQRSTUVWXYZ"] + ["QM", "QN"]
+    row = dict(account_id=PUB, currency_code="USD", ad_requests=9, matched_requests=8, impressions=7, clicks=1)
+    days = [(TODAY - timedelta(days=n)).isoformat() for n in range(5)]
+    for app in ("app~puzzle", "app~photo"):
+        for i, cc in enumerate(ccs + ["All"]):
+            for n, d in enumerate(days):
+                r.upsert_country(dict(row, app_id=app, app_name="Synth " + app, country=cc, report_date=d,
+                                      estimated_earnings_micros=(60 - i) * 1000 + n))
+    r.flush()
+    _put_gz(os.path.join(out, "cty_ZZ.json.gz"), {})
+    live(str(tmp_path))
+    dash, files = json.loads(_files(out)["dashboard.json.gz"]), {k: json.loads(v) for k, v in _files(out).items() if k.startswith("cty_")}
+    to, page = dash["cty_to"], dash["countries_daily"]
+    assert to == dash["latest_complete"] == days[1] and len(page["Synth Renamed"]) == 50 and set(files) >= {f"cty_{c}.json.gz" for c in ccs}
+    assert "cty_ZZ.json.gz" not in files and "cty_All.json.gz" not in files and files["cty_XA.json.gz"] == {"v": 1, "to": to, "apps": []}
+    want = {}
+    for x in FileRepo(data).fetch_country():
+        if x["app_id"] == "app~puzzle" and x["country"] != "All" and x["report_date"] <= to:
+            want.setdefault(x["country"], {})[x["report_date"]] = x["estimated_earnings_micros"]
+    got, lazy = {}, 0
+    for cc in want:
+        apps = files[f"cty_{cc}.json.gz"]["apps"]
+        assert [a["app"] for a in apps] in ([], ["Synth Renamed"])
+        got[cc] = {x[0]: x[1] for x in page["Synth Renamed"].get(cc) or apps[0]["rows"] if x[0] <= to}
+        lazy += cc not in page["Synth Renamed"]
+    assert got == want and lazy == len(want) - 50 >= 4 and max(x[0] for f in files.values() for a in f["apps"] for x in a["rows"]) == to
+    assert sum(bool(f["apps"]) for f in files.values()) == lazy + 5                    # (the margin: ranks 46 to 50 are in both)
+    before = {f: os.stat(os.path.join(out, f)).st_mtime_ns for f in files}
+    build_static._country_files(dash, [], out)                                          # nothing any more: no file
+    assert dash["cty_to"] == to and not [f for f in os.listdir(out) if f.startswith("cty_")]
+    monkeypatch.setattr(build_static, "_country_files", lambda *a: 1 / 0)
+    live(str(tmp_path))
+    assert before and "cty_to" not in json.loads(_files(out)["dashboard.json.gz"]) and "country files skipped: ZeroDivisionError" in capsys.readouterr().err
+
+
 def test_the_roi_country_months_take_the_unit_history_where_the_country_report_misses(tmp_path, live):
     """The seeded ad-unit rollup holds Apr / May / Jun of app~puzzle (two units, 30 days a cell): Apr and Jun whole, May
     a day short; the mock country report holds only the last days of Jun and the current month (Jul). The ROI's

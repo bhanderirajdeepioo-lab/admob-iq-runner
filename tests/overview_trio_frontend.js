@@ -227,6 +227,22 @@ const CASES = {
     run("DATA.roi.dn.v='r2'; __asked=[]; 1"); out.newer = h(); await settle('roi_dn.json.gz', 1, 'net'); out.failed = h(); out.asked2 = J('__asked'); out.bad = J('trioBad()'); pick('rev', ''); out.bad_all = J('trioBad()'); pick('rev', 7); run('trioCcAgain(); 1'); h(); out.asked3 = J('__asked.length');
     run('TRIOX={}; 1'); h(); await settle('roi_dn.json.gz', 1, 'net'); out.never = h();
     app('Demo Gallery'); pick('dau', ''); pick('rev', ''); out.back = h(); run('trioPaint=__tp; fetchGzJson=__fg; TRIOX={}; TRIOF=null; TRIOCC=""; 1'); return out; });
+  // a country's own money file (cty_<CC>): the apps' rows past their top 50 countries, from a build that writes it (DATA.cty_to)
+  await step('cty', async () => { const out = {}, h = () => run('trioHtml()'), pick = v => run(`trioDay('rev','${v}')`), FX = ctx.__FX, app = a => { run(`APP='${a}'; 1`); const s = h(); run("APP=''; 1"); return s; };
+    const land = async (u, f, bad) => { ctx.__f = f; run(`__p['${u}'][${bad ? 1 : 0}](${bad ? "new Error('" + bad + "')" : 'JSON.parse(JSON.stringify(__f))'})`); await tick(); await tick(); };
+    set({ app: '', pfk: 'pf_cc', dashk: 'dash_dn' });
+    run(`__fg=fetchGzJson; __tp=trioPaint; __drawn=0; trioPaint=()=>{ __drawn++; }; __asked=[]; __p={}; fetchGzJson=u=>{ __asked.push(u); return new Promise((a,b)=>{ __p[u.split('?')[0]]=[a,b]; }); };
+      DATA.cty_to='2026-03-09'; DATA.generated_at='2026-03-10T09:15:00+00:00'; DATA.full_at='2026-03-10T08:00:00+00:00'; trioCc('XA'); 1`);
+    h(); await land('active_cc_XA.json.gz', FX.cc_xa); out.wait = h(); out.demo = app('Demo Gallery'); out.asked = J('__asked'); await land('cty_XA.json.gz', null, 'net'); out.fail = h(); out.fail_puzzle = app('Puzzle Quest'); out.bad = J('trioBad()');
+    run('trioCcAgain(); __drawn=0; 1'); out.retry = h(); out.again = J('__asked.length'); await land('cty_XA.json.gz', FX.cty_xa); out.drawn = J('__drawn'); out.all = h(); out.puzzle = app('Puzzle Quest');
+    pick(7); h(); await land('roi_dn.json.gz', FX.roi_dn); await land('roi_dn_XA.json.gz', FX.roi_dn_xa_half); out.d7 = h(); run('__j=TRIOX.m.j; TRIOX.m.j=null; TRIOX.m.old=false; 1'); out.d7_wait = h(); run('TRIOX.m.old=true; 1'); out.d7_retry = h(); run('TRIOX.m.err=true; 1'); out.d7_fail = h();
+    ctx.__x = FX.cty_xa_old; run('TRIOX.m.err=false; TRIOX.m.j=__x; 1'); out.d7_old = h(); pick(''); out.old = h(); run('TRIOX.m.err=true; 1'); out.late = h();
+    // … no app from there, no file on the server, and (All companies) a file without the other company, whose build has none yet
+    run('TRIOX.m.err=false; TRIOX.m.j={v:1,to:DATA.cty_to,apps:[]}; 1'); out.free = h(); run("__ad=allD; allD=x=>x==='Puzzle Quest'?Object.assign({},DATA,{cty_to:undefined}):DATA; 1"); out.other = h(); pick(7); out.other7 = h(); pick(''); run('allD=__ad; TRIOX.m.j={apps:[]}; 1'); out.lost = h();
+    run("__asked=[]; DATA.cty_to='2026-03-10'; 1"); h(); out.moved = J('__asked'); run("DATA.cty_to='2026-03-09'; 1");
+    run("trioCc('XC'); 1"); h(); await land('active_cc_XC.json.gz', { apps: [] }); await land('cty_XC.json.gz', null, 'http 404'); out.no_file = h(); run('TRIOX.m.j={v:1,to:DATA.cty_to,apps:[]}; 1'); out.none = h();
+    run("TRIOX={}; TRIOF=null; __asked=[]; window.__DEV_VIEW__=true; trioCc('XA'); 1"); h(); out.dev = J('__asked');
+    run('window.__DEV_VIEW__=false; trioPaint=__tp; fetchGzJson=__fg; TRIOX={}; TRIOF=null; TRIOCC=""; 1'); return out; });
   // … the DAU card on a young history: Day 45 while its older days are still being read
   await step('days_wait', () => { const go = (d, cc) => { set({ pfk: 'pf_cc' }); run(`ACTPF=JSON.parse(JSON.stringify(ACTPF)); ACTPF.apps.forEach(a=>{ a.cc_from='2026-03-08'; ['d45','d60'].forEach(k=>{ a[k]=a[k].map((x,i,q)=>i<q.length-1?null:x); }); }); TRIOD=${d}; 1`);
       const h = run('trioHtml()'); run('TRIOD=null; 1'); return h; }; return { d45: go(45), d7: go(7) }; });
@@ -260,7 +276,7 @@ const CASES = {
   await step('share', () => { const c = (v, w) => run(`trioCard('x','X','','#111',{cur:['2026-01-01','2026-01-02'],prev:null},d=>(${v})[+d.slice(-1)-1],trioSum,x=>String(x),x=>String(x),0,1,{},'',d=>(${w})[+d.slice(-1)-1],'it')`);
     return Object.fromEntries([['half', '[1,1]', '[[1,4],[1,4]]'], ['hole', '[1,null]', '[[1,4],[1,4]]'], ['part', '[50,50]', '[[49,196],[49,196]]'], ['less', '[50,50]', '[[49,196],[48,192]]'], ['tiny', '[1,1]', '[[1,5000],[1,5000]]'],
       ['zero', '[0,0]', '[[0,5],[0,5]]'], ['past', '[3,3]', '[[3,2],[3,2]]'], ['none', '[1,1]', '[[0,0],[0,0]]']].map(([k, v, w]) => { const h = c(v, w);
-      return [k, [(/<span class="trio-sh">([^<]*)</.exec(h) || [])[1] || null, JSON.parse(/data-pts='([^']*)'/.exec(h)[1].replace(/&amp;/g, '&')).map(p => p.v)]]; })); });
+      return [k, [(/<span class="trio-sh">([^<]*)</.exec(h) || [])[1] || (/(Share nahi[^<]*)/.exec(h) || [])[1] || null, JSON.parse(/data-pts='([^']*)'/.exec(h)[1].replace(/&amp;/g, '&')).map(p => p.v)]]; })); });
   // the end value stays by its dot, on no line and no other text, and the scale uses the height: 400 made-up charts, by turns alone, with a dashed
   // line, with ad spend and a shaded end, with a number at every point
   await step('ends', () => { let z = 7; const rnd = () => (z = z * 48271 % 2147483647) / 2147483647, em = t => [...t].reduce((a, c) => a + ('.,'.includes(c) ? .3 : c === '%' ? 1 : .62), 0);
@@ -269,13 +285,15 @@ const CASES = {
       const e = T.find(t => t.c === '#eaf6ff'), [, dx, dy] = /<circle cx="([\d.]+)" cy="([\d.]+)" r="4.5"/.exec(s);
       const hit = d => (d.match(/M[^M]*/g) || []).some(m => { const p = m.slice(1).split('L').map(a => a.trim().split(' ').map(Number)); return p.some((b, i) => i && [...Array(41).keys()].some(k => { const X = p[i - 1][0] + (b[0] - p[i - 1][0]) * k / 40, Y = p[i - 1][1] + (b[1] - p[i - 1][1]) * k / 40; return X > e.x && X < e.r && Y > e.y && Y < e.b; })); });
       const L = [...s.matchAll(/<path d="([^"]*)" fill="none" stroke="([^"]*)"/g)], ys = [...s.matchAll(/<line x1="[\d.]+" y1="([\d.]+)"[^>]*stroke="#22314f"/g)].map(m => +m[1]), P = L.map(m => m[1]).join(' ').match(/[\d.]+ [\d.]+/g).map(a => +a.split(' ')[1]);
-      return { own: hit(L[0][1]), dash: L.slice(1).some(m => hit(m[1])), text: T.some(t => t !== e && t.x < e.r && t.r > e.x && t.y < e.b && t.b > e.y), far: Math.max(Math.abs((e.y + e.b) / 2 - dy), dx - 7 - e.r), fill: (Math.max(...P) - Math.min(...P)) / (Math.max(...ys) - Math.min(...ys)), steps: ys.length - 1, side: e.b < +dy ? 'over' : e.y > +dy ? 'under' : 'beside' }; };
+      return { own: hit(L[0][1]), dash: L.slice(1).some(m => hit(m[1])), cut: e.x < +/<line x1="([\d.]+)"/.exec(s)[1], text: T.some(t => t !== e && t.x < e.r && t.r > e.x && t.y < e.b && t.b > e.y), far: Math.max(Math.abs((e.y + e.b) / 2 - dy), dx - 7 - e.r), fill: (Math.max(...P) - Math.min(...P)) / (Math.max(...ys) - Math.min(...ys)), steps: ys.length - 1, side: e.b < +dy ? 'over' : e.y > +dy ? 'under' : 'beside' }; };
     const out = { own: 0, dash: 0, text: 0, far: 0, fill: 1, steps: [] };
     for (let n = 0; n < 400; n++) { const walk = a => { let v = a; return Array.from({ length: 30 }, () => { v = Math.max(5, v + (rnd() - .5) * 30); return v; }); }, k = n % 4, v = walk(100).slice(0, k === 3 ? 9 : 30);
       const r = look(v, [{ auto: true }, { auto: true, lines: [{ v: walk(100) }] }, { spend: walk(60), shade: { from: 29, label: 'live' } }, { ptLabels: true }][k], [270, 340, 464, 900][(n >> 2) % 4]);
       out.own += r.own; out.dash += r.dash; out.text += r.text; out.far = Math.max(out.far, r.far); if (k < 2) { out.fill = Math.min(out.fill, r.fill); out.steps = [...new Set([...out.steps, r.steps])].sort(); } }
     const up = Array.from({ length: 30 }, (_, i) => 90 + i), top = up.concat(114, 110), au = { auto: true }, W = k => [...up].fill(k), at = (v, o) => { const r = look(v, o || au, 464); return [r.side, Math.round(r.far), r.own || r.dash || r.text]; };
     out.where = { up: at(up), down: at(top), floor: at(up.slice().reverse()), dashed: at(top, { auto: true, lines: [{ v: up.map(x => x - 8).concat(98, 97) }] }), drop: at(W(100).concat(115, 12), { spend: W(50).concat(50, 8), shade: { from: 31, label: 'live' } }), steep: at([90, 100, 95, 100, 5], au) };
+    // only the first day has a value: not over the axis; lines everywhere: off its own at least
+    out.first = look([18.2, null, null, null, null, null], au, 270).cut; out.full = look(W(100).concat(150, 110), { auto: true, lines: Array.from({ length: 40 }, (_, k) => ({ v: Array(32).fill(5 + 5 * k) })) }, 464);
     out.same = ['2050,2270', '950,1010', '99400,100900', '0.1,0.4'].map(q => { const [a, b] = q.split(',').map(Number); ctx.__v = [a, b, a, b]; const s = run(`bTrendChart(['2026-01-01','2026-01-02','2026-01-03','2026-01-04'],__v,{cw:400,gaps:true,auto:true,color:'#111',xlab:d=>d,fmt:trioK})`);
       return [...s.matchAll(/text-anchor="end" font-size="11" fill="#8496b5">([^<-]*)</g)].map(m => m[1]); });
     return out; });

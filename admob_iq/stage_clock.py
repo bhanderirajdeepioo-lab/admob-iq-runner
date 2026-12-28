@@ -73,7 +73,7 @@ STAGES = (
     "repo_write_network", "repo_write_mediation", "repo_write_snapshots", "repo_write_country",
     "repo_write_placement_country", "repo_write_mediation_unit", "repo_write_adunit_country_monthly",
     "repo_write_adunit_country_daily", "version_fetch",
-    "dashboard_build", "baseline_report", "data_quality", "apps_catalog", "app_icons",
+    "dashboard_build", "country_files", "baseline_report", "data_quality", "apps_catalog", "app_icons",
     "google_ads", "gads_spend", "gads_campaign_accounts", "gads_geo", "gads_geo_weekly", "gads_geo_day",
     "gads_archive", "gads_inst", "gads_store_ids", "fx_series", "roas_build",
     "usd_inr",

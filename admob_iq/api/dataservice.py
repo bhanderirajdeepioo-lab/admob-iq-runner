@@ -1064,8 +1064,9 @@ def build_from_db(repo, today=None):
 
     # Per-country DAILY raw counts (per app) so the frontend can window the Countries
     # screen to ANY range (today…custom) with FULL metrics (revenue/impr/req/match/show/
-    # ctr/eCPM). Cap to top-50 countries/app by revenue — the long tail is a fraction of a
-    # percent, and this keeps the payload small.  countries_daily[app][country] = daily rows.
+    # ctr/eCPM). Cap to top-50 countries/app by revenue — the long tail is a fraction of a percent of the APP, and this
+    # keeps the payload small (it is much more of a small COUNTRY: build_static._country_files has the rest).
+    # countries_daily[app][country] = daily rows.
     _capp = defaultdict(lambda: defaultdict(lambda: defaultdict(lambda: {"e": 0, "i": 0, "q": 0, "m": 0, "c": 0})))
     for r in repo.fetch_country():
         d0 = str(r.get("report_date") or "")

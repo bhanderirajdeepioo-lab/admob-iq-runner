@@ -1280,6 +1280,7 @@ def headers_text(uni_files, dashboard, extra=()):
             "/baseline.json\n  Cache-Control: no-store\n\n"
             "/baseline_geo.json.gz\n  Cache-Control: no-store\n\n"
             "/adunit_country_daily.json.gz\n  Cache-Control: no-store\n\n"
+            "/cty_*\n  Cache-Control: no-store\n\n"
             "/baseline_daily.json.gz\n  Cache-Control: no-store\n\n"
             "/baseline_daily_old.json.gz\n  Cache-Control: no-store\n\n"
             "/selected_apps.json\n  Cache-Control: no-store\n\n"
@@ -2014,6 +2015,37 @@ def _daily_prep(frepo):
     return pre
 
 
+CTY_FROM, CTY_RE = 45, re.compile(r"^cty_[A-Z]{2}\.json\.gz$")
+
+
+def _country_files(dashboard, rows, out_dir):
+    """🌍 The Overview's Revenue in one country (owner, 29 Dec 2026: "kuchh to kam pad raha he"): the page's countries_daily holds each
+    app's top 50 countries, so a small country's total misses the apps it is further down in. The rest → one lazy file a country,
+    cty_<CC>.json.gz = {"v", "to", "apps": [{app, rows: [[day, earnings micros]]}]}, up to "to" = the last complete day =
+    dashboard["cty_to"] (without this key there are no files and the page says which apps are missing). They start at rank CTY_FROM + 1:
+    a country that leaves the top 50 at a numbers pass, before the next full build, is in its file already (the page's own rows come first)."""
+    from .api.dataservice import _clean_id
+    from .db import write_json_gz_stable
+    dashboard.pop("cty_to", None)
+    to, out = str(dashboard.get("latest_complete") or ""), {}
+    top = {app: set(list(by)[:CTY_FROM]) for app, by in (dashboard.get("countries_daily") or {}).items()}
+    for r in rows:
+        d, cc, e = str(r.get("report_date") or ""), str(r.get("country") or ""), r.get("estimated_earnings_micros") or 0
+        app = r.get("app_name") or _clean_id(r.get("app_id"))
+        if e and "" < d <= to:
+            apps = out.setdefault("cty_%s.json.gz" % cc, {})             # (a country all in the top 50: a file without apps)
+            if cc not in top.get(app, ()):
+                days = apps.setdefault(app, {})
+                days[d] = days.get(d, 0) + e
+    for f in {f for f in os.listdir(out_dir) if CTY_RE.match(f)} - set(out):
+        os.remove(os.path.join(out_dir, f))
+    for f, apps in out.items():
+        if CTY_RE.match(f):
+            write_json_gz_stable(os.path.join(out_dir, f), {"v": 1, "to": to, "apps": [
+                {"app": a, "rows": [[d, days[d]] for d in sorted(days)]} for a, days in sorted(apps.items())]})
+    dashboard["cty_to"] = to
+
+
 def _baseline_daily(out_dir, repo, keep_ids):
     """baseline_daily.json.gz (+ _old): each placement's own days, of the ad units in keep_ids."""
     try:
@@ -2310,6 +2342,12 @@ def build(out_dir="site", data_dir="data", today=None, mode=None, quick=None):
                 dashboard["bqu_sum"] = daily_files["bqu_sum"]   # + each unit's days with requests (the list's N/M)
         repo.release("snap")
         repo.release("pc")
+        if mode == "live" and not quick:
+            try:
+                with _sc.stage("country_files"):
+                    _country_files(dashboard, frepo.fetch_country(), out_dir)
+            except Exception as e:
+                print(f"country files skipped: {type(e).__name__}", file=sys.stderr)
         # Build the ad-unit×country baseline report (standard ranges + market eCPM trend), but ship
         # it as a SEPARATE baseline.json the UI lazy-loads only when the Baseline tab opens — so it
         # never weighs down the always-fetched dashboard.json. Focus on placements active in the

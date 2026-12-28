@@ -196,7 +196,7 @@ def test_an_account_that_does_not_answer_is_never_a_part_of_the_money(ads, capsy
 # what only a full build makes: a block that is in neither list must be decided (made before build()'s `if quick:` end
 # → in both; after it → here: it is as old as the full build on the page, never the reason the numbers wait)
 FULL_ONLY = {"range_alerts", "has_baseline", "notify", "data_quality", "uninstall", "active", "value", "roi", "audience", "firstopen",
-             "source", "nvr", "scr", "cpi", "be", "build_faults"}
+             "source", "nvr", "scr", "cpi", "be", "build_faults", "cty_to"}
 
 
 def same(path):

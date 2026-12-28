@@ -604,6 +604,13 @@ def test_d21_all_companies_lines_only_for_a_real_difference(rep):
     # one country's file (the Overview row): every company's apps; a company with no users there has no file: no line
     assert r["cc"] == {"both": {"cc": "XA", "a1": [5, 7]}, "one": {"cc": "XA", "a1": [9]}, "lines": [],
                        "bad": ["Beta Demo: active_cc_XA.json.gz load nahi hua — ye hissa Beta Demo ke bina"]}
+    # … its money past the apps' top 50 countries: every company's apps, known up to the earlier company's day
+    assert r["cty"] == {"v": 1, "to": "2026-11-26", "apps": [{"app": a, "rows": [["2026-11-01", 5]]} for a in "PQ"]}
+    # … app by app: [app, known up to, first money]. A company whose build made none (its older file is still served) or whose file fails: not known;
+    # one without a file for the country (404): nobody pays there
+    known = lambda a, b, m: [["Calc", a, 5], ["Bob's Notes", a, 0], ["Calc · Beta Demo", b, m], ["Bob’s Notes · Beta Demo", b, 0], ["Weather", b, 0]]
+    assert r["cty2"] == {"both": known("2026-11-26", "2026-11-26", 7), "old": known("2026-11-26", "", 0), "fail": known("2026-11-27", "", 0),
+                         "none": known("2026-11-27", "2026-11-27", 0)}
     # … and the money by days since install (the Overview's Revenue card): the same way; no company's file: the plain 404
     assert r["dn"] == {"ptr": {"v": "a|b", "n": [0, 1]}, "jod": [], "all": [3, 4], "xa": [2], "none": "http 404", "lines": []}
     # (4) source groups: every company's channels, each in its group; a channel in two groups is a line (the first group kept)

@@ -134,6 +134,12 @@ def _roi_dn_xa(puzzle=None):
                              for n, x in (("Demo Gallery", .02), ("Puzzle Quest", puzzle)) if x]}
 
 
+def _cty_xa(to="2026-03-09"):
+    """XA's own money file: Puzzle Quest $1 a day there, a country past its top 50, up to the day `to` — and Demo's older numbers of it, which
+    the page has itself."""
+    return {"v": 1, "to": to, "apps": [{"app": a, "rows": [[d, m] for d in DAYS if d <= to]} for a, m in (("Demo Gallery", 9_000_000), ("Puzzle Quest", 1_000_000))]}
+
+
 def _dash_gap():
     """No app has an AdMob row on 14 Feb (the date axis skips that day)."""
     d = _dash()
@@ -177,7 +183,8 @@ def rep(tmp_path_factory, page_html):
     tmp = tmp_path_factory.mktemp("trio")
     (tmp / "fx.json").write_text(json.dumps({"dash": _dash(), "dash_gap": _dash_gap(), "pf": _pf(), "pf_lag": _pf_lag(), "pf_bad": _pf_bad(), "pf_gap": _pf_gap(),
                                              "pf_cc": _pf_cc(), "cc_xa": _cc_xa(), "dash_dn": _dash_dn(), "roi_dn": _roi_dn(), "roi_dn_xa": _roi_dn_xa(),
-                                             "roi_dn_xa_half": _roi_dn_xa(.02), "roi_dn_xa_few": _roi_dn_xa(.0002)}))
+                                             "roi_dn_xa_half": _roi_dn_xa(.02), "roi_dn_xa_few": _roi_dn_xa(.0002),
+                                             "cty_xa": _cty_xa(), "cty_xa_old": _cty_xa("2026-03-06")}))
     (tmp / "app.js").write_text(max(re.findall(r"<script>(.*?)</script>", page_html, re.S), key=len), encoding="utf-8")
     out = subprocess.run([NODE, os.path.join(ROOT, "tests", "overview_trio_frontend.js"), str(tmp / "app.js"), str(tmp / "fx.json")],
                          check=True, capture_output=True, text=True, timeout=300, env={**os.environ, "LC_ALL": "en_US.UTF-8"})
@@ -508,6 +515,37 @@ def test_one_country_over_all_apps_and_the_developer_copy(rep):
     assert "rev" not in d and d["_row"] == "trio-r trio-3" and d["dau"]["n"] == "105" and "$" not in rep["cc"]["dev"]
 
 
+def test_a_countrys_money_past_the_top_50_comes_from_its_own_file(rep):
+    R, rev = rep["cty"], lambda k: cards(rep["cty"][k])["rev"]
+    # asked with the last full build's time; until it is here no half number (Demo alone needs none: XA is in its top 50)
+    late, gone, none = "⚠️ Naya data load nahi hua.", "Puzzle Quest ke bina: ye country unke AdMob top 50 me nahi", "⏳ Data load ho raha hai…"
+    assert R["asked"] == ["active_cc_XA.json.gz?v=p1", "cty_XA.json.gz?v=2026-03-10T08%3A00%3A00%2B00%3A00"]
+    assert (rev("wait")["none"], rev("wait")["n"], cards(R["wait"])["dau"]["n"], rev("demo")["n"]) == (none, None, "105", "$87")
+    # a failure: what is known without it, whose money is missing, asked again
+    assert rev("fail")["n"] == "$87" and late in R["fail"] and "trioCcAgain()" in R["fail"] and gone in R["fail"]
+    assert "⚠️ Data load nahi hua." in R["fail_puzzle"] and rev("fail_puzzle")["n"] is None and (R["bad"], R["again"], R["drawn"]) == (True, 3, 1)
+    # Demo's 29 × $3 on the page + Puzzle's 30 × $1 from the file: no app is missing any more
+    assert (rev("all")["n"], rev("all")["foot"]) == ("$117", "8 Feb–9 Mar | 9 Jan–7 Feb") and "top 50" not in R["all"] and rev("puzzle")["n"] == "$30"
+    # Day 7: $0.04 a day of the two, now with a whole for both ($1.2 of $117)
+    assert (rev("d7")["n"], share(R["d7"], "rev")) == ("$1.2", "1.0% of revenue")
+    # an older file, up to 6 Mar: All ends there; Day 7 has 7 Mar, whose whole is not known then: no share on that day
+    assert (rev("old")["n"], rev("old")["foot"]) == ("$117", "5 Feb–6 Mar | 6 Jan–4 Feb")
+    last = [json.loads(H.unescape(re.search(r"data-pts='([^']*)'", R[k].split('data-trio="rev"')[1]).group(1)))[-1]["v"] for k in ("d7", "d7_old")]
+    assert last == ["$0.04 · 1.0%", "$0.04"]
+    assert rev("late")["n"] == "$117" and late in R["late"] and late not in R["old"] + R["all"]           # the newer one failed: said
+    # asked again after a failure: the numbers stay meanwhile
+    assert rev("retry")["n"] == "$87" and rev("d7_retry")["n"] == "$1.2" and late not in R["retry"] + R["d7_retry"]
+    # Day 7 needs it for its share only
+    assert rev("d7_wait")["none"] == none and rev("d7_fail")["n"] == "$1.2" and share(R["d7_fail"], "rev") is None and late in R["d7_fail"]
+    # a file without Puzzle: its users there bring nothing, it is not "missing"
+    assert rev("free")["n"] == "$87" and "top 50" not in R["free"]
+    assert rev("none")["none"] == "Is country se AdMob revenue nahi" and R["dev"] == ["active_cc_XA.json.gz?v=p1"]     # · the developer copy never asks
+    # no file on the server (404), or none yet in the company of an app: the page's own rows, and it says whose are missing
+    assert rev("lost")["n"] == rev("other")["n"] == "$87" and gone in R["lost"] and gone in R["other"] and share(R["other7"], "rev") is None
+    assert R["moved"] == R["asked"][1:]                                    # (All companies: asked again when their joint day moves)
+    assert rev("no_file")["none"] == "Ye country AdMob ke top 50 me nahi"
+
+
 def test_a_country_without_users_or_with_few_says_so(rep):
     R = rep["cc"]
     few, no = cards(R["few"]), cards(R["nobody"])                # Puzzle: nobody back on day 7 · Short: nobody from XA at all
@@ -592,6 +630,7 @@ def test_the_scale_uses_the_height_and_the_end_value_covers_no_line(rep):
     w = e["where"]                          # [where, how far from its dot, on a line or a text]
     assert {k: v[0] for k, v in w.items()} == {"up": "over", "down": "beside", "floor": "over", "dashed": "under", "drop": "beside", "steep": "beside"}
     assert all(v[1] <= 24 and not v[2] for v in w.values()), w
+    assert not e["first"] and e["full"]["dash"] and not e["full"]["own"] and e["full"]["far"] < 50      # the axis · lines everywhere
     assert all(len(set(x)) == len(x) >= 4 for x in e["same"]), e["same"]    # 2,050 and 2,100 both read "2.1k": a bigger step
 
 
@@ -652,10 +691,11 @@ def test_a_day_since_install_says_its_share_of_the_whole(rep):
     # the money from there no share, with 1% of it the share of the rest
     assert (share(R["cc"], "dau"), share(R["cc"], "rev")) == ("4.8% of DAU", "0.7% of revenue") and share(R["cc_puzzle"], "rev") is None
     assert (cards(R["cc_half"])["rev"]["n"], share(R["cc_half"], "rev"), tip(R["cc_half"], "rev")[-1][0]) == ("$1.2", None, "$0.04")
+    assert " · Share nahi: total revenue poora pata nahi<" in R["cc_half"] and "Share nahi" not in R["all"] + R["cc"] + R["first"]
     assert (cards(R["cc_few"])["rev"]["n"], share(R["cc_few"], "rev"), tip(R["cc_few"], "rev")[-1][0]) == ("$0.61", "0.7% of revenue", "$0.02 · 0.7%")
     assert rep["share"] == {"half": ["25.0% of it", ["1 · 25.0%"] * 2], "hole": ["25.0% of it", ["1 · 25.0%"]], "part": ["25.0% of it", ["50 · 25.0%"] * 2],
-                            "less": [None, ["50 · 25.0%", "50"]], "tiny": ["&lt;0.1% of it", ["1 · <0.1%"] * 2],
-                            "zero": ["0.0% of it", ["0 · 0.0%"] * 2], "past": [None, ["3", "3"]], "none": [None, ["1", "1"]]}
+                            "less": ["Share nahi: total it poora pata nahi", ["50 · 25.0%", "50"]], "tiny": ["&lt;0.1% of it", ["1 · <0.1%"] * 2],
+                            "zero": ["0.0% of it", ["0 · 0.0%"] * 2], "past": [None, ["3", "3"]], "none": ["Share nahi: total it poora pata nahi", ["1", "1"]]}
 
 
 def test_users_of_day_7_never_without_a_big_app(rep):

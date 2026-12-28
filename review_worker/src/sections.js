@@ -22,6 +22,7 @@ export const REG = {
    "apps_catalog",
    "build_faults",
    "countries_daily",
+   "cty_to",
    "currency",
    "data_quality",
    "ecpm_intraday",
@@ -56,7 +57,9 @@ export const REG = {
    "app_names.json",
    "adunit_country_daily.json.gz"
   ],
-  "prefixes": [],
+  "prefixes": [
+   "cty_"
+  ],
   "api": [
    "/api/me",
    "/api/config/status",
