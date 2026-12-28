@@ -335,7 +335,7 @@ test("[C-D8] a partner admin is still read-only: no save, no review action, no m
 });
 
 const API_PATHS = ["/api/me", "/api/review/me", "/api/review/day?d=" + D1, "/api/review/calendar?from=2026-10-01&to=2026-10-02", "/api/review/action",
-  "/api/review/decide", "/api/config/status", "/api/config/save", "/api/marks", "/api/marks/delete", "/api/levels", "/api/levels/act",
+  "/api/review/decide", "/api/config/status", "/api/config/save", "/api/marks", "/api/marks/delete", "/api/levels", "/api/levels/act", "/api/checks", "/api/checks/mark",
   "/api/admin/users", "/api/admin/tenants", "/api/admin/audit", "/api/admin/sections", "/api/admin/users/delete",
   "/api/connect/start", "/api/connect/callback", "/api/connect/list", "/api/connect/scan", "/api/connect/delete",
   "/api/runner/tenants", "/api/runner/manifest", "/api/runner/token"];

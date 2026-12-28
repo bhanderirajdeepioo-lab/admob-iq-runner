@@ -12,9 +12,9 @@
     "api": ["/api/me", "/api/config/status", "/api/connect/"]
   },
   "owner_only": { "api": ["/api/admin/", "/api/config/save", "/api/levels", "/api/review/", "/api/marks", "/api/runner/",
-                          "/api/team/"],
+                          "/api/team/", "/api/checks"],
                   "files": ["dashboard.json.gz", "dashboard_new.json.gz", "_accounts.json", "_apps.json"],
-                  "prefixes": ["dashboard_old_", "team/"] },
+                  "prefixes": ["dashboard_old_", "team/", "check_"] },
   "sections": [
     {"id": "review", "label": "Daily Review", "tabs": ["review", "hubrv"], "keys": [], "files": [], "prefixes": ["review/"],
      "api": [], "needs": ["uninstall", "active", "value", "roas", "mediation", "deductions", "health", "cpx", "baseline"]},

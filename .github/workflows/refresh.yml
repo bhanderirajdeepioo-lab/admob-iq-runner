@@ -370,6 +370,8 @@ jobs:
           CPI_TAB:              ${{ vars.CPI_TAB || 'true' }}
           # ⚖️ its Breakeven tab (be_*.json.gz): BE_TAB=false turns it off without a code push
           BE_TAB:               ${{ vars.BE_TAB || 'true' }}
+          # 🔎 Check now (check_*.json.gz, the owner only): CHECK_TAB=false turns it off without a code push
+          CHECK_TAB:            ${{ vars.CHECK_TAB || 'true' }}
           # Daily App Review (Review tab): REVIEW_ENABLED=true (repo variable) starts the daily card snapshots — set it
           # only after the Review API (Worker) is live; REVIEW_READY_IST = when the day's cards freeze (IST, empty: 09:00);
           # REVIEW_REBUILD_DAY=<YYYY-MM-DD> rebuilds TODAY's cards once (any other day is ignored).

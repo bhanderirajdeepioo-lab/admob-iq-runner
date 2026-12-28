@@ -240,6 +240,11 @@ def test_validate_rejects(edit, msg):
         sections.validate(reg)
 
 
+def test_check_now_answers_are_owner_only():
+    assert sections.classify("check_a1a1a1a1a1a1.json.gz") == "owner"
+    assert "/api/checks" in sections.load()["owner_only"]["api"]
+
+
 def test_sections_js_is_generated_from_the_json(tmp_path):
     out = tmp_path / "sections.js"
     sections.write_js(sections.REG_PATH, out)

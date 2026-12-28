@@ -87,7 +87,7 @@ STAGES = (
     "roi_apps", "roi_cube", "roi_country", "roi_paid", "roi_device", "adcfg", "forecast", "impact_any",
     "cohort_files", "impact_any_finish", "uninstall_asset", "active_finish", "value_finish", "roi_finish",
     "tabs", "uninstall_studio", "active_studio", "value_studio", "audience_tab", "firstopen_tab", "source_tab", "nvr_tab",
-    "scr_tab", "cpi_tab", "be_tab", "be_organic", "version_files",
+    "scr_tab", "cpi_tab", "be_tab", "be_organic", "version_files", "check_tab",
     "intraday", "dashboard_write", "baseline_write", "mediation_daily", "mediation_units", "deductions_daily",
     "static_files",
     "review", "review_studio", "headers", "alerts", "deploy_guard", "teardown",

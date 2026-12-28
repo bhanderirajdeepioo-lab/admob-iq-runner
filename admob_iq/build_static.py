@@ -1053,6 +1053,28 @@ def _be_step(dashboard, data_dir, out_dir, s):
         return []
 
 
+@_sc.timed("check_tab")
+def _check_step(dashboard, data_dir, out_dir, s, med=None):
+    """🔎 Check now (admob_iq.check_build): one app's whole check and its one line, for every app, from what the steps above
+    wrote this build (med = the Mediation page's contents): its lazy files, its ledger in data/check and ONE counts-only line
+    → its _headers path (one splat rule). Switched off (CHECK_TAB=false), a partner's build, or failing: its files removed,
+    nothing else changes."""
+    from . import check_build as cb
+    try:
+        if not cb.enabled(s):
+            cb.off(out_dir)
+            return []
+        paths = cb.run(dashboard, data_dir, out_dir, s, med=med)
+        line = cb.pop_line()
+        if line:
+            print(line, file=sys.stderr)
+        return list(paths)
+    except Exception as e:
+        print(f"check skipped: {type(e).__name__}", file=sys.stderr)
+        cb.off(out_dir)                             # (never last build's answers as this one's)
+        return []
+
+
 @_sc.timed("source_tab")
 def _source_step(dashboard, data_dir, out_dir, s):
     """💰 Revenue by source (admob_iq.source_build, a section of the Install value tab): its lazy files from the private
@@ -2724,6 +2746,9 @@ def build(out_dir="site", data_dir="data", today=None, mode=None, quick=None):
     # 🔢 by app version: per app a month file a month + an index from the private data/version/ store (fetched above),
     # its pointer dashboard["ver"] — OPTIONAL (VERSION_FETCH) and failure-isolated; hidden apps never get a file
     aud_paths = aud_paths + _version_files_step(dashboard, data_dir, out_dir, s, accounts, hidden, today)
+    # 🔎 Check now: what is wrong with each app, since when and what to do, from everything the steps above wrote — OPTIONAL
+    # (CHECK_TAB) and failure-isolated; owner only
+    aud_paths = aud_paths + _check_step(dashboard, data_dir, out_dir, s, ((daily_files or {}).get("mediation_daily") or (None,))[0])
 
     _sc.step("intraday")
     # 📈 eCPM "same time yesterday": this build's point of today's totals so far (data/ecpm_intraday.json) — never for

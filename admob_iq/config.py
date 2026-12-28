@@ -128,6 +128,9 @@ def settings() -> dict:
         # ⚖️ Breakeven tab of the CPI vs eCPM screen (be_<key>.json.gz per app; its fit and calibration cached daily in
         # data/be_tab): BE_TAB=false removes its files and pointer without a code push (the caches stay)
         "be_tab": _env("BE_TAB", "true").lower() == "true",
+        # 🔎 Check now (check_<key>.json.gz per app + check_index.json.gz, the owner only): CHECK_TAB=false removes its files
+        # without a code push (its ledger in data/check stays)
+        "check_tab": _env("CHECK_TAB", "true").lower() == "true",
         # 🗂 Review Studio: the Review tab's Studio (review/studio/<day>.json.gz, one lazy file per review day, frozen with
         # that day's cards; never an alert) — off: no file, no pointer, the older Review tab exactly as before
         "review_studio": _env("REVIEW_STUDIO", "true").lower() == "true",

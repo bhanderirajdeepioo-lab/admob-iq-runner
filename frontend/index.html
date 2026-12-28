@@ -1555,6 +1555,27 @@ body.hub-in .topbar h1 .ain-t{overflow:hidden;text-overflow:ellipsis;white-space
 body.hub-in .screen[data-screen=appdetail]>.backlnk:first-child{display:none}   /* the App Report as a tab: the tab bar / phone Back replace its "← Back" */
 .hub-hd{margin:0 0 14px;min-width:0}
 .hub-ac{font-size:12.5px;color:var(--muted);line-height:1.6;overflow-wrap:anywhere}
+/* 🔎 Check now: the button and its answer on an app's page, the apps' lines on top of Review */
+.ck-go{margin-top:8px}
+.card.ck-c{padding:12px 14px;margin:10px 0 0;min-width:0;overflow-wrap:anywhere}.card.ck-rvc,.card.ck-w{margin:0 0 14px}
+.ck-h{display:flex;align-items:baseline;gap:2px 10px;flex-wrap:wrap;margin:0 0 6px}.ck-h b{color:#fff;font-size:15px}.ck-h span{font-size:12px;color:var(--muted)}
+.ck-i{border-top:1px solid var(--line)}.ck-i>div:not(:empty){padding-bottom:12px}
+.ck-row{display:grid;grid-template-columns:minmax(0,320px) minmax(0,1fr) 16px;gap:4px 14px;align-items:start;width:100%;min-height:44px;padding:11px 2px;border:0;background:none;color:var(--ink2);font:inherit;font-size:13px;line-height:1.5;text-align:left;cursor:pointer}
+.ck-row:hover{background:var(--raise)}.ck-row:focus-visible{outline:2px solid var(--cyan);outline-offset:-2px;border-radius:8px}
+.ck-row::after{content:'▸';color:var(--cyan)}.ck-row[aria-expanded=true]::after{content:'▾'}
+.ck-a{display:flex;align-items:center;gap:8px;min-width:0;font-weight:650;color:#fff}.ck-a>span:last-child{min-width:0}
+.ck-d{min-width:0}.ck-p{display:grid;grid-template-columns:104px minmax(0,1fr);gap:9px;align-items:start}.ck-p+.ck-p{margin-top:5px}.ck-chip{justify-self:start}.ck-cc{white-space:nowrap}.ck-cc:not(:last-child){margin-right:7px}
+.ck-l{font-size:15px;font-weight:650;color:#fff;line-height:1.5}
+.ck-n{margin:8px 0 0;font-size:12.5px;color:var(--muted)}
+.ck-ev{border-top:1px solid var(--line);margin-top:12px;padding-top:11px;font-size:13px}
+.ck-t{font-size:14px;color:var(--muted)}.ck-t b{color:#fff}.ck-t span{font-size:12.5px}
+.ck-c ul{margin:6px 0;padding-left:18px;font-size:13px;line-height:1.6}
+.ck-x{margin:8px 0 0;font-size:13px;line-height:1.5}.ck-c .fo-note{margin:10px 0 0}
+.ck-b{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:10px}.ck-b .ac-btn[aria-pressed=true]{outline:2px solid var(--cyan);outline-offset:-2px;color:#fff}.ck-s{font-size:12px;color:var(--muted)}
+.ck-tw{overflow-x:auto;margin-top:6px}.ck-tb{width:100%;border-collapse:collapse;font-size:13px}.ck-tb th{padding:5px 10px 5px 0;text-align:left;font-size:12px;font-weight:600;color:var(--muted);background:none;text-transform:none;letter-spacing:0;overflow-wrap:normal}.ck-tb td{padding:7px 10px 7px 0;border-top:1px solid var(--line);overflow-wrap:normal}.ck-tb .tid{overflow-wrap:anywhere}
+.ck-c>.ck-f{margin-top:8px}.ck-in{padding:0 0 8px}.ck-in>.ck-ev:first-child{border-top:0;margin-top:0;padding-top:0}
+.ck-c .ck-all{list-style:none;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:4px 14px}
+@media(max-width:760px){.ck-row{grid-template-columns:minmax(0,1fr) 16px}.ck-d{grid-column:1;grid-row:2}.ck-row::after{grid-column:2;grid-row:1}.ck-p{grid-template-columns:98px minmax(0,1fr)}.ck-l{font-size:14.5px}.ck-go,.ck-c .ac-btn{min-height:40px}}
 .hub-ps{color:var(--cyan);font-weight:700;text-decoration:none;white-space:nowrap;padding:4px 0}
 .hub-ps:hover,.hub-ps:focus-visible{text-decoration:underline}
 body.hub-app #apk>.cx{display:none}body.hub-app #apk-btn{width:auto}   /* "📱 Change app ▾" — the app itself is named once, in the title */
@@ -6134,7 +6155,7 @@ function hubOvHtml(name){ const acc=apkAcc(name).acc, R=hubRev(name), ac=hubAct(
   const su=_appStoreUrl(name);   // the app's logo + name: once, in the top bar's title (owner: "logo ek page me 3-3 jagah")
   // the app's AdMob account: its name; an account with no name goes by its pub id — an id chip
   return `<div class="hub-hd"><div class="hub-ac">${acc?'🅐 '+(/^pub-\d+$/.test(acc)?'<span class="tid">'+hAttr(acc)+'</span>':hAttr(acc))+' · ':''}AdMob till ${fmtD(D2.latest_complete)}${gaT}`
-    +`${su?` · <a class="hub-ps" href="${hAttr(su)}" target="_blank" rel="noopener">Play Store ↗</a>`:''}</div></div>`
+    +`${su?` · <a class="hub-ps" href="${hAttr(su)}" target="_blank" rel="noopener">Play Store ↗</a>`:''}</div>${CK.hub(name)}</div>`
     +`<div class="hub-kh"><b>${rd||'Last full day'}</b><span>${D||'—'}</span></div>`
     +`<div class="row ${kS?'c5':'c4'} hub-kp">${k1}${kS}${k3}${k2}${k4}</div>`
     +`<div class="hub-kpp" id="hub-kpp"><div class="hub-kh"><b>${hubPerName()}</b><span>${hAttr(curWinDates())} · upar 🗓 Period se badlo</span></div></div>`
@@ -8592,6 +8613,175 @@ return {ptr, ensure, render, paint, show, left, card, ready:()=>!!RAW&&!!ptr(), 
   setPer:(k,f,t)=>{ PER=k; PF=f||''; PTO=t||''; }, ADS, wkHead, wkTail, upNums, perRow, P1, PT1}};   // (the last six: the team's My list / answer bar, D35 T2)
 })();
 function renderFirstOpen(){ return FO.render(); }
+// ---- 🔎 Check now (owner, 28 Dec 2026: "aa app ma check now kru atle aa app nu badhu j kai de … kai miss na thai … short ma
+// j kai de"; "ak line ma ak app nu decision"): one app's whole answer under the button on its page, and every app's ONE line on
+// top of Review; the same answer opens under a tapped line. admob_iq/check_build.py writes check_index.json.gz (the lines) and
+// check_<app key>.json.gz (one app), codes and numbers only: every word is here, so ₹ / $ flips. What the owner answers
+// (Right / Wrong / We did this, a longer trial) goes to /api/checks; the next build learns from it, the page shows it at once.
+// The owner's own page only: never a partner's, a company's, All companies or the developer copy.
+const CK=(()=>{
+let IX=null, IFOR=null, IERR=false, IBUSY=false, MK=null, MBUSY=false, SAVED=Promise.resolve();
+const FS={}, OPEN=new Set(), FOLD=new Set(), HOLD=new Map(), PEND=[];   // app key → its file {raw, for, err, busy} · open answers ("h:<key>" app page, "r:<key>" Review) · open folds · an open row's place in the list · answers being saved
+const E=s=>puE(s), KEY=/^[0-9a-f]{12}$/, ORD=['fix','stop','half','raise','trial','wait','ok'];
+const on=()=>{ try{ return tmOwner()&&!TEAM&&!window.__DEV_VIEW__; }catch(e){ return false; } };
+const vis=id=>{ try{ return uniVis(id); }catch(e){ return true; } };   // the apps hidden in Settings stay hidden here too
+// ── words ──
+const pc=v=>v==null?'—':(Math.abs(v)<0.1?(v*100).toFixed(1):Math.round(v*100))+'%', ch=v=>v==null?'':(v>0?'+':'−')+Math.round(Math.abs(v)*100)+'%';
+const n0=v=>Math.round(v).toLocaleString('en-US'), dn=v=>Math.round(Math.abs(v)*100)+'%';
+const dur=v=>v>=60?Math.floor(v/60)+'m '+Math.round(v%60)+'s':Math.round(v)+'s';
+const M={home:['New users who reach Home',pc],old:['Returning users a day',n0],sess:['App opens per returning user',v=>v.toFixed(1)],time:['Time per returning user',dur],
+  adsu:['Ads per user',v=>(v/1000).toFixed(1)],rev:['Income per 1,000 users',v=>money(v*1000)],ecpm:['eCPM',v=>cm(v)],new:['New users without ads, a day',n0],
+  uninst:['Uninstalls',pc],cpi:['Install cost',v=>cm(v/((DATA&&DATA.usd_inr)||83))]};   // (install cost comes in rupees)
+const PLACE=[[/cad|caller|after.?call/i,'After-call ad'],[/lang/i,'Language screen ad'],[/splash/i,'Splash ad'],[/permis/i,'Permission screen ad'],
+  [/exit|back/i,'Exit ad'],[/resume|app.?open/i,'App-open ad'],[/home/i,'Home screen ad']];
+const place=x=>(PLACE.find(p=>p[0].test(x||''))||[0,'An ad place'])[1];
+// what happened, in a few words
+function what(p){ const k=p.k, r=p.b&&p.n!=null?p.n/p.b-1:null, d=r==null?'':' down '+dn(r);
+  if(k==='place') return place(p.x)+' stopped'; if(k==='net') return E(p.x)+' stopped earning'; if(k==='home') return 'Fewer new users reach Home';
+  if(/^ret\d+$/.test(k)) return 'Day '+k.slice(3)+' return'+d; if(k==='uninst') return 'More users uninstall'; if(k==='drop0') return E(p.x)+' data stopped';
+  if(k==='impact') return 'An update made things worse'; if(k==='cpi') return 'Install cost went up';
+  if(k==='sess'||k==='time') return `Returning users ${k==='sess'?'open the app':'spend'}${r==null?'':' '+dn(r)} less${k==='time'?' time':''}`;
+  return ({old:'Returning users',adsu:'Ads per user',rev:'Income per user',ecpm:'eCPM',new:'Users without ads'}[k]||'Something')+d; }
+const upd=e=>e.rel?'update '+E(e.rel):'an update';
+const since=e=>'since '+fmtDY(e.since)+(e.kind==='update'&&e.rel?` (${upd(e)})`:'');
+const ccs=L=>{ const C=L.filter(c=>c!=='+'), h=C.slice(0,6).map(c=>`<span class="ck-cc" title="${E(valCtyName(c))}">${valFlag(c)} ${E(c)}</span>`).join(' ')+(C.length>6?` +${C.length-6}`:'');
+  return C.length===L.length?h:h?h+' and small countries':'Small countries'; };   // ("+" = all the small ones, judged together)
+const CHIP={fix:['bigda','🔧 Fix'],stop:['bigda','⏸ Stop ads'],half:['dhyan','⬇ Halve ads'],raise:['behtar','⬆ Raise ads'],trial:['info','🧪 Trial'],wait:['jaldi','⏳ Wait'],ok:['normal','✓ OK']};
+const chip=st=>{ const c=CHIP[st]||CHIP.ok; return `<span class="hub-st st-${c[0]} ck-chip">${c[1]}</span>`; };
+function part(p,key){ if(p.a==='fix') return what(p)+' '+since(p);
+  if(p.a==='trial') return `Day ${p.day} of ${trialOf(key,p.of)}`; const B=p.but||[], N=p.new||[], n=N.length;
+  if(p.cc&&(!p.but||B.length>3)) return ccs(p.cc);   // (else every country is meant, but these)
+  return 'All countries'+(!B.length&&!n?'':' except '+(B.length+n<=3?ccs(B.concat(N)):(B.length?ccs(B)+' and ':'')+n+' new one'+(n>1?'s':''))); }
+const row=(a,t)=>`<span class="ck-p">${chip(a)}<span>${t}</span></span>`;
+// one app's line: its parts the owner has not answered yet, else what is true of it
+function parts(x,key){ return (x.p||[]).filter(p=>!['wrong','ours'].includes(answer(key,lineId(p)))&&!(p.a==='trial'&&answer(key,'trial:'+trialOf(key,p.of))==='tend')); }
+function line(x,key){ const P=parts(x,key); if(P.length) return {st:P[0].a,h:P.map(p=>row(p.a,part(p,key))).join('')};
+  if(x.st==='wait') return {st:'wait',h:row('wait',x.mon==='cut'?'Ads were just cut, too early to judge':'Ads are too new to judge')};
+  if(x.nd*2>=x.n) return {st:'wait',h:row('wait','Too little data to judge')};
+  return {st:'ok',h:row('ok',`Nothing to do${x.nw?`, ${x.nw} to watch`:''}${x.mon==='noads'?', no ads running':''}`)}; }
+// ── the owner's answers (the server's, else the last build's) ──
+const lineId=p=>p.a==='fix'?p.id:p.a==='trial'?'':p.a+':'+(p.cc?p.cc.join('.'):'*');
+function answer(key,line,was){ const own=x=>x.app===key&&x.line===line, p=PEND.filter(own).pop(); if(p) return p.ans==='none'?null:p.ans; if(!MK) return was||null; const m=MK.find(own); return m?m.ans:null; }
+const holds=(l,c)=>l.includes('*')||l.includes(c)||c==='*'&&l.includes('+');   // (check_build covers)
+function trialOf(key,of){ let n=of; for(let i=0;i<30;i++){ const a=answer(key,'trial:'+n); if(a==='t15') n+=15; else if(a==='t30') n+=30; else break; } return n; }
+const btn=(key,line,v,t,a)=>`<button type="button" class="ac-btn" data-rw data-ckans="${key}|${E(line)}|${v}" aria-pressed="${a===v}">${t}</button>`;
+function asks(key,line,was){ const a=answer(key,line,was), go=PEND.some(x=>x.app===key&&x.line===line);
+  return `<div class="ck-b" role="group" aria-label="Your answer">${btn(key,line,'right','Right',a)}${btn(key,line,'wrong','Wrong',a)}${btn(key,line,'ours','We did this',a)}`
+    +(go?'<span class="ck-s">Saving…</span>':a?`<span class="ck-s">${{right:'Saved: sahi',wrong:'Saved: line hat gayi, system isse seekhega',ours:'Saved: iska result system naapega'}[a]||''}</span>`:'')+'</div>'; }
+// ── loading ──
+function index(cb){ if(!on()||IBUSY||IFOR===DATA) return; IBUSY=true; const D=DATA;
+  marks(cb); fetchGzJson('check_index.json.gz').then(j=>{ if(!j||j.v!==1||!j.apps) throw new Error('format'); IX=j; IERR=false; })
+    .catch(()=>{ IERR=!IX; }).then(()=>{ IFOR=D; IBUSY=false; cb&&cb(); }); }
+function marks(cb){ if(MBUSY) return; MBUSY=true;
+  puApi('GET','checks',null,'/api/').then(r=>{ if(puOk(r)&&Array.isArray(r.data.marks)) MK=r.data.marks; }).then(()=>{ MBUSY=false; cb&&cb(); }); }
+function load(key,cb){ const f=FS[key]||(FS[key]={}); if(f.busy||f.for===DATA&&!f.err) return; f.busy=true; const D=DATA;
+  fetchGzJson('check_'+key+'.json.gz').then(j=>{ if(!j||j.v!==1||j.key!==key) throw new Error('format'); f.raw=j; f.err=false; })
+    .catch(()=>{ f.err=!f.raw; }).then(()=>{ f.for=D; f.busy=false; cb&&cb(); }); }
+// ── the answer ──
+const NEXT={place:v=>'Dev se poochho: ye ad kyun band hua? Jaan-bujhkar kiya ho to "We did this" dabao.',home:v=>`Dev se bolo: ${v} me Splash se Home tak ka raasta check kare.`,
+  drop0:(v,x)=>x==='AdMob'?'Is website ka AdMob connection dekho: is account ka data aana band hai.':'GA4 kholo: wahan bhi data band ho to dev se SDK check karao; wahan aata ho to is website ka GA4 connection dekho.',net:v=>'AdMob mediation me is network ki setting check karo.',
+  cpi:v=>'Google Ads me dekho: kis campaign ya country me install mehnga hua?',new:v=>'Play Console me dekho: un dino store listing ya ranking badli thi?'};
+const FMT={app_open:'App-open ads',interstitial:'Interstitial ads',rewarded:'Rewarded ads',rewarded_interstitial:'Rewarded interstitial ads',banner:'Banner ads',native:'Native ads'};
+const next=e=>{ const v=e.kind==='update'&&e.rel?'update '+E(e.rel):'us din', k=e.m[0].k; return NEXT[k]?NEXT[k](v,e.m[0].x):`Dev se poochho: ${v} me kya badla tha?`; };
+const table=(H,R)=>`<div class="ck-tw"><table class="ck-tb"><thead><tr>${H.map(h=>`<th>${h}</th>`).join('')}</tr></thead><tbody>${R.map(r=>`<tr>${r.map(c=>`<td>${c}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
+function measure(m){ const r=/^ret(\d+)$/.exec(m.k), d=r?[`Day ${r[1]} return`,pc]:M[m.k];
+  const nm=m.k==='place'?`${place(m.x)} <span class="tid">${E(m.x)}</span>`:m.k==='net'?`${E(m.x)}, share of income`:m.k==='drop0'?E(m.x)+' data':d?d[0]:E(m.k);
+  const w=m.k==='place'?v=>money(v)+' a day':m.k==='net'?pc:m.k==='uninst'&&m.u!=='pct'?null:d&&d[1], v=x=>w&&x!=null?w(x):'—';
+  return [nm,v(m.b),`<b>${v(m.a)}</b>`,ch(m.rel)]; }
+const NOTE={req:'The app does not ask for this ad any more.',match:'The app asks, but no ad comes back.',show:'The ad comes, but it is not shown.',price:'The ad runs, but its price fell.'};
+function cause(e){ const S=e.same||[], a=S.find(s=>s.k==='ads'||s.k==='users'), g=S.filter(s=>s.k==='acfg'), u=S.filter(s=>s.k==='rel'&&s.x!==e.rel), pl=e.m.find(m=>m.k==='place'&&m.note);
+  const ads=a?`your ${a.k==='ads'?'ad installs':'new users'} went ${n0(a.b)} → ${n0(a.a)} a day`:'', im=e.m.some(m=>m.k==='impact')?' The update check in Uninstall says stop too.':'';
+  const L=[e.kind==='update'?`Likely cause: ${e.rel?`update ${E(e.rel)}`:'an update'} (${fmtDY(e.rd)}).${im}`:e.kind==='own'?`Cause: ${ads||'your ads changed'} on the same days.`
+    :e.kind==='market'?'Cause: most of your other apps fell in the same weeks.':e.kind==='gads'?'This is about your Google Ads, not the app.':'Cause not known: no update near that day.'];
+  if(pl) L.push(NOTE[pl.note]||''); if(ads&&e.kind!=='own') L.push(`On the same days ${ads}.`); if(u.length) L.push('Other updates near it: '+u.map(s=>`${E(s.x)||'one without a name'} (${fmtDY(s.d)})`).join(', ')+'.');
+  if(g.length) L.push('On the same days an ad setting seems to have changed: '+g.map(s=>`${FMT[s.x]||`<span class="tid">${E(s.x)}</span>`} ${s.m<0?'down':'up'}`).join(', ')+'.');
+  return `<p class="ck-x">${L.filter(Boolean).join(' ')}</p>`; }
+function event(e,key,ask){ const m=e.m[0], p={k:m.k,x:m.x,b:m.b,n:m.a}, inc=e.inc&&e.inc[0]&&!e.m.some(x=>x.k==='rev')?{k:'rev',b:e.inc[0],a:e.inc[1],rel:e.inc[1]/e.inc[0]-1}:null;
+  const R=e.m.filter(x=>x.k!=='impact').concat(inc&&Math.abs(inc.rel)>=.05?[inc]:[]);
+  return `<div class="ck-ev"><div class="ck-t"><b>${what(p)}</b> <span>since ${fmtDY(e.since)}</span></div>${R.length?table(['','Before','Now','Change'],R.map(measure)):''}${cause(e)}`
+    +(ask?`<p class="ck-x"><b>${WD.next}</b> ${next(e)}</p>${asks(key,e.id,e.ans)}`:'')+'</div>'; }
+const fold=(key,id,head,body)=>`<details class="fo-more ck-f" data-ckf="${key}:${id}"${FOLD.has(key+':'+id)?' open':''}><summary>${head}</summary><div class="ck-in">${body}</div></details>`;
+function ads(d,key){ const o=d.money||{}, L=[], ln=IX&&IX.learn||{}, st=ln.stop, err=IX&&IX.score&&IX.score.err, Q=o.rows||[], N=o.new||[], cut=Q.some(r=>r.a!=='raise');
+  const all=(o.r180!=null?`All ads running now${N.length?', without the new ones':''}: <b>${pc(o.r180)}</b> of the cost comes back in 180 days${o.r180<1&&o.o!=null?`, ${pc(o.o)} with Organic`:''}${o.h===0?' (forecast)':''}.`:'')+(N.length?` Just begun or just grown, too early to judge: ${ccs(N)}.`:'');
+  const T={stop:'⏸ Stop ads',half:'⬇ Halve the budget',raise:'⬆ Raise the budget a little, about 20%'};
+  const nm=r=>r.c==='*'?'All countries'+(N.length?' except the new ones':''):r.c!=='+'?valFlag(r.c)+'&nbsp;'+E(valCtyName(r.c)):`Small countries (${r.n||0})<br><span class="ck-s">${ccs(r.top||[])}${r.n>(r.top||[]).length?' …':''}</span>`;
+  // the countries still to be answered in one table; those answered before this build each under their own answer
+  const was=r=>r.hide&&(MK||[]).find(m=>m.app===key&&m.line.startsWith(r.a+':')&&['wrong','ours'].includes(m.ans)&&holds(m.line.slice(r.a.length+1).split('.'),r.c)), G={};
+  Q.forEach(r=>{ const m=was(r), k=r.a+'|'+(m?m.line:''); (G[k]=G[k]||[]).push(r); });
+  Object.keys(T).forEach(a=>Object.keys(G).filter(k=>k.startsWith(a+'|')).sort().forEach(k=>{ const R=G[k], id=k.slice(a.length+1)||a+':'+(R[0].c==='*'?'*':R.map(r=>r.c).join('.')), up=a==='raise', w=ln.raise;
+    L.push(`<div class="ck-ev"><div class="ck-t"><b>${T[a]}</b> <span>in Google Ads</span></div>`
+      +table(['Country',`Cost back in ${up?90:180} days`,...(up?[]:['With Organic']),'Ads, last 7 days'],R.map(r=>[nm(r),`<b>${pc(r.r)}</b>${r.h?'':' forecast'}`,...(up?[]:[pc(r.o)]),money(r.s7)]))
+      +(up?`<p class="ck-x">${w?`Earlier, when ads grew in a country, Organic new users there rose about ${dn(w.ch)} (${w.n} times). `:''}4 hafte baad phir Check now dabao.</p>`:'')+asks(key,id)+'</div>'); }));
+  if(o.st==='trial') return '';
+  if(L.length) return L.join('')+`<p class="fo-note">${all} "Cost back" counts only users who came from Google Ads. ${cut?`"With Organic" adds the Organic users who go when ads stop${st?`: about ${dn(st.ch)} of them, in ${st.n} earlier cases`:''}. `:''}${Q.some(r=>r.c==='+')?`Small countries: each under ${money(500)} in 4 weeks, judged together. `:''}`
+    +`${Q.some(r=>!r.h)?'Forecast: not enough 180-day data yet, so it is told only after 2 weeks in a row under 60%.':'The answer was the same 4 weeks in a row.'}${err&&Q.some(r=>r.h===180)?` On older installs this number was usually within ${dn(err)} of the real one.`:''}</p>`;
+  const low=(o.o!=null?o.o:o.r180)<1;   // (no number: false)
+  return `<p class="ck-x">💰 ${{noads:'No Google Ads running now.',wait:'Ads money: too new to judge.',cut:'Ads money: ads were just cut, too early to judge.',nodata:'Ads money: data is not ready.'}[o.st]||(o.r180==null||o.r180>=1?'Ads money: OK.':!low?'Ads money: OK with the Organic users the ads bring.':o.h===0?'Ads money: low, but only a forecast yet.':'Ads money: below 100%, but no country is low enough to cut.')} ${all}</p>`; }
+function trial(d,key){ const t=d.trial; if(!t) return ''; const of=trialOf(key,t.of), id='trial:'+of, end=answer(key,id)==='tend';
+  return `<div class="ck-ev"><div class="ck-t"><b>🧪 Trial day ${t.day} of ${of}</b> <span>ads began ${fmtDY(dayOf(t.s0))}</span></div><ul>`
+    +(t.r7!=null?`<li>Ad cost back in 7 days: <b>${pc(t.r7)}</b></li>`:'<li>Ad cost back: too few finished days</li>')+(t.r180!=null?`<li>Forecast for 180 days: <b>${pc(t.r180)}</b></li>`:'')+'</ul>'
+    +`<div class="ck-b" role="group" aria-label="Trial">${end?`<span class="ck-s">Trial ended</span>${btn(key,id,'none','Undo','')}`:btn(key,id,'t15','+15 days','')+btn(key,id,'t30','+30 days','')+btn(key,id,'tend','End trial','')}</div></div>`; }
+const dayOf=n=>new Date((n-719163)*864e5).toISOString().slice(0,10);   // (a build's day number: 1 = 1 Jan of year 1)
+const NAME={data:'Data is coming',update:'After each update',home:'New users reach Home',ret:'Return days',old:'Returning users',time:'Time in the app',new:'Users without ads',uninst:'Uninstalls',
+  adsu:'Ads per user',ecpm:'eCPM',rev:'Income per user',place:'Ad places',net:'Ad networks',money:'Ads money',cpi:'Install cost',peer:'Same kind of apps'};
+const WHY={noads:'no ads running',wait:'too new',cut:'ads just cut',alone:'no other app of this kind',few:'too few users'};
+const CAT={gallery:'gallery',calculator:'calculator',messages:'messages',phone:'phone',calendar:'calendar',alarm:'alarm',music:'music',pdf:'PDF',weather:'weather',scanner:'scanner',recorder:'recorder'};
+const PM={d1:['Day 1 return',pc],d7:['Day 7 return',pc],d30:['Day 30 return',pc],inc7:['Income in 7 days, per 1,000 new users',v=>money(v*1000)]};
+function retFold(d,key){ const R=(d.ret||[]).filter(r=>r.b!=null&&r.a!=null), F=R.filter(r=>r.st==='fell'), far=R.find(r=>r.j===60);   // (day 60: the whole app's, GA4 has it by country for day 1–30 only)
+  if(R.every(r=>r===far)) return '<p class="ck-x">↩️ Return days: not enough data to judge.</p>';
+  const h=F.length?'🔴 '+F.map(r=>`Day ${r.j} return ${pc(r.b)} → ${pc(r.a)}`).join(', '):`Return days: no fall (day ${R.filter(r=>r!==far).map(r=>r.j).join(', ')})${far&&far.rel<=-.15?`, only day 60 is ${dn(far.rel)} lower`:''}`;
+  return fold(key,'ret',h,table(['Day','Before','Now','Change'],R.map(r=>[`Day ${r.j}`,pc(r.b),`<b>${pc(r.a)}</b>`,r.st==='fell'?`<span class="down">${ch(r.rel)}</span>${r.since?' since '+fmtDY(r.since):''}`:Math.abs(r.rel)<.05?'same':ch(r.rel)]))
+    +`<p class="fo-note">Before = the 12 weeks earlier, for the same countries as now, so new countries never look like a fall.${far?' Day 60 is one number for the whole app: a hint only.':''}</p>`); }
+function peerFold(d,key){ const p=d.peer||{}, R=p.rows||[], c=CAT[p.cat]||p.cat||''; if(!R.length) return `<p class="ck-x">⚖️ ${p.n?`Your other ${E(c)} apps: not enough data in the same countries to compare.`:'No other app of this kind to compare with.'}</p>`;
+  const lo=R.filter(r=>r.rel<=-.2), hi=R.filter(r=>r.rel>=.2), nm=r=>PM[r.m][0].replace(/,.*/,'')+' '+ch(r.rel);
+  const h=`Against your ${p.n} other ${E(c)} app${p.n>1?'s':''}: `+(lo.length||hi.length?[lo.length?'lower '+lo.map(nm).join(', '):'',hi.length?'higher '+hi.map(nm).join(', '):''].filter(Boolean).join('; '):'about the same');
+  return fold(key,'peer',h,table(['','This app','Others','Difference'],R.map(r=>[PM[r.m][0],`<b>${PM[r.m][1](r.me)}</b>`,PM[r.m][1](r.them),`<span class="${r.rel<=-.2?'down':r.rel>=.2?'up':''}">${Math.abs(r.rel)<.05?'same':ch(r.rel)}</span>`]))
+    +`<p class="fo-note">Same countries on both sides, new users of the last 4 finished weeks.${p.n<3?' Only '+p.n+' other app'+(p.n>1?'s':'')+', so take it as a hint.':''}</p>`); }
+function panel(key,own){ const f=FS[key]||{}, d=f.raw;
+  if(!d) return `<div class="card ck-c" role="status">${f.err?'Is app ka check abhi nahi mila. <button type="button" class="ac-btn" data-cktry="'+key+'">Try again</button>':'⏳ Checking…'}</div>`;
+  const x={p:d.p,st:d.st,mon:d.money&&d.money.st}, C=d.checks||[], n=s=>C.filter(c=>c.st===s).length; x.nd=n('nodata'); x.nw=n('watch'); x.n=C.length;
+  const ln=line(x,key), ev=(d.ev||[]), bad=ev.filter(e=>e.st==='bad'&&!e.hide), w=ev.filter(e=>e.st==='watch'&&!e.hide), kn=ev.filter(e=>e.st==='known'||e.hide), T=d.till||{};
+  const res=p=>({right:'was right',wrong:'was wrong'}[p.res]||'');
+  return `<div class="card ck-c" role="region" aria-label="Check now">${own?`<div class="ck-l">${ln.h}</div>`:''}`
+    +`<p class="ck-n">Checked ${C.length} things: <b class="${n('bad')?'down':''}">${n('bad')} bad</b>, ${n('watch')} to watch, ${n('nodata')} with no data${T.act?` · GA4 till ${fmtD(T.act)}`:''}${T.adm?` · AdMob till ${fmtD(T.adm)}`:''}</p>`
+    +bad.map(e=>event(e,key,1)).join('')+trial(d,key)+ads(d,key)+retFold(d,key)+peerFold(d,key)
+    +(w.length?fold(key,'watch',`To watch: ${w.length}`,'<p class="fo-note">Not on the line: only one kind of number says it so far, or it began over 75 days ago.</p>'+w.map(e=>event(e,key,1)).join('')):'')
+    +(kn.length?fold(key,'known',`Known reasons: ${kn.length}`,kn.map(e=>event(e,key,e.hide)).join('')):'')
+    +fold(key,'all',`All ${C.length} checks`,`<ul class="ck-all">${C.map(c=>`<li><span aria-hidden="true">${{ok:'✅',bad:'🔴',watch:'🟡',nodata:'⬜'}[c.st]}</span> ${NAME[c.id]||E(c.id)}: ${{ok:'OK',bad:'Bad',watch:'Watch',nodata:'No data'}[c.st]}${c.why?', '+WHY[c.why]:''}</li>`).join('')}</ul>`)
+    +((d.past||[]).length?fold(key,'past',`Earlier lines: ${d.past.length}`,`<ul>${d.past.map(p=>`<li>${what({k:p.k,x:p.x,b:p.b,n:p.a})}, ${fmtDY(p.since)}${res(p)?': '+res(p):''}</li>`).join('')}</ul>`):'')+'</div>'; }
+// ── places ──
+const slot=(at,key)=>document.getElementById('ck-'+at+'-'+key);
+function put(at,key){ const s=slot(at,key), o=OPEN.has(at+':'+key); if(s) s.innerHTML=o?panel(key,at==='h'):'';
+  document.querySelectorAll(`[data-ckopen="${at}:${key}"]`).forEach(b=>b.setAttribute('aria-expanded',o)); }
+const putAll=()=>{ OPEN.forEach(x=>put(x[0],x.slice(2))); };
+function redraw(){ review(); putAll(); }
+function hub(name){ if(!on()) return ''; const key=hubKeyOf(name); if(!KEY.test(key)) return ''; const o=OPEN.has('h:'+key); if(o){ load(key,()=>put('h',key)); index(redraw); }
+  return `<button type="button" class="ac-btn ac-pri ck-go" data-ckopen="h:${key}" aria-expanded="${o}" aria-controls="ck-h-${key}">🔎 Check now</button><div id="ck-h-${key}">${o?panel(key,1):''}</div>`; }
+const rank=st=>Math.max(0,ORD.indexOf(st)-2), rk=a=>HOLD.has(a.key)?HOLD.get(a.key):rank(a.ln.st);   // problems, stop and halve by the money at stake; then raise, trial, wait, nothing (an open row stays where it is, whatever is answered)
+function review(){ const r=RV.root&&RV.root.querySelector('#ck-rv'); if(!r) return; if(!on()){ r.innerHTML=''; return; } index(redraw);
+  if(!IX){ r.innerHTML=IERR?'':'<div class="card ck-c ck-w" role="status">⏳ Checking every app…</div>'; return; }
+  const nm=x=>{ const c=(DATA.apps_catalog||[]).find(a=>String(a.app_id)===String(x.id)); return c&&c.app_name; };
+  const R=Object.keys(IX.apps).filter(k=>KEY.test(k)).map(key=>{ const x=IX.apps[key]; return {key,x,nm:nm(x),ln:line(x,key)}; }).filter(a=>a.nm&&vis(a.x.id))
+    .sort((a,b)=>rk(a)-rk(b)||b.x.usd-a.x.usd||a.nm.localeCompare(b.nm));
+  const one=a=>{ const o=OPEN.has('r:'+a.key); if(o) load(a.key,()=>put('r',a.key));
+    return `<div class="ck-i"><button type="button" class="ck-row" data-ckopen="r:${a.key}" aria-expanded="${o}" aria-controls="ck-r-${a.key}"><span class="ck-a">${appIconId(a.x.id,a.nm,22)}<span>${E(a.nm)}</span></span><span class="ck-d">${a.ln.h}</span></button><div id="ck-r-${a.key}">${o?panel(a.key):''}</div></div>`; };
+  const act=R.filter(a=>rk(a)<rank('wait')), rest=R.filter(a=>!act.includes(a)), S=IX.score||{}, sc=[['problem','problems'],['stop','stop ads'],['half','halve ads'],['raise','raise ads']].filter(([k])=>S[k]&&S[k][1]).map(([k,t])=>`${t} ${S[k][0]} of ${S[k][1]}${S[k][2]<3?` (${S[k][2]} app${S[k][2]>1?'s':''} only)`:''}`);
+  const h=`<div class="card ck-c ck-rvc"><div class="ck-h"><b>🔎 What to do now</b><span>${act.length} of ${R.length} apps · checked ${fmtD(IX.at)}</span></div>${act.map(one).join('')||'<p class="ck-x">Nothing to do in any app.</p>'}`
+    +(rest.length?`<details class="fo-more ck-f" data-ckf="rv:rest"${FOLD.has('rv:rest')?' open':''}><summary>Nothing to do now: ${rest.length} apps</summary>${rest.map(one).join('')}</details>`:'')
+    +(sc.length?`<p class="fo-note">How often it was right: ${sc.join(', ')}. Ads lines are tested on your own last 12 months.</p>`:'')+'</div>';
+  if(r.innerHTML===h) return; const n=r.nextElementSibling, y=n&&(+window.scrollY||0)>0?n.getBoundingClientRect():null, below=y&&y.top<(+window.innerHeight||0)/2;   // (a reader below it stays where they are)
+  r.innerHTML=h; if(below){ const d=n.getBoundingClientRect().top-y.top; if(Math.abs(d)>1) SP.quietly(()=>window.scrollBy(0,d)); } }
+// an answer shows at once (PEND) and is saved after the one before it; a refused one goes back to what the server has
+function save(key,line,ans){ const p={app:key,line,ans:answer(key,line)===ans?'none':ans}; PEND.push(p); redraw();
+  SAVED=SAVED.then(()=>puApi('POST','checks/mark',p,'/api/',20000)).then(r=>{ PEND.splice(PEND.indexOf(p),1); if(puOk(r)&&Array.isArray(r.data.marks)) MK=r.data.marks; else puFail(r); redraw(); }).catch(()=>{}); return SAVED; }
+document.addEventListener('click',e=>{ const t=e.target&&e.target.closest&&e.target.closest('[data-ckopen],[data-ckans],[data-cktry]'); if(!t||!on()) return;
+  const o=t.getAttribute('data-ckopen'), a=t.getAttribute('data-ckans'), y=t.getAttribute('data-cktry');
+  if(o){ const at=o[0], key=o.slice(2); if(OPEN.has(o)){ OPEN.delete(o); if(at==='r'){ HOLD.delete(key); review(); } } else { OPEN.add(o); if(at==='r'&&IX&&IX.apps[key]) HOLD.set(key,rank(line(IX.apps[key],key).st)); load(key,()=>put(at,key)); index(redraw); } put(at,key); }
+  else if(a){ const [key,line,v]=a.split('|'); save(key,line,v); }
+  else if(y){ delete FS[y]; load(y,putAll); putAll(); } });
+document.addEventListener('toggle',e=>{ const k=e.target&&e.target.getAttribute&&e.target.getAttribute('data-ckf'); if(k){ if(e.target.open) FOLD.add(k); else FOLD.delete(k); } },true);
+return {hub, review, on, _:{set:(i,m,f)=>{ IX=i; IFOR=DATA; MK=m; Object.assign(FS,f||{}); }, line, panel, save, OPEN}};
+})();
 // ---- 🖼️ Screens (owner, 4 Nov 2026: "per app, per Activity: visits, the ad impressions against them, the ratio — a NEW
 // tab"; "a score for every screen's views against its impressions, for the most visited screens; from it we see which screen
 // has a problem — requests low or show rate low — so we can send the developer a report and get a fix"). The build's files
@@ -26515,8 +26705,8 @@ const acCur=()=>{ if(!(ME&&ME.admin_api)||isAll()) return null; const c=tBase();
 // page's names are not on the window for it — this.isConnected skips it; ACO and CNS.open keep only what a reader opened)
 const acDet=(k,cls,sum)=>'<details class="'+cls+'" data-ac-k="'+puE(k)+'"'+(ACO.has(k)?' open':'')+' ontoggle="this.isConnected&amp;&amp;acTog(this)"><summary><span class="ac-sm">'+sum+'</span><span class="ac-chev" aria-hidden="true">›</span></summary>';
 function acTog(d){ const k=d.getAttribute('data-ac-k'); if(k) d.open?ACO.add(k):ACO.delete(k); }
-async function puApi(method,path,body,base='/api/admin/'){
-  try{ const r=await fetch(base+path,{method,credentials:'same-origin',redirect:'manual',cache:'no-store',
+async function puApi(method,path,body,base='/api/admin/',ms=0){   // (ms: given up after that long, and never arrives later)
+  try{ const r=await fetch(base+path,{method,credentials:'same-origin',redirect:'manual',cache:'no-store',signal:ms&&window.AbortSignal&&AbortSignal.timeout?AbortSignal.timeout(ms):undefined,
       headers:body?{'Content-Type':'application/json'}:{},body:body?JSON.stringify(body):undefined});
     if(r.type==='opaqueredirect') return {status:401,data:null};
     let j=null; try{ j=await r.json(); }catch(e){ j=null; }
@@ -27755,7 +27945,7 @@ function renderReview(){
   try{
     if(!RV.root){ const s=document.createElement("section"); s.className="screen"; s.dataset.screen="review"; s.id="rv-root";
       RV.root=s; rvWire(s); rvShell(); rvRenderAll(); }
-    rvPaint(RV.root); try{ RVS.sync(); }catch(e){}   // 🗂 Review Studio (₹ / $, a data refresh)
+    CK.review(); rvPaint(RV.root); try{ RVS.sync(); }catch(e){}   // 🗂 Review Studio (₹ / $, a data refresh)
   }catch(e){ try{ if(!RV.root){ RV.root=document.createElement("section"); RV.root.className="screen"; RV.root.dataset.screen="review"; RV.root.id="rv-root"; } }catch(_){} }
   return RV.root; }
 function rvPaint(root){ try{ (root||document).querySelectorAll(".rv-m").forEach(el=>{
@@ -27845,7 +28035,7 @@ function rvShell(){ const r=RV.root;
     '<button type="button" role="tab" id="rv-tb-today" data-rvtab="today" aria-controls="rv-v-today" aria-selected="true">'+rvEsc(RV_TXT.tab_today)+'<span class="rv-cnt" id="rv-tc-today"></span></button>'+
     '<button type="button" role="tab" id="rv-tb-sum" data-rvtab="sum" aria-controls="rv-v-sum" aria-selected="false" tabindex="-1">'+rvEsc(RV_TXT.tab_sum)+'<span class="rv-cnt" id="rv-tc-sum"></span></button>'+
     '<button type="button" role="tab" id="rv-tb-hist" data-rvtab="hist" aria-controls="rv-v-hist" aria-selected="false" tabindex="-1">'+rvEsc(RV_TXT.tab_hist)+"</button></div>"+
-    '<div id="rv-bans"></div>'+
+    '<div id="rv-bans"></div><div id="ck-rv"></div>'+   // (ck-rv: 🔎 each app's one line)
     '<div id="rv-v-today" role="tabpanel" aria-labelledby="rv-tb-today"></div>'+
     '<div id="rv-v-sum" role="tabpanel" aria-labelledby="rv-tb-sum" hidden></div>'+
     '<div id="rv-v-hist" role="tabpanel" aria-labelledby="rv-tb-hist" hidden></div>'+
@@ -27853,7 +28043,7 @@ function rvShell(){ const r=RV.root;
 function rvQ(sel){ return RV.root?RV.root.querySelector(sel):null; }
 function rvRenderAll(){ try{
     if(!RV.root) return;
-    rvTabsSync(); rvBanners();
+    CK.review(); rvTabsSync(); rvBanners();
     const tv=rvQ("#rv-v-today"); if(!tv) return;
     if(!RV.idx&&!RV.idxErr){ tv.innerHTML='<div class="rv-state"><p>⏳ Review load ho raha hai…</p></div>'; rvQ("#rv-v-sum").innerHTML=""; rvQ("#rv-v-hist").innerHTML=""; rvHead(); return; }
     if(RV.idxErr==="fail"){ const st='<div class="rv-state"><h2>Review load nahi ho paaya</h2><p>Net ya login check karo — login session khatam ho gaya ho to page reload karo.</p>'+
@@ -28397,13 +28587,13 @@ const topFeat=a=>{ const B=bads(a); if(a.top&&isBad(effSt(a,a.top))) return a.to
 /* ================= the layout: the Studio on top, the older tab folded under it ================= */
 function on(){ const r=RV.root; if(!r) return false; if(ON&&$('rs-root')&&$('rs-old')) return true;
   if(ST.view==null) ST.view=VIEWS.indexOf(RV.view)>=0?RV.view:'today';   // the first time: the view the page was opened on (#review/summary …)
-  ORDER=[...r.children]; const bans=r.querySelector('#rv-bans'), toast=r.querySelector('#rv-toast');
+  ORDER=[...r.children]; const bans=r.querySelector('#rv-bans'), lines=r.querySelector('#ck-rv'), toast=r.querySelector('#rv-toast');
   const st=document.createElement('div'); st.id='rs-root';
   const fold=document.createElement('details'); fold.id='rs-old'; fold.className='rs-old'; if(ST.oldOpen) fold.open=true;
   const sm=document.createElement('summary'); sm.innerHTML='<span class="rs-cv" aria-hidden="true">▸</span><span>🗂 Old views</span><span class="rs-oh" id="rs-oh">'+esc(ohTxt())+'</span>';
   const inner=document.createElement('div'); inner.className='rs-oldin'; fold.appendChild(sm); fold.appendChild(inner);
-  ORDER.forEach(n=>{ if(n!==bans&&n!==toast) inner.appendChild(n); });
-  r.insertBefore(st,r.firstChild); if(bans) r.insertBefore(bans,st); r.insertBefore(fold,toast&&toast.parentNode===r?toast:null);
+  ORDER.forEach(n=>{ if(n!==bans&&n!==lines&&n!==toast) inner.appendChild(n); });
+  r.insertBefore(st,r.firstChild); if(bans) r.insertBefore(bans,st); if(lines) r.insertBefore(lines,st); r.insertBefore(fold,toast&&toast.parentNode===r?toast:null);
   fold.addEventListener('toggle',()=>{ ST.oldOpen=fold.open; if(fold.open&&RV.view==='hist') try{ rvHistEnter(); }catch(e){} });
   // the Studio's tab keys stay in the Studio (the older tab's root handler would read them as ITS tabs)
   st.addEventListener('keydown',e=>{ const t=e.target; if(!(t&&t.getAttribute&&t.getAttribute('role')==='tab'&&t.hasAttribute('data-rsv'))) return;

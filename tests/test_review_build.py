@@ -734,7 +734,7 @@ def test_live_build_runs_the_review_step_once_and_a_crash_leaves_every_file_alon
     assert os.listdir(os.path.join(on_data, "review", "days"))
     hdr = raw_of(os.path.join(on_site, "_headers")).decode()
     assert hdr == raw_of(os.path.join(off_site, "_headers")).decode().replace(
-        "/index.html\n", "/review/*\n  Cache-Control: no-store\n\n/index.html\n")
+        "/check_*\n", "/review/*\n  Cache-Control: no-store\n\n/check_*\n")      # (🔎 Check now's rule comes after it)
     on = _site_files(on_site)
     off = _site_files(off_site)
     assert {k: v for k, v in on.items() if not k.startswith("review") and k != "_headers"} == \

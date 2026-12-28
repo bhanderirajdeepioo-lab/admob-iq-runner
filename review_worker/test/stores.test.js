@@ -418,7 +418,7 @@ test("[C-D8] partner users never reach a store: on beta's host and on alpha's ho
     ];
   }
   const PATHS = ["/api/review/me", `/api/review/day?d=${D1}`, `/api/review/calendar?from=${D0}&to=${D2}`, "/api/review/action", "/api/review/decide",
-    "/api/marks", "/api/marks/delete", "/api/levels", "/api/levels/act"];
+    "/api/marks", "/api/marks/delete", "/api/levels", "/api/levels/act", "/api/checks", "/api/checks/mark"];
   const s0 = t.db.statements.length;
   for (const base of [HOST.beta, HOST.alpha]) {
     for (const p of PATHS) {

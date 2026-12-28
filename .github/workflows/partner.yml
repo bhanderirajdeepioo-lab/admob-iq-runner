@@ -230,6 +230,7 @@ jobs:
           SCREENS_TAB:          ${{ vars.SCREENS_TAB || 'true' }}
           CPI_TAB:              ${{ vars.CPI_TAB || 'true' }}
           BE_TAB:               ${{ vars.BE_TAB || 'true' }}
+          CHECK_TAB:            ${{ vars.CHECK_TAB || 'true' }}
           REVIEW_ENABLED:       ${{ vars.REVIEW_ENABLED || 'false' }}
           REVIEW_READY_IST:     ${{ vars.REVIEW_READY_IST }}
           REVIEW_REBUILD_DAY:   ${{ vars.REVIEW_REBUILD_DAY }}

@@ -60,7 +60,7 @@ export function _resetLevelsForTests() {
 const isObj = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 const invalid = (field, msg) => new ApiError(400, "bad_request", { field, msg });
 
-function realDay(s) {
+export function realDay(s) {
   const m = typeof s === "string" ? DAY_RE.exec(s) : null;
   if (!m) return false;
   const d = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3]));

@@ -71,7 +71,8 @@ export const REG = {
    "/api/review/",
    "/api/marks",
    "/api/runner/",
-   "/api/team/"
+   "/api/team/",
+   "/api/checks"
   ],
   "files": [
    "dashboard.json.gz",
@@ -81,7 +82,8 @@ export const REG = {
   ],
   "prefixes": [
    "dashboard_old_",
-   "team/"
+   "team/",
+   "check_"
   ]
  },
  "sections": [

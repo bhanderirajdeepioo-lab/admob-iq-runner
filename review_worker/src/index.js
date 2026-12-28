@@ -14,6 +14,7 @@
 //   /api/levels     → 📉 CPI vs eCPM level actions (Access JWT, admins; a partner's ?t=<id>: + its staff; GET the actions, POST /api/levels/act
 //                     appends ONE action to config/cpi_levels.json with the GITHUB_TOKEN secret — see levels.js),
 //                     audited in D1 (lv_log)
+//   /api/checks     → 🔎 Check now answers (the owner only; GET all, POST /api/checks/mark → config/check_marks.json — checks.js)
 //   /team/*, /api/team/* → the team login (team.js, D35; owner host only, partner hosts 404 them)
 //   other /api/*    → 404 JSON
 //   everything else → the static dashboard (env.ASSETS), exactly as without this Worker
@@ -30,6 +31,7 @@ import {
 } from "./db.js";
 import { CFG_MSG, CONFIG_MAX_BYTES, serverSaveReady, githubConfig, validateSave, commitSave, auditSave } from "./config.js";
 import { levelsList, levelsAct, auditLevel, _resetLevelsForTests } from "./levels.js";
+import { checksList, checksMark, _resetChecksForTests } from "./checks.js";
 import { openSigned, _resetGoogleForTests } from "./google.js";
 import {
   classify, resolveSite, identify, partnerWho, partnerView, loginPage, hMe as meApi, adminApi, assetHeaders, CODE_FILES, TENANT_ID_RE, ALL_ID,
@@ -51,6 +53,8 @@ const MARKS_PATH = "/api/marks";
 const MARKS_ROUTES = { "": ["GET", "POST"], "/delete": ["POST"] };   // /api/marks · /api/marks/delete
 const LEVELS_PATH = "/api/levels";
 const LEVELS_ROUTES = { "": "GET", "/act": "POST" };                    // /api/levels · /api/levels/act
+const CHECKS_PATH = "/api/checks";
+const CHECKS_ROUTES = { "": "GET", "/mark": "POST" };                   // /api/checks · /api/checks/mark
 const CONNECT_WRITES = new Set(["/api/connect/scan", "/api/connect/delete", "/api/connect/tick", "/api/connect/confirm"]);   // the only partner writes (D8: own connections; D17b: a 🆕 app's tick; D28: its line's "Haan")
 const MAX_BODY = 8192;
 const CONFIG_MAX_BODY = CONFIG_MAX_BYTES + 8192;   // {file, content}: the change (one Approve all ≈ 100 KiB) + the envelope
@@ -113,6 +117,7 @@ export function _resetForTests() {
   _resetAuthForTests();
   _resetSchemaForTests();
   _resetLevelsForTests();
+  _resetChecksForTests();
   _resetTenantForTests();
   _resetGoogleForTests();
   _resetConnectForTests();
@@ -620,6 +625,35 @@ async function levelsApi(request, env, url, rc) {
   return json(200, await levelsAct({ env, email, admin, body, now, audit, dir, st }));
 }
 
+// ── 🔎 Check now answers (/api/checks; the rules live in checks.js) ─────────────────────────────
+
+async function checksApi(request, env, url, rc) {
+  const sub = url.pathname.slice(CHECKS_PATH.length);
+  // the root company only: there is no ?t= form
+  if (!Object.hasOwn(CHECKS_ROUTES, sub) || url.searchParams.has("t")) throw new ApiError(404, "not_found");
+  let who;
+  try {
+    who = await identify(request, env, rc);
+  } catch (e) {
+    throw e.status === 403 ? new ApiError(404, "not_found") : e;
+  }
+  if (!who.admin) throw new ApiError(404, "not_found");
+  const method = CHECKS_ROUTES[sub];
+  if (request.method !== method) throw new ApiError(405, "method_not_allowed", { allow: method });
+  if (method === "GET") return json(200, await checksList(env));
+  const body = await readJsonBody(request, url, MAX_BODY, { msg: "Request bahut badi hai" });
+  const db = env.REVIEW_DB;
+  if (!db || typeof db.prepare !== "function" || typeof db.batch !== "function") throw new ApiError(500, "misconfigured");
+  try {
+    await ensureSchema(db);
+  } catch (e) {
+    console.error("checks-api: schema", errType(e));
+    throw new ApiError(503, "db_unavailable");
+  }
+  const onAuditError = (e) => console.error("checks-api: audit", errType(e));
+  return json(200, await checksMark({ env, email: who.email, body, now: new Date().toISOString(), db, onAuditError }));
+}
+
 const DATA_RE = /\.json(\.gz)?$/;
 const TREE_PAGE_RE = /^\/t\/([a-z0-9][a-z0-9_-]{0,31})(\/(?:index\.html)?)?$/;
 const TREE_RE = /^\/t\/[a-z0-9][a-z0-9_-]{0,31}(\/.*)$/;
@@ -719,6 +753,7 @@ async function route(request, env, ctx) {
   if (p.startsWith(CONFIG_PREFIX)) return configApi(request, env, url, rc);
   if (p === MARKS_PATH || p.startsWith(MARKS_PATH + "/")) return marksApi(request, env, url, rc);
   if (p === LEVELS_PATH || p.startsWith(LEVELS_PATH + "/")) return levelsApi(request, env, url, rc);
+  if (p === CHECKS_PATH || p.startsWith(CHECKS_PATH + "/")) return checksApi(request, env, url, rc);
   if (p === "/api" || p.startsWith("/api/")) throw new ApiError(404, "not_found");
   if (env && env.ASSETS && typeof env.ASSETS.fetch === "function") {
     const req = assetRequest(request, url, site, rc);
@@ -730,6 +765,8 @@ async function route(request, env, ctx) {
     if ((lh === "/t" || dp.toLowerCase().startsWith("/t/")) && (site.mode === "legacy" || dp !== ap || head !== lh)) throw new ApiError(404, "not_found");
     // allow-list, never trust the asset server: an unlisted quirk (";" params, trailing dot/space trim) can't reach another tree; C-G1 checks real file names pass
     if (/[^A-Za-z0-9._\/-]|\.(\/|$)/.test(dp)) throw new ApiError(404, "not_found");
+    // check_<app>.json.gz is the owner's alone: owner-host staff never meet classify(), and no company tree serves it
+    if (/\/check_/i.test(dp) && (/^\/t\//i.test(dp) || !(await identify(request, env, rc).catch(() => null))?.admin)) throw new ApiError(404, "not_found");
     let res = await env.ASSETS.fetch(req);
     // the asset server fails now and then on large files: one retry hides a transient 5xx
     if (res.status >= 500 && (req.method === "GET" || req.method === "HEAD")) { res.body?.cancel().catch(() => {}); console.warn("review-api: asset retry", res.status); res = await env.ASSETS.fetch(req); }
