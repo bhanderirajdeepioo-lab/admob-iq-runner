@@ -58,9 +58,14 @@ def full(tmp_path_factory):
 def test_loading_then_all_time_by_default_and_the_standard_picker(full):
     assert "📱 Devices ka data load ho raha hai" in full["loading"]
     s = full["all"]
-    assert ("Today Yesterday Last 7 days This month Last month Last 30 days Last 60 days Last 90 days All time Custom "
+    assert ("Today Yesterday Last 7 days This month Last month Last 30 days Last 60 days Last 90 days This year Last year All time "
+            "Custom "
             "‹ Sep 2026 ›") in s
     assert 'data-roi-dvper="all" aria-pressed="true"' in full["all_html"]
+    # This year (28 Dec 2026) = Custom 1 Jan … today, to the last cell; Last year: the installs start this year — said
+    rows = lambda x: x[x.index("›") + 1:]
+    assert full["year_on"] and rows(full["year"]) == rows(full["year_cus"]).replace(" –", "", 1) and "Installs 39,330" in full["year"]
+    assert rows(full["lastyear"]).strip() == "Is period me data nahi — installs 20 Jan 2026 se hain."
     days = (T.TODAY - T.FIRST).days + 1
     assert "Installs %s" % format(138 * days, ",") in s and "20 Jan – 31 Oct 2026" in s       # from the app's first install day
     assert "XBrand Phone 1" in s and "Purane din" not in s and "⚠️" not in s and "≈ Is period" not in s

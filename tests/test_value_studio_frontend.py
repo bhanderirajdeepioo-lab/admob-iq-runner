@@ -396,13 +396,18 @@ def test_the_owners_standard_picker_renders_every_choice(report):
     before it); nothing renders NaN / Infinity / undefined."""
     r = J(report, "stdper")
     # + the month mover (4 Nov 2026): today 21 Sep → Last month (Aug) shown, ‹ Jul, › Sep
-    assert r["order"] == ["today", "yday", "7", "14", "tm", "lm", "30", "60", "90", "all", "c", "mon:2026-07", "mon:2026-08",
-                          "mon:2026-09"]
+    assert r["order"] == ["today", "yday", "7", "14", "tm", "lm", "30", "60", "90", "year", "lastyear", "all", "c",
+                          "mon:2026-07", "mon:2026-08", "mon:2026-09"]
     m = r["mon:2026-08"]
     assert m["bad"] is False and m["pressed"] == "mon:2026-08" and not m["empty"]
     for k in ("7", "today", "yday", "tm", "lm", "90", "all"):
         assert r[k]["bad"] is False and r[k]["pressed"] == k, k
     assert r["today"]["empty"] and r["yday"]["empty"] and not any(r[k]["empty"] for k in ("7", "tm", "lm", "90", "all"))
+    assert r["today"]["why"] == "abhi data me nahi — install-day data 16 Sep tak hai"
+    assert r["mon:2025-06"]["why"] == "data me nahi — install-day data 21 Jul 2025 se hai" and r["mon:2025-06"]["empty"] and r["mon:2025-06"]["bad"] is False   # before the first install week
+    # This year / Last year (28 Dec 2026): the install weeks their days fall in — the week over 1 January is in both
+    assert all(r[k]["bad"] is False and r[k]["pressed"] == k and not r[k]["empty"] for k in ("year", "lastyear"))
+    assert r["lastyear"]["W"]["i0"] == 0 and r["lastyear"]["W"]["i1"] == r["year"]["W"]["i0"] == 23 and r["year"]["W"]["i1"] == 59
     assert r["90"]["W"]["L"] == 12 and r["90"]["W"]["i1"] == r["7"]["W"]["i1"]
     assert r["tm"]["W"]["i1"] == r["7"]["W"]["i1"] and r["lm"]["W"]["i1"] <= r["tm"]["W"]["i0"] + 1
     assert r["all"]["nc"] and r["all"]["W"]["i0"] == 0 and r["all"]["W"]["cL"] == 0

@@ -107,7 +107,8 @@ def test_detail_sections_in_order_with_english_titles(report, fixture):
         assert a["imp_line"].startswith("📦 "), r["app"]
         assert {"7-day average", "Every day", "30 days", "90 days", "1 year", "All time"} <= set(a["chips_seen"]), r["app"]
         # the owner's standard picker (3 Nov 2026) + 1 year
-        assert {"Today", "Yesterday", "7 days", "This month", "Last month", "60 days", "Custom"} <= set(a["chips_seen"]), r["app"]
+        assert {"Today", "Yesterday", "7 days", "This month", "Last month", "60 days", "This year", "Last year",
+                "Custom"} <= set(a["chips_seen"]), r["app"]
 
 
 def test_header_names_app(report, fixture):
@@ -877,7 +878,8 @@ def test_pf_ranges_default_90_and_chart_points(report):
     assert S["90d"]["ranges"] == [["today", "Today", False], ["yesterday", "Yesterday", False], ["7d", "7 days", False],
                                   ["month", "This month", False], ["lastmonth", "Last month", False],
                                   ["30d", "30 days", False], ["60d", "60 days", False], ["90d", "90 days", True],
-                                  ["180d", "6 months", False], ["all", "All time", False], ["custom", "Custom", False]]
+                                  ["180d", "6 months", False], ["year", "This year", False], ["lastyear", "Last year", False],
+                                  ["all", "All time", False], ["custom", "Custom", False]]
     for k, N in (("30d", 30), ("90d", 90), ("180d", 180), ("all", n)):
         want = [d for d in sorted(days)[-min(N, n):] if days[d]["k"]]
         pts = S[k]["pts"]

@@ -370,7 +370,9 @@ def test_the_owners_standard_picker_on_the_top_numbers(report):
     assert (w["lm"]["from"], w["lm"]["to"], w["lm"]["days"]) == ("2026-08-01", "2026-08-31", 31)
     assert (w["90"]["from"], w["90"]["to"], w["90"]["days"]) == ("2026-06-26", "2026-09-23", 90)
     assert (w["all"]["from"], w["all"]["to"], w["all"]["days"]) == ("2026-01-01", "2026-09-23", 266)
-    assert jout(report, "opts") == ["today", "yday", "7", "14", "tm", "lm", "30", "60", "90", "all", "custom"]
-    assert report["out"]["load_all"] == "all"
+    # This year = 1 Jan … the last day with data; Last year: no GA4 day in it → empty, never the first days of the data
+    assert (w["year"]["from"], w["year"]["to"], w["year"]["days"]) == ("2026-01-01", "2026-09-23", 266) and w["lastyear"]["empty"]
+    assert jout(report, "opts") == ["today", "yday", "7", "14", "tm", "lm", "30", "60", "90", "year", "lastyear", "all", "custom"]
+    assert json.loads(report["out"]["load_all"]) == ["all", "year", "lastyear"]
     e = jout(report, "empty_label")
     assert e["empty"] and e["label"] == "No GA4 data for this period yet (GA4 data till 23 Sep)"

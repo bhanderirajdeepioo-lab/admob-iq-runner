@@ -91,6 +91,7 @@ def test_picker_dates(out):
     assert r["tm"] == ["2026-03-01", "2026-03-30"] and r["lm"] == ["2026-02-01", "2026-02-28"]
     assert r["mon_feb"] == ["2026-02-01", "2026-02-28"] and r["mon_mar"] == ["2026-03-01", "2026-03-30"]
     assert r["all"] == ["2026-01-01", "2026-03-30"]
+    assert r["year"] == ["2026-01-01", "2026-03-30"] and r["lastyear"] == ["2025-01-01", "2025-12-31"]
     assert r["cus"] == ["2026-03-10", "2026-03-20"]                                 # swapped when reversed
     assert r["cus_clamp"] == ["2026-01-01", "2026-03-30"] and r["cus_empty"] == ["2026-01-01", "2026-03-30"]   # inside [d0, td]
     assert r["bogus"] == r["30"]
@@ -148,7 +149,7 @@ def test_app_page_parts(out):
     assert a["editor"] and a["title"] and a["unjudged"] == 0                         # "Activity" dropped, the full class on hover
     assert a["folds"] == ["src", "cov", "rep", "how"]
     assert a["cov_fold"] and a["rep_fold"] and a["src_fold"] and a["notes"]
-    assert a["chips"] == ["today", "yday", "7", "tm", "lm", "30", "60", "90", "all", "cus", "mon:2026-01", "mon:2026-02", "mon:2026-03"]
+    assert a["chips"] == ["today", "yday", "7", "tm", "lm", "30", "60", "90", "year", "lastyear", "all", "cus", "mon:2026-01", "mon:2026-02", "mon:2026-03"]
     assert a["mover"] == [["mon:2026-01", "false", False, "‹"], ["mon:2026-02", "false", False, "Feb 2026"], ["mon:2026-03", "false", False, "›"]]
 
 
@@ -865,7 +866,7 @@ def test_v4_signals_not_judged_no_final_day_and_the_unit_mix(out):
     assert "✅" not in c["60"] and ("Is period me final dino me screen-wise ads ka koi poora din nahi — signals judge nahi ho "
                                     "sake.") in c["60"]
     assert "✅ Is period me koi signal nahi" in c["mon:2026-02"]
-    assert "✅ Judge hue signals (💡 ⚠️) me koi nahi · 🔻 —: All time pe 🔻 nahi" in c["all"]
+    assert "✅ Judge hue signals (💡 ⚠️) me koi nahi · 🔻 —: isse pehle ke din nahi" in c["all"]
     # All apps: a "—" in the counts says why (the card head's title)
     assert r["all7"]["v4q"]["Signals"] == ["💡 0 · ⚠️ — · 🔻 0", SGW] and r["all30"]["v4q"]["Signals"][1] == ""
     # no final day (Yesterday): its ⚠️ is never shown, never sorts or pins a row; the row's report says why
@@ -1091,6 +1092,15 @@ def test_v4_the_ads_dash_and_the_note_name_the_days_own_causes(out):
     assert "Is period me: Ads 3/5 din (1 din GA4 copy — screen-wise nahi gine) (1 din GA4 ne kaat / sample kiye). " in t["part"]["note"]
 
 
+def test_v4_a_year_the_data_does_not_have_yet_says_so(out):
+    """The page can go live before the first build that makes the years' windows: "This year" then says the next build brings
+    it, never "is app ka data nahi" (the app has data in it)."""
+    a = _c(out["v4"]["third"]["allYr"]["v4g"])
+    assert a["Users"] == a["Signals"] == ("—", "ye period agle build me aayega")
+    gone, note, page = out["v4"]["yr"]
+    assert gone == -1 and "Users: ye period agle build me aayega. " in note and "app ka data nahi" not in page
+
+
 def test_v4_all_apps_users_why_is_never_the_signals(out):
     # Yesterday is a dashboard period with no final day: "no final day" is the Signals cell's why alone (users need none)
     a = _c(out["v4"]["third"]["allY"]["v4g"])
@@ -1121,8 +1131,8 @@ def test_v4_the_report_names_the_kinds_judged(out):
     k = out["v4"]["review"]["kinds"]
     assert k["d7"].endswith("No signal among the kinds judged (Room for ads, Dropped); not judged: Ads wasted (no AdMob fill "
                             "or no row with fill).")
-    assert k["all"].endswith("No signal among the kinds judged (Room for ads, Ads wasted); not judged: Dropped (nothing before "
-                             "All time).")
+    assert k["all"].endswith("No signal among the kinds judged (Room for ads, Ads wasted); not judged: Dropped (no days "
+                             "before this period).")
     assert k["delta"].endswith("No signal among the kinds judged (Room for ads); not judged: Ads wasted (no AdMob fill or no row "
                                "with fill), Dropped (under 7 days with users on both sides).")
     assert k["feb"].endswith("\n\nNo signal in this period.")                        # (every kind judged: as before)

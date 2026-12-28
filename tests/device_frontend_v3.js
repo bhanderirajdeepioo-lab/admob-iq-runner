@@ -87,6 +87,11 @@ async function range(D, lo, hi, cc, min) {
     out.mon = strip(R._.devView(d));
     R._.dvSet('', 'st', 1, 'mon:' + D.today.slice(0, 7));
     out.mon_cur = strip(R._.devView(d));
+    // This year = Custom 1 Jan … today; Last year: the installs start this year — said, never a load that has no end
+    R._.dvSet('', 'st', 1, 'year'); R._.devView(d); for (let i = 0; i < 20; i++) await tick(); out.year = strip(R._.devView(d));
+    out.year_on = R._.devView(d).includes('data-roi-dvper="year" aria-pressed="true"');
+    R._.dvSet('', 'st', 1, 'cus', '2026-01-01', D.today); R._.devView(d); for (let i = 0; i < 20; i++) await tick(); out.year_cus = strip(R._.devView(d));
+    R._.dvSet('', 'st', 1, 'lastyear'); out.lastyear = strip(R._.devView(d));
     R._.dvSet('XA', 'st', 1, 'all');
     out.cc = strip(R._.devView(d));
     R._.dvSet('', 'st', 1, 'nonsense');

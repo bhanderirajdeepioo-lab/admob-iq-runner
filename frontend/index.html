@@ -275,6 +275,7 @@ table.tm-snap{width:100%;border-collapse:collapse;font-size:12px}.tm-snap th,.tm
   .rng-mon button{background:none;border:0;color:var(--ink2);font:inherit;font-weight:700;padding:2px 6px;border-radius:6px;cursor:pointer}
   .rng-mon button[aria-pressed="true"]{background:rgba(61,208,240,.16);color:#fff}
   .rng-mon button[disabled]{opacity:.35;cursor:default}
+  .mvm{display:inline-flex;gap:inherit;align-items:inherit;flex:none}   /* ‹ Oct 2026 › wraps as one piece, in every picker */
   .std-cus input{background:var(--panel);border:1px solid var(--line2);color:var(--ink);border-radius:7px;padding:4px 8px;font:inherit;font-size:12px;color-scheme:dark}
   .std-cus button{border:1px solid var(--cyan);background:rgba(61,208,240,.14);color:#fff;font:inherit;font-weight:650;font-size:12px;padding:5px 11px;border-radius:8px;cursor:pointer}
   .lgd{display:flex;gap:16px;flex-wrap:wrap;font-size:11.5px;color:var(--muted);margin-top:8px}.lgd span{display:inline-flex;align-items:center;gap:6px}.dot{width:9px;height:9px;border-radius:3px;display:inline-block}
@@ -4870,7 +4871,7 @@ body.us-lock[data-screen="uninstall"]{overflow:hidden}
       <div class="tb-ctl">
       <label class="ctrl" id="apk" for="apk-btn" style="cursor:pointer;gap:6px" title="Ek app choose karo — poora dashboard us app ka ho jayega"><span id="appsel-ic" aria-hidden="true">📱</span> <span class="cx">App:</span><select id="appsel" hidden tabindex="-1" aria-hidden="true"></select><button type="button" id="apk-btn" aria-haspopup="listbox" aria-expanded="false" aria-controls="apk-list"><span id="apk-nm">All apps</span><span class="apk-cv" aria-hidden="true">▾</span></button></label>
       <span class="ctrl" id="smp-pick" title="Yahan Period picker lagu nahi — har section ki dates us section me likhi hain">📅 Dates: in each section</span>
-      <label class="ctrl" id="rangectl" style="cursor:pointer;gap:6px" title="Time period — poora dashboard isi window ka data dikhata hai"><span class="cx">🗓<span class="tb-w"> Period:</span></span><select id="rangesel" style="background:transparent;border:none;color:var(--ink);font:inherit;font-weight:700;cursor:pointer;outline:none"><option value="today">Today</option><option value="yesterday">Yesterday</option><option value="7d">7 days</option><option value="month">This month</option><option value="lastmonth">Last month</option><option value="30d">30 days</option><option value="60d">60 days</option><option value="90d">90 days</option><option value="all">All time</option><option value="custom">Custom…</option></select></label>
+      <label class="ctrl" id="rangectl" style="cursor:pointer;gap:6px" title="Time period — poora dashboard isi window ka data dikhata hai"><span class="cx">🗓<span class="tb-w"> Period:</span></span><select id="rangesel" style="background:transparent;border:none;color:var(--ink);font:inherit;font-weight:700;cursor:pointer;outline:none"><option value="today">Today</option><option value="yesterday">Yesterday</option><option value="7d">7 days</option><option value="month">This month</option><option value="lastmonth">Last month</option><option value="30d">30 days</option><option value="60d">60 days</option><option value="90d">90 days</option><option value="year">This year</option><option value="lastyear">Last year</option><option value="all">All time</option><option value="custom">Custom…</option></select></label>
       <span class="ctrl" id="rangecustom" style="display:none;gap:6px"><input type="date" id="rc-from" style="background:transparent;border:none;color:var(--ink);font:inherit;color-scheme:dark;outline:none"><span class="cx">→</span><input type="date" id="rc-to" style="background:transparent;border:none;color:var(--ink);font:inherit;color-scheme:dark;outline:none"><span class="lnk" style="cursor:pointer;color:var(--cyan);font-weight:700" onclick="applyRangeCustom()">Apply</span></span>
       <span class="ctrl rng-mon" id="rangemon" title="Ek poora mahina — ‹ › se pichhla / agla"></span>
       <select class="ctrl" id="tpick" style="display:none" aria-label="Partner" onchange="tpPick(this)"></select>
@@ -5397,6 +5398,7 @@ function windowDates(axis, range, cf, ct){
   if(range==='custom'){ const a=cf||"", b=ct||""; return axis.filter(d=>(!a||d>=a)&&(!b||d<=b)); }
   const comp = T ? axis.filter(d=>d!==T) : axis.slice();     // complete days = axis minus partial today
   if(range==='all')   return comp;
+  if(range==='year'){ const y=(L||(comp.length?comp[comp.length-1]:"")).slice(0,4); return comp.filter(d=>d.slice(0,4)===y); }   // (as This month: the latest complete day's)
   const ms=monSpan(range,T); if(ms) return (ms[1]===T?comp:axis).filter(d=>d>=ms[0]&&d<=ms[1]);
   if(range==='month'){ const mo=(L||(comp.length?comp[comp.length-1]:"")).slice(0,7); return comp.filter(d=>d.slice(0,7)===mo); }
   // Last month = the calendar month before the one we are IN, whole (1st to last day), so
@@ -5422,22 +5424,29 @@ function monOf(k){ const m=MON_RE.exec(String(k==null?'':k)); return m?m[1]:null
 function monAdd(ym,k){ let y=+ym.slice(0,4), m=+ym.slice(5,7)-1+k; y+=Math.floor(m/12); m=((m%12)+12)%12; return y+'-'+String(m+1).padStart(2,'0'); }
 function monLastDay(ym){ return ym+'-'+String(new Date(Date.UTC(+ym.slice(0,4),+ym.slice(5,7),0)).getUTCDate()).padStart(2,'0'); }
 function monName(ym){ return ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][+ym.slice(5,7)-1]+' '+ym.slice(0,4); }
-// a month key's days [1st, its last day — the current month: today (T)] or null for any other key
-function monSpan(key,T){ const m=monOf(key); if(!m) return null; const l=monLastDay(m); return [m+'-01',T&&T<l?T:l]; }
+// This year / Last year (owner, 28 Dec 2026: "time picker ma this year ane last year add karo"): in every picker after its N
+// days, before All time. This year = its 1 Jan … today (T); Last year = the whole calendar year before
+const YRS=[['year','This year'],['lastyear','Last year']], isYr=k=>k==='year'||k==='lastyear';
+const perWord=k=>monOf(k)?monName(monOf(k)):(YRS.find(y=>y[0]===k)||[])[1]||'';   // a picked month's / year's name
+// a year's / a month key's days [1st, its last day — the current one: today (T)] or null for any other key
+function monSpan(key,T){ if(isYr(key)){ const y=+String(T||'').slice(0,4); return !y?null:key==='year'?[y+'-01-01',T]:[y-1+'-01-01',y-1+'-12-31']; }
+  const m=monOf(key); if(!m) return null; const l=monLastDay(m); return [m+'-01',T&&T<l?T:l]; }
 // the mover in a picker's own button style: b(key, label, picked, disabled, aria label) → one button. key: the picker's
 // choice; T: its today; first: its data's first day (‹ stops at that month)
 function monMover(key,T,first,b,last){ const cur=String(T||'').slice(0,7); if(!/^\d{4}-\d{2}$/.test(cur)) return '';
   const hi=last&&last<cur?last:cur;                       // last: the newest month offered (a view of whole months only)
   let ym=monOf(key)||((key==='tm'||key==='month')?cur:monAdd(cur,-1)); if(ym>hi) ym=hi;
   const lo=String(first||'').slice(0,7)||ym, p=monAdd(ym,-1), n=monAdd(ym,1);
-  return b('mon:'+p,'‹',false,p<lo,'Previous month: '+monName(p))+b('mon:'+ym,monName(ym),monOf(key)===ym,false,'Pick '+monName(ym))
-    +b('mon:'+n,'›',false,n>hi,'Next month: '+monName(n)); }
+  return `<span class="mvm">${b('mon:'+p,'‹',false,p<lo,'Previous month: '+monName(p))}${b('mon:'+ym,monName(ym),monOf(key)===ym,false,'Pick '+monName(ym))}${
+    b('mon:'+n,'›',false,n>hi,'Next month: '+monName(n))}</span>`; }
+// a period without a day in GA4's data [first, last]: it ended before the first one (hi: its last day), or GA4 is not there yet
+function ga4No(hi,first,last,f){ return hi&&hi<first?`nahi — GA4 data ${f(first)} se hai`:`abhi nahi — GA4 data ${f(last)} tak hai (GA4 2–3 din peeche chalta hai)`; }
 // ---- a daily chart's period (the owner's standard picker, 3 Nov 2026: Today · Yesterday · 7 days · This month · Last month ·
-// 30 / 60 / 90 days · All time · Custom, in his order) on the chart's own sorted dates: Today / Yesterday = that day on the AdMob
+// 30 / 60 / 90 days · This year · Last year · All time · Custom, in his order) on the chart's own sorted dates: Today / Yesterday = that day on the AdMob
 // calendar (DATA.today_date); This / Last month = its calendar month; N days = the chart's last N dates; All time = every
 // date; Custom = from–to (swapped when reversed). → [first index, last index], or null when no date of the chart is in it
 // (the chart says so). extra: a chart's own longer choices ({key: N days}, e.g. 1 year).
-const STD_KEYS=[['today','Today'],['yesterday','Yesterday'],['7d','7 days'],['month','This month'],['lastmonth','Last month'],['30d','30 days'],['60d','60 days'],['90d','90 days'],['all','All time'],['custom','Custom']];
+const STD_KEYS=[['today','Today'],['yesterday','Yesterday'],['7d','7 days'],['month','This month'],['lastmonth','Last month'],['30d','30 days'],['60d','60 days'],['90d','90 days'],...YRS,['all','All time'],['custom','Custom']];
 const STD_N={'7d':7,'30d':30,'60d':60,'90d':90};
 function stdSpan(dates,key,cf,ct,extra){ const n=(dates||[]).length; if(!n) return null;
   const T=(typeof DATA!=='undefined'&&DATA&&DATA.today_date)||dates[n-1], DAY=864e5, iso=t=>new Date(t).toISOString().slice(0,10);
@@ -5452,7 +5461,7 @@ function stdSpan(dates,key,cf,ct,extra){ const n=(dates||[]).length; if(!n) retu
   const ms=monSpan(key,T); if(ms) return inR(ms[0],ms[1]);
   return [0,n-1]; }
 // the period's words for a chart line (its dates follow): '' for N days / All time / Custom (their line says them already)
-function stdWord(key){ return monOf(key)?monName(monOf(key)):(({today:'Today',yesterday:'Yesterday',month:'This month',lastmonth:'Last month'})[key]||''); }
+function stdWord(key){ return perWord(key)||(({today:'Today',yesterday:'Yesterday',month:'This month',lastmonth:'Last month'})[key]||''); }
 // Custom's two dates + Show for a chart (inputs id-f / id-t inside the chart's first … last date; apply(from, to))
 function stdCusBox(id,d0,dN,f,t,apply){ return `<div class="std-cus"><input type="date" id="${id}-f" aria-label="From" min="${d0}" max="${dN}" value="${f||d0}"><span class="faint">se</span><input type="date" id="${id}-t" aria-label="To" min="${d0}" max="${dN}" value="${t||dN}"><button type="button" onclick="${apply}(document.getElementById('${id}-f').value,document.getElementById('${id}-t').value)">Show</button></div>`; }
 function sumDaily(daily, winSet){
@@ -5464,7 +5473,7 @@ function sumDaily(daily, winSet){
           // AdMob's own ratio, so no 100% cap (an ad matched one day and shown the next can pass it)
           show: ma? im/ma : 0, ctr: im? ck/im : 0};
 }
-function pRangeLabel(r){if(monOf(r)) return monName(monOf(r)); return {today:'Today',yesterday:'Yesterday','7d':'7 days','30d':'30 days','60d':'60 days','90d':'90 days',month:'This month',lastmonth:'Last month',all:'All time',custom:'Custom'}[r]||r;}
+function pRangeLabel(r){return perWord(r)||{today:'Today',yesterday:'Yesterday','7d':'7 days','30d':'30 days','60d':'60 days','90d':'90 days',month:'This month',lastmonth:'Last month',all:'All time',custom:'Custom'}[r]||r;}
 // portfolio calendar axis (all placement dates), cached; invalidated each render()
 function gAxis(){ const ci=allCoI(); if(ci!=null) return allAxis(ci);   // All: the company in context's own axis (as on its page)
   if(window.__ax) return window.__ax; window.__ax=[...new Set((DATA.placements||[]).flatMap(p=>(p.daily||[]).map(r=>r[0])))].sort(); return window.__ax; }
@@ -5478,6 +5487,10 @@ function curWinLabel(){ const cl=allWinLbl(curWinLabel); if(cl) return cl; const
 // the window's dates alone (no "Today" / "Yesterday" word): for a caption that already names the period
 function curWinDates(){ const cl=allWinLbl(curWinDates); if(cl) return cl; const w=curWinArr(); if(!w.length) return 'is range me data nahi'; const a=w[0],b=w[w.length-1];
   return (a===b?fmtDY(a):fmtRange(a,b)+' · '+w.length+'d')+(a===b&&relDay(a)==='Today'?' · live':''); }
+// an app whose AdMob data starts after the days ws (and nothing spent on it in them): its first day — it shows "—", never "$0"; else ''
+function apLate(app,ws){ let f=''; (DATA.placements||[]).forEach(p=>{ const d=p.app===app&&((p.daily||[])[0]||[])[0]; if(d&&(!f||d<f)) f=d; });
+  if(!ws.size) return ''; for(const d of ws) if(d>=f) return ''; return spendByApp(ws)[app]>0?'':f; }
+const apFrom=f=>`data ${fmtDY(f)} se hai`;
 // "Today" / "Yesterday" for the AdMob day of this build (DATA.today_date, the report's own time zone) and the one before; else ''
 function relDay(d){ const T=(typeof DATA!=='undefined'&&DATA&&DATA.today_date)||''; if(!d||!T) return ''; if(d===T) return 'Today';
   const t=Date.parse(T+'T00:00:00Z'); return isFinite(t)&&d===new Date(t-864e5).toISOString().slice(0,10)?'Yesterday':''; }
@@ -6084,7 +6097,7 @@ function hubOv(s){ if(!HUB.on||!APP||!s) return s;
   return s; }
 function hubDay(){ return (DATA&&DATA.latest_complete)||''; }
 // the top bar's Period, as a caption: "Today" / "Yesterday" / "Last 7 days" … (a one-day custom range: its Today / Yesterday)
-function hubPerName(){ if(monOf(RANGE)) return monName(monOf(RANGE)); if(RANGE==='custom'){ const w=curWinArr(); return (w.length===1&&relDay(w[0]))||'Custom'; }
+function hubPerName(){ if(perWord(RANGE)) return perWord(RANGE); if(RANGE==='custom'){ const w=curWinArr(); return (w.length===1&&relDay(w[0]))||'Custom'; }
   return {today:'Today',yesterday:'Yesterday','7d':'Last 7 days','30d':'Last 30 days','60d':'Last 60 days','90d':'Last 90 days',month:'This month',lastmonth:'Last month',all:'All time'}[RANGE]||'Period'; }
 // the app's AdMob day: revenue / impressions on `day`, and its usual (the 7 complete days before it, per day)
 function hubRev(name){ const L=hubDay(), T=(DATA&&DATA.today_date)||''; const ax=gAxis().filter(d=>d!==T&&d<L).slice(-7), ws=new Set(ax);
@@ -6323,7 +6336,9 @@ function renderOverview(){
   // an app picked from the Uninstall tab can have no AdMob row: say so — never $0 tiles that read like a revenue drop
   if(APP&&!(DATA.apps||[]).some(x=>x.name===APP)){ s.innerHTML=`<div class="verdict" style="background:linear-gradient(90deg,#12213a,transparent);border:1px solid var(--line2);margin-bottom:14px"><div>${appIcon(APP,32)}</div><div><div class="big">${hAttr(APP)}</div><div class="muted" style="font-size:12.5px">Is app ka AdMob (kamai) data nahi — iska sirf GA4 uninstall data hai.</div></div><div class="spacer"></div><span class="lnk" onclick="show('uninstall')">See Uninstall →</span><span class="lnk" style="margin-left:12px" onclick="setApp('')">✕ Show all apps</span></div>`; return s; }
   const fp=fPlace();const ap=APP?(DATA.apps.find(x=>x.name===APP)||{}):null;
-  const winSet=curWin();const dspan=curWinLabel();
+  const winSet=curWin();
+  const noT=x=>{ const w=(x&&winOf(x))||winSet, f=x&&apLate(x,w); return !w.size?'is range me data nahi':f?apFrom(f):''; };   // nothing of it in the Period: "—", never "$0"
+  const noW=x=>!!noT(x||APP), nz=(v,x)=>noW(x)?'—':v, dspan=(APP&&noT(APP))||curWinLabel();
   // portfolio (or app) totals summed from each placement's per-day raw counts over the window
   let E=0,I=0,Q=0,M=0;const dayRev={};
   fp.forEach(p=>{const ws=winOf(p.app)||winSet, m=sumDaily(p.daily,ws);E+=m.earn;I+=m.impr;Q+=m.req;M+=m.matched;   // (All: its company's window)
@@ -6333,7 +6348,7 @@ function renderOverview(){
   let trendSeries=trendDates.map(d=>Math.round(dayRev[d]/1e6*100)/100);
   let fb=false; const trendIn=(x,d)=>!isAll()||ALLN<2||(fb?d!==allD(x).today_date:(winOf(x)||winSet).has(d));   // (All: a company's spend only on its own days)
   if(trendSeries.length<2){ fb=true;                            // 1-day window → recent context so chart isn't empty
-    const ax=gAxis().filter(d=>d!==(DATA.today_date||'')).slice(-14);const axs=new Set(ax);const dr={};
+    const ax=noW()?[]:gAxis().filter(d=>d!==(DATA.today_date||'')).slice(-14);const axs=new Set(ax);const dr={};   // (no day of the Period: no bars under a "—")
     fp.forEach(p=>{ const T=allD(p.app).today_date; (p.daily||[]).forEach(r=>{if(axs.has(r[0])&&r[0]!==T)dr[r[0]]=(dr[r[0]]||0)+r[1]*kR(r[0]);}); });   // (All: no company's open day)
     trendDates=ax; trendSeries=ax.map(d=>Math.round((dr[d]||0)/1e6*100)/100);
   }
@@ -6379,7 +6394,7 @@ function renderOverview(){
   // Yesterday) shows the last 30 days up to today, today's part-day shaded "live". (The tiles' sparkbars above keep their
   // own series: a part-day never reads as their drop.)
   let chD=trendDates, chR=trendSeries, chS=spendSeries;
-  if(fb){ const ax=gAxis().slice(-30), axs=new Set(ax), dr={}, by=(SHOWSP&&DATA.roas.by_app)||{};
+  if(fb){ const ax=noW()?[]:gAxis().slice(-30), axs=new Set(ax), dr={}, by=(SHOWSP&&DATA.roas.by_app)||{};
     fp.forEach(p=>(p.daily||[]).forEach(r=>{ if(axs.has(r[0])) dr[r[0]]=(dr[r[0]]||0)+r[1]*kR(r[0]); }));
     chD=ax; chR=ax.map(d=>Math.round((dr[d]||0)/1e6*100)/100);
     chS=SHOWSP?ax.map(d=>{ let v=0; appsShown.forEach(x=>allAt(x.name,()=>{ const dd=roasDaily(by[x.name]); if(dd[d]) v+=dd[d]; })); return Math.round(v/1e6*100)/100; }):[]; }
@@ -6428,8 +6443,8 @@ function renderOverview(){
     if(ch==null) return `<td>${has?cm(ec):'—'}</td>`;
     const ds=[...q.ps].sort(), lab=ds.length===1?fmtDY(ds[0]):fmtRange(ds[0],ds[ds.length-1]);
     return `<td title="${hAttr('Pichhle '+(ds.length===1?'din':ds.length+' din')+' ('+lab+') ka eCPM '+cm(ep)+' — usse '+ecPct(ch))}">${cm(ec)}<div class="${ecCls(ch)}" style="font-size:11px;margin-top:2px;font-weight:700">(${ecPct(ch)})</div></td>`; };
-  const appRows=appsShown.slice().sort((a,b)=>((appAgg[b.name]||{e:0}).e)-((appAgg[a.name]||{e:0}).e)).map(ap2=>{const g=appAgg[ap2.name]||{e:0,i:0};const ec=g.i?g.e/(g.i*1000):0;const pl=g.e/1e6-(SPA[ap2.name]||0);const newr=CVAL[ap2.name]||0;const oldr=g.e/1e6-(CVAL1[ap2.name]||0);const d1=CVAL1[ap2.name]||0;
-    return `<tr class="clk" onclick="openAppDetail('${ap2.name.replace(/'/g,'')}')"><td class="nm"><span style="display:inline-flex;align-items:center;gap:9px">${appIcon(ap2.name,22)}<span>${ap2.name}${storeLnk(ap2.name)}${appAccTag(ap2.name)}</span></span></td>${SHOWSP?`<td>${INST[ap2.name]!=null?Math.round(INST[ap2.name]).toLocaleString():'—'}</td>`+roasCell(g.e/1e6,SPA[ap2.name]||0):''}<td>${money(g.e/1e6)}</td>${SHOWSP?`${d0Cell(ap2.name,d1)}<td>${money(newr)}</td><td class="${oldr<0?'down':''}">${plFmt(oldr)}</td><td class="${pl>=0?'up':'down'}">${plFmt(pl)}</td>`:''}${ecCell(ap2.name,ec,!!g.i)}<td>${ap2.placements}</td><td><span class="hs ${hb(ap2.avg_health)}">${ap2.avg_health}</span></td></tr>`;}).join('');
+  const appRows=appsShown.slice().sort((a,b)=>((appAgg[b.name]||{e:0}).e)-((appAgg[a.name]||{e:0}).e)).map(ap2=>{const g=appAgg[ap2.name]||{e:0,i:0};const ec=g.i?g.e/(g.i*1000):0;const pl=g.e/1e6-(SPA[ap2.name]||0);const newr=CVAL[ap2.name]||0;const oldr=g.e/1e6-(CVAL1[ap2.name]||0);const d1=CVAL1[ap2.name]||0, nw=noW(ap2.name);
+    return `<tr class="clk" onclick="openAppDetail('${ap2.name.replace(/'/g,'')}')"><td class="nm"><span style="display:inline-flex;align-items:center;gap:9px">${appIcon(ap2.name,22)}<span>${ap2.name}${storeLnk(ap2.name)}${appAccTag(ap2.name)}</span></span></td>${SHOWSP?`<td>${!nw&&INST[ap2.name]!=null?Math.round(INST[ap2.name]).toLocaleString():'—'}</td>`+(nw?'<td>—</td>':roasCell(g.e/1e6,SPA[ap2.name]||0)):''}<td>${nw?'—':money(g.e/1e6)}</td>${SHOWSP?`${d0Cell(ap2.name,d1)}<td>${nw?'—':money(newr)}</td><td class="${oldr<0?'down':''}">${nw?'—':plFmt(oldr)}</td><td class="${nw?'':pl>=0?'up':'down'}">${nw?'—':plFmt(pl)}</td>`:''}${ecCell(ap2.name,ec,!!g.i)}<td>${ap2.placements}</td><td><span class="hs ${hb(ap2.avg_health)}">${ap2.avg_health}</span></td></tr>`;}).join('');
   // mobile card-list of the SAME apps (shown ≤760px; desktop keeps the table). Nothing dropped.
   const appCards=appsShown.slice().sort((a,b)=>((appAgg[b.name]||{e:0}).e)-((appAgg[a.name]||{e:0}).e)).map(ap2=>{const g=appAgg[ap2.name]||{e:0,i:0};const rev=g.e/1e6;const sp=SPA[ap2.name]||0;const pl=rev-sp;const inst=INST[ap2.name];const ec=g.i?g.e/(g.i*1000):0;
     const meta=SHOWSP?`${inst!=null?Math.round(inst).toLocaleString()+' inst':'—'} · ${sp>0?money(sp)+' spend':'organic'} · <span class="hs ${hb(ap2.avg_health)}">${ap2.avg_health}</span>`:`${g.i?cm(ec)+' eCPM':'—'} · ${ap2.placements} pl · <span class="hs ${hb(ap2.avg_health)}">${ap2.avg_health}</span>`;
@@ -6441,16 +6456,16 @@ function renderOverview(){
   s.innerHTML=`${ap?`<div class="verdict ov-app" style="background:linear-gradient(90deg,#12213a,transparent);border:1px solid var(--line2);margin-bottom:14px"><div>${appIcon(APP,32)}</div><div><div class="big">${APP}</div><div class="muted" style="font-size:12.5px">Only this app’s data${ap.platform?' · '+ap.platform:''} · ${ap.placements} placements</div></div><div class="spacer"></div><span class="lnk" onclick="setApp('')">✕ Show all apps</span></div>`:''}
     <div class="ov">
       <div class="ov-kpi row ${SHOWSP?'c11':'c6'}">
-        ${kpi('Revenue',money(k.revenue),dspan,'muted',sparkbars(trendSeries,'g'))}
+        ${kpi('Revenue',nz(money(k.revenue)),dspan,'muted',sparkbars(trendSeries,'g'))}
         ${SHOWSP?kpi('Ad spend',spendTot>0?money(spendTot):'—',
-            blended!=null?`ROAS ${blended.toFixed(2)}× · ${dspan}`:`No spend this period · ${dspan}`,
+            blended!=null?`ROAS ${blended.toFixed(2)}× · ${dspan}`:(noW()?'':'No spend this period · ')+dspan,
             blended==null?'muted':(blended>=1?'up':'down'),sparkbars(spendSeries,'o')):''}
-        ${SHOWSP?kpi('Profit / Loss',plFmt(plTot),(plTot>=0?'profit':'loss')+' · '+dspan,plTot>=0?'up':'down',sparkbars(plSeries)):''}
+        ${SHOWSP?kpi('Profit / Loss',nz(plFmt(plTot)),noW()?dspan:(plTot>=0?'profit':'loss')+' · '+dspan,noW()?'muted':plTot>=0?'up':'down',sparkbars(plSeries)):''}
         ${SHOWSP?kpi('Google Ads installs',instTot?Math.round(instTot).toLocaleString():'—','ads only · '+dspan,'muted',sparkbars(instSeries,'o')):''}
-        ${SHOWSP?kpi('New revenue',money(newRevTot),'new users (GAds) · '+dspan,'muted'):''}
-        ${SHOWSP?kpi('Old revenue',plFmt(oldRevTot),'Rev − D0 · '+dspan,'muted'):''}
-        ${ecKpiTile(kpi('Avg eCPM',cm(k.ecpm),dspan,'muted',sparkbars(trendSeries)))}
-        ${kpi('Match rate',pct(k.match_rate||0),dspan,'muted',sparkbars(trendSeries,'g'))}
+        ${SHOWSP?kpi('New revenue',nz(money(newRevTot)),'new users (GAds) · '+dspan,'muted'):''}
+        ${SHOWSP?kpi('Old revenue',nz(plFmt(oldRevTot)),'Rev − D0 · '+dspan,'muted'):''}
+        ${ecKpiTile(kpi('Avg eCPM',nz(cm(k.ecpm)),dspan,'muted',sparkbars(trendSeries)))}
+        ${kpi('Match rate',nz(pct(k.match_rate||0)),dspan,'muted',sparkbars(trendSeries,'g'))}
         ${revTile('meta')}
         ${revTile('admob')}
         ${lastTile}
@@ -6460,7 +6475,7 @@ function renderOverview(){
         <table style="margin-top:10px"><thead><tr><th>App</th>${SHOWSP?'<th>Google Ads installs<div class="faint" style="font-weight:400;font-size:10px;text-transform:none">ads only · not all installs</div></th><th>Spend<div class="faint" style="font-weight:400;font-size:10px;text-transform:none">+ ROAS</div></th>':''}<th>Total Revenue</th>${SHOWSP?'<th>D0 rev<div class="faint" style="font-weight:400;font-size:10px;text-transform:none">Google Ads · '+(DATA.roas.d0?'by date / by 24h':'first 24h')+'</div></th><th>New rev<div class="faint" style="font-weight:400;font-size:10px;text-transform:none">new users · live</div></th><th>Old rev<div class="faint" style="font-weight:400;font-size:10px;text-transform:none">Rev − D0</div></th><th>P/L<div class="faint" style="font-weight:400;font-size:10px;text-transform:none">Rev − Spend</div></th>':''}<th>eCPM</th><th>Placements</th><th>Avg health <span style="cursor:help;color:var(--faint);font-weight:400" title="Health 0–100 = revenue trend 30% + fill/match 20% + eCPM vs peer 20% + show rate 15% + no-IVT 15%.  75+ green · 50–74 yellow · below 50 red.">ⓘ</span></th></tr></thead><tbody>${appRows}</tbody></table></div>
       <div class="ov-datewise card pad0"><div class="ct" style="padding:16px 17px 0"><h3>Date-wise report <span class="faint" style="font-weight:400;font-size:11px">· latest ${dwRows.length} days</span></h3><span class="lnk" onclick="openDateWise('')">View more →</span></div>${dateWiseTable(dwRows)}</div>
       ${trioHtml()}
-      <div class="ov-chart card"><div class="ct"><h3>${(SHOWSP?'Revenue &amp; ad spend':'Revenue trend')+(hubA||!ap?'':' · '+appIcon(APP,18,'ail')+APP)}</h3><span class="tag">${chD.length} days${chLive?' · today live':''}</span></div>${bTrendChart(chD,chR,Object.assign({fmt:v=>Math.abs(v*cfx())<10?money(v):csym()+fmtN(v*cfx()),xlab:d=>bDay(d,d.slice(0,4)!==refYear()),color:'#3dd0f0',spend:SHOWSP?chS:null,spendColor:'#e6b84e'},chLive?{shade:{from:chI,label:'live'}}:{}))}<div class="lgd"><span><i class="dot" style="background:#3dd0f0"></i> Daily revenue</span>${SHOWSP?'<span><i class="dot" style="background:#e6b84e"></i> Ad spend</span>':''}<span class="faint" style="font-size:11px">· tap / hover a day for its numbers</span></div></div>
+      <div class="ov-chart card"><div class="ct"><h3>${(SHOWSP?'Revenue &amp; ad spend':'Revenue trend')+(hubA||!ap?'':' · '+appIcon(APP,18,'ail')+APP)}</h3><span class="tag">${chD.length?chD.length+' days':curWinDates()}${chLive?' · today live':''}</span></div>${bTrendChart(chD,chR,Object.assign({fmt:v=>Math.abs(v*cfx())<10?money(v):csym()+fmtN(v*cfx()),xlab:d=>bDay(d,d.slice(0,4)!==refYear()),color:'#3dd0f0',spend:SHOWSP?chS:null,spendColor:'#e6b84e'},chLive?{shade:{from:chI,label:'live'}}:{}))}<div class="lgd"><span><i class="dot" style="background:#3dd0f0"></i> Daily revenue</span>${SHOWSP?'<span><i class="dot" style="background:#e6b84e"></i> Ad spend</span>':''}<span class="faint" style="font-size:11px">· tap / hover a day for its numbers</span></div></div>
       <div class="ov-movers card ov-coll${OVOPEN.movers?' open':''}"><div class="ct" onclick="ovToggle(this)"><h3>📈 Top movers</h3><span class="ov-chev"></span></div><div class="feed">${moversBody}</div></div>
       <div class="ov-attn card ov-coll${OVOPEN.attn?' open':''}"><div class="ct" onclick="ovToggle(this)"><h3>🔔 Needs attention</h3><span class="pill ${(a.counts.critical||0)+(a.counts.warning||0)?'p-r':'uni-pn'}">${(a.counts.critical||0)+(a.counts.warning||0)} alerts</span><span class="ov-chev"></span></div><div class="feed">${alertItems}</div></div>
     </div>`;
@@ -6573,34 +6588,35 @@ function trioCtl(cs){ const top=cs.slice(0,6), in1=c=>top.some(x=>x[0]===c), L=T
     +`<select class="fo-ccs${sel?' on':''}" id="trio-ccs" aria-label="More countries" onchange="trioCc(this.value)"><option value="" disabled${sel?'':' selected'}>More countries ▾</option>`
     +L.map(x=>`<option value="${x[0]}"${sel&&TRIOCC===x[0]?' selected':''}>${hAttr(valFlag(x[0])+' '+valCtyName(x[0])+' · '+(x[1]>=1?Math.round(x[1]).toLocaleString():'<1')+' users / day')}</option>`).join('')+'</select></div>'; }
 // ga: the GA4 cards — only with a 📅 Daily file, and never when a partner's 👥 tab is switched off
-function trioRow(){ const N=trioN(), ga=!!actPfPtr()&&!TABS_OFF.has('active'), dv=bqDev(), n=(ga?3:0)+(dv?0:1), F0=ACTPF||ACTPF0;
+function trioRow(){ const N=trioN(), ga=!!actPfPtr()&&!TABS_OFF.has('active'), dv=bqDev(), n=(ga?3:0)+(dv?0:1), F0=ACTPF||ACTPF0,
+    nd=!curWinArr().length&&gAxis().length>0;   // no day of the Period in the data: the cards say so, as the tiles do (a company with GA4 only: its newest days)
   if(!n) return '';
   if(ga&&!ACTPF&&!ACTPFERR) Promise.resolve().then(()=>{ if(bqScr()==='overview') loadACTPf(trioPaint); });   // the 📅 Daily file once the Overview is on screen (render() passes through here)
   const cs=ga?trioCcs():[], cc=cs.length?TRIOCC:'', pre=cc?valFlag(cc)+' '+cc+' · ':''; if(cc) trioCcLoad();
   const g=ga?trioGa4(cc?trioCcF():F0):null, bad=cc&&TRIOF&&TRIOF.err;
   const re=bad?'<button type="button" class="lnk" onclick="trioCcAgain()">Try again</button>':'<button type="button" class="lnk" onclick="ACTPFERR=false;loadACTPf(trioPaint);trioPaint()">Try again</button>';
-  const why=ACTPFERR||bad?'⚠️ GA4 data load nahi hua. '+re:!ACTPF||cc&&!g?'⏳ GA4 data load ho raha hai…':cc?'Is country se users nahi':'GA4 data nahi';
+  const why=nd?'Is period me data nahi':ACTPFERR||bad?'⚠️ GA4 data load nahi hua. '+re:!ACTPF||cc&&!g?'⏳ GA4 data load ho raha hai…':cc?'Is country se users nahi':'GA4 data nahi';
   const late=ACTPFERR||bad?' · ⚠️ Naya data load nahi hua. '+re:'';   // (the numbers on the cards are the older file's)
   // the days the file has (an older copy, or a company without the country reads: fewer); the card's title is the picker
   const ns=TRIO_NS.filter(k=>((cc&&g?trioCcF():F0||{}).apps||[]).some(a=>a&&Array.isArray(a['d'+k]))), K=ns.includes(TRION)||!ns.length?TRION:ns[0];
   const dn=`Day <select class="trio-sel" id="trio-dn" aria-label="Retention day" onchange="trioDn(+this.value)">${(ns.length?ns:[K]).map(k=>`<option value="${k}"${k===K?' selected':''}>${k}</option>`).join('')}</select> retention`;
   // the apps whose history (by country, Day 45 / 60) is still being read — when the row (its days and as many before) reaches before what is here
   const r=APP&&actCurRow(), pe=curWinArr().slice(-1)[0]||'', e=g&&g.last?uniAdd(g.last,-K):'', w0=e?uniAdd(pe&&pe<e?pe:e,1-2*N):'';
-  const wt=cc||K>30&&ns.includes(K)?F0.apps.filter(a=>a&&(APP?!!r&&a.app_id===r.app_id:uniVis(a.app_id))&&!(a.data_till<w0))
+  const wt=!nd&&(cc||K>30&&ns.includes(K))?F0.apps.filter(a=>a&&(APP?!!r&&a.app_id===r.app_id:uniVis(a.app_id))&&!(a.data_till<w0))
     .map(a=>{ const f=a.cc_from&&(cc?a.cc_from:uniAdd(a.cc_from,-K)); return f?(w0&&f>w0&&f>a.start?`${a.app} (${fmtDY(f)} se hai)`:''):allObjQ(a.cc)?'':a.app; }).filter(Boolean):[];
   const L=[], G='#34d99a', G2='#f5b83d';
-  if(ga&&g&&!g.none&&g.last){ const W=trioWins(N,g.last,d=>g.dau(d)!=null), hd=W&&[...W.cur].reverse().find(d=>g.dau(d)!=null);   // hd: the headline's day
+  if(ga&&g&&!g.none&&g.last&&!nd){ const W=trioWins(N,g.last,d=>g.dau(d)!=null), hd=W&&[...W.cur].reverse().find(d=>g.dau(d)!=null);   // hd: the headline's day
     L.push(W&&(hd||!cc)?trioCard('dau','Daily active users',pre+(hd?`${fmtDY(hd)} · GA4${g.prov(hd)?' · not final':''}`:'GA4')+late,'#a78bfa',W,g.dau,
       (ds,v)=>{ for(let i=v.length-1;i>=0;i--) if(v[i]!=null) return v[i]; return null; },x=>Math.round(x).toLocaleString(),trioK,0,n,Object.assign({st0:1},trioNF(W,g.prov))):trioBox('dau','Daily active users',pre+'GA4',wt.length?'⏳ Ye data abhi aa raha hai':why),
       trioRet('d1','Day 1 retention',1,g,N,n,G,pre,late,cc,wt.length),trioRet('dn',dn,K,g,N,n,G2,pre,late,cc,wt.length)); }
   else if(ga) L.push(trioBox('dau','Daily active users',pre+'GA4',why),trioBox('d1','Day 1 retention',pre+'GA4',why),trioBox('dn',dn,pre+'GA4',why));
-  if(!dv){ const R0=trioRev(), R=cc?trioRevCc(cc,R0.last):R0, W=R.last&&(!cc||R.any)?trioWins(N,R.last,d=>R.v(d)!=null):null;
+  if(!dv){ const R0=trioRev(), R=cc?trioRevCc(cc,R0.last):R0, W=!nd&&R.last&&(!cc||R.any)?trioWins(N,R.last,d=>R.v(d)!=null):null;
     // the apps with users there but outside AdMob's top 50 countries: said only when they matter (over 2% of its users)
     const ax=cc&&!APP?F0.apps.filter(a=>a&&allObjQ(a.cc)&&uniVis(a.app_id)&&a.cc[cc]>0):[], u=q=>q.reduce((t,a)=>t+a.cc[cc],0), out=ax.filter(a=>R.no.includes(a.app));
     const nm=q=>q.length>3?q.length+' apps':hAttr(q.join(', ')), hole=cc&&W?R.hole(W.cur):[];
     const nt=u(out)>0.02*u(ax)?`${nm(out.map(a=>a.app))} ke bina: ye country unke AdMob top 50 me nahi`:'';
     L.push(W&&(!cc||W.cur.some(d=>R.v(d)!=null))?trioCard('rev','Revenue',`${pre}${W.cur.length}-day total · AdMob`,'#3dd0f0',W,R.v,(ds,v)=>{ const k=v.filter(x=>x!=null); return k.length?k.reduce((a,b)=>a+b,0):null; },
-      x=>money(x),x=>csym()+(x&&Math.abs(x)<10?x.toFixed(2):trioK(x)),cfx(),n,{st0:.01},nt):trioBox('rev','Revenue',pre+'AdMob',!cc?'Revenue data nahi':R.any?`Is period me ${hole.length&&hole.length<new Set(fPlace().map(p=>p.app)).size?nm(hole)+' ka AdMob':'AdMob ka'} country data nahi`:'Ye country AdMob ke top 50 me nahi')); }
+      x=>money(x),x=>csym()+(x&&Math.abs(x)<10?x.toFixed(2):trioK(x)),cfx(),n,{st0:.01},nt):trioBox('rev','Revenue',pre+'AdMob',nd?why:!cc?'Revenue data nahi':R.any?`Is period me ${hole.length&&hole.length<new Set(fPlace().map(p=>p.app)).size?nm(hole)+' ka AdMob':'AdMob ka'} country data nahi`:'Ye country AdMob ke top 50 me nahi')); }
   return `<div class="ov-trio" id="ov-trio">${cs.length?trioCtl(cs):''}<div class="trio-r trio-${n}">${L.join('')}</div>${wt.length?`<div class="faint trio-wt">⏳ ${cc?'Country':'Day '+K} ka data abhi aa raha hai: ${hAttr(wt.join(', '))}</div>`:''}</div>`; }
 function trioPaint(){ const el=document.getElementById('ov-trio'); if(!el) return;   // (the file landed, a pick: the row in place — the focus and the country strip stay where they were)
   const a=document.activeElement, id=a&&el.contains(a)?a.id:'', r=el.querySelector('.fo-ccr'), x=r?r.scrollLeft:0, hold=document.body.style, b=el.getBoundingClientRect().bottom;
@@ -6828,7 +6844,7 @@ function ecSortRows(rows,S){ const k=S.k, dir=S.d==='desc'?-1:1, lowLast=k!=='na
 function ecMonthEnd(d){ const t=new Date(Date.UTC(+d.slice(0,4),+d.slice(5,7)-1,+d.slice(8,10)+1)); return t.getUTCDate()===1; }
 // the chart's periods (the owner's standard picker, 3 Nov 2026, + its own 1 year) on the complete days (Today: none — the
 // day is still running; its live eCPM is the Today tile's)
-const EC_RS=[['today','Today'],['yesterday','Yesterday'],['7d','7 days'],['month','This month'],['lastmonth','Last month'],['30','30 days'],['60','60 days'],['90','90 days'],['365','1 year'],['all','All time'],['custom','Custom']];
+const EC_RS=[['today','Today'],['yesterday','Yesterday'],['7d','7 days'],['month','This month'],['lastmonth','Last month'],['30','30 days'],['60','60 days'],['90','90 days'],['365','1 year'],...YRS,['all','All time'],['custom','Custom']];
 const EC_N={'30':30,'60':60,'90':90,'365':365};
 function ecPts(dm,W,first,r,g){ const comp=first?W.comp.filter(d=>d>=first):W.comp.slice(); if(!comp.length) return [];
   const sp=stdSpan(comp,r,EC.cf,EC.ct,EC_N); if(!sp) return [];
@@ -8299,7 +8315,7 @@ function ccGapNote(d){ const m=+d.missing||0, ft=d.final_till; if(TV||!(m>0)||!f
   return `<p class="fo-note fo-ccgap">⚠️ Status ke liye ${fmtRange(lo,ft,' – ')} ke saare din ka country data chahiye — inme se <b>${m} din</b> abhi nahi padhe (country data ${ccWhen(d)}; backfill chal raha hai ya country fetch peeche hai). Isliye abhi status <b>Too early</b>, aur "last 7 days" / usual sirf ${fmtDY(ft)} tak ke lagatar dino ka (beech ka gap kabhi joda nahi).</p>`; }
 // (a picked country's view says the dates once — the note under its Country control — and the missing steps once — the
 // Every day card: the board's note leaves both out there)
-function perCtl(a,ad){ const L=[['today','Today'],['yday','Yesterday'],['7','7 days'],['tm','This month'],['lm','Last month'],['30','30 days'],['60','60 days'],['90','90 days'],['all','All time'],['cus','Custom']];   // the owner's standard picker (3 Nov 2026)
+function perCtl(a,ad){ const L=[['today','Today'],['yday','Yesterday'],['7','7 days'],['tm','This month'],['lm','Last month'],['30','30 days'],['60','60 days'],['90','90 days'],...YRS,['all','All time'],['cus','Custom']];   // the owner's standard picker (3 Nov 2026)
   const [first,T]=perEnds(a,ad), [lo,hi]=perRange(a,ad);
   return `<div class="fo-per" role="group" aria-label="Period">${L.map(([k,l])=>`<button type="button" class="fo-pb" data-fo-per="${k}" aria-pressed="${PER===k}">${l}</button>`).join('')}${monMover(PER,T,first,(k,l,on,dis,ar)=>`<button type="button" class="fo-pb" data-fo-per="${k}" aria-pressed="${on}"${dis?' disabled':''} aria-label="${ar}">${l}</button>`)}</div>`
     +(PER==='cus'?`<div class="fo-cus"><label>From <input type="date" data-fo-pf="1" value="${lo}" min="${first}" max="${T}"></label><label>To <input type="date" data-fo-pto="1" value="${hi}" min="${first}" max="${T}"></label></div>`:''); }
@@ -8552,7 +8568,7 @@ let SORT={k:'rank',dir:1}, TS={k:'st',dir:1}, SEG='s', MORE=false, OPEN=null, SE
 // OPENAPP: the app the drill-down was opened on; LASTAPP: the app (or All apps, null) the last paint showed
 let OPENAPP=null, LASTAPP=null;
 const FOLD={}, FILES={};   // FOLD: the 🗂 folds open; FILES: file name → {raw, v, busy, err}
-const PERS=[['today','Today'],['yday','Yesterday'],['7','7 days'],['tm','This month'],['lm','Last month'],['30','30 days'],['60','60 days'],['90','90 days'],['all','All time'],['cus','Custom']];
+const PERS=[['today','Today'],['yday','Yesterday'],['7','7 days'],['tm','This month'],['lm','Last month'],['30','30 days'],['60','60 days'],['90','90 days'],...YRS,['all','All time'],['cus','Custom']];
 const PERK=new Set(PERS.map(p=>p[0])), PER_LS='scr_per_v1';
 // the owner's six status words → the page's chips (WD keys), and their order (Worse first)
 const WDK={Worse:'bigda',Watch:'dhyan',Better:'behtar',Normal:'normal','Too early':'jaldi','N/A':'lagu'};
@@ -9731,10 +9747,12 @@ function v4Rows(x,f2,lo,hi){ let m=V4M.get(f2); if(!m||m.x!==x){ m={x,v:new Map(
     v4off:!(Array.isArray(f2.pw)&&f2.pw.length)&&!(x.d0&&hi<x.d0)}; m.v.set(mk,out); return out; }
 // why a period has no users / signals (never a silent "—"); the build's v 4 failed for this app: said so (health "scr v4")
 const V4OFF='is build me Users / Signals / full-screen (AdMob) rows nahi bane — robot error, health me "scr v4"; agle build me aayenge';
+// a year on data built before the picker had it (the page can go live first; the build reads both years for every app)
+const YRNEXT='ye period agle build me aayega';
 // a period before the app's first day: where its history starts (the app page and All apps alike)
 const preWhy4=x=>`is period me is app ka data nahi (history ${x&&x.d0?fdy(x.d0):'—'} se)`;
 function puWhy4(x,f2,lo,hi,R){ if(!R.pw) return PER==='cus'?'Custom period: unique users aur signals sirf dashboard ke periods pe (GA4 har range alag padhta hai)'
-    :R.v4off?V4OFF:preWhy4(x);
+    :R.v4off?V4OFF:isYr(PER)&&!(rng(x)[1]<x.d0)?YRNEXT:preWhy4(x);
   if(!R.pu) return 'is period ke users abhi GA4 se padhe nahi (agle run me)'; const s=R.pu.st;
   return s==='s'?'GA4 ne is period ke users sampled diye':s==='o'?'GA4 ne is period ke users ki rows kaat di':s==='-'?'abhi padha nahi':''; }
 const x4=()=>{ try{ const id=appIdNow(); return id?ALL.apps[id]:null; }catch(e){ return null; } };
@@ -9812,7 +9830,7 @@ function sigBody(x,id,lo,hi){ const f2=f2Of(id), a2=apPtr(id); if(!a2) return `<
     if(R.scrNo){ const yes=R.noFs?[]:sgYes(id,R.key).map(K);
       return `${head}<p class="sc-note">Is period me ${R.scrWhy} — ${yes.length?`screens ke signals judge nahi ho sake · full-screen (AdMob) rows pe ${yes.join(' ')} judge hue: koi signal nahi`:'signals judge nahi ho sake'}.</p>`; }
     // (✅ only when every kind was judged; a kind the build could not judge says why — 🔻: the build's days with users)
-    const no=[0,1,2].filter(nul), why=j=>j===0?'views / ads ka koi final whole din nahi':j===1?'AdMob fill nahi':R.pw[3]==='all'?'All time pe 🔻 nahi':'dono taraf 7+ din users wale nahi';
+    const no=[0,1,2].filter(nul), why=j=>j===0?'views / ads ka koi final whole din nahi':j===1?'AdMob fill nahi':R.pw[3]==='all'?'isse pehle ke din nahi':'dono taraf 7+ din users wale nahi';
     const nw=no.map(j=>`${K(j)} —: ${why(j)}`).join(' · ');
     return no.length===3?`${head}<p class="sc-note">Is period me signals judge nahi ho sake (${nw}).</p>`
       :no.length?`${head}<p class="sc-ok">✅ Judge hue signals (${[0,1,2].filter(j=>!nul(j)).map(K).join(' ')}) me koi nahi · ${nw}</p>`:`${head}<p class="sc-ok">✅ Is period me koi signal nahi</p>`; }
@@ -9843,7 +9861,7 @@ function v4Report(x,id,lo,hi,i){ const f2=f2Of(id); if(!f2) return null; const R
   // (no screen could be judged: the period's own cause, the kinds judged on the full-screen (AdMob) rows named, as the card;
   // else a kind the build could not judge says why: "no signal" only of the kinds it did)
   if(!n){ if(it) return null; const K=j=>SIGEN['bwd'[j]], yes=R.noFs||!R.scrNo?[]:sgYes(id,R.key).map(K), sg=(x.sg||{})[R.key], no=Array.isArray(sg)?[0,1,2].filter(j=>sg[j]==null):[];
-    const why=j=>j===0?'no final day with usable ads by screen':j===1?'no AdMob fill or no row with fill':R.pw[3]==='all'?'nothing before All time':'under 7 days with users on both sides';
+    const why=j=>j===0?'no final day with usable ads by screen':j===1?'no AdMob fill or no row with fill':R.pw[3]==='all'?'no days before this period':'under 7 days with users on both sides';
     o.push('',R.scrNo?`${R.scrWhyEn} — ${yes.length?`the screens' signals could not be judged · the full-screen (AdMob) rows were judged on ${yes.join(', ')}: no signal`:'the signals could not be judged'}.`
       :no.length?`No signal among the kinds judged (${[0,1,2].filter(j=>!no.includes(j)).map(K).join(', ')}); not judged: ${no.map(j=>`${K(j)} (${why(j)})`).join(', ')}.`:'No signal in this period.'); }
   return o.join('\n'); }
@@ -9862,7 +9880,7 @@ function appRow4(r){ const x=r.x, z={r,users:null,views:null,ads:null,rev:null,s
   // inside it)
   const pre=hi<x.d0, hw=preWhy4(x);
   const off=!!x.sg&&typeof x.sg==='object'&&!Object.keys(x.sg).length&&!pre, fin=finals(x,lo,hi);
-  const why=!(x.sg&&key in x.sg)?(PER==='cus'?'Custom period: users aur signals sirf dashboard ke periods pe':off?V4OFF:pre?hw:'is period me is app ka data nahi'):!fin?'abhi koi final din nahi':'';
+  const why=!(x.sg&&key in x.sg)?(PER==='cus'?'Custom period: users aur signals sirf dashboard ke periods pe':off?V4OFF:pre?hw:isYr(PER)?YRNEXT:'is period me is app ka data nahi'):!fin?'abhi koi final din nahi':'';
   return Object.assign(z,{lo,hi,users:x.pt&&key in x.pt?+x.pt[key]:null,views:nv?v:null,ads:na?a:null,rev:nr?rv:null,sg:fin&&x.sg&&Array.isArray(x.sg[key])?x.sg[key]:null,why,
     uwhy:x.pt&&key in x.pt?'':x.sg&&key in x.sg?'is period ke users abhi GA4 se padhe nahi (agle run me)':why,vwhy:pre?hw:'',   // (users need no final day: the signals' why stays theirs)
     rwhy:nr?'':pre?hw:off?'is build me AdMob revenue nahi bana — robot error, health me "scr v4"; agle build me aayega'
@@ -10064,7 +10082,7 @@ let CTY=null;
 const CTY_LS='cpx_cty_v1';
 const ALLF={raw:null,v:null,busy:false,err:false}, FILES={};   // cpi.json.gz · cpi_<key>.json.gz → {raw, v, busy, err}
 const CHD={};   // chart id → its points (the tooltip reads them)
-const PERS=[['today','Today'],['yday','Yesterday'],['7','Last 7 days'],['14','Last 14 days'],['tm','This month'],['lm','Last month'],['30','Last 30 days'],['60','Last 60 days'],['90','Last 90 days'],['all','All time'],['cus','Custom']];
+const PERS=[['today','Today'],['yday','Yesterday'],['7','Last 7 days'],['14','Last 14 days'],['tm','This month'],['lm','Last month'],['30','Last 30 days'],['60','Last 60 days'],['90','Last 90 days'],...YRS,['all','All time'],['cus','Custom']];
 const PERK=new Set(PERS.map(p=>p[0])), NDAYS={'7':7,'14':14,'30':30,'60':60,'90':90}, PER_LS='cpx_per_v1';
 // the status words (the build's st) → label, class, sort rank
 const ST={alarm:['Alarm','cpx-bad',0],watch:['Watch','cpx-wat',1],fixed:['Fixed','cpx-good',2],ok:['OK','cpx-good',3],new:['New','cpx-fnt',4],paused:['Paused','cpx-fnt',5]};
@@ -10144,7 +10162,7 @@ function rng(per,pf,pto){ per=per==null?PER:per; pf=pf==null?PF:pf; pto=pto==nul
   const {t,td,d0}=c, n=NDAYS[per], m0=td.slice(0,8)+'01';
   if(per==='today') return [td,td]; if(per==='yday'){ const y=addD(td,-1); return [y,y]; }
   if(n) return [addD(t,-(n-1)),t];
-  const ms=monSpan(per,td); if(ms) return ms[1]<d0||ms[0]>td?[addD(t,-13),t]:[ms[0]<d0?d0:ms[0],ms[1]];   // (a month outside the data: the default)
+  const ms=monSpan(per,td); if(ms) return !isYr(per)&&(ms[1]<d0||ms[0]>td)?[addD(t,-13),t]:[ms[0]<d0&&ms[1]>=d0?d0:ms[0],ms[1]];   // (a month outside the data: the default; a year: its own days, none)
   if(per==='tm') return [m0,td]; if(per==='lm'){ const l=addD(m0,-1); return [l.slice(0,8)+'01',l]; }
   if(per==='all') return [d0,td];
   if(per==='cus'){ const cl=v=>v<d0?d0:v>td?td:v; let f=cl(okD(pf)?pf:addD(t,-13)), to=cl(okD(pto)?pto:t); if(f>to) [f,to]=[to,f]; return [f,to]; }
@@ -10302,7 +10320,7 @@ function rowHtml(r,on,one){ const c=stw(r), m=now3(r), lv=lostV(r), ls=lostS(r),
   const loss=(lv!=null?`<span class="cpx-lv cpx-bad">≈${fM(r.lost.inr,r.lost.usd)}</span>`:`<span class="cpx-lv">—</span>`)+sc;
   return `<div class="cpx-row${on?' cpx-on':''}" data-cpx-app="${E(r.id)}" role="button" tabindex="0" aria-expanded="${!!on}">`
     +`<div class="cpx-c cpx-cst"><span class="cpx-sw ${c[1]}">${c[0]}</span></div>`
-    +`<div class="cpx-c cpx-app">${one?'':icon(r.id,r.name,26)}<span class="cpx-nmw">${nm}<span class="cpx-spd">spend ${fM(r.s.spi,r.s.sp)}${sn}</span>${lt}</span></div>`
+    +`<div class="cpx-c cpx-app">${one?'':icon(r.id,r.name,26)}<span class="cpx-nmw">${nm}<span class="cpx-spd">spend ${r.hi<cal().d0?'—':fM(r.s.spi,r.s.sp)}${sn}</span>${lt}</span></div>`
     +['CPI','ECPM','ROAS_G','GAP'].map(f=>`<div class="cpx-c cpx-m">${cell(r,f,m)}</div>`).join('')
     +`<div class="cpx-c cpx-since">${sw.a}</div>`
     +`<div class="cpx-c cpx-loss"><span class="cpx-sw ${c[1]} cpx-mob">${c[0]}</span>${loss}</div>`
@@ -12368,19 +12386,20 @@ function devView3(d){ const S=d.dev, st=dvGet(S.file,S.sha,j=>j.today===S.today&
   if(st.stale) return msg('Naya data abhi poora nahi pahuncha — thodi der me.',1);
   const D=st.j, ccs=D.cc||[]; if(DVCC&&!ccs.some(c=>c[0]===DVCC)) DVCC='';
   const T=D.today, pers=D.periods||[], tm=T.slice(0,7), lm=monAdd(tm,-1);
-  if(!(monOf(DVPER)&&monOf(DVPER)>=String(D.first).slice(0,7)&&monOf(DVPER)<=tm)&&!pers.some(p=>p[0]===DVPER)) DVPER='all';
+  if(!isYr(DVPER)&&!(monOf(DVPER)&&monOf(DVPER)>=String(D.first).slice(0,7)&&monOf(DVPER)<=tm)&&!pers.some(p=>p[0]===DVPER)) DVPER='all';
   if(DVPER==='cus'&&(!DVF||!DVTO)){ const q=(D.P||{})['30']||{}; DVF=DVF||q.from||D.first; DVTO=DVTO||q.to||T; }
   // the period on screen: a button (the build's lists), This / Last month for the mover's current / previous month, else summed here
   // (Custom's opening range = the build's Last 30 days: its lists as they are, no day files read until a date changes)
   const q30=(D.P||{})['30'], c30=DVPER==='cus'&&q30&&DVF===q30.from&&DVTO===q30.to;
   const mo=monOf(DVPER), btn=mo?(mo===tm?'tm':mo===lm?'lm':null):(DVPER==='cus'?(c30?'30':null):DVPER);
   let PP=btn?(D.P||{})[btn]:null, wait='';
-  if(!PP){ const ms=mo?monSpan(DVPER,T):null, lo=ms?ms[0]:DVF, hi=ms?ms[1]:DVTO, g=devRange(D,lo,hi,DVCC);
-    if(g.busy) wait=`${mo?monName(mo):'Custom'} ke liye din-wise data load ho raha hai…${g.of>1?` (${g.of-g.n+1} / ${g.of})`:''}`;
+  if(!PP&&DVPER==='lastyear'&&monSpan(DVPER,T)[1]<D.first) wait='none';
+  else if(!PP){ const ms=monSpan(DVPER,T), lo=ms?ms[0]:DVF, hi=ms?ms[1]:DVTO, g=devRange(D,lo,hi,DVCC);
+    if(g.busy) wait=`${perWord(DVPER)||'Custom'} ke liye din-wise data load ho raha hai…${g.of>1?` (${g.of-g.n+1} / ${g.of})`:''}`;
     else if(g.err) wait='err'; else if(g.stale) wait='stale'; else PP=g; }
   const ctl=dvCtl(D);
   const card=(inner)=>`<div class="roi-card" id="roi-dvb"><div class="roi-ct"><h3>📱 Devices · ${DVCC?E(valFlag(DVCC)+' '+valCtyName(DVCC)):'All countries'}</h3>${dvSel(ccs)}</div>${ctl}${inner}</div>`;
-  if(!PP) return card(`<p class="roi-note">${wait==='err'?'⚠️ Is period ka data load nahi hua. <button type="button" class="roi-lnk" data-roi-dvretry="1">Try again</button>':wait==='stale'?'⚠️ Naya data abhi poora nahi pahuncha — thodi der me. <button type="button" class="roi-lnk" data-roi-dvretry="1">Try again</button>':'⏳ '+E(wait)}</p>`);
+  if(!PP) return card(`<p class="roi-note">${wait==='err'?'⚠️ Is period ka data load nahi hua. <button type="button" class="roi-lnk" data-roi-dvretry="1">Try again</button>':wait==='none'?`Is period me data nahi — installs ${E(dvDay(D.first))} se hain.`:wait==='stale'?'⚠️ Naya data abhi poora nahi pahuncha — thodi der me. <button type="button" class="roi-lnk" data-roi-dvretry="1">Try again</button>':'⏳ '+E(wait)}</p>`);
   const L=DVCC?((PP.by||{})[DVCC]||{rows:[],rest:{},tot:{}}):PP, Vm=DVCC?((D.Vc||{})[DVCC]||{}):(D.V||{});
   const rows=(L.rows||[]).map(r=>{ const v=Vm[r[0]]||['Too little data',null,null,false];
     return {m:r[0], n:r[1], p:r[2], cost:r[3], rev:r[4], d1:r[6]>0?r[5]/r[6]:null, st:v[0], on:v[1], pb:v[2], px:v[3],
@@ -12417,7 +12436,7 @@ function devView3(d){ const S=d.dev, st=dvGet(S.file,S.sha,j=>j.today===S.today&
     +`<p class="roi-note"><b>Status / Money back</b> = device ka overall faisla (purane, poore installs se — period se nahi): <b>Profit</b> = 90 din me paisa wapas · <b>Slow</b> = 90 din me nahi, app ke apne curve se saal bhar me wapas · <b>Loss</b> = saal me bhi wapas nahi · <b>No ads</b> = Google Ads cost nahi · <b>Too little data</b> = ${D.judge||300} se kam installs. ≈30 = 90 din ka data kam tha, 30 din se.</p>`); }
 // the picker: the owner's standard buttons + ‹ month › over every month since the app's first install day + Custom dates
 // (an app whose first install month is the current one: the mover shows that month, never an earlier one to tap)
-function dvCtl(D){ const btn=(D.periods||[]).map(([k,l])=>`<button type="button" data-roi-dvper="${k}" aria-pressed="${DVPER===k}">${E(l)}</button>`).join('');
+function dvCtl(D){ const btn=(D.periods||[]).flatMap(p=>p[0]==='all'?[...YRS,p]:[p]).map(([k,l])=>`<button type="button" data-roi-dvper="${k}" aria-pressed="${DVPER===k}">${E(l)}</button>`).join('');
   const fm=String(D.first||'').slice(0,7), tm=String(D.today||'').slice(0,7), mk=!monOf(DVPER)&&monAdd(tm,-1)<fm?'tm':DVPER;
   const mv=monMover(mk,D.today,D.first,(k,l,on,dis,ar)=>`<button type="button" data-roi-dvper="${k}" aria-pressed="${on}"${dis||(monOf(k)&&monOf(k)<fm)?' disabled':''} aria-label="${E(ar)}">${E(l)}</button>`);
   const cus=DVPER==='cus'?`<span class="roi-cus"><input type="date" data-roi-dvf aria-label="From" min="${E(D.first)}" max="${E(D.today)}" value="${E(DVF)}"><span>–</span><input type="date" data-roi-dvto aria-label="To" min="${E(D.first)}" max="${E(D.today)}" value="${E(DVTO)}"></span>`:'';
@@ -12479,7 +12498,7 @@ const CP_JUDGE=300, CP_SHARE=0.1, CP_TOP=25;           // an age counts (decisio
 const CP_SHOW=[7,30,90,180,360];
 // the owner's standard picker (3 Nov 2026) in his order, the board's own 3 / 6 months before All time
 const CP_PERS=[['today','Today'],['yday','Yesterday'],['7','7 days'],['tm','This month'],['lm','Last month'],['30','30 days'],
-  ['60','60 days'],['90','90 days'],['3m','3 months'],['6m','6 months'],['all','All time'],['cus','Custom']];
+  ['60','60 days'],['90','90 days'],['3m','3 months'],['6m','6 months'],...YRS,['all','All time'],['cus','Custom']];
 function cpMeta(d){ const c=cdOf(d), m=c&&c.cp; return m&&CP_RE.test(m.file||'')&&CP_RE.test(m.days||'')?m:null; }
 // one of the board's files (days: the Custom one): its state; a file of another build than the index in hand → stale
 function cpGet(d,days){ const c=cdOf(d), m=cpMeta(d); if(!m) return null; const f=days?m.days:m.file, v=days?m.dv:m.v, k=f+'?'+v;
@@ -12547,7 +12566,7 @@ function cpNow(c,cdc){ const rows=c.rows||[]; if(!rows.length) return '';
     +(gp?`<p class="roi-note">≈ = GA4 ne in hafton me 2% se zyada kamai / installs kisi country ke naam nahi diye${un?` (kamai bina country: ${un})`:''} — isliye engine ne faisla roka tha; ye uske apne rule ka faisla hai, thoda upar-neeche ho sakta hai.</p>`:'')
     +`</div>`+bud; }
 function cpCtl(cp){ const f=cp.first||cp.from, t=cp.thru;
-  const btn=CP_PERS.filter(([k])=>k==='cus'||cp.P[k]).map(([k,l])=>`<button type="button" data-roi-cper="${k}" aria-pressed="${CPER===k}">${E(l)}</button>`).join('');
+  const btn=CP_PERS.filter(([k])=>k==='cus'||isYr(k)||cp.P[k]).map(([k,l])=>`<button type="button" data-roi-cper="${k}" aria-pressed="${CPER===k}">${E(l)}</button>`).join('');
   const cus=CPER==='cus'?`<span class="roi-cus"><input type="date" data-roi-cpf aria-label="From" min="${E(f)}" max="${E(t)}" value="${E(CPF)}"><span>–</span><input type="date" data-roi-cpto aria-label="To" min="${E(f)}" max="${E(t)}" value="${E(CPTO)}"></span>`:'';
   const mv=monMover(CPER,t,f,(k,l,on,dis,ar)=>`<button type="button" data-roi-cper="${k}" aria-pressed="${on}"${dis?' disabled':''} aria-label="${E(ar)}">${E(l)}</button>`);
   return `<div class="roi-cpctl"><span class="roi-mini" role="group" aria-label="Period">${btn}</span><span class="roi-mini" role="group" aria-label="Month">${mv}</span>${cus}</div>`; }
@@ -12559,10 +12578,10 @@ function ctyView(d){ const m=cpMeta(d); if(!m) return ctyOld(d);
   if(st.err) return top+cpCard('','',msg('Countries ka period data load nahi hua.',1));
   if(st.stale) return top+cpCard('','',ccReload(d,cdc)?msg('Naya data aa raha hai…'):msg('Naya data abhi poora nahi pahuncha — thodi der me.',1));
   const cp=st.j;
-  if(!monOf(CPER)&&(!CP_PERS.some(p=>p[0]===CPER)||(CPER!=='cus'&&!cp.P[CPER]))) CPER='all';
+  if(!monOf(CPER)&&(!CP_PERS.some(p=>p[0]===CPER)||(CPER!=='cus'&&!isYr(CPER)&&!cp.P[CPER]))) CPER='all';
   if(CPER==='cus'&&(!CPF||!CPTO)){ const q=cp.P['30']||cp.P.all; CPF=CPF||q.lo; CPTO=CPTO||q.hi; }
   const ctl=cpCtl(cp), p=cpPer(d,cp);
-  if(!p||p.busy) return top+cpCard('',ctl,msg((monOf(CPER)?monName(monOf(CPER)):'Custom')+' ke liye har din ka data load ho raha hai…'));
+  if(!p||p.busy) return top+cpCard('',ctl,msg((perWord(CPER)||'Custom')+' ke liye har din ka data load ho raha hai…'));
   if(p.err) return top+cpCard('',ctl,msg('Custom ka data load nahi hua.',1));
   if(p.stale) return top+cpCard('',ctl,ccReload(d,cdc)?msg('Naya data aa raha hai…'):msg('Naya data abhi poora nahi pahuncha — thodi der me.',1));
   const A=cp.A, all=Object.entries(p.c||{}).map(([cc,s])=>cpJudge(cpRow(cc,s,A),H));
@@ -13506,7 +13525,7 @@ let ALL=null, ALLV='', ALLBUSY=false, ALLERR=false, PER='30', PF='', PTO='', SHO
 const AF={}, ABUSY={}, AERR={};
 const G=[['Paid','c4'],['Notification','c3'],['Organic','c2'],['Other','c1']];
 // the owner's standard picker (3 Nov 2026), in his order
-const PERS=[['today','Today'],['yday','Yesterday'],['7','7 days'],['tm','This month'],['lm','Last month'],['30','30 days'],['60','60 days'],['90','90 days'],['all','All time'],['cus','Custom']];
+const PERS=[['today','Today'],['yday','Yesterday'],['7','7 days'],['tm','This month'],['lm','Last month'],['30','30 days'],['60','60 days'],['90','90 days'],...YRS,['all','All time'],['cus','Custom']];
 const E=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const ok=v=>v!=null&&isFinite(v);
 function MV(usd){ if(!ok(usd)) return '—'; const x=usd*cfx(), a=Math.abs(x), inr=curView()==='INR'; if(a===0) return csym()+'0';
@@ -13538,7 +13557,7 @@ function rng(a,per){ const n=(a.rev||[]).length, at=d=>Math.round((t0(d)-t0(a.d0
   else if(per==='tm'){ i0=at(m1); i1=ti; }
   else if(per==='lm'){ const e=t0(m1)-DAY, s=iso(e).slice(0,8)+'01'; i0=at(s); i1=at(iso(e)); }
   else if(per==='cus'){ const [f,t]=cusRange(a.d0,a.today); i0=at(f); i1=at(t); }
-  else if(monOf(per)){ const ms=monSpan(per,a.today); i0=at(ms[0]); i1=at(ms[1]); }
+  else if(monOf(per)||isYr(per)){ const ms=monSpan(per,a.today); i0=at(ms[0]); i1=at(ms[1]); }
   else { i0=0; i1=n-1; }
   return [Math.max(0,i0), Math.min(n-1,i1)]; }
 function cusRange(mn,mx){ let f=PF||mn, t=PTO||mx; if(f>t) [f,t]=[t,f]; return [f,t]; }
@@ -13574,6 +13593,7 @@ function groupsNote(){ const gs=(ALL&&ALL.groups)||[];
   return `<p class="roi-note">GA4 → Traffic acquisition → <b>Session primary channel group</b> (aapki GA4 screen wala). ${part(0,['Cross-network','Paid Search'])} · ${part(1,['Mobile Push Notifications'])} · ${part(2,['Direct','Organic Search'])} · ${part(3,['(other)','Unassigned'])}. Revenue = GA4 <b>Total revenue</b> (USD${curView()==='INR'?', ₹ dashboard rate se':''}). Har app apne GA4 timezone ke din se; 7 / 30 days = kal tak ke poore din.</p>`; }
 function wait(msg,retry){ return `<div class="roi-card"><p class="roi-note">${retry?`⚠️ ${msg} <button type="button" class="roi-lnk" data-src-retry="1">Try again</button>`:'⏳ '+msg}</p></div>`; }
 function head(sub){ return `<div class="roi-ct"><h3>💰 Revenue by source</h3><span class="roi-note">${sub}</span></div>`; }
+const noD=d=>`<p class="roi-note">Is period me data nahi${d?` — ${fdy(d)} se hai`:''}.</p>`;
 // ---- All apps: one row per app, the chosen period ----
 function allView(){ const apps=(ALL.apps||[]).map(a=>{ const [i0,i1]=rng(a,PER); return {a, x:sum(a,i0,i1)}; }).filter(o=>o.x.n>0&&(o.x.t>0||o.x.n>o.x.miss));
   apps.sort((p,q)=>q.x.t-p.x.t);
@@ -13586,6 +13606,7 @@ function allView(){ const apps=(ALL.apps||[]).map(a=>{ const [i0,i1]=rng(a,PER);
   const pend=(ALL.apps||[]).filter(a=>!a.bf).length;
   const sub=PER==='all'?'poori history':PER==='cus'?(([f,t])=>f===t?fdy(f):fdy(f)+' – '+fdy(t))(cusRange(mn,mx)):(apps[0]?perLabel(apps[0].a,PER):'');
   const body=apps.map(row).join('');
+  if(!apps.length) return `<div class="roi-card">${head(sub)}${chips(mn,mx)}${noD((ALL.apps||[]).some(a=>rng(a,PER)[1]>=0)?'':mn)}</div>`;
   return `<div class="roi-card">${head(sub)}${chips(mn,mx)}`
     +bar(T,tt)
     +`<div class="roi-tw"><table class="roi-t"><thead><tr><th>App</th><th>Total</th>${G.map(g=>`<th>${g[0]}</th>`).join('')}</tr></thead><tbody>`
@@ -13622,7 +13643,7 @@ function admOff(a){ const c=admChk(a); return c&&Math.abs(c.r-1)>=ADM_OFF?c:null
 function admTxt(c){ return `${fmtMon(c.from)}${c.n>1?' – '+fmtMon(c.to):''}: GA4 ${MV(c.gk!=null?c.gk:c.g)} · AdMob ${MV(c.mk!=null?c.mk:c.m)}`; }
 function appView(a){ const [i0,i1]=rng(a,PER), x=sum(a,i0,i1), cur=a.today.slice(0,7), c=admOff(a);
   const top=`<div class="roi-card">${head(PER==='all'?'poori history · '+fdy(a.d0)+' se':perLabel(a,PER))}${chips(a.d0,a.today)}`
-    +(x.n&&x.t>0?tiles(x)+bar(x.s,x.t):`<p class="roi-note">Is period me revenue nahi.</p>`)
+    +(x.n&&x.t>0?tiles(x)+bar(x.s,x.t):x.n?`<p class="roi-note">Is period me revenue nahi.</p>`:noD(i1<0?a.d0:''))
     +(c?`<p class="roi-note src-adm">⚠️ <b>AdMob se milaan:</b> ${E(admTxt(c))} — is app ki GA4 kamai AdMob ki <b>${c.r.toFixed(2)}×</b> hai. Yahan har amount GA4 ka hai (aapki GA4 screen jaisa), isliye AdMob se ${c.r>1?'zyada':'kam'} dikhta hai; asli kamai AdMob wali hai.</p>`:'')
     +(x.miss?`<p class="roi-note">⏳ Is period ke ${x.miss} din ka data abhi aa raha hai.</p>`:'')
     +nfNote(nfOf(a,i0,i1))
@@ -13642,7 +13663,7 @@ function appView(a){ const [i0,i1]=rng(a,PER), x=sum(a,i0,i1), cur=a.today.slice
     const t=r[0]+r[1]+r[2]+r[3]; rows.push(`<tr><td class="roi-nm">${lab}${ft&&d>ft?' <small>· not final</small>':''}${a.mk&&a.mk[i]?' <small title="GA4 sampled">≈</small>':''}${i>=ti-1&&t>0&&r[3]/t>=0.2?' <small title="GA4 abhi is din ke channels process kar raha hai">⏳ processing</small>':''}</td>${tcell(t*kR(d))}${r.map(v=>cell(v*kR(d),t*kR(d))).join('')}</tr>`); }
   const more=ti+1>SHOWD?`<p class="roi-note"><button type="button" class="roi-lnk" data-src-more="1">Aur ${Math.min(60,ti+1-SHOWD)} din dikhao</button> · ${ti+1} din me se ${Math.min(SHOWD,ti+1)}</p>`:'';
   const days=`<div class="roi-card"><div class="roi-ct"><h3>Day by day</h3><span class="roi-note">Today / Yesterday upar · ${E(a.tz)}</span></div><div class="roi-tw"><table class="roi-t"><thead><tr><th>Day</th><th>Total</th>${G.map(g=>`<th>${g[0]}</th>`).join('')}</tr></thead><tbody>${rows.join('')}</tbody></table></div>${more}</div>`;
-  return top+chCard(a,i0,i1)+months+days; }
+  return top+(x.n?chCard(a,i0,i1):'')+months+days; }
 // the GA4 channels of the period, as the GA4 screen lists them; under Direct (owner, 12 Dec 2026: "haan direct me google ads
 // vala alag dikhao") its users by their FIRST channel: those Google Ads brought (the file's "dg", per day) and the rest, the
 // days GA4 has not told it for yet (the newest 1–2) a row of their own — the rows add up to Direct. A file without "dg": no such rows
@@ -13703,9 +13724,9 @@ function xCtyIn(aid){
   const PZ=xGet(cc.file,cc.v); if(!PZ) return hd+(XERR[cc.file]?xMsg('Countries ka source data load nahi hua.',1):xMsg('Countries ka source data load ho raha hai…'));
   const ctl=chipsX(PZ.d0,PZ.today);
   let c, lo, hi, miss;
-  if(XPER==='cus'||monOf(XPER)){ const D=xGet(cc.days,cc.dv); if(!D) return hd+ctl+(XERR[cc.days]?xMsg('Custom ke din load nahi hue.',1):xMsg('Custom ke liye har din ka data load ho raha hai…'));
-    [lo,hi]=monOf(XPER)?monSpan(XPER,PZ.today):cusX(PZ.d0,PZ.today); if(lo<PZ.d0) lo=PZ.d0; if(hi>PZ.today) hi=PZ.today;   // only the app's own days
-    if(lo>hi) return hd+ctl+`<p class="roi-note">Is period me data nahi.</p>`;
+  if(XPER==='cus'||monOf(XPER)||isYr(XPER)){ const D=xGet(cc.days,cc.dv); if(!D) return hd+ctl+(XERR[cc.days]?xMsg('Custom ke din load nahi hue.',1):xMsg((perWord(XPER)||'Custom')+' ke liye har din ka data load ho raha hai…'));
+    [lo,hi]=monSpan(XPER,PZ.today)||cusX(PZ.d0,PZ.today); if(lo<PZ.d0) lo=PZ.d0; if(hi>PZ.today) hi=PZ.today;   // only the app's own days
+    if(lo>hi) return hd+ctl+noD(PZ.d0);
     const r=xSumDays(D,lo,hi); c=r.c; miss=r.miss; }
   else { const x=(PZ.P||{})[XPER]; if(!x) return hd+ctl+`<p class="roi-note">Is period me data nahi.</p>`; c=x.c; lo=x.lo; hi=x.hi; miss=x.miss; }
   const unk=k=>k==='(other)'||k==='--';
@@ -13798,7 +13819,7 @@ let CC='';   // the picked country ('' = All countries; owner, 2 Nov 2026: "isme
 const AF={}, ABUSY={}, AERR={};
 // the owner's standard picker (3 Nov 2026), in his order: Today · Yesterday · 7 days · This month · Last month · 30 · 60 ·
 // 90 days · All time · Custom
-const PERS=[['today','Today'],['yday','Yesterday'],['7','7 days'],['tm','This month'],['lm','Last month'],['30','30 days'],['60','60 days'],['90','90 days'],['all','All time'],['cus','Custom']];
+const PERS=[['today','Today'],['yday','Yesterday'],['7','7 days'],['tm','This month'],['lm','Last month'],['30','30 days'],['60','60 days'],['90','90 days'],...YRS,['all','All time'],['cus','Custom']];
 const E=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const ok=v=>v!=null&&isFinite(v);
 const DAY=864e5, t0=s=>Date.parse(s+'T00:00:00Z'), iso=t=>new Date(t).toISOString().slice(0,10), addD=(s,k)=>iso(t0(s)+k*DAY);
@@ -14041,9 +14062,9 @@ function openApp(name,_in){
   DETAIL_OPEN=true; }            // …so mark the detail open AFTER it, else a range change bounces to the app list
   if(allIn(name)) return allAt(name,()=>openApp(name,1));   // All: the app's company (dates, rates)
   const ps=DATA.placements.filter(p=>p.app===name);const app=DATA.apps.find(a=>a.name===name)||{account:'',revenue:0,avg_health:0,at_risk:0};
-  const winSet=curWin();const winLbl=curWinLabel();               // GLOBAL top-bar window drives every metric
+  const winSet=curWin(), lt=apLate(name,winSet), winLbl=lt?apFrom(lt):curWinLabel();               // GLOBAL top-bar window drives every metric
   const M=new Map();ps.forEach(p=>M.set(p.id,sumDaily(p.daily,winSet)));
-  const revCell=(v)=>v>=10?money(v):cm(+v);       // cents for sub-$10 (single-day small placements)
+  const revCell=(v)=>!winSet.size||lt?'—':v>=10?money(v):cm(+v);       // cents for sub-$10 (single-day small placements); no day of the Period in the data: —
   const byFmt={};ps.forEach(p=>{(byFmt[p.format]=byFmt[p.format]||[]).push(p)});
   let rows='';Object.entries(byFmt).forEach(([fmt,arr])=>{
     arr.sort((a,b)=>M.get(b.id).revenue-M.get(a.id).revenue);            // biggest earner first
@@ -14070,7 +14091,7 @@ function openApp(name,_in){
   const d=document.getElementById('pl-detail');d.style.display='block';
   d.innerHTML=`<div class="backlnk" onclick="show('placements')">← Back to apps</div>
     <div class="verdict" style="background:linear-gradient(90deg,#12213a,transparent);border:1px solid var(--line2)"><div>${appIcon(name,32)}</div><div><div class="big">${name}</div><div class="muted" style="font-size:12.5px">${app.account} · ${ps.length} placements · <b style="color:var(--ink2)">${revCell(appTot)}</b> <span class="faint">(${winLbl})</span></div></div><div class="spacer"></div><div class="appstat"><div><div class="n" style="color:var(--good)">${app.avg_health}</div><div class="t">Avg health</div></div><div><div class="n" style="color:var(--bad)">${app.at_risk}</div><div class="t">At-risk</div></div></div></div>
-    <div class="note" style="margin:2px 0 12px">⏱ <b>${pRangeLabel(RANGE)}</b> — neeche har metric isi window ka hai. Upar "Period" se badlo (Today/Yesterday/7d/This month/Last month/30d/60d/90d/All/Custom).</div>
+    <div class="note" style="margin:2px 0 12px">⏱ <b>${pRangeLabel(RANGE)}</b> — neeche har metric isi window ka hai. Upar "Period" se badlo (Today/Yesterday/7d/This month/Last month/30d/60d/90d/This year/Last year/All/Custom).</div>
     <div class="chips" style="margin-top:4px">${chips}</div>
     <div class="card pad0"><table><thead><tr><th>Health</th><th>Placement</th><th>Revenue</th><th>Impr</th><th>Req</th><th>Match</th><th>Show</th><th>CTR</th><th>eCPM</th><th>Trend</th><th>Verdict</th></tr></thead><tbody>${rows}</tbody></table></div>
     <p class="faint" style="font-size:12px;margin-top:10px">${ps.length} placements · ${winLbl} · row → Report Card. ${RANGE==='today'?'Aaj ka din abhi chal raha hai (live/partial).':RANGE==='custom'?'Custom range (literal dates).':'Poore complete din.'}</p>`;
@@ -14107,8 +14128,8 @@ function openAppDetail(name){
   ADAPP=name;
   const s=document.querySelector('.screen[data-screen=appdetail]'); if(!s) return;
   const app=DATA.apps.find(a=>a.name===name)||{account:'',avg_health:0,at_risk:0,platform:''};
-  const winSet=curWin(), winLbl=curWinLabel(), winArr=curWinArr();
-  const revCell=(v)=>v>=10?money(v):cm(+v);
+  const winSet=curWin(), lt=apLate(name,winSet), winLbl=lt?apFrom(lt):curWinLabel(), winArr=curWinArr();
+  const revCell=(v)=>!winSet.size||lt?'—':v>=10?money(v):cm(+v);   // (no day of the Period in the data: —)
   const ps=(DATA.placements||[]).filter(p=>p.app===name);
   // 🔢 an app version picked and its files in: the KPIs and the ad-units table are that version's (b rows, the days they cover); the rest stays All versions
   const vv=verSel(name), VD=vv!==undefined&&verSt(name)==='ok', vcov=VD?verCov(name,winArr):[], vday=VD?verUnitDaily(name,vv,vcov):null;   // (only the covered days: a Period day outside has no row)
@@ -14128,9 +14149,8 @@ function openAppDetail(name){
 
 
   // ----- period chip bar (drives the GLOBAL range) -----
-  const PERIODS=[['today','Today'],['yesterday','Yesterday'],['7d','7 days'],['month','This month'],['lastmonth','Last month'],['30d','30 days'],['60d','60 days'],['90d','90 days'],['all','All time'],['custom','Custom']];
   const pB=(v,t,on,dis,ar)=>`<button ${dis?'disabled':`onclick="adSetRange('${v}')"`}${ar?` aria-label="${ar}"`:''} style="border:1px solid ${on?'var(--cyan)':'var(--line2)'};background:${on?'rgba(61,208,240,.16)':'var(--panel)'};color:${on?'#fff':'var(--ink2)'};font:inherit;font-weight:${on?650:400};font-size:12.5px;padding:5px 12px;border-radius:8px;cursor:${dis?'default':'pointer'};${dis?'opacity:.4':''}">${t}</button>`;
-  const perBar=PERIODS.map(([v,t])=>pB(v,t,RANGE===v,false,'')).join('')+(()=>{ const ax=gAxis(); return monMover(RANGE,DATA.today_date||ax[ax.length-1]||'',ax[0]||'',pB); })();
+  const perBar=STD_KEYS.map(([v,t])=>pB(v,t,RANGE===v,false,'')).join('')+(()=>{ const ax=gAxis(); return monMover(RANGE,DATA.today_date||ax[ax.length-1]||'',ax[0]||'',pB); })();
 
   // ----- view switch (ad-units ↔ countries) -----
   const seg=(v,txt)=>{const on=ADVIEW===v;
@@ -14213,7 +14233,7 @@ function openAppDetail(name){
     ${VN?vnone:`<div class="row ${ADSP?'c6':'c5'}" style="margin-bottom:14px">
       ${kpi('Revenue',revCell(K.rev),winLbl,'muted')}
       ${ADSP?kpi('Ad spend',adSpend>0?money(adSpend):'—',
-          adRoas!=null?`ROAS ${adRoas.toFixed(2)}× · ${winLbl}`:`No spend this period · ${winLbl}`,
+          adRoas!=null?`ROAS ${adRoas.toFixed(2)}× · ${winLbl}`:(winSet.size&&!lt?'No spend this period · ':'')+winLbl,
           adRoas==null?'muted':(adRoas>=1?'up':'down')):''}
       ${kpi('Avg eCPM',K.impr?cm(K.ecpm):'—',winLbl,'muted')}
       ${kpi('Impressions',K.impr?fmtN(K.impr):'—',winLbl,'muted')}
@@ -14614,13 +14634,15 @@ function goPlacement(id){
   const lastRow=(p.daily&&p.daily.length)?p.daily[p.daily.length-1]:null;
   const lastActive=lastRow?lastRow[0]:'';
   const noWin=!m.earn&&!m.impr&&!m.req;
-  const dormNote=(noWin&&lastActive)?`<div class="note" style="margin:2px 0 12px;background:linear-gradient(90deg,#3a2f14,transparent);border-color:#6b5320">🕒 Is placement ne <b>${pRangeLabel(RANGE)}</b> window me koi data nahi diya — ye <b>${fmtDY(lastActive)}</b> tak active tha, uske baad band ho gaya. Neeche <b>Lifetime</b> aur chart me poori history hai; live numbers ke liye Period ⤴ <b>All time</b> karo ya koi active placement chuno.</div>`:'';
+  // its first day after the Period: it did not stop, it came later (no day of the Period in the data: a unit still running)
+  const later=lastActive>=(winArr[0]||DATA.latest_complete||'')&&(((p.daily||[]).find(r=>r[0]>(winArr[winArr.length-1]||''))||[])[0]);
+  const dormNote=(noWin&&lastActive)?`<div class="note" style="margin:2px 0 12px;background:linear-gradient(90deg,#3a2f14,transparent);border-color:#6b5320">🕒 Is placement ne <b>${pRangeLabel(RANGE)}</b> window me koi data nahi diya — ${later?`iska data is period ke baad, <b>${fmtDY(later)}</b> se hai`:`ye <b>${fmtDY(lastActive)}</b> tak active tha, uske baad band ho gaya`}. Neeche <b>Lifetime</b> aur chart me poori history hai; live numbers ke liye Period ⤴ <b>All time</b> karo ya koi active placement chuno.</div>`:'';
   s.innerHTML=`<div class="backlnk" onclick="openAppDetail('${(p.app||'').replace(/'/g,'')}')">← ${p.app?appIcon(p.app,16)+p.app:'Back'}</div>
     <div class="verdict" style="background:linear-gradient(90deg,${vbg},transparent);border:1px solid var(--line2)"><div style="font-size:28px">${p.verdict==='declining'?'🔴':p.verdict==='strong'?'🟢':'🟡'}</div><div><div class="big" style="text-transform:capitalize">${p.verdict}</div><div class="muted" style="font-size:13px">${p.name} · ${appIcon(p.app,14,'ail')}${p.app} · ${p.format} · health ${p.health}</div></div></div>
     <div class="note" style="margin:2px 0 12px">⏱ <b>${pRangeLabel(RANGE)}</b> <span class="faint">(${winLbl})</span> — neeche ke core metrics isi window ke hain. Upar "Period" se badlo.</div>
     ${dormNote}
     <div class="row c5" style="margin-bottom:14px">
-      ${kpi('Revenue',revCell(m.revenue),winLbl,'muted')}
+      ${kpi('Revenue',winArr.length&&!(noWin&&later===p.daily[0][0])?revCell(m.revenue):'—',winLbl,'muted')}
       ${kpi('Impressions',m.impr?fmtN(m.impr):'—',winLbl,'muted')}
       ${kpi('Requests',m.req?fmtN(m.req):'—',winLbl,'muted')}
       ${kpi('eCPM',m.impr?cm(m.ecpm):'—',winLbl,'muted')}
@@ -14822,9 +14844,8 @@ function dedIvtPill(pctv,dedMicros){ const material=(dedMicros||0)>=20e6;
 const _dedBackBtn=(lbl)=>`<button class="lnk" onclick="dedBack()" style="background:none;border:none;color:var(--cyan);cursor:pointer;font:inherit;font-size:13px;padding:0;margin-bottom:10px">← ${lbl}</button>`;
 
 function dedPeriodBar(){   // deduction window quick-pick, at the top of the tab (the owner's standard picker). "All time" = full history.
-  const opts=[['today','Today'],['yesterday','Yesterday'],['7d','7 days'],['month','This month'],['lastmonth','Last month'],['30d','30 days'],['60d','60 days'],['90d','90 days'],['all','All time'],['custom','Custom']];
   const dB=(v,t,on,dis,ar)=>`<button ${dis?'disabled':`onclick="setRange('${v}')"`}${ar?` aria-label="${ar}"`:''} style="border:1px solid ${on?'var(--cyan)':'var(--line2)'};background:${on?'rgba(61,208,240,.14)':'var(--panel)'};color:${on?'#fff':'var(--ink2)'};font:inherit;font-weight:650;font-size:12.5px;padding:6px 13px;border-radius:8px;cursor:${dis?'default':'pointer'};${dis?'opacity:.4':''}">${t}</button>`;
-  const btns=opts.map(([v,t])=>dB(v,t,RANGE===v,false,'')).join('')+(()=>{ const ax=gAxis(); return monMover(RANGE,DATA.today_date||ax[ax.length-1]||'',ax[0]||'',dB); })();
+  const btns=STD_KEYS.map(([v,t])=>dB(v,t,RANGE===v,false,'')).join('')+(()=>{ const ax=gAxis(); return monMover(RANGE,DATA.today_date||ax[ax.length-1]||'',ax[0]||'',dB); })();
   return `<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:0 0 14px"><span class="muted" style="font-size:12px;font-weight:600">🗓 Deduction period:</span>${btns}</div>`;
 }
 function renderDeductions(){
@@ -14840,10 +14861,10 @@ function renderDeductions(){
   let last5=0; Object.keys(DED.data).forEach(uid=>{ if(!_dedVis((DED.units[uid]||{}).app_name||uid))return; DED.data[uid].forEach(r=>{ if(last5keep.has(r[0]))last5+=(r[1]-r[2])*kR(DED.dates[r[0]]); }); });
   // Deduction only exists on CLOSED days. If the selected period (Today/Yesterday — still live) has
   // no observed decay, show an HONEST empty state — no big number — and point to 7d/30d.
-  if(!hasInWin){
+  if(!hasInWin){ const w=curWinArr(), old=!w.length||w[w.length-1]<DED.dates[0];   // the Period ended before the first day we recorded: its deduction is not known, not $0
     s.innerHTML=head+dedPeriodBar()+`<div class="card" style="text-align:center;padding:32px 20px">
-      <div style="font-size:15px;color:var(--ink);font-weight:650;margin-bottom:8px">⏱ "${pRangeLabel(RANGE)}" — abhi koi deduction nahi</div>
-      <div class="muted" style="font-size:13.5px;max-width:640px;margin:0 auto 18px;line-height:1.5">Deduction sirf <b>band ho chuke</b> dino ka hota hai — AdMob us din ke baad estimate revise (kam) karta hai. Aaj/ye din abhi <b>live</b> hai, isliye iska deduction filhaal <b>$0</b>.${last5>0?` <span style="color:var(--ink2)">Pichhle 5 din me <b style="color:var(--bad)">−${_dcur(last5)}</b> observe hua tha — dekhne ke liye niche.</span>`:''}</div>
+      <div style="font-size:15px;color:var(--ink);font-weight:650;margin-bottom:8px">⏱ "${pRangeLabel(RANGE)}" — ${old?'deduction ka record nahi':'abhi koi deduction nahi'}</div>
+      <div class="muted" style="font-size:13.5px;max-width:640px;margin:0 auto 18px;line-height:1.5">Deduction sirf <b>band ho chuke</b> dino ka hota hai — AdMob us din ke baad estimate revise (kam) karta hai. ${old?`Hamara record <b>${fmtDY(DED.dates[0])}</b> se hai.`:'Aaj/ye din abhi <b>live</b> hai, isliye iska deduction filhaal <b>$0</b>.'}${last5>0?` <span style="color:var(--ink2)">Pichhle 5 din me <b style="color:var(--bad)">−${_dcur(last5)}</b> observe hua tha — dekhne ke liye niche.</span>`:''}</div>
       <div style="display:flex;gap:8px;justify-content:center;flex-wrap:wrap">
         <button onclick="setRange('7d')" style="border:1px solid var(--cyan);background:rgba(61,208,240,.16);color:#fff;font:inherit;font-size:13px;font-weight:650;padding:8px 17px;border-radius:9px;cursor:pointer">See last 7 days’ deduction</button>
         <button onclick="setRange('30d')" style="border:1px solid var(--line2);background:var(--panel);color:var(--ink2);font:inherit;font-size:13px;padding:8px 17px;border-radius:9px;cursor:pointer">30 days</button>
@@ -15414,9 +15435,9 @@ function renderMediation(){
     :`<tr><td colspan="6" class="muted" style="padding:16px">${covered?'Is period me kisi app me third-party mediation revenue nahi (sab AdMob se).':'Per-app mediation data agle robot run ke baad yahan aayega.'}</td></tr>`;
   const appMedCard=`<div class="card pad0" style="margin-bottom:14px"><div class="ct" style="padding:16px 17px 0"><h3>🔗 App-wise — AdMob vs other mediation</h3><span class="muted" style="font-size:12px">har app me AdMob ke <b>alawa</b> (Meta, etc.) se kitna aaya · ${othTotal>0?`total <b style="color:#a78bfa">${money(othTotal)}</b> other`:'abhi sab AdMob se'}</span></div>
     <table style="margin-top:10px"><thead><tr><th>App</th><th>Total</th><th>AdMob</th><th>Other mediation</th><th>Other %</th><th>Top other source</th></tr></thead><tbody>${appMedRows}</tbody></table></div>`;
-  const vN=!!(vw&&vw.none), vnone=`<div class="card" style="margin-bottom:14px"><div class="muted" style="font-size:13px">${verNone(APP)}</div></div>`;
-  const periodPill=covered
-    ? `<span class="pill p-g" style="font-size:11px;vertical-align:middle">⏱ ${pRangeLabel(RANGE)}</span> <span class="muted" style="font-size:12px">${curWinDates()} — jo period upar select kiya wahi</span>`
+  const nd=!vw&&!curWinArr().length, vN=nd||!!(vw&&vw.none), vnone=`<div class="card" style="margin-bottom:14px"><div class="muted" style="font-size:13px">${nd?'Is period me data nahi.':verNone(APP)}</div></div>`;   // nd: no day of the Period in the data — never the all-time table under it
+  const periodPill=covered||nd
+    ? `<span class="pill p-g" style="font-size:11px;vertical-align:middle">⏱ ${pRangeLabel(RANGE)}</span> <span class="muted" style="font-size:12px">${curWinDates()}${nd?'':' — jo period upar select kiya wahi'}</span>`
     : `<span class="pill p-y" style="font-size:11px;vertical-align:middle">all-time</span> <span class="muted" style="font-size:12px">${MEDLOADING?'⏳ period-wise data load ho raha hai…':((MED&&(MED.dates||[]).length)?'is lambe period ka granular mediation abhi utni history me nahi — poora aggregate dikha rahe hain':'daily mediation load hone par period-wise ho jayega')}</span>`;
   s.innerHTML=`<h2 class="sc">Mediation${APP?' · '+appIcon(APP,20,'ail')+APP:''} — network competition</h2><p class="scd">Har ad source ka fill, eCPM aur revenue share — sab real (AdMob + third-party).</p>
     <div style="margin:0 0 12px">${periodPill}</div>${APP?verPick(APP):''}
@@ -16272,7 +16293,7 @@ function bDailyPanel(u){ allUnit(u.id);
     return `<div class="card span2" style="margin-bottom:14px"><div class="ct"><h3>📅 Daily graph</h3></div><div class="faint" style="font-size:12.5px;padding:12px 4px">Is placement ka daily data abhi nahi mila (agle robot run ke baad aayega).</div></div>`; }
   // older days than the first-load span (owner: "no trim") live in their own lazy file — fetch it only
   // when "All time" or a Custom date reaches before what's already loaded, then merge and re-render.
-  const needOld=BDOLDPTR&&rec.h0&&rec.h0<rec.d[0]&&(BDRANGE==='all'||(BDRANGE==='custom'&&BDCUSTOM.from&&BDCUSTOM.from<rec.d[0]));
+  const needOld=BDOLDPTR&&rec.h0&&rec.h0<rec.d[0]&&(BDRANGE==='all'||(BDRANGE==='custom'&&BDCUSTOM.from&&BDCUSTOM.from<rec.d[0])||(isYr(BDRANGE)&&monSpan(BDRANGE,DATA.today_date||rec.d[rec.d.length-1])[0]<rec.d[0]));
   if(needOld){ loadBaselineDailyOld(()=>{ if(BUNIT)bRerender(); });
     return `<div class="card span2" style="margin-bottom:14px"><div class="ct"><h3>📅 ${u.name} · daily graph</h3></div><div class="muted" style="font-size:13px;padding:14px 4px">⏳ Purane din load ho rahe hain…</div></div>`; }
   if(BDUNIT!==u.id){ BDMETS=bDailyDefaults(u); BDUNIT=u.id; }            // (re)default when a different unit opens
@@ -17188,7 +17209,7 @@ function renderRoas(){
         <span class="tag">GOOGLE_ADS_DEVELOPER_TOKEN</span><span class="tag">GOOGLE_ADS_LOGIN_CUSTOMER_ID</span><span class="tag">GOOGLE_ADS_REFRESH_TOKEN</span></div></div>`;
     return s;
   }
-  const winSet=curWin(), winLbl=curWinLabel();
+  const winSet=curWin(), lt=APP&&apLate(APP,winOf(APP)||winSet), some=winSet.size&&!lt, winLbl=lt?apFrom(lt):curWinLabel();
   const revByApp={};                                          // per-app windowed AdMob revenue (from placements)
   (DATA.placements||[]).forEach(p=>{ if(!appVisibleByName(p.app))return; revByApp[p.app]=(revByApp[p.app]||0)+sumDaily(p.daily,winOf(p.app)||winSet).earn; });
   const byApp=R.by_app||{};
@@ -17255,7 +17276,7 @@ function renderRoas(){
   const fxPm=roasFxMonth()&&fxOn()?(DATA.fx_month.prov||DATA.today_date||''):'';   // 💱 month rule: this month's own rate, not today's
   const fxLine=fxAvg?`<p class="scd roas-fx" style="margin-top:-10px">💱 Is period ke spend ka average rate <b>${fxTxt(fxAvg)}</b> · ${fxPm?`har mahine ka apna rate (finance) · ${fmtMon(fxPm)} ${fxTxt(fxM(fxPm))}`:'aaj '+fxTxt(fxNow)}</p>`:'';
   s.innerHTML=head+fxLine+((totSpend<=0&&R.note)?`<div class="note" style="margin:0 0 12px;font-size:12.5px">🔗 Google Ads <b>connected</b> — par is period me koi app-campaign spend nahi mila (apps organic dikhenge).</div>`:'')+
-    `<div class="row c4" style="margin-bottom:14px">${kpi('AdMob revenue',money(totRev),winLbl,'muted')}${kpi('Ad spend',money(totSpend),winLbl,'muted')}${kpi('Blended ROAS',blended!=null?blended.toFixed(2)+'×':'—',blended!=null?(blended>=1?'profitable':'below 1× — loss'):'no spend',blended!=null?(blended>=1?'up':'down'):'muted')}${kpi('Net profit',(net>=0?'+':'−')+money(Math.abs(net)),'revenue − spend',net>=0?'up':'down')}</div>
+    `<div class="row c4" style="margin-bottom:14px">${kpi('AdMob revenue',some?money(totRev):'—',winLbl,'muted')}${kpi('Ad spend',some?money(totSpend):'—',winLbl,'muted')}${kpi('Blended ROAS',blended!=null?blended.toFixed(2)+'×':'—',blended!=null?(blended>=1?'profitable':'below 1× — loss'):'no spend',blended!=null?(blended>=1?'up':'down'):'muted')}${kpi('Net profit',some?(net>=0?'+':'−')+money(Math.abs(net)):'—','revenue − spend',!some?'muted':net>=0?'up':'down')}</div>
     <div class="card pad0"><div class="ct" style="padding:16px 17px 0"><h3>App-wise ROAS — biggest spend first</h3><span class="muted" style="font-size:12px">${winLbl} · ROAS 2× = har $1 spend pe $2 revenue · revenue = total AdMob (organic + paid)</span></div>
       <table style="margin-top:10px"><thead><tr><th>App</th><th>Revenue</th><th>Spend</th><th>ROAS</th><th>Net</th><th>Ad account</th></tr></thead><tbody>${trows}${uDivider}${uRows}</tbody></table></div>`;
   return s;
@@ -18066,13 +18087,13 @@ let KWIN='7', KWCUSTOM={from:'',to:''}, KWERR='';
 let KCMP='prev', KCMPCUSTOM={from:'',to:''}, KCMPERR='';
 // the owner's standard picker (3 Nov 2026) in his order — Today · Yesterday · 7 days · This month · Last month · 30 / 60 / 90
 // days · All time · Custom — plus the 14 days these tabs had; ONE choice for the three tabs' top numbers and their Studios
-const KW_OPTS=[['today','Today'],['yday','Yesterday'],['7','7 days'],['14','14 days'],['tm','This month'],['lm','Last month'],['30','30 days'],['60','60 days'],['90','90 days'],['all','All time'],['custom','📅 Custom']];
+const KW_OPTS=[['today','Today'],['yday','Yesterday'],['7','7 days'],['14','14 days'],['tm','This month'],['lm','Last month'],['30','30 days'],['60','60 days'],['90','90 days'],...YRS,['all','All time'],['custom','📅 Custom']];
 const KW_CMP_OPTS=[['prev','Previous same days'],['month','Same days last month'],['custom','📅 Custom compare']];
 const KW_N={'7':7,'14':14,'30':30,'60':60,'90':90};
 // the calendar choices: a window on the AdMob calendar (DATA.today_date = the report's today), not "the last N data days" —
 // GA4 runs 2–3 days behind, so Today / Yesterday (and This month on its first days) have no GA4 day yet: an empty window,
 // said as such, never the newest data day passed off as "Today"
-const KW_CAL={today:1,yday:1,tm:1,lm:1,all:1};
+const KW_CAL={today:1,yday:1,tm:1,lm:1,year:1,lastyear:1,all:1};
 function kwCal(k){ const T=(typeof DATA!=='undefined'&&DATA&&DATA.today_date)||''; const ms=T?monSpan(k,T):null; if(ms) return {from:ms[0],to:ms[1]};
   if(!T||!KW_CAL[k]) return null;
   const m0=T.slice(0,8)+'01';
@@ -18726,14 +18747,14 @@ const szH=a=>a.sz==='badi'?'<span class="us-sz us-badi" title="Big app — reven
 
 /* ================= header (the Studio's top bar: range / compare = KPIWINDOW, ₹ / $ = the dashboard's) ================= */
 function winHtml(){ const firstK=dAdd(M.settled,1);
-  if(W.empty) return `<span>📅 <b>${kwLabel()}</b>: is period ka GA4 data abhi nahi — GA4 data <b>${fd(M.E)}</b> tak hai (2–3 din peeche chalta hai)</span>`;
+  if(W.empty) return `<span>📅 <b>${kwLabel()}</b>: is period ka GA4 data ${ga4No((kwCal(KWIN)||{}).to,H0(),M.E,d=>`<b>${fd(d)}</b>`)}</span>`;
   const kd=W.t>M.settled?`<span class="us-prov">⏳ ${span(firstK>W.f?firstK:W.f,W.t)} not final · final on ${fd(dAdd(W.t,M.late+M.lag))}</span>`:'<span class="us-good">✓ All days final</span>';
   return `<span>📅 <b>${span(W.f,W.t)}</b> (${W.L} days) <span class="us-faint">vs</span> ${W.nc?'<b>—</b> <span class="us-faint">(is period se pehle GA4 data nahi)</span>':`<b>${span(W.cf,W.ct)}</b>${W.cL!==W.L?' ('+W.cL+' days)':''}`}</span>`
     +`<span>All ${A.length} apps: GA4 data till <b>${fd(M.E)}</b> (same day)</span>${kd}<span class="us-faint">Numbers = daily average<span class="us-kb"> · ⌨ <span class="us-kbd">7</span> <span class="us-kbd">1</span> <span class="us-kbd">3</span> <span class="us-kbd">6</span> <span class="us-kbd">9</span></span></span>`; }
 // the range buttons (the owner's standard picker + 14 days) and the month mover ‹ Oct 2026 › after them — drawn again by
 // renderTop on every change (a month step changes the mover's labels)
 function rngInner(){ const r0=String(rangeOf()); const rb=(v,l,k)=>`<button data-r="${v}" aria-pressed="${r0===v}">${l}${k?`<kbd>${k}</kbd>`:''}</button>`; const rd=(k,l,on,dis,ar)=>`<button data-r="${k}" aria-pressed="${r0===k}" title="${ar}"${dis?' disabled':''}>${l}</button>`;
-  return `${rb('today','Today','')}${rb('yday','Yesterday','')}${rb('7','7 days','7')}${rb('14','14','1')}${rb('tm','This month','')}${rb('lm','Last month','')}${rb('30','30','3')}${rb('60','60','6')}${rb('90','90','9')}${rb('all','All time','')}${rb('c','Custom','')}`+monMover(KWIN,(typeof DATA!=='undefined'&&DATA&&DATA.today_date)||M.E,H0(),rd); }
+  return `${rb('today','Today','')}${rb('yday','Yesterday','')}${rb('7','7 days','7')}${rb('14','14','1')}${rb('tm','This month','')}${rb('lm','Last month','')}${rb('30','30','3')}${rb('60','60','6')}${rb('90','90','9')}${YRS.map(([k,l])=>rb(k,l,'')).join('')}${rb('all','All time','')}${rb('c','Custom','')}`+monMover(KWIN,(typeof DATA!=='undefined'&&DATA&&DATA.today_date)||M.E,H0(),rd); }
 function topHtml(){ const rg0=$('us-rng'), sl0=rg0?rg0.scrollLeft:0; if(sl0) Promise.resolve().then(()=>{ const g=$('us-rng'); if(g&&g!==rg0) g.scrollLeft=sl0; });   // a rebuild keeps the period row where it was swiped (the tapped chip stays put)
   const r0=String(rangeOf()), c0=cmpOf(), cur=curView();
   const rb=(v,l,k)=>`<button data-r="${v}" aria-pressed="${r0===v}">${l}${k?`<kbd>${k}</kbd>`:''}</button>`;
@@ -19625,7 +19646,7 @@ function waitHtml(note,view,id){ VIEW=view; PAGE=id; W=windows(); WAITING=true; 
 // a chosen period with no GA4 day yet (Today, Yesterday): the top bar (to pick another) and one line saying so
 function emptyHtml(note,view,id){ VIEW=view; PAGE=id; W=windows(); WAITING=true; font(); wire(); if(ST.drawer>=0) closeDrawer();
   setTimeout(()=>{ stick(); },0);
-  return `<div id="us-root"${view==='app'?' class="us-app-pg"':''}><div class="us-top" id="us-top">${topHtml()}</div><div class="us-wrap" id="us-main">${note||''}<section class="us-panel us-hwait" role="status">📅 <b>${kwLabel()}</b> ka GA4 data abhi nahi aaya — GA4 data ${fd(M.E)} tak hai (GA4 2–3 din peeche chalta hai). Upar koi aur period chuniye.</section></div></div>`; }
+  return `<div id="us-root"${view==='app'?' class="us-app-pg"':''}><div class="us-top" id="us-top">${topHtml()}</div><div class="us-wrap" id="us-main">${note||''}<section class="us-panel us-hwait" role="status">📅 <b>${kwLabel()}</b> ka GA4 data ${ga4No((kwCal(KWIN)||{}).to,H0(),M.E,fd)}. Upar koi aur period chuniye.</section></div></div>`; }
 function screen(note){ prep(); if(needHist()) return waitHtml(note,'all',null); if(windows().empty) return emptyHtml(note,'all',null); WAITING=false; VIEW='all'; PAGE=null; SPF='us-s'; spkN=0; for(const k in SPK) delete SPK[k]; compute(); engCompute(); font(); wire();
   setTimeout(afterMount,0);
   return `<div id="us-root"><div class="us-top" id="us-top">${topHtml()}</div>`
@@ -20140,7 +20161,7 @@ function uniDailyCard(a){
     <span><i style="display:inline-block;height:11px;border-left:2px dashed #ffd479"></i>Alert</span><span><i style="display:inline-block;height:11px;border-left:2px dashed #a78bfa"></i>Version change</span>
     ${pv>=0?'<span><i style="display:inline-block;width:14px;height:10px;background:repeating-linear-gradient(45deg,rgba(132,150,181,.35) 0 2px,transparent 2px 5px)"></i>⏳ Not final — late data abhi aa raha</span>':''}${inc.length?'<span title="GA4 ne us din ke install-din numbers poore nahi diye — un dino se koi alert nahi"><i style="display:inline-block;height:11px;border-left:2px dashed #ff9f43"></i>½ Data incomplete</span>':''}</div>`;
   return `<div class="card" id="uni-daily" style="margin-bottom:14px">${hd}${now}${late}<div class="chips" style="margin-bottom:8px">${chips}</div>
-    ${sp?'':`<div class="muted" style="font-size:12.5px;padding:6px 2px 10px">Is period ka GA4 data abhi nahi — GA4 data ${uniD(own[own.length-1])} tak hai (GA4 2–3 din peeche chalta hai).</div>`}
+    ${sp?'':`<div class="muted" style="font-size:12.5px;padding:6px 2px 10px">Is period ka GA4 data ${ga4No((monSpan(UNIDRANGE,DATA.today_date)||[])[1],own[0],own[own.length-1],uniD)}.</div>`}
     ${uniBarsChart(dates,sl(D.new),sl(D.un),pv)}
     <div style="font-size:12px;font-weight:700;color:var(--ink2);margin:10px 0 2px">Uninstall rate (% of active users)</div>
     ${rateChart}${hasRate?lgd:''}
@@ -22293,14 +22314,14 @@ const splitN=L=>(L&&L.far!=null)?`<span class="as-spl"><span title="Due to insta
 
 /* ================= header (the Studio's top bar: range / compare = KPIWINDOW, ₹ / $ = the dashboard's) ================= */
 function winHtml(){ const pv=W.t>M.settled, firstK=dAdd(M.settled,1);
-  if(W.empty) return `<span>📅 <b>${kwLabel()}</b>: is period ka GA4 data abhi nahi — GA4 data <b>${fd(M.E)}</b> tak hai (2–3 din peeche chalta hai)</span>`;
+  if(W.empty) return `<span>📅 <b>${kwLabel()}</b>: is period ka GA4 data ${ga4No((kwCal(KWIN)||{}).to,H0(),M.E,d=>`<b>${fd(d)}</b>`)}</span>`;
   const kd=pv?`<span class="as-prov" data-tk="prov:0">⏳ ${span(firstK>W.f?firstK:W.f,W.t)} not final · final on ${fd(dAdd(W.t,M.actLate+M.lag))}</span>`:'<span class="as-good">✓ All days final</span>';
   return `<span>📅 <b>${span(W.f,W.t)}</b> (${W.L} days) <span class="as-faint">vs</span> ${W.nc?'<b>—</b> <span class="as-faint">(is period se pehle GA4 data nahi)</span>':`<b>${span(W.cf,W.ct)}</b>${W.cL!==W.L?' ('+W.cL+' days)':''}`}</span>`
     +`<span>All ${A.length} apps: GA4 data till <b>${fd(M.E)}</b> (same day)</span>${kd}<span>Users vs normal: <b>${W.sL?'final days '+pakkaSpan():'—'}</b> vs 4 weeks before</span><span class="as-faint">Numbers = daily average<span class="as-kb"> · ⌨ <span class="as-kbd">7</span> <span class="as-kbd">1</span> <span class="as-kbd">3</span> <span class="as-kbd">6</span> <span class="as-kbd">9</span></span></span>`; }
 // the range buttons (the owner's standard picker + 14 days) and the month mover ‹ Oct 2026 › after them — drawn again by
 // renderTop on every change (a month step changes the mover's labels)
 function rngInner(){ const r0=String(rangeOf()); const rb=(v,l,k)=>`<button data-r="${v}" aria-pressed="${r0===v}">${l}${k?`<kbd>${k}</kbd>`:''}</button>`; const rd=(k,l,on,dis,ar)=>`<button data-r="${k}" aria-pressed="${r0===k}" title="${ar}"${dis?' disabled':''}>${l}</button>`;
-  return `${rb('today','Today','')}${rb('yday','Yesterday','')}${rb('7','7 days','7')}${rb('14','14','1')}${rb('tm','This month','')}${rb('lm','Last month','')}${rb('30','30','3')}${rb('60','60','6')}${rb('90','90','9')}${rb('all','All time','')}${rb('c','Custom','')}`+monMover(KWIN,(typeof DATA!=='undefined'&&DATA&&DATA.today_date)||M.E,H0(),rd); }
+  return `${rb('today','Today','')}${rb('yday','Yesterday','')}${rb('7','7 days','7')}${rb('14','14','1')}${rb('tm','This month','')}${rb('lm','Last month','')}${rb('30','30','3')}${rb('60','60','6')}${rb('90','90','9')}${YRS.map(([k,l])=>rb(k,l,'')).join('')}${rb('all','All time','')}${rb('c','Custom','')}`+monMover(KWIN,(typeof DATA!=='undefined'&&DATA&&DATA.today_date)||M.E,H0(),rd); }
 function topHtml(){ const rg0=$('as-rng'), sl0=rg0?rg0.scrollLeft:0; if(sl0) Promise.resolve().then(()=>{ const g=$('as-rng'); if(g&&g!==rg0) g.scrollLeft=sl0; });   // a rebuild keeps the period row where it was swiped (the tapped chip stays put)
   const r0=String(rangeOf()), c0=cmpOf(), cur=curView();
   const rb=(v,l,k)=>`<button data-r="${v}" aria-pressed="${r0===v}">${l}${k?`<kbd>${k}</kbd>`:''}</button>`;
@@ -22911,7 +22932,7 @@ function waitHtml(note,mode,id){ MODE=mode; PGID=id; W=windows(); WAITING=true; 
 // a chosen period with no GA4 day yet (Today, Yesterday): the top bar (to pick another) and one line saying so
 function emptyHtml(note,mode,id){ MODE=mode; PGID=id; W=windows(); WAITING=true; font(); wire(); if(ST.drawer>=0) closeDrawer();
   setTimeout(()=>{ stick(); },0);
-  return `<div id="as-root"${mode==='page'?' class="as-pgroot"':''}><div class="as-top" id="as-top">${topHtml()}</div><div class="as-wrap" id="as-main">${note||''}<section class="as-panel as-hwait" role="status">📅 <b>${kwLabel()}</b> ka GA4 data abhi nahi aaya — GA4 data ${fd(M.E)} tak hai (GA4 2–3 din peeche chalta hai). Upar koi aur period chuniye.</section></div></div>`; }
+  return `<div id="as-root"${mode==='page'?' class="as-pgroot"':''}><div class="as-top" id="as-top">${topHtml()}</div><div class="as-wrap" id="as-main">${note||''}<section class="as-panel as-hwait" role="status">📅 <b>${kwLabel()}</b> ka GA4 data ${ga4No((kwCal(KWIN)||{}).to,H0(),M.E,fd)}. Upar koi aur period chuniye.</section></div></div>`; }
 function screen(note){ MODE='all'; PGID=null; prep(); if(needHist()) return waitHtml(note,'all',null); if(windows().empty) return emptyHtml(note,'all',null); WAITING=false; spkN=0; for(const k in SPK) delete SPK[k]; for(const k in CH) delete CH[k]; compute(); font(); wire();
   setTimeout(afterMount,0);
   return `<div id="as-root"><div class="as-top" id="as-top">${topHtml()}</div>`
@@ -23409,7 +23430,7 @@ function actPkgs(d,from,to){ const L=(d.releases||[]).filter(x=>x&&x.date&&x.dat
     :`<span class="act-pkg off" title="Is update ka Update impact block nahi (launch se pehle ya bahut jaldi agla update)">📦 ${hAttr(lb(x))} · ${uniD(x.date)}</span>`).join('')}`
     +(L.length>MX?`<span class="lnk" style="font-size:11.5px;align-self:center" onclick="actRX()">${ACTRELALL?'Show fewer':'+'+(L.length-MX)+' more updates'}</span>`:'')+'</div>'; }
 function actChart(X,i0,vals,o){ const e=actE(X), dates=[]; for(let i=i0;i<e;i++) dates.push(uniAdd(X.st,i));
-  if(!dates.length) return `<div class="muted" style="font-size:12.5px;padding:12px 4px">Is period ka GA4 data abhi nahi — GA4 data ${uniD(uniAdd(X.st,X.n-1))} tak hai (GA4 2–3 din peeche chalta hai).</div>`;
+  if(!dates.length) return `<div class="muted" style="font-size:12.5px;padding:12px 4px">Is period ka GA4 data ${ga4No((monSpan(ACTRANGE,DATA.today_date)||[])[1],X.st,uniAdd(X.st,X.n-1),uniD)}.</div>`;
   const sl=a=>{ const r=[]; for(let i=i0;i<e;i++) r.push(Array.isArray(a)&&a[i]!=null&&isFinite(+a[i])?+a[i]:null); return r; };
   const dim=dates.map((x,j)=>(i0+j)>X.iS||(i0+j)<X.iL), pv=X.iS+1-i0;
   return bTrendChart(dates,sl(vals),{idp:'act-',xlab:uniD,fmt:o.fmt,gaps:true,color:o.color,band:o.band?{lo:sl(o.band.lo),hi:sl(o.band.hi)}:null,marks:o.marks||[],dim,
@@ -24003,7 +24024,7 @@ function actPfCard(rows){ const P=actPfPtr(); if(!P) return '';
     +`${M.length?actLgMark(C.mk,'App count changed (new app / stopped)'):''}`
     +`${anyInc?`<span title="${hAttr('Us din kisi badi app ka data nahi aaya — DAU kam dikhta hai, ye girawat nahi')}"><i style="display:inline-block;width:7px;height:7px;border-radius:50%;border:2px solid ${C.dau}"></i>⏸️ App data missing (total low)</span>`:''}`
     +`${anyBig?`<span title="${hAttr(ACT_PF_CK.brk[2])}"><i style="display:inline-block;width:14px;height:8px;background:rgba(255,159,67,.3);border-top:3px solid ${ACT_PF_BRK}"></i>Tracking check</span>`:''}${anyPv?ACT_LG_PROV:''}</div>`;
-  const chart=`<div id="act-pf-chart">${i0<pfs[1]?actPfChart(Sw,i0,M):`<div class="muted" style="font-size:12.5px;padding:12px 4px">Is period ka GA4 data abhi nahi — GA4 data ${uniD(uniAdd(S.from,S.n-1))} tak hai (GA4 2–3 din peeche chalta hai).</div>`}</div>`;
+  const chart=`<div id="act-pf-chart">${i0<pfs[1]?actPfChart(Sw,i0,M):`<div class="muted" style="font-size:12.5px;padding:12px 4px">Is period ka GA4 data ${ga4No((monSpan(ACTPFR,DATA.today_date)||[])[1],S.from,uniAdd(S.from,S.n-1),uniD)}.</div>`}</div>`;
   // the date-wise table: newest first, ACTPFN rows, then "Show more" — each "Show more" block starts with the column names again
   const TH=[['Date'],['Apps with data','Us din kitni apps ka GA4 data aaya (dikhne wali apps me se) — cell pe ruko: kaun nahi. ⏸️ = kisi badi app ka data nahi, total kam'],['DAU','Active users: sab apps ke roz ke GA4 active users jode — ek insaan 2 apps pe ho to 2 baar gina'],
     ['Old users/day','Active users − us din ke naye installs, har app ka, jode'],['Installs','GA4 new users (pehli baar app khola), sab apps jode'],
@@ -24672,7 +24693,8 @@ const nameTxt=a=>a.store+' · '+a.acc;
 /* ================= header (the Studio's top bar: range / compare = KPIWINDOW, ₹ / $ = the dashboard's) ================= */
 function immLine(){ const i1=W.i1, need7=[], needH=[]; for(let i=W.i0;i<=i1;i++){ if(pakka(i,7)>M.today) need7.push(i); if(pakka(i,H)>M.today) needH.push(i); }
   return {need7,needH}; }
-function winHtml(){ if(W.empty) return `<span>📦 <b>${kwLabel()}</b>: is period ka koi install week abhi data me nahi — install-day data ${fd(M.settled)} tak hai</span>`;
+const wkNo=()=>{ const c=kwCal(KWIN); return c&&c.to<wS(0)?`data me nahi — install-day data ${fd(wS(0))} se hai`:`abhi data me nahi — install-day data ${fd(M.settled)} tak hai`; };   // (Last year / an older month of a newer company)
+function winHtml(){ if(W.empty) return `<span>📦 <b>${kwLabel()}</b>: is period ka koi install week ${wkNo()}</span>`;
   const im=immLine();
   let kd=''; if(im.need7.length) kd+=`<span class="vs-prov" title="Install ke 7 din abhi pure nahi — chhota number nahi dikhate">⏳ ${wkSpan(im.need7[0],im.need7[im.need7.length-1])}: 7-day number final on ${fd(pakka(im.need7[im.need7.length-1],7))}</span>`;
   if(im.needH.length) kd+=`<span class="vs-prov" title="${H} din ki kamai abhi aage ki hai — engine ka ≈ andaza (is app ke purane hafton ki chaal se)">≈ ${H}-day earning (andaza) · ${wkSpan(im.needH[0],im.needH[im.needH.length-1])} · first final ${fd(pakka(im.needH[0],H))}</span>`;
@@ -24682,7 +24704,7 @@ function winHtml(){ if(W.empty) return `<span>📦 <b>${kwLabel()}</b>: is perio
 // the range buttons (the owner's standard picker + 14 days) and the month mover ‹ Oct 2026 › after them — drawn again by
 // renderTop on every change (a month step changes the mover's labels)
 function rngInner(){ const r0=String(rangeOf()); const rb=(v,l,k,t)=>`<button data-r="${v}" aria-pressed="${r0===v}" title="${t}">${l}${k?`<kbd>${k}</kbd>`:''}</button>`; const rd=(k,l,on,dis,ar)=>`<button data-r="${k}" aria-pressed="${r0===k}" title="${ar}"${dis?' disabled':''}>${l}</button>`;
-  return `${rb('today','Today','','Aaj ka install week')}${rb('yday','Yesterday','','Kal ka install week')}${rb('7','7 days','7','1 install week')}${rb('14','14','1','2 install weeks')}${rb('tm','This month','','Is mahine ke install weeks')}${rb('lm','Last month','','Pichhle mahine ke install weeks')}${rb('30','30','3','4 install weeks')}${rb('60','60','6','8 install weeks')}${rb('90','90','9','12 install weeks')}${rb('all','All time','','Har install week')}${rb('c','Custom','','Custom install weeks')}`+monMover(KWIN,(typeof DATA!=='undefined'&&DATA&&DATA.today_date)||M.E,pickMin(),rd); }
+  return `${rb('today','Today','','Aaj ka install week')}${rb('yday','Yesterday','','Kal ka install week')}${rb('7','7 days','7','1 install week')}${rb('14','14','1','2 install weeks')}${rb('tm','This month','','Is mahine ke install weeks')}${rb('lm','Last month','','Pichhle mahine ke install weeks')}${rb('30','30','3','4 install weeks')}${rb('60','60','6','8 install weeks')}${rb('90','90','9','12 install weeks')}${rb('year','This year','','Is saal ke install weeks')}${rb('lastyear','Last year','','Pichhle saal ke install weeks')}${rb('all','All time','','Har install week')}${rb('c','Custom','','Custom install weeks')}`+monMover(KWIN,(typeof DATA!=='undefined'&&DATA&&DATA.today_date)||M.E,pickMin(),rd); }
 function topHtml(){ const rg0=$('vs-rng'), sl0=rg0?rg0.scrollLeft:0; if(sl0) Promise.resolve().then(()=>{ const g=$('vs-rng'); if(g&&g!==rg0) g.scrollLeft=sl0; });   // a rebuild keeps the period row where it was swiped (the tapped chip stays put)
   const r0=rangeOf(), c0=cmpOf(), cur=curView();
   const rb=(v,l,k,t)=>`<button data-r="${v}" aria-pressed="${r0===v}" title="${t}">${l}${k?`<kbd>${k}</kbd>`:''}</button>`;
@@ -25284,7 +25306,7 @@ function pickMin(){ const a=MODE==='p'&&PGID?AI[PGID]:null; return wS(a&&a.first
 function has(id){ try{ if(!RAW) return false; prep(); return !!AI[id]; }catch(e){ return false; } }
 // a chosen period with no install week in the data yet: the top bar (to pick another) and one line saying so
 function emptyHtml(note,mode,id){ MODE=mode; PGID=id; W=windows(); font(); wire(); if(ST.drawer>=0) closeDrawer();
-  return `<div id="vs-root"${mode==='p'?' class="vs-pg"':''}><div class="vs-top" id="vs-top">${topHtml()}</div><div class="vs-wrap" id="vs-main">${note||''}<section class="vs-panel" role="status" style="padding:14px 16px">📦 <b>${kwLabel()}</b> ka koi install week abhi data me nahi — install-day data ${fd(M.settled)} tak hai. Upar koi aur period chuniye.</section></div></div>`; }
+  return `<div id="vs-root"${mode==='p'?' class="vs-pg"':''}><div class="vs-top" id="vs-top">${topHtml()}</div><div class="vs-wrap" id="vs-main">${note||''}<section class="vs-panel" role="status" style="padding:14px 16px">📦 <b>${kwLabel()}</b> ka koi install week ${wkNo()}. Upar koi aur period chuniye.</section></div></div>`; }
 function page(id,note){ prep(); if(windows().empty) return emptyHtml(note,'p',id); PEND=pendRows(); spkN=0; for(const k in SPK) delete SPK[k]; compute(); font(); wire(); MODE='p'; PGID=id; if(ST.drawer>=0) closeDrawer();
   const a=AI[id]; if(!a) throw new Error('app'); const o=R[a.i];
   setTimeout(afterMount,0);

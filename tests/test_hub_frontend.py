@@ -321,6 +321,7 @@ def test_today_yesterday_labels(report):
     assert r["rel"] == ["Today", "Yesterday", ""]
     assert L["today"] == {"lbl": "Today · " + T + " · live", "dates": T + " · live", "name": "Today"}
     assert L["yesterday"] == {"lbl": "Yesterday · " + Y, "dates": Y, "name": "Yesterday"}
+    assert (L["year"]["name"], L["lastyear"]["name"]) == ("This year", "Last year")
     assert L["7d"]["name"] == "Last 7 days" and L["7d"]["lbl"].endswith(" · 7d") and "Today" not in L["7d"]["lbl"] and L["7d"]["dates"] == L["7d"]["lbl"]
 
 

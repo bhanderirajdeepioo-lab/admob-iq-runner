@@ -268,6 +268,12 @@ def test_money_and_windows_per_company_utc8_partner_own_month_rate_non_inr_ads(r
     assert r["end"] == "13:30 IST"
 
 
+def test_last_year_of_a_company_that_began_later_is_a_dash(rep):
+    r = rep["years"]
+    assert r["last"] == [["$5", "$5.00"], ["—", "—"]], r
+    assert all(x[0].startswith("$") for x in r["year"]) and len(r["year"]) == 2
+
+
 @pytest.mark.check("C-U20")
 def test_companies_on_different_days_one_label_and_only_the_others_days(rep):
     # D32 (owner, 8 Dec: "itna lamba lamba sab company ka likhna jaruri nhi"): the label most companies with data share, as on

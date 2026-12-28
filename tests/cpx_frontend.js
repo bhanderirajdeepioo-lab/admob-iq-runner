@@ -127,7 +127,7 @@ const rowJ = r => ({ id: r.id, st: r.st, since: r.since, wait: r.wait, fam: r.fa
     // ── load: inert until the first paint (no fetch, no storage) ──
     out.inert = { loads: LOADS.length, html: SCREEN.innerHTML };
     // ── the picker ──
-    const R = {}; for (const k of ['today', 'yday', '7', '14', '30', '60', '90', 'tm', 'lm', 'all', 'mon:2026-02', 'mon:2026-03', 'mon:2025-06', 'bogus']) R[k] = _.rng(k);
+    const R = {}; for (const k of ['today', 'yday', '7', '14', '30', '60', '90', 'tm', 'lm', 'all', 'mon:2026-02', 'mon:2026-03', 'mon:2025-06', 'year', 'lastyear', 'bogus']) R[k] = _.rng(k);
     R.cus = _.rng('cus', '2026-03-20', '2026-03-10'); R.cus_clamp = _.rng('cus', '2020-01-01', '2030-01-01'); R.cus_empty = _.rng('cus', '', '');
     out.rng = R; out.cal = _.cal();
     out.restore = { k14: _.perRestore('{"k":"14"}', FX.DAY0, FX.TODAY), mon: _.perRestore('{"k":"mon:2026-01"}', FX.DAY0, FX.TODAY), monOld: _.perRestore('{"k":"mon:2024-01"}', FX.DAY0, FX.TODAY),
@@ -294,6 +294,8 @@ const rowJ = r => ({ id: r.id, st: r.st, since: r.since, wait: r.wait, fam: r.fa
     FX.FILES['cpi.json.gz'].apps[ID.c].ep = [['ROAS_C0', 'DRIFT', 'ALERT', '2026-03-10', '2026-03-14', null, null, 0.5]];
     FX.FILES['cpi_' + KEY.c + '.json.gz'].ep = [{ kind: 'app', id: ID.c, app: ID.c, fam: 'ROAS_C0', opener: 'DRIFT', tier: 'ALERT', c: '2026-03-10', opened: '2026-03-14', closed: null, why: null, base: 0.5 }];
     FX.DATA.cpi.apps[ID.b].lost = { inr: 999, usd: 12, from: '2026-03-12', fam: 'ROAS_C0', sc: { inr: 999, usd: 12 } };
+    { const z = FX.DATA.cpi.day0; FX.DATA.cpi.day0 = '2026-02-10';   // a company whose first day is after last year
+      out.late = { r: [_.rng('lastyear'), _.rng('year')], cc: await paintP({ PER: 'lastyear', OPEN: ID.a, TAB: 'cc' }), cp: await paintP({ PER: 'lastyear', OPEN: ID.a, TAB: 'cp' }) }; FX.DATA.cpi.day0 = z; }
     const t2 = await paintP({ PER: '7', OPEN: ID.c }); const g2 = _.rows(..._.rng('7')).find(r => r.id === ID.c), b2 = _.rows(..._.rng('14')).find(r => r.id === ID.b);
     out.d2 = { gamma: { st: g2.st, lost: g2.lost }, beta_def: b2.lost, sum: (t2.match(/Money lost: [^·]*/) || [''])[0].trim(), money_line: _.moneyLine(g2) };
     FX.FILES['cpi.json.gz'].apps[ID.c].ep = gA; FX.FILES['cpi_' + KEY.c + '.json.gz'].ep = gF; FX.DATA.cpi.apps[ID.b].lost = lB;

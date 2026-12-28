@@ -94,7 +94,19 @@ def test_rupee_view(out):
 
 
 def test_custom_dates(out):
-    # the period buttons end with All time + Custom; Custom shows from / to bounded by the first day … today
+    # the period buttons end with This year · Last year · All time + Custom; Custom shows from / to bounded by the first
+    # day … today. This year (28 Dec 2026) = every day here (the data starts 22 Sep 2026): All time's rows; Last year ended
+    # before it: no amount at all — where the data starts, never "$0"
+    rows = lambda s: s[s.index("›") + 1:]
+    assert rows(out["per_year"]) == rows(out["per_all"]) and "22 Sep 26 – 31 Oct 26" in out["per_year"]
+    assert out["per_on"] and rows(out["per_lastyear"]).strip() == "Is period me data nahi — 22 Sep 26 se hai."
+    assert "Is period me data nahi — 22 Sep 26 se hai." in out["app_lastyear"] and "GA4 channels" not in out["app_lastyear"]
+    assert "Month by month" in out["app_lastyear"]
+    for k in ("per_today", "app_today"):                      # today's row is not here yet: no "… se hai"
+        assert "Is period me data nahi." in out[k] and "se hai." not in out[k].split("Is period me data nahi")[1][:20]
+    assert "This year ke liye har din ka data load ho raha hai…" in out["x_year_loading"]
+    assert rows(out["x_year"]) == rows(out["x_cus_wide"]).replace(" From To", "", 1)
+    assert rows(out["x_lastyear"]).strip() == "Is period me data nahi — 22 Sep 26 se hai."
     h = out["cus_html"]
     assert 'data-src-per="all"' in h and 'data-src-per="cus" aria-pressed="true"' in h
     assert 'data-src-pf="1" value="2026-09-22" min="2026-09-22" max="2026-10-31"' in h

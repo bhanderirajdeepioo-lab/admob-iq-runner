@@ -64,9 +64,12 @@ def test_periods_custom_and_currency(out):
                               "all": "1 Sep 2026 – 2 Nov 2026 · GA4"}
     assert out["periods_more"] == {"60": "2 Sep 2026 – 31 Oct 2026 · GA4", "90": "3 Aug 2026 – 31 Oct 2026 · GA4",
                                    "from90": True}
+    y = out["years"]                                       # This year / Last year (28 Dec 2026): before the data → said, no number
+    assert (y["year"], y["lastyear"]) == ("1 Jan 2026 – 2 Nov 2026 · GA4", "1 Jan 2025 – 31 Dec 2025 · GA4")
+    assert "Is period me ad impressions nahi. ⏳ data 1 Sep 2026 se." in y["old"] and "$" not in y["old"]
     # the owner's standard picker, in his order (3 Nov 2026)
     assert out["chips"] == ["today:Today", "yday:Yesterday", "7:7 days", "tm:This month", "lm:Last month", "30:30 days",
-                            "60:60 days", "90:90 days", "all:All time", "cus:Custom",
+                            "60:60 days", "90:90 days", "year:This year", "lastyear:Last year", "all:All time", "cus:Custom",
                             "mon:2026-09:‹", "mon:2026-10:Oct 2026", "mon:2026-11:›"]   # + the month mover (4 Nov 2026)
     assert out["month"] == ["1 Oct 2026 – 31 Oct 2026 · GA4", "1 Sep 2026 – 30 Sep 2026 · GA4", True]
     assert out["row_kept"] == 140                                                  # the chip row did not slide back

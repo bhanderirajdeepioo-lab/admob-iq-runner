@@ -210,7 +210,7 @@ def test_countries_period_board(out):
     assert j["thin"][0] == "Watch" and j["thin"][4] == "7,30,90"      # 180 / 360 too thin to count: never the decision
     b = out["cp_board"]
     assert b["loading"] and b["asked"] == ["roi_aaaaaaaaaaaa_cp.json.gz?v=cpv000000000"]   # only the small file first
-    assert b["buttons"] == ["lm", "30", "all*", "cus", "mon:2026-08", "mon:2026-09", "mon:2026-10"]   # + the month mover;
+    assert b["buttons"] == ["lm", "30", "year", "lastyear", "all*", "cus", "mon:2026-08", "mon:2026-09", "mon:2026-10"]   # + the month mover;
     #                                                                   All time by default
     assert b["head"] == "installs 1 Jan 26–13 Oct 26 ·"
     assert b["rows"][0] == "roi-tot" and b["rows"][-2:] == ["roi-un", "roi-un"] and len(b["rows"]) == 28   # 25 + All + 2
@@ -219,6 +219,9 @@ def test_countries_period_board(out):
     assert "Country AC, [AB]&nbsp;Country AB<sup>≈</sup>" in b["now"] and "<b>2</b>" in b["now"]   # Cut by spend, ≈ marked
     assert b["unp"] == "Jun 2026 8%, Jul 2026 15%"                    # over the limit only, the current month left out
     assert b["bud"] and b["legend"] and not b["nocost"] and b["missing"] == "all"
+    y = out["cp_years"]                                               # This year = Custom from 1 Jan (the days file);
+    assert y["on"] and y["same"]                                      # Last year ended before the first install: said
+    assert y["last_tot"] == "" and y["last"].endswith("⏳ Is period me kisi country ka data nahi.")
     c = out["cp_custom"]
     assert c["loading"] and c["inputs"] and c["asked"] == ["roi_aaaaaaaaaaaa_cpd.json.gz?v=cpd000000000"]
     assert c["same"] and c["again"]                                   # Custom over Sep = the build's Last month, to the cell

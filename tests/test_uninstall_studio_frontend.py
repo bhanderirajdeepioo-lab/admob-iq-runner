@@ -880,13 +880,18 @@ def test_the_owners_standard_picker_renders_every_choice(report):
     compare reads — (no day before it); nothing renders NaN / Infinity / undefined."""
     r = J(report, "stdper")
     # + the month mover (4 Nov 2026): today 21 Sep → Last month (Aug) shown, ‹ Jul, › Sep
-    assert r["order"] == ["today", "yday", "7", "14", "tm", "lm", "30", "60", "90", "all", "c", "mon:2026-07", "mon:2026-08",
-                          "mon:2026-09"]
+    assert r["order"] == ["today", "yday", "7", "14", "tm", "lm", "30", "60", "90", "year", "lastyear", "all", "c",
+                          "mon:2026-07", "mon:2026-08", "mon:2026-09"]
     m = r["mon:2026-08"]
     assert m["bad"] is False and m["pressed"] == "mon:2026-08" and not m["empty"]
     for k in ("7", "today", "yday", "tm", "lm", "90", "all"):
         assert r[k]["bad"] is False and r[k]["pressed"] == k, k
     assert r["today"]["empty"] and r["yday"]["empty"] and not any(r[k]["empty"] for k in ("7", "tm", "lm", "90", "all"))
+    assert r["today"]["why"].startswith("abhi nahi — GA4 data <b>19 Sep</b> tak hai")
+    # This year / Last year (28 Dec 2026)
+    assert all(r[k]["bad"] is False and r[k]["pressed"] == k for k in ("year", "lastyear"))
+    assert r["lastyear"]["empty"] and r["lastyear"]["why"] == "nahi — GA4 data <b>23 Jan</b> se hai"
+    assert r["year"]["W"] == r["all"]["W"] and not r["year"]["empty"]                              # the data starts this year
     assert (r["tm"]["W"]["f"], r["tm"]["W"]["t"]) == ("2026-09-01", "2026-09-19")
     assert (r["lm"]["W"]["f"], r["lm"]["W"]["t"], r["lm"]["W"]["L"]) == ("2026-08-01", "2026-08-31", 31)
     assert r["90"]["W"]["L"] == 90 and r["90"]["W"]["t"] == "2026-09-19" and not r["90"]["nc"]

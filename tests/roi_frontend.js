@@ -944,6 +944,13 @@ async function benchReload(VW, file, packs) {
       U.cpSet('lm', '', '', false);
       const hl = U.ctyView(dB);
       const tot = h => (h.match(/<tr class="roi-tot">([\s\S]*?)<\/tr>/) || [])[1];
+      // This year = Custom 1 Jan … today, from the same days file; Last year ended before the app's first day: no number
+      const strip = h => String(h).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+      U.cpSet('year', '', '', false); const hy = U.ctyView(dB);
+      U.cpSet('cus', '2026-01-01', dB.today || '2026-12-31', false); const hyc = U.ctyView(dB);
+      U.cpSet('lastyear', '', '', false); const hly = U.ctyView(dB);
+      out.cp_years = { on: hy.includes('data-roi-cper="year" aria-pressed="true"'), same: tot(hy) === tot(hyc) && !!tot(hy), head: strip(hy).slice(0, 400), last: strip(hly), last_tot: tot(hly) || '' };
+      U.cpSet('lm', '', '', false);
       out.cp_custom = { loading: hc0.includes('Custom ke liye har din ka data load ho raha hai'), inputs: hc1.includes('data-roi-cpf') && hc1.includes('value="2026-09-01"'),
         asked: asked.slice(-1), same: tot(hc1) === tot(hl) && !!tot(hl), again: tot(hm) === tot(hc1) };
       // a file of another build than the index: never read as this one's

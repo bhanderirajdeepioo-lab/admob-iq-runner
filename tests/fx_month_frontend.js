@@ -83,7 +83,7 @@ ctx.__DASH = { table: dash(true), none: dash(false) };
 const set = (k, view) => `DATA=JSON.parse(JSON.stringify(__DASH[${J(k)}])); window.__ax=null; window.__DEV_VIEW__=false; RANGE='all';
   RCUSTOM={from:'',to:''}; APP=''; CURVIEW=${J(view)}; FXED=''; CFGST={reach:true,server_save:true,admin:true};
   for(const k in FXOPS) delete FXOPS[k]; FXOPV++;`;
-const out = { errors, helpers: {}, ov: {}, roas: {}, pl: {}, ec: {}, chip: {}, settings: {}, save: {}, rc: {}, fc: {}, bq: {} };
+const out = { errors, helpers: {}, ov: {}, roas: {}, pl: {}, ec: {}, chip: {}, settings: {}, save: {}, rc: {}, nd: {}, fc: {}, bq: {} };
 const tryRun = (name, code, sink, key) => { try { sink[key || name] = run(code); } catch (e) { errors.push(name + ': ' + (e.stack || e.message).split('\n').slice(0, 3).join(' | ')); } };
 
 // ── the helpers ──
@@ -138,6 +138,46 @@ for (const view of ['USD', 'INR'])
   tryRun('rc ' + view, set('table', view) + `(()=>{ Object.assign(DATA.placements[0],{hist:[12,12,12,12],verdict:'stable',health:70,deduction_pct:0,change_pct:0.1,by_country:[]});
     const s={innerHTML:''}, q=document.querySelector; document.querySelector=sel=>sel==='.screen[data-screen=reportcard]'?s:q(sel);
     const sh=show; show=()=>{}; try{ goPlacement(DATA.placements[0].id); }finally{ document.querySelector=q; show=sh; } return s.innerHTML; })()`, out.rc, view);
+
+// ── a Period before the first day of data (Last year of a company that began this year): "—", never "$0"; an ad unit that
+// came after the Period is not told it stopped ──
+const page = (sc, code) => `(()=>{ const s=document.createElement('div'), q=document.querySelector, sh=show; document.querySelector=x=>x==='.screen[data-screen=${sc}]'?s:q(x); show=()=>{};
+  try{ ${code} }finally{ document.querySelector=q; show=sh; } return s.innerHTML; })()`;
+const LY = set('table', 'USD') + `Object.assign(DATA.placements[0],{hist:[12],trend:[12],verdict:'stable',health:70,band:'good',deduction_pct:0,change_pct:0.1,by_country:[]}); RANGE='lastyear'; `;
+tryRun('nd ov', LY + 'renderOverview().innerHTML', out.nd, 'ov');
+tryRun('nd day', LY + `RANGE='yesterday'; renderOverview().innerHTML`, out.nd, 'day');
+tryRun('nd roas', LY + 'renderRoas().innerHTML', out.nd, 'roas');
+// 🔗 Mediation: no all-time table under it · Deductions: before the first recorded day (31 Jan) nothing is known, never "$0"
+const MD = `MED=null; MEDLOADING=false; DATA.mediation={rows:[{ad_source:'AdMob Network',fill:.9,ecpm:2,revenue:5000,rev_share:1,status:'ok'}],summary:{networks:1,blended_fill:.9,best_ecpm:null},suggestions:[]}; renderMediation().innerHTML`;
+tryRun('nd med', LY + MD, out.nd, 'med'); tryRun('nd med all', LY + "RANGE='all'; " + MD, out.nd, 'med_all');
+for (const [k, r] of [['ded', 'lastyear'], ['ded_today', 'today'], ['ded_old', 'custom']]) tryRun('nd ' + k, LY + `RANGE='${r}'; RCUSTOM={from:'2026-01-30',to:'2026-01-30'}; DED={dates:['2026-01-31','2026-02-01'],data:{},units:{}}; renderDeductions().innerHTML`, out.nd, k);
+tryRun('nd app', LY + page('appdetail', `openAppDetail(${J(APP)});`), out.nd, 'app');
+tryRun('nd units', LY + page('placements', `s.classList={add(){}}; const d=__ELS['pl-detail']=document.createElement('div'); __ELS['pl-apps']=document.createElement('div'); try{ openApp(${J(APP)}); }finally{ delete __ELS['pl-detail']; delete __ELS['pl-apps']; } s.innerHTML=d.innerHTML;`), out.nd, 'units');
+// an app that began on 30 Jan 2026 beside an older one (the company has days in Last year): "—" and its first day, never "$0" — unless Google Ads money was spent on it then
+const OLD = LY + `DATA.placements.push(Object.assign({},DATA.placements[0],{id:'ca-app-pub-0000000000000001/3333333333',app:'Old App',daily:[['2025-12-30',5e6,1000,1200,1100,10],['2025-12-31',6e6,1000,1200,1100,10]]}),
+    Object.assign({},DATA.placements[0],{id:'ca-app-pub-0000000000000001/4444444444',daily:DATA.placements[0].daily.slice(1)}));   // (its second unit began a day later)
+  DATA.apps.push(Object.assign({},DATA.apps[0],{name:'Old App'})); APP=${J(APP)}; `, SPENT = `DATA.roas.by_app[${J(APP)}].daily['2025-12-31']=2e6; if(DATA.roas.by_app[${J(APP)}].daily_dated) DATA.roas.by_app[${J(APP)}].daily_dated['2025-12-31']=2e6; `;
+for (const [k, c] of [['', ''], ['_sp', SPENT]]) {
+  tryRun('late ov' + k, OLD + c + 'renderOverview().innerHTML', out.nd, 'late_ov' + k);
+  tryRun('late all' + k, OLD + c + `APP=''; renderOverview().innerHTML`, out.nd, 'late_all' + k);
+  tryRun('late roas' + k, OLD + c + 'renderRoas().innerHTML', out.nd, 'late_roas' + k);
+  tryRun('late app' + k, OLD + c + page('appdetail', `openAppDetail(${J(APP)});`), out.nd, 'late_app' + k);
+}
+tryRun('late units', OLD + page('placements', `s.classList={add(){}}; const d=__ELS['pl-detail']=document.createElement('div'); __ELS['pl-apps']=document.createElement('div'); try{ openApp(${J(APP)}); }finally{ delete __ELS['pl-detail']; delete __ELS['pl-apps']; } s.innerHTML=d.innerHTML;`), out.nd, 'late_units');
+const rcd = c => LY + c + page('reportcard', `goPlacement(DATA.placements[0].id);`), only = f => `DATA.placements[0].daily=DATA.placements[0].daily.filter(r=>r[0]${f}); `;
+tryRun('nd unit', rcd(''), out.nd, 'unit');
+tryRun('nd ended', rcd(only(`<'2026-02-01'`)), out.nd, 'ended');                                                        // no day of the Period, the unit itself stopped
+const two = `DATA.placements.push(Object.assign({},DATA.placements[0],{id:'ca-app-pub-0000000000000001/2222222222'})); `;   // (a second unit keeps the company's days)
+tryRun('nd before', rcd(two + only(`<'2026-02-01'`) + `RANGE='custom'; RCUSTOM={from:'2026-02-01',to:'2026-02-02'}; `), out.nd, 'before');
+tryRun('nd gap', rcd(two + only(`!=='2026-02-01'`) + `RANGE='custom'; RCUSTOM={from:'2026-02-01',to:'2026-02-01'}; `), out.nd, 'gap');   // days before and after it
+tryRun('nd after', rcd(two + only(`>'2026-01-31'`) + `RANGE='custom'; RCUSTOM={from:'2026-01-30',to:'2026-01-31'}; `), out.nd, 'after');
+
+// the ad unit's daily graph: a year that reaches before the first-load days asks for the older file, as All time does
+tryRun('nd old', set('table', 'USD') + `(()=>{ const k=[BDAILY,BDOLDPTR,BDRANGE,loadBaselineDailyOld], r={}; let n=0; loadBaselineDailyOld=()=>{ n++; }; BDOLDPTR={file:'x'};
+  try{ for(const d0 of ['2026-01-30','2026-01-01']){ const d=[]; for(let t=Date.parse(d0);t<=Date.parse('2026-02-02');t+=864e5) d.push(new Date(t).toISOString().slice(0,10));
+      const v=d.map(()=>1); BDAILY={u1:{d,h0:'2025-12-20',rev:v,ecpm:v,req:v,ctr:v,match:v,show:v}};
+      r[d0]=['30d','year','lastyear','all'].map(w=>{ BDRANGE=w; n=0; const h=bDailyPanel({id:'u1',name:'splash_open',status:{},approved:{}}); return n&&/Purane din load/.test(h)?1:0; }); } }
+  finally{ [BDAILY,BDOLDPTR,BDRANGE,loadBaselineDailyOld]=k; } return JSON.stringify(r); })()`, out.nd, 'old');
 
 // ── 🔮 the forecast (fcOut) and its budget planner (fcPlan): ONE rate, the forecast's first day's month (Feb ₹150) ──
 // 30 days of $10 old users' revenue + the paid part $0.20 a day = $306 (the planner: old 300 + AA's 2 × 3 at today's plan)

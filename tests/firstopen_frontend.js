@@ -267,7 +267,7 @@ async function byCountry() {
   R.board_period = board.includes('<h3>By country · 21 Sep 2026 – 27 Sep 2026</h3>') && board.includes('data-fo-per="7" aria-pressed="true">7 days</button>')
     && ['today', 'yday', '30', '60', '90', 'tm', 'lm', 'all', 'cus'].every(k => board.includes(`data-fo-per="${k}" aria-pressed="false"`))
     // the owner's standard picker, in his order (3 Nov 2026)
-    && [...board.matchAll(/data-fo-per="([^"]+)"/g)].map(m => m[1]).join(',') === 'today,yday,7,tm,lm,30,60,90,all,cus,mon:2026-07,mon:2026-08,mon:2026-09'
+    && [...board.matchAll(/data-fo-per="([^"]+)"/g)].map(m => m[1]).join(',') === 'today,yday,7,tm,lm,30,60,90,year,lastyear,all,cus,mon:2026-07,mon:2026-08,mon:2026-09'
     && board.includes('Google Ads installs ka data abhi nahi bana');
   R.board_chips = [...board.matchAll(/data-fo-ccfilt="([^"]+)"[^>]*><span>[^<]*<\/span> <b>(\d+)<\/b>/g)].map(m => [m[1], +m[2]]);
   R.board_cells_xa = board.includes('<small>7 din 50% · usual 60% · −10 pts</small></td><td>—</td><td>—</td><td>—</td><td>—</td><td>3,500</td><td><b>50%</b></td><td>80%</td><td>42%</td></tr>');
@@ -706,6 +706,11 @@ async function byAds() {
   R.lm = board().includes('<h3>By country · 1 Aug 2026 – 31 Aug 2026</h3>') && /<td>4,712<\/td><td class="[^"]*"[^>]*>372<small class="fo-np">7.9%<\/small><\/td><td>4,340<\/td><td>3,875<\/td>/.test(board());
   click('[data-fo-per]', { foPer: 'tm' });
   R.tm = board().includes('<h3>By country · 1 Sep 2026 – 29 Sep 2026</h3>');
+  // This year = All time here (the data starts this year); Last year ended before it: no number, and it says so
+  const xaT = () => rowOf(board(), 'XA').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+  click('[data-fo-per]', { foPer: 'all' }); const xaAll = xaT(); click('[data-fo-per]', { foPer: 'year' });
+  R.year = board().includes('<h3>By country · 1 Jan 2026 – 29 Sep 2026</h3>') && board().includes('data-fo-per="year" aria-pressed="true">This year</button>') && /\d/.test(xaAll) && xaT() === xaAll;
+  click('[data-fo-per]', { foPer: 'lastyear' }); R.lastyear = board().replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
   // Custom: the from / to dates (reversed → swapped), bounded by All time's ends
   S3.onchange({ target: { closest: s => s === '[data-fo-pf]' ? {} : null, value: day(10) } });
   S3.onchange({ target: { closest: s => s === '[data-fo-pto]' ? {} : null, value: day(5) } });

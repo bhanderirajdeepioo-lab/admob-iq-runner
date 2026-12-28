@@ -535,6 +535,15 @@ const tAll = () => FETCHED.filter(u => / \/t\/all\//.test(u));
     };
   });
 
+  // ── "Last year" (28 Dec 2026): a company without a day of it — its app's row says "—", never "$0"; the other's numbers stay ──
+  await step('years', async () => {
+    const a = dash([A1]), b = dash([B3]); a.placements[0].daily.unshift(['2025-11-05', 5e6, 1000, 90, 80, 2]);
+    world({ a, b }); await open('/t/all/'); await settle();
+    const at = k => { run(`RANGE='${k}'; window.__ax=null; WINM=null; 1`); return [...run('renderOverview().innerHTML').matchAll(/<tr class="clk"[^>]*>([\s\S]*?)<\/tr>/g)]
+      .map(m => [...m[1].matchAll(/<td[^>]*>([\s\S]*?)<\/td>/g)].map(x => x[1].replace(/<[^>]+>/g, ' ').trim()).slice(1, 3)); };
+    run(`__cv=CURVIEW; CURVIEW='USD'; 1`); const r = { last: at('lastyear'), year: at('year') }; run(`CURVIEW=__cv; RANGE='7d'; window.__ax=null; WINM=null; 1`); return r;
+  });
+
   // ── C-A20 (second half): an unmatched Google Ads app of one company that another company's app spends on (same store, same
   //    Ads account): not counted twice; a different Ads account stays ────────────────────────────────────────────────────
   await step('ca20b', async () => {

@@ -105,6 +105,7 @@ const tbl = (title) => { const i = h().indexOf(`<h3>${title}</h3>`); return i < 
     // 60 / 90 days (the owner's standard picker, 3 Nov 2026): the last 60 / 90 final days; 90 reaches before the file's
     // first day → the note says where the data starts
     out.periods_more = { '60': per('60'), '90': per('90'), from90: h().includes('data 1 Sep 2026 se') };
+    out.years = { year: per('year'), lastyear: per('lastyear'), old: strip(h()) };
     out.chips = [...h().matchAll(/data-nvr-per="([^"]+)"[^>]*>([^<]*)</g)].map(m => m[1] + ':' + m[2]);
     // a chip tapped far right in the scrolled row (a phone): the row keeps its sideways place, the chip stays in sight
     ROW.scrollLeft = 140; per('90'); out.row_kept = ROW.scrollLeft;

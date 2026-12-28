@@ -323,6 +323,30 @@ def test_the_period_windows_of_the_owners_standard_picker(page):
     assert w["all"] == [99, "2026-08-01", "2026-11-07"] and w["labels"] == ["60 days", "90 days"]
 
 
+def test_this_year_and_last_year_on_every_picker(page):
+    """This year / Last year (owner, 28 Dec 2026: "time picker ma this year ane last year add karo"), by hand. This year =
+    1 Jan … today — the dashboard Period: its complete days —, Last year = the whole calendar year before; no day of it in
+    the data: none, never another period. On 1 January the newest complete day is still 31 December: the dashboard's This
+    year is that whole year (as This month on a 1st), a chart's is empty until the new year's first day is in it."""
+    w = page["wd"]
+    assert w["year"] == [99, "2026-08-01", "2026-11-07"] and w["lastyear"] == [0, None, None]
+    assert w["yrNames"] == ["This year"] * 3 + ["Last year"] * 3
+    assert w["yrSpan"] == [["2026-01-01", "2026-11-04"], ["2025-01-01", "2025-12-31"], None]
+    assert w["span"]["yr_year"] == ["2026-08-01", "2026-11-07"] and w["span"]["yr_lastyear"] is None
+    assert w["ec"]["year"] == 99 and w["ec"]["yearMon"] == 4 and w["ec"]["lastyear"] == 0
+    assert w["jan1"] == [[365, "2026-01-01", "2026-12-31", 0], [365, "2026-01-01", "2026-12-31", 365]]
+    assert w["jan2"] == [[1, "2027-01-01", "2027-01-01", 1], [365, "2026-01-01", "2026-12-31", 365]]
+
+
+def test_the_two_years_sit_before_all_time_in_the_top_bar():
+    with open(os.path.join(ROOT, "frontend", "index.html"), encoding="utf-8") as f:
+        h = f.read()
+    sel = h[h.index('id="rangesel"'):]
+    opts = re.findall(r'<option value="([^"]+)"[^>]*>([^<]*)</option>', sel[:sel.index("</select>")])
+    assert opts[-5:] == [("90d", "90 days"), ("year", "This year"), ("lastyear", "Last year"), ("all", "All time"),
+                         ("custom", opts[-1][1])]
+
+
 def test_a_daily_charts_period_and_the_ecpm_chart_points(page):
     """stdSpan (every daily chart's period, the owner's standard picker): on chart dates 1 Aug – 7 Nov 2026 with the AdMob
     today 8 Nov — Today: not a chart date (none); Yesterday = 7 Nov; This month = 1–7 Nov; Last month = October; N days = the

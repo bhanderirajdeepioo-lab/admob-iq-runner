@@ -602,12 +602,12 @@ def _page():
 def test_no_tab_of_its_own_and_the_views_controls():
     h = _page()
     assert not re.search(r'<(button|a)[^>]*data-screen="ecpm"', h)                         # never a menu / tab-bar entry
-    assert "${ecKpiTile(kpi('Avg eCPM',cm(k.ecpm),dspan,'muted',sparkbars(trendSeries)))}" in h
+    assert "${ecKpiTile(kpi('Avg eCPM',nz(cm(k.ecpm)),dspan,'muted',sparkbars(trendSeries)))}" in h
     assert "else if(cur==='ecpm') show('ecpm');" in h                                     # the auto-refresh re-opens it
     assert "if(id==='ecpm') ecPaint(); else ecLeft();" in h and "root.append(renderEcpm());" in h
     assert 'body[data-screen="ecpm"] #rangectl' in h                                       # the header Period is not this view's
     for t in ("const EC_RS=[['today','Today'],['yesterday','Yesterday'],['7d','7 days'],['month','This month'],['lastmonth','Last month'],"
-              "['30','30 days'],['60','60 days'],['90','90 days'],['365','1 year'],['all','All time'],['custom','Custom']];",
+              "['30','30 days'],['60','60 days'],['90','90 days'],['365','1 year'],...YRS,['all','All time'],['custom','Custom']];",
               "${seg(EC.r,'ecSetR',EC_RS)}", "[['day','Day'],['month','Month']]",
               "eCPM = har 1,000 ads (impressions) pe kamai", "← All apps (eCPM)", "← Overview"):
         assert t in h, t

@@ -369,6 +369,20 @@ def test_the_loader_calls_back_every_waiting_view_once(rep):
     assert q["boomLogged"] == 2
 
 
+def test_a_period_without_a_day_of_data_shows_no_other_days(rep):
+    """Last year of a company that began this year: the four cards and the chart say so, as the tiles above them do (never
+    the newest 30 days under "Last year"). A company with GA4 only has no AdMob day in any Period: its newest days stay."""
+    for k in ("nd", "nd_app"):
+        c = cards(rep["html"][k])
+        assert {x: c[x]["none"] for x in ("dau", "d1", "dn", "rev")} == dict.fromkeys(("dau", "d1", "dn", "rev"), "Is period me data nahi")
+        assert "<svg" not in rep["html"][k] and "trio-wt" not in rep["html"][k]
+    chart = rep["ov"]["nd"].split('<div class="ov-chart card">')[1].split('<div class="lgd">')[0]
+    assert _tag(rep["ov"]["nd"]) == "is range me data nahi" and "No trend data" in chart and "<svg" not in chart
+    assert "⏳" not in rep["half"]["nd"] and rep["half"]["nd"].count("Is period me data nahi") == 4      # (an app's older days still on their way: not said here)
+    g = cards(rep["ga4only"])
+    assert g["dau"]["n"] and g["d1"]["n"] and g["dau"]["none"] is None
+
+
 def test_ga4_cards_only_with_the_file_and_the_tab(rep):
     for k in ("off", "noptr"):               # a partner's 👥 tab off / no 📅 Daily file: Revenue alone, full width
         c = cards(rep["html"][k])

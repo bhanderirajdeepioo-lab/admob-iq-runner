@@ -237,6 +237,64 @@ def test_the_report_card_sums_the_dated_days_at_their_month_rate(rep):
     assert u["Revenue"][0] == u["Last 30 days"][0] == u["Lifetime (tracked)"][0] == "$48" and u["Trend (vs last wk)"][1] == "best $12"
 
 
+def test_a_period_before_the_first_day_of_data_says_dash_never_0(rep):
+    """Last year of a company that began this year (the picker's "Last year", owner, 28 Dec 2026): no day of the Period in
+    the data → every tile and row says "—" with "is range me data nahi", never "$0"; its ad unit "came later", one that
+    ended is told it stopped. A Period with days of the company, none of the unit: the unit's $0.00, as before ("—" when
+    the unit's first day comes after it)."""
+    n, no = rep["nd"], "is range me data nahi"
+    k = _kpis(n["ov"])
+    assert k.pop("Apps · Accounts") == "1 · 1" and set(k.values()) == {"—"} and {"Revenue", "Ad spend", "Profit / Loss",
+                                                                               "New revenue", "Old revenue", "Match rate"} <= set(k)
+    assert re.search(r'>Avg eCPM<(?:(?!<div class="v).)*<div class="v[^"]*">(.*?)</div>', n["ov"], re.S)[1] == "—"      # (its label holds a link)
+    assert 'class="spark' not in n["ov"] and 'class="spark' in n["day"]         # no bars of other days under a "—"; one day: the days before it
+    assert f"profit · {no}" not in n["ov"] and f"No spend this period · {no}" not in n["ov"] + n["app"]
+    assert _rows(n["ov"]) == [["Demo Gallery↗🅐 Demo Ads"] + ["—"] * 8 + ["1", "70"]]
+    assert set(_kpis(n["roas"]).values()) == {"—"} and "$0" not in n["roas"]
+    assert set(_kpis(n["app"]).values()) == {"—"} and f"<b style=\"color:var(--ink2)\">—</b> <span class=\"faint\">({no})</span>" in n["app"]
+    row = ["70", "splash_open"] + ["—"] * 7 + ["+10%"]
+    assert _rows(n["app"]) == [row + ["Banner"]] and _rows(n["units"]) == [row + ["stable"]] and "$0" not in n["units"]
+    rev = {x: _kpis(n[x])["Revenue"] for x in ("unit", "ended", "before", "after", "gap")}
+    assert rev == {"unit": "—", "ended": "—", "before": "$0.00", "after": "—", "gap": "$0.00"}   # (after: the unit began later)
+    note = {x: TAG.sub("", re.search(r"koi data nahi diya — (.*?)\. Neeche", n[x])[1]) for x in rev}
+    assert note == {"unit": "iska data is period ke baad, 30 Jan se hai", "ended": "ye 31 Jan tak active tha, uske baad band ho gaya",
+                    "before": "ye 31 Jan tak active tha, uske baad band ho gaya", "after": "iska data is period ke baad, 1 Feb se hai", "gap": "iska data is period ke baad, 2 Feb se hai"}
+
+
+def test_an_app_that_began_after_the_period_says_dash_and_its_first_day(rep):
+    """An older app gives the company days in Last year; Demo Gallery's data starts on 30 Jan 2026: "—" and "data 30 Jan se
+    hai" on its Overview, app page, ad unit list and Marketing ROAS, and "—" in its row of the app list — never "$0". Google Ads money spent on it in that year is shown, as a loss."""
+    n, frm = rep["nd"], "data 30 Jan se hai"
+    for k in ("late_ov", "late_app", "late_roas"):
+        v = _kpis(n[k]); v.pop("Placements", None)
+        assert set(v.values()) == {"—"} and frm in n[k] and f"No spend this period · {frm}" not in n[k], k
+    assert 'class="spark' not in n["late_ov"] and "$0" not in n["late_units"] + n["late_roas"] and frm in n["late_units"]
+    rows = {r[0].split("↗")[0]: r[1:] for r in _rows(n["late_all"])}
+    assert rows["Demo Gallery"][:8] == ["—"] * 8 and "$11" in rows["Old App"] and _kpis(n["late_all"])["Revenue"] == "$11"
+    v = {k: _kpis(n[k + "_sp"]) for k in ("late_ov", "late_app", "late_roas")}
+    assert v["late_ov"]["Ad spend"] == v["late_app"]["Ad spend"] == v["late_roas"]["Ad spend"] == "$2"
+    assert v["late_ov"]["Profit / Loss"] == "-$2" and v["late_ov"]["Revenue"] == "$0" and v["late_roas"]["Net profit"] == "−$2"
+    assert {r[0].split("↗")[0]: r[1:] for r in _rows(n["late_all_sp"])}["Demo Gallery"][:8] != ["—"] * 8
+
+
+def test_mediation_and_deductions_of_a_period_without_data(rep):
+    """Mediation: no day of the Period in the data → "Is period me data nahi.", never the all-time table under "Last year"
+    (a Period with days and no day-wise file: the all-time table, marked so). Deductions: a Period that ended before the
+    first recorded day → the record's start, never "$0" or "live" (Today: as before)."""
+    n = {k: TAG.sub(" ", rep["nd"][k]) for k in ("med", "med_all", "ded", "ded_today", "ded_old")}
+    assert "Is period me data nahi." in n["med"] and "Last year" in n["med"] and "$" not in n["med"] and "all-time" not in n["med"]
+    assert "$5,000" in n["med_all"] and "all-time" in n["med_all"] and "Is period me data nahi." not in n["med_all"]
+    for k in ("ded", "ded_old"):
+        assert "deduction ka record nahi" in n[k] and re.search(r"Hamara record\s+31 Jan\s+se hai", n[k]) and "$0" not in n[k] and "live" not in n[k]
+    assert "abhi koi deduction nahi" in n["ded_today"] and "$0" in n["ded_today"] and "Hamara record" not in n["ded_today"]
+
+
+def test_the_ad_unit_graph_loads_the_older_days_a_year_reaches(rep):
+    """30 days · This year · Last year · All time: the older file is asked for when the period starts before the days
+    already loaded (from 30 Jan: both years and All time; from 1 Jan: Last year and All time)."""
+    assert json.loads(rep["nd"]["old"]) == {"2026-01-30": [0, 1, 1, 1], "2026-01-01": [0, 0, 1, 1]}
+
+
 def test_the_budget_planner_uses_the_forecasts_rate(rep):
     """🔮 The forecast's budget planner (fcPlan) prints revenue at the forecast card's own rate (fcOut: its first day's
     month, Feb ₹150): today's plan = the forecast, $306 → ₹45,900 in both, profit ₹45,900 − 30 × ₹300 billed = +₹36,900,

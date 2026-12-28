@@ -78,6 +78,8 @@ const CASES = {
   // All apps, a big app one day behind (its GA4 ends 7 Mar): 8 Mar holds the small apps alone, 7 Mar their Day 1 only
   lag: { pfk: 'pf_lag' }, bad_till: { app: 'Demo Gallery', pfk: 'pf_bad' },
   // All time: each card from its metric's own first day (Short App: GA4 from 1 Feb, AdMob from 20 Jan), nothing "before"
+  // a Period without a day of data (Last year; the data starts on 1 Jan 2026)
+  nd: { range: 'lastyear' }, nd_app: { app: 'Demo Gallery', range: 'lastyear' },
   app_all: { app: 'Demo Gallery', range: 'all' }, short_all: { app: 'Short App', range: 'all' }, all_all: { range: 'all' },
 };
 (async () => {
@@ -170,7 +172,7 @@ const CASES = {
   // Demo Gallery's older days are still being read (its countries from 10 Feb on): missing days there, never a smaller total; a line says from when
   await step('half', () => { const out = {}, h = o => { set({ pfk: 'pf_cc', ...o }); run(`ACTPF=JSON.parse(JSON.stringify(ACTPF)); ACTPF.apps[0].cc_from='2026-02-10'; TRIOCC='${o.cc === '' ? '' : 'XA'}';
       TRIOF={k:'XA|'+actPfPtr().sig,cc:'XA',err:false,j:JSON.parse(JSON.stringify(__FX.cc_xa))}; ['a1','new','d1','d7','d14','d30','d45','d60'].forEach(k=>{ const a=TRIOF.j.apps[0][k]; for(let i=0;i<40&&i<a.length;i++) if(k==='a1'||k==='new'||i+(+k.slice(1))<40) a[i]=null; }); 1`); return run('trioHtml()'); };
-    out.all = h({}); out.d7 = h({ range: '7d' }); out.app_all_time = h({ app: 'Demo Gallery', range: 'all' }); run('trioDn(30); 1'); out.d30 = h({}); run('trioDn(60); 1'); out.d60 = h({ cc: '' }); run('trioDn(7); trioCc(""); TRIOF=null; 1'); return out; });
+    out.all = h({}); out.nd = h({ range: 'lastyear' }); out.d7 = h({ range: '7d' }); out.app_all_time = h({ app: 'Demo Gallery', range: 'all' }); run('trioDn(30); 1'); out.d30 = h({}); run('trioDn(60); 1'); out.d60 = h({ cc: '' }); run('trioDn(7); trioCc(""); TRIOF=null; 1'); return out; });
   // few installs in a country, visitors from others: a day over 100% is no point (a note says why), a window over 100% no number
   await step('over', () => { set({ app: 'Demo Gallery', pfk: 'pf_cc' }); run(`TRIOCC='XA'; TRIOF={k:'XA|'+actPfPtr().sig,cc:'XA',err:false,j:JSON.parse(JSON.stringify(__FX.cc_xa))};
     (a=>{ a.new=a.new.map(()=>4); a.d1=a.d1.map((x,i)=>i===60?6:2); a.d7=a.d7.map(()=>5); a.d30=a.d30.map(()=>4); })(TRIOF.j.apps[0]); 1`);
@@ -209,7 +211,9 @@ const CASES = {
     run(`__ad=allD; allD=x=>x==='Puzzle Quest'?{latest_complete:'2026-03-08',today_date:'2026-03-09'}:DATA; 1`);
     const lag = { rev: J('trioRev().last'), html: run('trioHtml()'), ov: run('renderOverview().innerHTML') };
     set({ app: 'Demo Gallery' }); lag.app = J('trioRev().last'); run('allD=__ad; 1'); return { norm, lag }; });
-  await step('ov', () => Object.fromEntries([['all_y', {}], ['all_7d', { range: '7d' }], ['app_y', { app: 'Demo Gallery' }], ['all_today', { range: 'today' }]]
+  // a company with GA4 only (no AdMob day at all): no Period has a day, its cards keep the newest days
+  await step('ga4only', () => { set({ range: 'lastyear' }); run('DATA.placements=[]; window.__ax=null; 1'); return run('trioHtml()'); });
+  await step('ov', () => Object.fromEntries([['all_y', {}], ['nd', { range: 'lastyear' }], ['all_7d', { range: '7d' }], ['app_y', { app: 'Demo Gallery' }], ['all_today', { range: 'today' }]]
     .map(([k, o]) => { set(o); return [k, run('renderOverview().innerHTML')]; })));
   // the chart's first drawing is at its card's width (innerWidth 1280 here); btcFit never redraws a chart already at its
   // width — under 240px it is drawn at 240, so 199px is "at its width" too (it was a redraw every frame)

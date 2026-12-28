@@ -77,25 +77,32 @@ let wd = null;
 try {
   wd = JSON.parse(run(`(()=>{ const ax=[]; for(let i=0;i<100;i++) ax.push(new Date(Date.UTC(2026,7,1)+i*864e5).toISOString().slice(0,10));
     const keep=DATA; DATA={today_date:ax[99], latest_complete:ax[98]}; const o={};
-    ['today','yesterday','7d','month','lastmonth','30d','60d','90d','all'].forEach(r=>{ const w=windowDates(ax,r,'',''); o[r]=[w.length,w[0],w[w.length-1]]; });
-    o.labels=["60d","90d"].map(r=>pRangeLabel(r));
+    ['today','yesterday','7d','month','lastmonth','30d','60d','90d','year','lastyear','all'].forEach(r=>{ const w=windowDates(ax,r,'',''); o[r]=[w.length,w[0],w[w.length-1]]; });
+    o.labels=["60d","90d"].map(r=>pRangeLabel(r)); o.yrNames=['year','lastyear'].flatMap(r=>[pRangeLabel(r),stdWord(r),perWord(r)]);
     // a daily chart's period (stdSpan) on the same dates, the chart's own last date 7 Nov (8 Nov not in the chart): first / last
     const cx=ax.slice(0,99), sp={}; ['today','yesterday','7d','month','lastmonth','30d','60d','90d','all'].forEach(r=>{ const q=stdSpan(cx,r,'',''); sp[r]=q?[cx[q[0]],cx[q[1]]]:null; });
     sp.custom=stdSpan(cx,'custom','2026-09-10','2026-09-01').map(i=>cx[i]); sp.year=stdSpan(cx,'1y','','',{'1y':365}).map(i=>cx[i]);
+    ['year','lastyear'].forEach(r=>{ const q=stdSpan(cx,r,'',''); sp['yr_'+r]=q?[cx[q[0]],cx[q[1]]]:null; });
+    o.yrSpan=[monSpan('year','2026-11-04'),monSpan('lastyear','2026-11-04'),monSpan('year','')];
     o.span=sp;
     // the eCPM chart's points: Last month by day (31) and by month (1); 60 days by day (60); Today none (the day still runs)
     const dm={}; cx.forEach(d=>{ dm[d]=[1e6,1000]; }); const W={comp:cx,L:cx[98]};
     o.ec={lmDay:ecPts(dm,W,'','lastmonth','day').length, lmMon:ecPts(dm,W,'','lastmonth','month').map(p=>p.k), d60:ecPts(dm,W,'','60','day').length,
-      today:ecPts(dm,W,'','today','day').length, all:ecPts(dm,W,'','all','day').length, mon:ecPts(dm,W,'','month','month').map(p=>p.k)};
+      today:ecPts(dm,W,'','today','day').length, year:ecPts(dm,W,'','year','day').length, yearMon:ecPts(dm,W,'','year','month').length, lastyear:ecPts(dm,W,'','lastyear','day').length, all:ecPts(dm,W,'','all','day').length, mon:ecPts(dm,W,'','month','month').map(p=>p.k)};
     // the month mover (4 Nov 2026): its helpers, the dashboard Period's month windows, a chart's month, the eCPM chart's month
     const bt=(k,l,on,dis)=>k+'|'+l+'|'+(on?1:0)+'|'+(dis?1:0)+';';
+    const mv=(...a)=>{ const h=monMover(...a), o='<span class="mvm">'; return h.startsWith(o)&&h.endsWith('</span>')?h.slice(o.length,-7):'not one piece'; };   // ‹ month › never wraps between the arrows
     o.mon={add:[monAdd('2026-01',-1),monAdd('2026-12',1),monAdd('2026-11',-14)], last:[monLastDay('2026-02'),monLastDay('2028-02'),monLastDay('2026-10')],
       span:monSpan('mon:2026-11','2026-11-04'), past:monSpan('mon:2026-10','2026-11-04'), none:monSpan('7d','2026-11-04'),
-      mvLast:monMover('7d','2026-11-08','2026-08-01',bt), mvPicked:monMover('mon:2026-08','2026-11-08','2026-08-01',bt),
-      mvTm:monMover('month','2026-11-08','2026-08-01',bt), mvCap:monMover('mon:2026-10','2026-11-08','2026-08-01',bt,'2026-09'),
+      mvLast:mv('7d','2026-11-08','2026-08-01',bt), mvPicked:mv('mon:2026-08','2026-11-08','2026-08-01',bt),
+      mvTm:mv('month','2026-11-08','2026-08-01',bt), mvCap:mv('mon:2026-10','2026-11-08','2026-08-01',bt,'2026-09'),
       win10:(w=>[w.length,w[0],w[w.length-1]])(windowDates(ax,'mon:2026-10','','')), win11:(w=>[w.length,w[0],w[w.length-1]])(windowDates(ax,'mon:2026-11','','')),
       chart:(q=>[cx[q[0]],cx[q[1]]])(stdSpan(cx,'mon:2026-09','','')), word:stdWord('mon:2026-09'), label:pRangeLabel('mon:2026-09'),
       ecDay:ecPts(dm,W,'','mon:2026-10','day').length, ecMon:ecPts(dm,W,'','mon:2026-10','month').map(p=>p.k)};
+    // the two years around 1 January, on days from 1 Dec 2024: [days, first, last] of the top bar, days of a chart (no today)
+    const jan=(t,l)=>{ DATA={today_date:t, latest_complete:l}; const a2=[]; for(let i=0;i<800;i++){ const d=new Date(Date.UTC(2024,11,1)+i*864e5).toISOString().slice(0,10); if(d<=t) a2.push(d); }
+      return ['year','lastyear'].map(r=>{ const w=windowDates(a2,r,'',''), q=stdSpan(a2.filter(d=>d<t),r,'',''); return [w.length,w[0],w[w.length-1],q?q[1]-q[0]+1:0]; }); };
+    o.jan1=jan('2027-01-01','2026-12-31'); o.jan2=jan('2027-01-02','2027-01-01');
     DATA=keep; return JSON.stringify(o); })()`));
 } catch (e) { errors.push('wd: ' + (e.stack || e.message)); }
 // 🔎 the amber line, managed on this device (owner, 3 Dec 2026): seen → gone, and (4 Dec: "kahi bar dekh liya kiya fir bhi

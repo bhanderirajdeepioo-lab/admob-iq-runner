@@ -83,7 +83,17 @@ def test_picker_dates(out):
     assert r["mon:2026-02"] == ["2026-02-01", "2026-02-28"] and r["mon:2026-03"] == ["2026-03-01", "2026-03-30"]
     assert r["mon:2025-06"] == r["14"] and r["bogus"] == r["14"]                         # outside the data / unknown: the default
     assert r["all"] == ["2025-10-01", "2026-03-30"]
+    assert r["year"] == ["2026-01-01", "2026-03-30"] and r["lastyear"] == ["2025-10-01", "2025-12-31"]      # from day0
     assert r["cus"] == ["2026-03-10", "2026-03-20"] and r["cus_clamp"] == ["2025-10-01", "2026-03-30"] and r["cus_empty"] == r["14"]
+
+
+def test_a_year_before_the_first_day_keeps_its_own_dates(out):
+    """A company whose data starts on 10 Feb 2026: Last year is 1 Jan – 31 Dec 2025 (never "10 Feb 2026 – 31 Dec 2025"), its
+    spend "—", and the Countries / Campaigns tabs do not call a past year "not final"."""
+    z = out["late"]
+    assert z["r"] == [["2025-01-01", "2025-12-31"], ["2026-02-10", "2026-03-30"]]
+    for k in ("cc", "cp"):
+        assert "1 Jan – 31 Dec 2025" in z[k] and "spend —" in z[k] and "abhi final nahi" not in z[k]
 
 
 def test_saved_period_per_viewer(out):
@@ -357,7 +367,7 @@ def test_developer_copy_shows_nothing(out):
 def test_hostile_name_and_classes(out):
     assert not out["def"]["hostile_raw"] and out["def"]["hostile_esc"]
     for c in out["classes"]:
-        assert c.startswith("cpx-") or c in ("card", "aicon"), c                        # (aicon: the page's own icon helper)
+        assert c.startswith("cpx-") or c in ("card", "aicon", "mvm"), c                 # (aicon: the page's own icon helper · mvm: its month mover)
     assert len(out["ids"]) == len(set(out["ids"])) and all(i.startswith('id="cpx-') for i in out["ids"])
     assert out["bad_words"] == []
 
@@ -605,7 +615,7 @@ def test_levels_history_read_only_with_the_page_recompute(out):
         assert w in ro["text"], w
     assert ro["text"].index("Levels") < ro["text"].index("Alarms")                 # the Levels block on top
     assert not ro["hostile_raw"] and ro["hostile_esc"]                             # the owner's note escaped
-    assert all(c.startswith("cpx-") or c in ("aicon",) for c in ro["classes"]), ro["classes"]
+    assert all(c.startswith("cpx-") or c in ("aicon", "mvm") for c in ro["classes"]), ro["classes"]
     assert lv["ro403"] == {"q": "ro", "text": True, "buttons": False}              # not an admin: read-only, says so
 
 
@@ -977,7 +987,7 @@ def test_agent_dev_view_renders_nothing_and_classes_are_cpx_ag(out):
     # T-P8: the developer copy: no screen, no scoreboard / tag / rows / lines; new classes are cpx-ag* only
     assert out["ag"]["dev"] == {"html": "", "board": "", "tag": "", "rows": 0, "list": "", "lines": "", "ptr": None}
     cls = set(out["ag"]["classes"])
-    assert all(c.startswith("cpx-") or c == "aicon" for c in cls), cls
+    assert all(c.startswith("cpx-") or c in ("aicon", "mvm") for c in cls), cls
     css = _page()[_page().index("<style>"):_page().index("</style>")]
     for c in cls - set(out["noag"]["classes"]):                                      # new to the agent renders: cpx-ag*, or an existing CPX class
         assert c.startswith("cpx-ag") or ("." + c) in css, c

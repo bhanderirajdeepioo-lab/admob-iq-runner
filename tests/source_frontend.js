@@ -110,9 +110,15 @@ const tapX = (sel) => fire('click', { target: { closest: s => s === '#srcx-root'
     // every day at its month's rate: September (9 days) twice October's
     KR = d => String(d).slice(0, 7) === '2026-09' ? 2 : 1;
     tap({ k: '[data-src-per]', d: { srcPer: 'all' } }); out.dg_rate = strip(card()); KR = () => 1;
+    tap({ k: '[data-src-per]', d: { srcPer: 'lastyear' } }); out.app_lastyear = strip(ROOT.innerHTML);
     tap({ k: '[data-src-per]', d: { srcPer: '30' } }); withDg(null);
     // Custom: the from / to inputs (a change keeps the input in place), every app's own days, reversed dates swapped
     ROOT.dataset.aid = '';
+    for (const k of ['all', 'year', 'lastyear']) { tap({ k: '[data-src-per]', d: { srcPer: k } }); out['per_' + k] = strip(ROOT.innerHTML); }
+    out.per_on = ROOT.innerHTML.includes('data-src-per="lastyear" aria-pressed="true"');
+    // Today before its first row: no data, and never "… se hai" (that is only for a period before the first day)
+    { const nx = a => Object.assign({}, a, { today: '2026-11-01' }); SRC._.set('ALL', Object.assign({}, ALLF, { apps: [nx(A), nx(B)] })); tap({ k: '[data-src-per]', d: { srcPer: 'today' } }); out.per_today = strip(ROOT.innerHTML);
+      ROOT.dataset.aid = A.app_id; SRC.repaint(); out.app_today = strip(ROOT.innerHTML); ROOT.dataset.aid = ''; SRC._.set('ALL', ALLF); }
     tap({ k: '[data-src-per]', d: { srcPer: 'cus' } });
     out.cus_html = ROOT.innerHTML;
     const change = (attr, value, rootSel, root) => fire('change', { target: { value, getBoundingClientRect: () => ({ top: 100 }),
@@ -142,6 +148,7 @@ const tapX = (sel) => fire('click', { target: { closest: s => s === '#srcx-root'
     out.x_cty = strip(XROOT.innerHTML);
     tapX({ k: '[data-srcx-per]', d: { srcxPer: 'all' } }); out.x_all = strip(XROOT.innerHTML);
     SCROLL = 0;
+    tapX({ k: '[data-srcx-per]', d: { srcxPer: 'year' } }); out.x_year_loading = strip(XROOT.innerHTML);
     tapX({ k: '[data-srcx-per]', d: { srcxPer: 'cus' } });
     change('[data-srcx-pf]', '2026-10-10', '#srcx-root', XROOT); change('[data-srcx-pto]', '2026-09-30', '#srcx-root', XROOT);
     out.x_cus_loading = strip(XROOT.innerHTML);
@@ -150,6 +157,9 @@ const tapX = (sel) => fire('click', { target: { closest: s => s === '#srcx-root'
     // Custom outside the app's days: kept to them (no days "coming" that never will)
     change('[data-srcx-pf]', '2026-01-01', '#srcx-root', XROOT); change('[data-srcx-pto]', '2026-12-31', '#srcx-root', XROOT);
     out.x_cus_wide = strip(XROOT.innerHTML);
+    // This year = those same days; Last year ended before the app's first day
+    tapX({ k: '[data-srcx-per]', d: { srcxPer: 'year' } }); out.x_year = strip(XROOT.innerHTML);
+    tapX({ k: '[data-srcx-per]', d: { srcxPer: 'lastyear' } }); out.x_lastyear = strip(XROOT.innerHTML);
     // no source pointer (the step off): said, never an endless "loading"
     const sp = ctx.DATA.source; ctx.DATA.source = null; out.x_off = strip(SRC._.xCtyIn(A.app_id)); ctx.DATA.source = sp;
     // 📱 Source: whole windows only, the phone's name, GA4's "(other)" row last

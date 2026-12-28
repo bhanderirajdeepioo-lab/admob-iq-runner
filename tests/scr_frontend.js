@@ -272,7 +272,7 @@ const names = h => [...h.matchAll(/<tr class="sc-clk" data-sc-app="([^"]+)"/g)].
     out.loads_all = LOADS.filter(f => f === 'scr_all.json.gz').length;
     // ── the picker ──
     const x = ALLF.apps[ID.a], R = (k, f, t) => _.rng(x, k, f || '', t || '');
-    out.rng = { today: R('today'), yday: R('yday'), '7': R('7'), tm: R('tm'), lm: R('lm'), '30': R('30'), '60': R('60'), '90': R('90'), all: R('all'),
+    out.rng = { today: R('today'), yday: R('yday'), '7': R('7'), tm: R('tm'), lm: R('lm'), '30': R('30'), '60': R('60'), '90': R('90'), all: R('all'), year: R('year'), lastyear: R('lastyear'),
       cus: R('cus', '2026-03-20', '2026-03-10'), cus_clamp: R('cus', '2025-06-01', '2027-01-01'), cus_empty: R('cus'), mon_feb: R('mon:2026-02'), mon_mar: R('mon:2026-03'), bogus: R('zz') };
     out.notfinal = Object.fromEntries(['today', 'yday', '7', '30', 'tm'].map(k => [k, R(k)[1] > x.ft]));
     out.norm = { d7: _.normWin(x, '2026-03-22', '2026-03-28'), d30: _.normWin(x, '2026-02-27', '2026-03-28'), today: _.normWin(x, TD, TD), d60: _.normWin(x, '2026-01-28', '2026-03-28') };
@@ -1170,6 +1170,8 @@ const names = h => [...h.matchAll(/<tr class="sc-clk" data-sc-app="([^"]+)"/g)].
       out.v4.today = { attn: hh.slice(hh.indexOf('id="sc-attn"'), hh.indexOf('id="sc-tcard"')), rows: cellsOf(hh, 'sc-ttw').rows,
         fsWhy: /<td title="AdMob ka din abhi poora nahi[^"]*">—<\/td>/.test(hh) };
       // a month before the app's first day: not "Custom" — the app has no data there
+      { const f = _.FILES['scr_' + KEY.a + '.json.gz'], z = f.raw, q = JSON.parse(JSON.stringify(z)); q.pw = q.pw.filter(w => w[0] !== '2026-01-01_2026-03-30'); f.raw = q;   // this year's window not in the data yet
+        _.set({ PER: 'year' }); SCR.paint(); hh = SCREEN.innerHTML; out.v4.yr = [q.pw.length - z.pw.length, (/<p class="sc-note" id="sc-tnote">.*?<\/p>/.exec(hh) || [''])[0], hh.slice(hh.indexOf('id="sc-attn"'))]; f.raw = z; }
       _.set({ PER: 'mon:2025-12' }); SCR.paint(); hh = SCREEN.innerHTML; out.v4.before = hh.slice(hh.indexOf('id="sc-attn"'), hh.indexOf('id="sc-tcard"'));
       // the sort: Views, then again (the other way)
       _.set({ PER: '30' }); SCR.paint();
@@ -1378,7 +1380,7 @@ const names = h => [...h.matchAll(/<tr class="sc-clk" data-sc-app="([^"]+)"/g)].
           R5.x5 = await cusG('2026-02-01', '2026-02-05'); R5.mix5 = await cusG('2026-02-06', '2026-02-10'); R5.part = await cusG('2026-02-11', '2026-02-15'); _.FILES[gn].raw = rawG;
           // All apps: Users on a dashboard period without them (Yesterday: "no final day" is the signals' why alone) · a Custom
           // range before v4y's first day (and picked reversed) · one whose later end is inside it (reversed, overlapping)
-          R5.allY = cellsT(await show4('', { PER: 'yday' }), 'sc-atw').rows;
+          R5.allY = cellsT(await show4('', { PER: 'yday' }), 'sc-atw').rows; R5.allYr = cellsT(await show4('', { PER: 'year' }), 'sc-atw').rows;
           const allC = async (f, t) => cellsT(await show4('', { PER: 'cus', PF: f, PTO: t }), 'sc-atw').rows;
           R5.cusPre = await allC('2026-01-05', '2026-01-20'); R5.cusRev = await allC('2026-01-20', '2026-01-05'); R5.cusEnd = await allC('2026-02-05', '2026-01-20'); R5.cusOver = await allC('2026-01-20', '2026-02-05');
           // the developer's copy: no money on any of them
