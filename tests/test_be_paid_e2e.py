@@ -126,11 +126,14 @@ def _chain(tmp, mp, on, mods=None, paid=None, head=None):
 def _digest(r):
     """sha256 of everything the two steps made: their site files (decompressed), the Breakeven caches, the board's
     pointers, the lines, stderr, the header rules — the roi files without their 📊 "mix" (revenue by install month,
-    added after BEFORE was taken; the pass never reads or writes it) and the board's roi pointer "v" as of that file."""
+    added after BEFORE was taken; the pass never reads or writes it) and the board's roi pointer "v" as of that file;
+    without the 📊 roi_dn files and their pointer "dn" (money by days since install), added after it too."""
     from tests.test_roi_paid import _nomix
-    files, dash = {}, r["dash"]
+    files, dash = {}, dict(r["dash"], roi={k: v for k, v in r["dash"]["roi"].items() if k != "dn"})
     for side in ("out", "cache"):
         for n, raw in sorted(r[side].items()):
+            if side == "out" and rb.DN_RE.match(n):
+                continue
             body = gzip.decompress(raw) if n.endswith(".gz") else raw
             if side == "out" and (rb.FILE_RE.match(n) or n == rb.ALL_FILE):
                 plain = _nomix(body)

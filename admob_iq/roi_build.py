@@ -241,6 +241,7 @@ import sys
 import tempfile
 import time
 from array import array
+from collections import Counter
 from datetime import date, datetime, timedelta, timezone
 from operator import add as _add
 
@@ -249,6 +250,7 @@ from .db import write_gz_stable, write_json_gz_stable
 from .engine import value as val
 from .fetch import ga4_cohort as gco
 from .fetch import ga4_cube as gcu
+from .fetch import ga4_retcc as grc
 from .fetch import ga4_uninstall as gu
 
 ALL_FILE = "roi.json.gz"
@@ -257,6 +259,11 @@ FILE_RE = re.compile(r"^roi_[0-9a-f]{12}\.json\.gz$")
 PACK_RE = re.compile(r"^roi_[0-9a-f]{12}_c\d{2,3}\.json\.gz$")     # 🌍 the country packs (the page checks the same)
 CP_RE = re.compile(r"^roi_[0-9a-f]{12}_cpd?\.json\.gz$")            # 🌍 the countries board: period sums / install days
 DV_RE = re.compile(r"^roi_[0-9a-f]{12}_dv(?:[md]_\d{4}-\d{2})?\.json\.gz$")   # 📱 Devices: buttons / a month / its days
+# 📊 the Overview's Revenue card by days since install (owner, 28 Dec 2026: "dau and revenue pe day nahi lag sakte", then
+# "dono me bana do"): every country's file, and one lazy file a country (_dn, finish)
+DN_FILE, DN_CC = "roi_dn.json.gz", "roi_dn_%s.json.gz"
+DN_RE = re.compile(r"^roi_dn(?:_[A-Z]{2})?\.json\.gz$")
+DN, ZD = (0, 1, 7, 14, 30), [0] * 31        # its days, from the rows' own D0 … D30; 45 and 60: fetch.ga4_retcc's money
 CP_V = 1
 CP_A = (7, 14, 30, 60, 90, 120, 150, 180, 210, 240, 270, 300, 330, 360)   # … its ages (days): money back looks through
                                                                     # every one; the page shows 7 / 30 / 90 / 180 / 360
@@ -417,6 +424,8 @@ class Acc:
         self.packs = set()                          # … the country packs written this build (kept by _clean)
         self.cdn = {"apps": 0, "countries": 0, "packs": 0, "failed": 0, "geo_failed": 0}
         self.dvn = {"apps": 0, "rows": 0, "failed": 0, "months": 0, "cached": 0, "kb": 0, "toobig": 0, "changed": 0}
+        self.dn, self.dnw = {}, []                  # 📊 _dn: {country ("": all): [(app id, its JSON)]} (None: it failed);
+        #                                             each app's (day 0 money of its last 30 days, the days it has)
         self.dvf = set()                            # 📱 … the Devices files written / kept this build (kept by _clean)
         self.cubep = False                          # ⚖️ the Google Ads users' pass (GA4_CUBEP, BE_PAID, BE_TAB)
         self.cohortp = False                        # … its All row from their own D0 … D30 read (GA4_COHORTP)
@@ -2881,6 +2890,94 @@ def _ns_out(px, loss):
     return rows_out, cr, sp_tot, spi_tot, known
 
 
+def _dn_late(data_dir, key):
+    """GA4's money of a day's users who installed 45 / 60 days before (fetch.ga4_retcc) → (the activity days read, {cc ("":
+    every country): {(age, activity day): micros}}). A day whose countries miss its whole ("(other)", or GA4 answered from
+    a part of the users): each scaled to it, as active_build.country_step does with the users."""
+    read, out = set(), {}
+    for k, rec in grc.load_days(data_dir, key)[0].items():
+        if "rw" not in rec:
+            continue
+        D = _d(k)
+        read.add(D)
+        for j, a in enumerate(grc.AGES[grc.R0:]):
+            named = sum(v[j] for v in rec["r"].values())
+            whole = rec["rw"][j] or named
+            out.setdefault("", {})[a, D] = whole
+            for cc, v in rec["r"].items():
+                if v[j]:
+                    out.setdefault(cc, {})[a, D] = v[j] * whole / named
+    return read, out
+
+
+def _dn(acc, cc, a, rows, late, k, cty=None):
+    """📊 One app's money ON day 0 / 1 / 7 / 14 / 30 (/ 45 / 60) of every install day (AdMob-matched, the rows' own) →
+    acc.dn[cc] ("": every country, the app's last call), its JSON for finish()'s files: {app_id, app, start, r0, r1 … (one
+    value an install day from `start`, to the last day read), cty (every country's file only: the newest day, `cty` at the
+    latest, whose countries hold ≥ 80 % of the app's money — GA4 names a new day's countries hours after the day itself;
+    none: it has no country)}. late: _dn_late's two, that last day, a Counter (the countries' money of the newest days).
+    Day N = the step of the row's cumulative d into N; 45 / 60 = late's × k(day). null = not read, 0 = nobody; a country
+    starts on its first install day with money, one with none is left out; no r45 / r60 while their history is still being
+    read (the newest days first). A failure costs the card's Day choice only (acc.dn None: finish() writes none of it)."""
+    if acc.dn is None or not rows or not late:
+        return
+    try:
+        X0, (read, got, last, named), f, v, new = rows[0]["X"], late, 0, {}, Counter()
+        n, got = (last - X0).days + 1, got.get(cc) or {}
+        ds = [ZD] * max(0, n)                       # each install day's d (a day without a row: nobody installed)
+        for r in rows:
+            if r["X"] <= last:
+                ds[(r["X"] - X0).days] = r["d"] or (None if r["n"] else ZD)
+        for N in DN:
+            w = [None if d is None or len(d) <= N else d[N] - d[N - 1] if N else d[0] for d in ds[:max(0, n - N)]]
+            v[N] = [x if x is None else round(x, 4) or 0 for x in w]
+            for i in range(len(w))[-9:]:
+                new[X0 + timedelta(days=i + N)] += v[N][i] or 0
+        for N in grc.AGES[grc.R0:]:
+            days = [X0 + timedelta(days=i + N) for i in range(max(0, n - N))]
+            if not days or any(D in read for D in days[:7]):
+                v[N] = [(round(got.get((N, D), 0) / 1e6 * k(D), 4) or 0) if D in read else None for D in days]
+        if cc:
+            f = min((i for w in v.values() for i, x in enumerate(w) if x), default=None)
+            if f is None:
+                return
+            if cc != "--":
+                named.update(new)                   # (a Counter's update adds)
+        else:
+            acc.dnw.append((sum(x or 0 for x in v[0][-30:]), set(v)))
+            cty = max((_iso(D) for D in new if cty and _iso(D) <= cty and named[D] >= 0.8 * new[D]), default=None)
+        e = {"app_id": a["app_id"], "app": a["app_name"], "start": _iso(X0 + timedelta(days=f)),
+             **{"r%d" % N: w[f:] for N, w in v.items()}, **({"cty": cty} if cty else {})}
+        acc.dn.setdefault(cc, []).append(
+            (a["app_id"], json.dumps(e, ensure_ascii=False, separators=(",", ":"), sort_keys=True)))
+    except Exception as e:
+        acc.dn = None
+        print("roi day revenue skipped: %s" % type(e).__name__, file=sys.stderr)
+
+
+def _dn_write(acc, out_dir):
+    """📊 finish(): the files of acc.dn → (their names, dashboard["roi"]["dn"] = {"v": one hash over them, "n": the days the card
+    offers}), or (∅, None). Day 45 / 60 is offered once the apps whose history of it is read hold ≥ 98 % of the money."""
+    if not acc.dn:
+        return set(), None
+    try:
+        sig, names, jobs = hashlib.sha1(), set(), []
+        for cc, xs in sorted(acc.dn.items()):
+            name = DN_CC % cc if cc else DN_FILE
+            if DN_RE.match(name):                   # ("--": no country the row can pick)
+                raw = ('{"apps":[%s],"v":1}' % ",".join(js for _, js in sorted(xs))).encode("utf-8")
+                jobs.append((os.path.join(out_dir, name), raw))
+                names.add(name)
+                sig.update(raw)
+        _write_packs(jobs)
+        tot = sum(w for w, _ in acc.dnw)
+        late = [N for N in grc.AGES[grc.R0:] if sum(w for w, has in acc.dnw if N in has) >= 0.98 * tot > 0]
+        return names, {"v": sig.hexdigest()[:12], "n": list(DN) + late}
+    except Exception as e:
+        print("roi day revenue skipped: %s" % type(e).__name__, file=sys.stderr)
+        return set(), None
+
+
 def _packs(out, meta, key, dir_, tag, write=None):
     """A pass's countries [(cc, its rows' JSON)] → its packs in dir_: roi_<key>_<tag><NN>.json.gz = {"v", "b", "key",
     "ix", "c": {cc: rows}} — countries by installs, then spend (meta[cc][1] / [2]), then code, filled in turn up to
@@ -2936,7 +3033,8 @@ def _kept(e):
     return e.with_traceback(None)
 
 
-def _cty(acc, cv, late, P, rows, spend, pre, a, store, rev, ded_rate, ids, key, out_dir, data_dir, ctx=None):
+def _cty(acc, cv, late, P, rows, spend, pre, a, store, rev, ded_rate, ids, key, out_dir, data_dir, ctx=None,
+         dnl=None):
     """🌍 Every country's install-day rows (see the module doc) → the packs written + the file's "cd" (None: no country
     in the cube). Raises on a failure (the caller: no "cd", counted). ctx (a dict — ⚖️ the paid pass is on): filled
     with what that pass takes of this one (_paid_pass), never changing a byte of it: each country's AdMob ÷ GA4 by
@@ -3053,6 +3151,7 @@ def _cty(acc, cv, late, P, rows, spend, pre, a, store, rev, ded_rate, ids, key, 
     px = _px(hs, edges, P, kc, appk, unp, cost, unk, billed, fxg, spend)   # the walk / the zero row: once, for
     for cc in sorted(ccs):                                                 # every country
         full, kM = _cc_rows(cc, cv, late, px, ux)
+        _dn(acc, cc, a, full, dnl, lambda D, kM=kM: kM[_iso(D)[:7]][0])                             # 📊
         for M, g in (cv.G.get(cc) or {}).items():
             if g and M in kM:
                 k = kM[M]
@@ -3532,13 +3631,19 @@ def app_step(acc, store, a, key, rev, pre, cfg, out_dir, data_dir, now=None, ids
             print("roi mix skipped: %s" % type(e).__name__, file=sys.stderr)
         if mix:
             body["mix"] = mix
+        dnl, cd = [set(), {}, _d(nw) - ONE if nw else P["S"], Counter()], None
+        try:                                                       # 📊 (own try: a failure costs day 45 / 60 only)
+            dnl[:2] = _dn_late(data_dir, key)
+            dnl[0] -= set(lost)                                    # (GA4 lost that day's ad revenue: not known)
+        except Exception as e:
+            print("roi day revenue late skipped: %s" % type(e).__name__, file=sys.stderr)
         if cv is not None and late is not None and "B" in late:   # 🌍 one country's install-day table (own try:
             t0 = fclk() if fclk else None                          # a failure costs only it — no "cd", counted)
-            ctx, cd = ({} if acc.cubep else None), None            # ⚖️ (what the paid pass takes of it)
+            ctx = {} if acc.cubep else None                        # ⚖️ (what the paid pass takes of it)
             try:
                 with _sc.stage("roi_country"):
                     cd = _cty(acc, cv, late, Pc, rows, spend, pre, a, store, rev, ded_rate, ids, key, out_dir, data_dir,
-                              ctx=ctx)
+                              ctx=ctx, dnl=dnl)
                 if cd:
                     body["cd"] = cd
                     if fill:
@@ -3552,6 +3657,7 @@ def app_step(acc, store, a, key, rev, pre, cfg, out_dir, data_dir, now=None, ids
             ctx = None                                             # only); its time inside the window below
             if t0 is not None:
                 cv.sec += max(0.0, fclk() - t0)
+        _dn(acc, "", a, rows, dnl, lambda D: Pc["sc"]["kf"](D)[0], cty=cd["thru"] if cd else None)     # 📊
         if perr and acc.cubep:                                     # ⚖️ the pass could not run (the all-users walk or
             _paid_lost(acc, key, perr)                             # the 🌍 part it rides on raised): "fail", counted
         if cv is not None and fclk and acc.fc is not None:          # the forecast's clock (started on the first app)
@@ -3693,8 +3799,7 @@ def _clean(out_dir, keep):
     except OSError:
         return
     for f in names:
-        if ((FILE_RE.match(f) or PACK_RE.match(f) or CP_RE.match(f) or DV_RE.match(f)) and f not in keep) or \
-                (f == ALL_FILE and ALL_FILE not in keep):
+        if (f == ALL_FILE or any(x.match(f) for x in (FILE_RE, PACK_RE, CP_RE, DV_RE, DN_RE))) and f not in keep:
             try:
                 os.remove(os.path.join(out_dir, f))
             except OSError:
@@ -3746,7 +3851,11 @@ def finish(acc, dashboard, out_dir):
                                      for x in acc.apps}}
         keys = {PREFIX + x["key"] + "_c" for x in acc.apps}     # 🌍 an app's packs live while its file does
         dkeys = {PREFIX + x["key"] + "_d" for x in acc.apps}    # 📱 … and its Devices files
-        _clean(out_dir, {x["file"] for x in acc.apps} | {ALL_FILE} | {p for p in acc.packs if p[:len(PREFIX) + 14] in keys}
+        dnf, dn = _dn_write(acc, out_dir)
+        if dn:
+            dashboard["roi"]["dn"] = dn
+        _clean(out_dir, {x["file"] for x in acc.apps} | {ALL_FILE} | dnf
+               | {p for p in acc.packs if p[:len(PREFIX) + 14] in keys}
                | {p for p in acc.dvf if p[:len(PREFIX) + 14] in dkeys})
         sts = {}
         for x in acc.apps:

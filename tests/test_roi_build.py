@@ -37,6 +37,7 @@ without); the country rows' u / mu (null where a day's users are not kept), thei
 import gzip
 import json
 import os
+from collections import Counter
 from datetime import date, timedelta
 
 import pytest
@@ -1258,12 +1259,13 @@ def test_country_visit_failure_keeps_the_columns(tmp_path, monkeypatch):
 
 def test_country_stale_packs_and_line(tmp_path, monkeypatch):
     full, acc, out = _cc_app_step(tmp_path, monkeypatch, "s")
-    for f in ("roi_aaaaaaaaaaaa_c07.json.gz", "roi_bbbbbbbbbbbb_c00.json.gz",   # an older build's: one too many /
+    for f in ("roi_aaaaaaaaaaaa_c07.json.gz", "roi_dn_ZZ.json.gz", "roi_bbbbbbbbbbbb_c00.json.gz",   # an older build's: one too many /
               "roi_bbbbbbbbbbbb_cp.json.gz", "roi_bbbbbbbbbbbb_cpd.json.gz"):     # another app's (gone now)
         open(os.path.join(str(out), f), "w").close()
     assert rb.finish(acc, {}, str(out)) == ["/roi*"]
     assert sorted(os.listdir(str(out))) == ["roi.json.gz", "roi_aaaaaaaaaaaa.json.gz", "roi_aaaaaaaaaaaa_c00.json.gz",
-                                            "roi_aaaaaaaaaaaa_cp.json.gz", "roi_aaaaaaaaaaaa_cpd.json.gz"]
+                                            "roi_aaaaaaaaaaaa_cp.json.gz", "roi_aaaaaaaaaaaa_cpd.json.gz", "roi_dn.json.gz",
+                                            "roi_dn_AA.json.gz", "roi_dn_BB.json.gz", "roi_dn_CC.json.gz"]    # ("--": none)
     line = rb.pop_line()
     assert line.startswith("roi: apps 1,") and "; countries: apps 1, countries 6, packs 1, failed 0, ads split unread 0" in line
     assert "Alpha" not in line and "AA" not in line
@@ -2211,3 +2213,125 @@ def test_countries_gap_held_rows_get_the_engines_own_rule():
     assert by["DD"]["dec"] == "Too early" and "gap" not in by["DD"]          # no Ads cost: nothing to judge
     assert "gap" not in by["EE"] and by["EE"]["dec"] == "Scale"
     assert c["cut"]["n"] == 1 and c["cut"]["spend"] == 1000.0
+
+
+# ── 📊 the money of the users who installed exactly N days before (the Overview's Revenue card: _dn) ───────────────────
+
+def _dn_read(out):
+    """finish()'s roi_dn files → {country ("" = all): {app id: its entry}}."""
+    got = {}
+    for f in os.listdir(str(out)):
+        if f.startswith("roi_dn"):
+            with gzip.open(os.path.join(str(out), f), "rt", encoding="utf-8") as h:
+                got[f[7:-8]] = {x["app_id"]: x for x in json.load(h)["apps"]}
+    return got
+
+
+def _dn_rows(X0, days):
+    """days: one (installs, money of day 0, 1, 2 …) an install day from X0 → the rows as _cohorts / _cc_rows give them."""
+    out = []
+    for i, (n, m) in enumerate(days):
+        out.append({"X": X0 + timedelta(days=i), "n": n, "d": None if m is None else [
+            round(sum(m[:j + 1]), 4) for j in range(len(m))]})
+    return out
+
+
+DNA = {"app_id": "a~1", "app_name": "Alpha"}
+
+
+def test_day_n_money_is_the_step_of_the_rows_own_days():
+    X0, last = date(2026, 9, 1), date(2026, 9, 10)                                 # 10 days read
+    rows = _dn_rows(X0, [(9, [5, 2, 1, 1, 1, 1, 1, .7, .1, .1]), (4, [3.5, 0, 0, 0, 0, 0, 0, .4, .1]), (0, None), (7, None),
+                         (6, [1, .5])] + [(1, [2, 1, 9])] * 5 + [(8, [6])])         # (the last row: today, not over)
+    acc, late = rb.start(), [set(), {}, last, Counter()]
+    rb._dn(acc, "XA", DNA, rows[2:], late, None)
+    rb._dn(acc, "XB", DNA, _dn_rows(X0, [(0, None)] * 10), late, None)
+    rb._dn(acc, "", DNA, rows, late, None)
+    assert set(acc.dn) == {"", "XA"} and "0.0," not in acc.dn[""][0][1]             # no money at all: not in the file
+    a, b = (json.loads(acc.dn[cc][0][1]) for cc in ("", "XA"))
+    assert (a["app_id"], a["app"], a["start"]) == ("a~1", "Alpha", "2026-09-01") and "cty" not in a
+    assert a["r0"] == [5, 3.5, 0, None, 1, 2, 2, 2, 2, 2]                             # nobody: 0 · not read: null
+    assert a["r1"] == [2, 0, 0, None, .5, 1, 1, 1, 1] and a["r7"] == [.7, .4, 0]     # through the last day read
+    assert a["r14"] == a["r30"] == a["r45"] == a["r60"] == []                       # (no day that old yet)
+    assert b["start"] == "2026-09-05" and b["r0"] == [1, 2, 2, 2, 2, 2] and b["r1"] == [.5, 1, 1, 1, 1]
+    rb._dn(acc, "XC", DNA, rows[:2] + rows[4:], late, None)                         # days without a row: nobody installed,
+    assert json.loads(acc.dn["XC"][0][1])["r0"] == [5, 3.5, 0, 0, 1, 2, 2, 2, 2, 2]                    # each value on its own day
+
+
+def test_a_countrys_days_end_where_the_countries_hold_the_apps_money():
+    """GA4 names a new day's countries hours after the day itself: until then every country seems to fall."""
+    X0, last = date(2026, 9, 1), date(2026, 9, 20)
+
+    def cty(d0, more=(), thru="2026-09-20", days=20):               # the app: $5 on day 0, $3 on day 1, for `days` days
+        acc, late = rb.start(), [set(), {}, last, Counter()]
+        rb._dn(acc, "XA", DNA, _dn_rows(X0, [(9, [5, 3])] * (days - len(d0)) + [(9, [x, 3]) for x in d0]), late, None)
+        for cc in more:
+            rb._dn(acc, cc, DNA, _dn_rows(last, [(9, [5])]), late, None)
+        rb._dn(acc, "", DNA, _dn_rows(X0, [(9, [5, 3])] * days), late, None, cty=thru)
+        return json.loads(acc.dn[""][0][1]).get("cty")
+
+    assert cty([]) == cty([3.4]) == "2026-09-20" and cty([3.39]) == "2026-09-19"      # 80 % of the day's $8
+    assert cty([0, 0]) == "2026-09-18" and cty([0] * 12) is None    # (nine days back at most)
+    assert cty([0], ["XB"]) == "2026-09-20" and cty([0], ["--"]) == "2026-09-19"      # ("--": money of no country)
+    assert cty([], thru="2026-09-18") == "2026-09-18" and cty([], thru=None) is None                   # read through / no country part
+    assert cty([], days=16) == "2026-09-20"                         # no money at all on a day: nothing is missing
+
+
+def _dn_late_recs(first, last, r, whole=None):
+    """fetch.ga4_retcc days first … last whose users of 45 / 60 days before brought r {cc: [micros, micros]}."""
+    out, D = {}, first
+    while D <= last:
+        out[D.isoformat()] = {"r": r, "rw": whole or [sum(v[j] for v in r.values()) for j in (0, 1)]}
+        D += timedelta(days=1)
+    return out
+
+
+def test_day_n_files_every_country_and_the_pointer(tmp_path, monkeypatch):
+    from admob_iq.fetch import ga4_retcc as grc
+    build = lambda name, recs: (monkeypatch.setattr(grc, "load_days", lambda d, k: (recs, None)),
+                                _cc_app_step(tmp_path, monkeypatch, name))[1]
+    dash, (_, acc, out) = {}, build("a", {})
+    assert rb.finish(acc, dash, str(out)) == ["/roi*"]
+    got = _dn_read(out)
+    assert set(got) == {"", "AA", "BB", "CC"} and dash["roi"]["dn"]["n"] == [0, 1, 7, 14, 30]      # day 45 / 60: not read
+    aa = got["AA"]["a~1"]                                          # $0.10 GA4 a day × AdMob's k of the activity day's month:
+    assert aa["start"] == CHS.isoformat()                          # 1.5 in Aug, 1 in Sep
+    assert aa["r0"][:31] == [.15] * 31 and aa["r1"][:31] == [.15] * 30 + [.1] and aa["r30"][:2] == [.15, .1]
+    assert [len(aa["r%d" % N]) for N in rb.DN] == [73 - N for N in rb.DN] and "r45" not in aa       # GA4's running day: never
+    assert got[""]["a~1"]["cty"] == (CTODAY - timedelta(days=1)).isoformat() and "cty" not in aa
+    # day 45 / 60 by country, once their history is in: × the same k; the whole of a day GA4 folded stays whole; a day not
+    # read, read before its money was (users only), or whose ad revenue GA4 lost is no number, never 0
+    recs = _dn_late_recs(CHS, CTODAY, {"AA": [60_000, 30_000], "BB": [20_000, 0]}, [100_000, 30_000])
+    gone, users = ((CHS + timedelta(days=45 + i)).isoformat() for i in (2, 3))
+    recs[users] = {"c": {}}
+    del recs[gone]
+    monkeypatch.setattr(rb, "_lost", lambda *a: {CHS + timedelta(days=45 + 5): .3})
+    dash2, (_, acc, out) = {}, build("b", recs)
+    rb.finish(acc, dash2, str(out))
+    late = _dn_read(out)
+    assert dash2["roi"]["dn"]["v"] != dash["roi"]["dn"]["v"]
+    assert late["AA"]["a~1"]["r45"][:7] == [.075, .075, None, None, .075, None, .075] and late["AA"]["a~1"]["r60"][0] == .03      # (Sep 15: k 1)
+    assert late[""]["a~1"]["r45"][0] == .12 and late[""]["a~1"]["r60"][0] == .036                   # (every country: k 1.2)
+    assert len(late[""]["a~1"]["r45"]) == 73 - 45 and set(late["CC"]["a~1"]["r45"]) == {0, None}
+    # its history still on the way (the newest days first): no such column, not offered
+    _, acc, out = build("c", _dn_late_recs(CTODAY - timedelta(days=9), CTODAY, {"AA": [60_000, 30_000]}))
+    rb.finish(acc, {}, str(out))
+    assert "r45" not in _dn_read(out)[""]["a~1"]
+
+
+def test_day_45_and_60_are_offered_once_nearly_all_the_money_has_them(tmp_path):
+    for small, n in ((2.0, [0, 1, 7, 14, 30, 45, 60]), (2.1, [0, 1, 7, 14, 30, 60]), (None, [0, 1, 7, 14, 30])):
+        acc = rb.start()
+        acc.dn = {"": [("a~1", "{}")]}
+        acc.dnw = [(98.0, set(rb.DN) | {45, 60}), (small, set(rb.DN) | {60})] if small else [(0, {45, 60})]    # (no money: none)
+        assert rb._dn_write(acc, str(tmp_path))[1]["n"] == n
+
+
+def test_a_failure_in_day_n_money_costs_only_it(tmp_path, monkeypatch, capsys):
+    whole, acc, out = _cc_app_step(tmp_path, monkeypatch, "ok")
+    monkeypatch.setattr(rb, "_dn_late", lambda *a: (None, None))    # (what it reads next breaks)
+    again, acc, out = _cc_app_step(tmp_path, monkeypatch, "bad")
+    dash = {}
+    rb.finish(acc, dash, str(out))
+    assert again == whole and acc.dn is None and not _dn_read(out) and "dn" not in dash["roi"] and len(acc.apps) == 1
+    assert capsys.readouterr().err.count("roi day revenue skipped: ") == 1
