@@ -456,6 +456,19 @@ def test_a_forecast_never_stops_a_country_that_pays():
     assert m["rows"] == [] and m["h"] == 0 and m["r180"] < ck.SURE and m["st"] == "ok"
     ccs["US"] = paid(10.0, 1.2, start=400)                                 # (US$ 280 in its 28 days: too little to say so)
     assert [x["c"] for x in ck.money(ccs, whole(ccs), T, T)["rows"]] == ["*"]
+    ccs["US"] = paid(22.0, 1.2, start=459)                                 # (US$ 616 in them, begun 41 days ago: it may speak early)
+    assert ck.money(ccs, whole(ccs), T, T)["rows"] == []
+
+
+def test_a_small_first_test_does_not_speak_for_ads_that_cost_far_more_now():
+    old, new = paid(17.0, .4, 3.0, start=400, stop=90), paid(100.0, .4, 1.1, start=462)      # (US$ 170, a pause, then the real ads)
+    p = whole({"old": old, "new": new})
+    assert .4 * 1.1 < ck.ahead(p, T - 100, T) < .6 and ck.ahead(p, T - 100, T, least=100) > .8
+    few = paid(24.0, .4, start=460)                                        # (US$ 504 so far, 336 of it old enough for day 14)
+    assert few.win("sp", T - 40, T - 14) > ck.MIN28 and ck.ahead(few, T - 40, T) is None
+    p = whole({"old": paid(17.0, .5, 1.0, start=400, stop=90), "new": paid(100.0, .5, 2.0, start=462)})
+    m = ck.money({"US": p}, p, T, T)                                       # (the test's users never paid again: alone it says 50 %, stop)
+    assert m["rows"] == [] and m["h"] == 0 and m["r180"] > 1
 
 
 def test_a_trial_runs_its_last_day_too():
@@ -522,6 +535,7 @@ def test_a_growing_trial_still_shows_its_money():
     p = paid(lambda i: 10.0 if i < 490 else 200.0, .4, start=470)
     m = ck.money({"BR": p}, p, T, T)
     assert m["trial"]["r7"] == pytest.approx(.4) and m["on"] == ["BR"] and m["new"] == []
+    assert .4 < m["trial"]["r180"] < .6 and ck.ahead(p, T - 30, T) is None  # (shown from US$ 100 on; a stop needs more behind it)
 
 
 def test_ads_cut_to_a_trickle_are_not_too_new():

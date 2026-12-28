@@ -22,6 +22,7 @@ Logs: counts only."""
 import copy
 import gzip
 import json
+import math
 import os
 import re
 import statistics
@@ -239,14 +240,15 @@ def visits(out_dir, body, end, t=None, want=()):
         v = [(r[4][7], r[1]) for X, r in days if e - 28 < X <= e and r[4] and len(r[4]) > 7 and r[1]]
         if v:
             peer["inc7"][cc] = (sum(x[0] or 0 for x in v), sum(x[1] for x in v))
-        did += ck.acts([(X, r[3] or 0, max(0, (r[1] or 0) - (r[2] or 0))) for X, r in days], end - ck.FIN)
+        did += ck.acts([(X, math.nan if r[3] is None else r[3], max(0, (r[1] or 0) - (r[2] or 0))) for X, r in days], end - ck.FIN)
     return ages, peer, did, money
 
 
 def everyone(rows, t):
-    """US$ all new users brought: by day 7 (the 28 days the money rule reads on day t), by day 7 and 180 (its older days)."""
+    """US$ all new users brought: by day 7 (the 28 days the money rule reads on day t), by day 7 and 180 (its older days).
+    A day whose ads cost is not known is left out, as in paid()."""
     e, hi = t - ck.FIN - 7, t - ck.FIN - 180
-    d = [(ck.o(r[0]), r[7]) for r in rows if len(r) > 7 and len(r[7]) > 8]
+    d = [(ck.o(r[0]), r[7]) for r in rows if len(r) > 7 and len(r[7]) > 8 and r[3] is not None]
     return (sum(v[3] or 0 for X, v in d if e - 28 < X <= e), *(sum(v[i] or 0 for X, v in d if hi - 90 < X <= hi) for i in (3, 8)))
 
 
@@ -267,8 +269,9 @@ def day60(rows, end, table):
 
 
 def paid(rbm, key):
-    """roi_build's Google Ads users' rows of this build → ({country: Paid}, the app's sum, last final day, last day with a
-    known cost), or None (not read yet / failed: the check says "no data")."""
+    """roi_build's Google Ads users' rows of this build → ({country: Paid}, the app's own, last final day, last day with a
+    known cost), or None (not read yet / failed: the check says "no data"). The app's come from its own rows, not from its
+    countries': a day whose cost by country is still missing is in them (an old app looked 100 days old without)."""
     e = (rbm.PAID if isinstance(rbm.PAID, dict) else {}).get(key) or {}
     if e.get("st") != "ok" or not rbm.PAID_DIR:
         return None
@@ -276,25 +279,27 @@ def paid(rbm, key):
     if not body.get("rows") or not body.get("packs"):
         return None
     a, thru = ck.o(body["rows"][0][0]), ck.o(body["thru"])
-    n, ccs, app = thru - a + 1, {}, None
-    app = ck.Paid(a, n)
+    n, ccs = thru - a + 1, {}
+
+    def fill(rows):
+        p = ck.Paid(a, n)
+        for r in rows:
+            if len(r) < 14 or not r[3]:
+                continue
+            X, t, d = ck.o(r[0]), r[7], r[4]
+            for q, v in (("sp", r[3]), (7, t[3]), (14, t[4]), (21, d[21] if d and len(d) > 21 else None), (30, t[5]),
+                         (60, t[6]), (90, t[7]), (180, t[8])):
+                p.add(X, q, v)
+        return p.sums()
+
     for f, _ in body["packs"]:
         if not PACK_RE.match(f):
             raise ValueError("pack name")
-        for cc, rows in _read(rbm.PAID_DIR, f)["c"].items():
-            p = ck.Paid(a, n)
-            for r in rows:
-                if len(r) < 14 or not r[3]:
-                    continue
-                X, t, d = ck.o(r[0]), r[7], r[4]
-                for q, v in (("sp", r[3]), (7, t[3]), (14, t[4]), (21, d[21] if d and len(d) > 21 else None), (30, t[5]),
-                             (60, t[6]), (90, t[7]), (180, t[8])):
-                    p.add(X, q, v)
-                    app.add(X, q, v)
-            if cc not in SKIP_CC:
-                ccs[cc] = p.sums()
+        ccs.update((cc, fill(rows)) for cc, rows in _read(rbm.PAID_DIR, f)["c"].items() if cc not in SKIP_CC)
     unk = {d for x, y in body.get("unk") or [] for d in range(ck.o(x), ck.o(y) + 1)}
-    return ccs, app.sums(), ck.o(body["fthru"]), next((d for d in range(thru, a, -1) if d not in unk), thru)
+    till = min(thru, ck.o(body.get("newest") or body["thru"]))     # (the app's own rows are another read: it can be days behind)
+    last = next((d for d in range(till, a - 1, -1) if d not in unk), None)
+    return last and (ccs, fill(body["rows"]), ck.o(body["fthru"]), last)
 
 
 def ad_rows(dashboard, end):

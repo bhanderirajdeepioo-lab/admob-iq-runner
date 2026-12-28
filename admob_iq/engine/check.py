@@ -538,10 +538,11 @@ def verdict(p, app, t):
     return ("ok", h90[0][0], 90) if h90[0] else (None, None, None)
 
 
-def ahead(p, start, t, H=180):
+def ahead(p, start, t, H=180, least=MIN28):
     """An app too young for a 180-day answer: its own growth so far (day 7 → 60, 30, 21 or 14) carried on to day H → the
-    share, or None. Only finished days of installs since `start`. The day-7 share is the higher of all of them and the newest
-    28: the first months alone said "stop" about two apps whose newer users brought twice as much."""
+    share, or None. Only finished days of installs since `start`, from ones that cost `least` US$ or more: a small first test
+    spoke for an app that spends far more now, and a user more or less changed its line. The day-7 share is the higher of all
+    of them and the newest 28: the first months alone said "stop" about two apps whose newer users brought twice as much."""
     e = t - FIN - 7
     if p.win("sp", start, e) < 100:
         return None
@@ -549,7 +550,7 @@ def ahead(p, start, t, H=180):
     for a in (60, 30, 21, 14):
         hi = t - a - FIN
         s, r7, ra = (p.win(c, start, hi) for c in ("sp", 7, a))
-        if hi - start >= 6 and s >= 100 and r7 > 0 and ra > 0:
+        if hi - start >= 6 and s >= least and r7 > 0 and ra > 0:
             return ra / r7 * (H / a) ** (math.log(ra / r7) / math.log(a / 7)) * d7
     return None
 
@@ -602,13 +603,13 @@ def running(ccs, t, last):
 def low(ccs, app, t, last):
     """Is the forecast low enough to stop every ad? Under SURE two weeks in a row, and under STOP every week since, with no
     country of its own size (MIN28) that pays back by its own forecast. One week alone jumps: on the past it was told 22 times
-    and went away again 13 times; this way 14 and 5, right in 34 of 36 weeks (5 apps)."""
+    and went away again 13 times; this way 14 and 5, right in 37 of 40 weeks (6 apps)."""
     G, n = Group(app.a, app.n), 0
     for x in range(t, t - 364, -7):
         z = last if x == t else x - 1
         s, on = ads_run(app, z) or first_ads(app, z), running(ccs, x, z)[0]
         r = ahead(G.of(ccs, on), s, x) if s is not None and z - s >= 59 and still_on(app, z) else None
-        if r is None or r >= STOP or any(ccs[c].win("sp", x - FIN - 34, x - FIN - 7) >= MIN28 and (ahead(ccs[c], s, x) or 0) >= 1 for c in on):
+        if r is None or r >= STOP or any(ccs[c].win("sp", x - FIN - 34, x - FIN - 7) >= MIN28 and (ahead(ccs[c], s, x, least=100) or 0) >= 1 for c in on):
             return False
         n = n + 1 if r < SURE else 0
         if n == 2:
@@ -649,7 +650,7 @@ def money(ccs, app, t, last, ext=0, ended=False):
     w7 = now.win("sp", max(s0, t - FIN - 34), t - FIN - 7)
     r7 = now.win(7, max(s0, t - FIN - 34), t - FIN - 7) / w7 if w7 >= 100 else None
     far = back(now, app, t, 180)
-    r180, h = (far[0], 180) if far else (ahead(now, s1, t), 0)
+    r180, h = (far[0], 180) if far else (ahead(now, s1, t, least=100 if test else MIN28), 0)      # (a trial's is only shown)
     out.update(r180=r180, h=h)
     if test:
         return dict(out, st="trial", trial={"day": last - s0 + 1, "of": TRIAL + ext, "r7": r7, "r180": r180, "s0": s0})
@@ -712,7 +713,7 @@ def replay(ccs, app, t, weeks=52):
 def acts(rows, end, usd=500, days=364):
     """What the owner's own changes did to one country's free users (new users not from ads), each time its ads stopped
     (28 days of ≥ usd, then 28 under a tenth of it) or grew (≥ 1.5 ×) in the last 12 months. rows = [(day, US$, free new
-    users)] → [("stop" | "raise", change of free users a day)]."""
+    users)] → [("stop" | "raise", change of free users a day)]. US$ nan = not known: no answer from the weeks around it."""
     if not rows:
         return []
     a = min(r[0] for r in rows)

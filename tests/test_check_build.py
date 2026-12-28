@@ -587,6 +587,55 @@ def test_ads_money_that_stopped_coming_gives_no_line(tmp_path):
     assert f["p"] == [] and {c["id"]: c["st"] for c in f["checks"]}["money"] == "nodata"
 
 
+def test_days_whose_cost_by_country_is_missing_change_nothing(tmp_path):
+    """The cost by country is read later than the app's own: its age and its growth come from the app's own rows, its share
+    from the days that are there, for the ads users and for everyone."""
+    w, k = world(tmp_path, fall=False, organic=20.0), KEY["Demo Gallery"]
+    d, p, f = roi_build.PAID_DIR, "roi_%s_p.json.gz" % k, "check_%s.json.gz" % k
+    day14 = lambda rows: [r[:7] + [r[7][:4] + [r[7][3] and r[7][3] * 1.03 if ck.o(r[0]) + 14 <= FIN else None] + r[7][5:]] + r[8:] if len(r) > 7 else r
+                          for r in rows]                                   # (with it the real 180-day number is there, no forecast)
+    gz(d, p, dict(read(d, p), rows=day14(read(d, p)["rows"])))
+    gz(d, "roi_%s_p00.json.gz" % k, {"c": {c: day14(v) for c, v in read(d, "roi_%s_p00.json.gz" % k)["c"].items()}})
+    go(w)
+    was = read(w[2], f)["money"]
+    assert [(r["a"], r["c"], r["h"]) for r in was["rows"]] == [("stop", "US", 180)] and was["o"] > was["r180"] + .1
+    unk = [[ADM - 419, ADM - 75], [ADM - 30, ADM - 28]]                    # (all but the last 11 weeks, and 3 days of the 28 judged)
+    for folder, name in ((d, "roi_%s_p00.json.gz" % k), (w[2], "roi_%s_c00.json.gz" % k)):
+        gz(folder, name, {"c": {c: [r[:3] + [None] + r[4:] if len(r) > 3 and any(x <= ck.o(r[0]) <= y for x, y in unk) else r for r in rows]
+                                for c, rows in read(folder, name)["c"].items()}})
+    gz(d, p, dict(read(d, p), unk=[[iso(x), iso(y)] for x, y in unk]))
+    go(w)
+    now = read(w[2], f)["money"]
+    assert [(r["a"], r["c"], r["h"]) for r in now["rows"]] == [("stop", "US", 180)]
+    assert now["r180"] == pytest.approx(was["r180"], rel=.01) and now["o"] == pytest.approx(was["o"], rel=.01)
+    gz(d, p, dict(read(d, p), unk=[[iso(ADM - 419), iso(ADM)]]))           # (no day of it is there: nothing can be said)
+    go(w)
+    got = read(w[2], f)
+    assert got["p"] == [] and {c["id"]: c["st"] for c in got["checks"]}["money"] == "nodata"
+
+
+def test_the_apps_own_rows_can_end_days_before_its_countries(tmp_path):
+    """They are two reads: the last week is then the last one both have, and over a week behind nothing is said."""
+    w, k = world(tmp_path, fall=False), KEY["Demo Gallery"]
+    p = "roi_%s_p.json.gz" % k
+    body = read(roi_build.PAID_DIR, p)
+    for late, st, rows in ((0, "bad", [("stop", 700.0)]), (4, "bad", [("stop", 700.0)]), (9, "nodata", [])):
+        gz(roi_build.PAID_DIR, p, dict(body, newest=iso(ADM - late), rows=[r for r in body["rows"] if ck.o(r[0]) <= ADM - late]))
+        go(w)
+        f = read(w[2], "check_%s.json.gz" % k)
+        assert {c["id"]: c["st"] for c in f["checks"]}["money"] == st and [(r["a"], r["s7"]) for r in f["money"]["rows"]] == rows, late
+
+
+def test_a_cost_that_is_not_known_is_no_stop_of_the_ads(tmp_path):
+    """What the organic users did when ads stopped is learnt from the past: only from days whose cost is there."""
+    w, k = world(tmp_path, fall=False), KEY["Demo Gallery"]
+    pack = "roi_%s_c00.json.gz" % k
+    rows = read(w[2], pack)["c"]["US"]
+    for cost, found in ((0.0, ["stop"]), (None, [])):
+        gz(w[2], pack, {"c": {"US": [r[:3] + [cost if ADM - 150 < ck.o(r[0]) <= ADM - 110 else r[3]] + r[4:] for r in rows]}})
+        assert [x[0] for x in cb.visits(w[2], read(w[2], "roi_%s.json.gz" % k), FIN + 6)[2]] == found, cost
+
+
 def test_time_per_user_is_the_returning_users_and_a_fall_that_came_back_is_gone(tmp_path):
     """The Active users alert is about returning users; the new ones stay far shorter, and there are more of them now."""
     n = 200
