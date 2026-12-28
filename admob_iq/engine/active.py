@@ -3208,8 +3208,9 @@ def sort_closed(alerts):
 PORT_V = 1
 PORT_STOP_DAYS = 7          # no active users over an app's own last 7+ data days: it stopped (a chart marker); a shorter
                             # trailing gap is only "missing" on those days ("27 of 28 apps")
-PORT_FIELDS = ("a1", "new", "ret", "d1", "d7", "u", "s", "t", "rev")
+PORT_FIELDS = ("a1", "new", "ret", "d1", "d7", "d14", "d30", "u", "s", "t", "rev")
 PORT_NS = (("d1", 1), ("d7", 7))
+PORT_BACK = ("d1", "d7", "d14", "d30")     # … in each app's own arrays (the page sums them; `total` has PORT_NS only)
 PORT_TOTAL = ("n", "k", "a1", "new", "kn", "ret", "kr", "d1", "d1n", "d1k", "d1p", "d7", "d7n", "d7k", "d7p", "u", "s", "t",
               "ku", "rev", "ra1", "kv", "est", "prov", "wow", "wk", "brk")
 
@@ -3223,12 +3224,12 @@ def portfolio_part(detail):
         PORT_STOP_DAYS days), its last day with them. start_why = "launch" (a hidden launch: the app went live inside
         the history) or "data" (the first day GA4 has for it).
       * A day whose active users are unknown or 0 is no data for this app: every field is null that day (never 0).
-      * a1 / new as stored; ret = active − new, null when active ≤ new (the tab's rule); d1 / d7 = that INSTALL day's
-        users back on day 1 / 7 — null unless its return data is usable, its new users > 0 and day N is reached (the
-        rate's base is the same day's GA4 new users, as everywhere in the tab); u / s / t = returning users / their
-        sessions / their seconds (GA4's r slot — the tab's per-user tiles; null on a missing or incomplete usage day, or
-        u = 0); rev = AdMob Network earnings on the GA4 day, in `currency` (null = no ad data, never 0); rev_est = the
-        tab's "≈" on revenue (a timezone blend / an estimate)."""
+      * a1 / new as stored; ret = active − new, null when active ≤ new (the tab's rule); d1 / d7 / d14 / d30 = that
+        INSTALL day's users back on day 1 / 7 / 14 / 30 — null unless its return data is usable, its new users > 0 and
+        day N is reached (the rate's base is the same day's GA4 new users, as everywhere in the tab); u / s / t =
+        returning users / their sessions / their seconds (GA4's r slot — the tab's per-user tiles; null on a missing or
+        incomplete usage day, or u = 0); rev = AdMob Network earnings on the GA4 day, in `currency` (null = no ad data,
+        never 0); rev_est = the tab's "≈" on revenue (a timezone blend / an estimate)."""
     dl = detail.get("daily") or {}
     a1 = dl.get("a1") or []
     H = len(a1)
@@ -3247,7 +3248,7 @@ def portfolio_part(detail):
     nul = [None] * H
     new, ret, rev = dl.get("new") or nul, dl.get("ret") or nul, dl.get("rev") or nul
     coh = dl.get("coh") or {}
-    back = {k: coh.get(k) or nul for k, _ in PORT_NS}
+    back = {k: coh.get(k) or nul for k in PORT_BACK}
     ur, sr, tr = ((dl.get(g) or {}).get("r") or nul for g in ("u", "s", "t"))
     fl = detail.get("flags") or {}
     out = {k: [] for k in PORT_FIELDS}
@@ -3257,7 +3258,7 @@ def portfolio_part(detail):
         out["a1"].append(a1[i] if ok else None)
         out["new"].append(n)
         out["ret"].append(ret[i] if ok else None)
-        for k, _ in PORT_NS:
+        for k in PORT_BACK:
             v = back[k][i]
             out[k].append(v if ok and v is not None and n else None)
         u = ur[i] if ok else None

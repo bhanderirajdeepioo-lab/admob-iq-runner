@@ -418,6 +418,19 @@ def run_uninstall(dashboard, data_dir, out_dir, s, now=None, clock=None, revenue
                     print("ga4 cohort ecpm skipped: StuckAppError", file=sys.stderr)
         except Exception as e:
             print("ga4 cohort ecpm skipped: %s" % type(e).__name__, file=sys.stderr)
+    if s.get("ga4_retcc"):                              # 🌍 the Overview's Day N card and country filter (GA4_RETCC):
+        try:                                            # users by country — before Screens; own store and budget, a
+            from .fetch import ga4_retcc as grc         # failure costs that step only
+            with _sc.stage("ga4_retcc"):
+                st_rc = grc.refresh_all(cfg, data_dir, apps, now, clock or time.monotonic,
+                                        budget=s.get("ga4_retcc_budget_sec") or None)
+                print(grc.log_line(st_rc), file=sys.stderr)
+                if st_rc.get("error"):                  # its own bug: the health banner's line too
+                    print("ga4 users by country skipped: %s" % st_rc["error"], file=sys.stderr)
+                elif (st_rc.get("counts") or {}).get("stuck"):      # an app failing run after run: the banner too
+                    print("ga4 users by country skipped: StuckAppError", file=sys.stderr)
+        except Exception as e:
+            print("ga4 users by country skipped: %s" % type(e).__name__, file=sys.stderr)
     if s.get("ga4_screens"):                            # 🖼️ Screens (GA4_SCREENS): views and ad impressions per screen
         try:                                            # class per day, every layer — AFTER every live GA4 step (it
             from .fetch import ga4_screens as gsn       # takes only what they leave: stricter quota floors); own store,

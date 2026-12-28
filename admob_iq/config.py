@@ -241,6 +241,10 @@ def settings() -> dict:
         # … its card part (be_ecpm: the eCPM index day 1 = the first session, against the country's benchmark):
         # GA4_CECPM_USE=false = the reads go on, the Breakeven files exactly as without it
         "ga4_cecpm_use": _env("GA4_CECPM_USE", "false").lower() == "true",
+        # 🌍 Overview: daily users, new users and who came back on day 1 / 7 / 14 / 30 / 45 / 60 by country (fetch.ga4_retcc:
+        # ga4_cecpm's run, every 3 hours). Off: nothing of it is read, written or printed, and the row has no country filter
+        "ga4_retcc": _env("GA4_RETCC", "false").lower() == "true",
+        "ga4_retcc_budget_sec": _int_env(("GA4_RETCC_BUDGET_SEC",), 0),
         # ⚖️ Breakeven's Google Ads | Organic split (owner, 16 Nov 2026): the cohort cube (fetch.ga4_cube_paid) and the
         # first-session country read (fetch.ga4_nvr_paid) of Google Ads users only — the cube's and ga4_nvr's own reads
         # with GA4's first-user channel in-list, own stores, run after every other GA4 step (the D0 … D30 read below

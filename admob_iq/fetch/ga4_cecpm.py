@@ -92,6 +92,7 @@ from . import ga4_nvr as gv
 from . import ga4_uninstall as gu
 
 DIR = "ga4_cecpm"
+NAME = "ga4 cohort ecpm"               # the log line's label
 V = 1
 AGES = (0, 1, 2, 3, 6, 13)          # install ages read: card days 1, 2, 3, 4, 7, 14 (day 1's base is the first session)
 DIMS = ("date", "firstSessionDate", "countryId")
@@ -786,7 +787,7 @@ def refresh_all(cfg, data_dir, apps, now=None, clock=None, budget=None, workers=
 def log_line(status):
     """The build log's ONE line for this step — counts only."""
     c = (status or {}).get("counts") or {}
-    return ("ga4 cohort ecpm: apps %d, with GA4 %d, fetched %d, fresh %d, failed %d, deferred %d, waiting %d, "
+    return (NAME + ": apps %d, with GA4 %d, fetched %d, fresh %d, failed %d, deferred %d, waiting %d, "
             "days folded %d, hot days %d, flagged %d, sampled %d, pooled %d, held back %d, folded low %d, "
             "rows in no cell %d, "
             "read again %d, days left %d, stuck %d, calls %d, tokens %d%s" % tuple([gaud._int(c.get(k)) for k in COUNTS]

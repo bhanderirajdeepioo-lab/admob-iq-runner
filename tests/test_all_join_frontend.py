@@ -592,6 +592,9 @@ def test_d21_all_companies_lines_only_for_a_real_difference(rep):
     # (3) no deductions / CPI file yet in a company (404): no line; any other failure still is one
     assert r["opt404"] == []
     assert r["opt500"] == ["Beta Demo: deductions_daily.json load nahi hua — ye hissa Beta Demo ke bina"]
+    # one country's file (the Overview row): every company's apps; a company with no users there has no file: no line
+    assert r["cc"] == {"both": {"cc": "XA", "a1": [5, 7]}, "one": {"cc": "XA", "a1": [9]}, "lines": [],
+                       "bad": ["Beta Demo: active_cc_XA.json.gz load nahi hua — ye hissa Beta Demo ke bina"]}
     # (4) source groups: every company's channels, each in its group; a channel in two groups is a line (the first group kept)
     assert r["src"] == {"lines": [], "groups": [["paid", "Paid", ["Cross-network", "Display", "Paid Search"]], ["notif", "Notification", []],
                                                ["org", "Organic", ["Direct", "Organic Search", "Email", "SMS"]], ["oth", "Other", ["Unassigned"]]]}

@@ -188,6 +188,8 @@ jobs:
           GA4_CECPM:            ${{ vars.GA4_CECPM || 'true' }}
           GA4_CECPM_BUDGET_SEC: ${{ vars.GA4_CECPM_BUDGET_SEC }}
           GA4_CECPM_USE:        ${{ vars.GA4_CECPM_USE || 'false' }}
+          GA4_RETCC:            ${{ vars.GA4_RETCC || 'true' }}
+          GA4_RETCC_BUDGET_SEC: ${{ vars.GA4_RETCC_BUDGET_SEC }}
           GA4_CUBEP:            ${{ vars.GA4_CUBEP || 'true' }}
           GA4_CUBEP_BUDGET_SEC: ${{ vars.GA4_CUBEP_BUDGET_SEC }}
           GA4_CUBEP_MAX_CALLS:  ${{ vars.GA4_CUBEP_MAX_CALLS }}

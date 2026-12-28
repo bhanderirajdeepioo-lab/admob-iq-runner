@@ -73,6 +73,9 @@ jobs:
           cp -a _private/data/.   data/   2>/dev/null || true
           cp -a _private/site/.   site/   2>/dev/null || true
           cp -a _private/config/. config/ 2>/dev/null || true
+          # ga4_retcc's history, read by a one-off job: an app's folder is taken while it has more months than the store's own
+          for d in _private/ga4_retcc_seed/*/; do k="data/ga4_retcc/$(basename "$d")"
+            if [ "$(ls "$d" 2>/dev/null | wc -l)" -gt "$(ls "$k" 2>/dev/null | wc -l)" ]; then rm -rf "$k"; mkdir -p "$k"; cp -a "$d". "$k"; fi; done
           rm -rf site/t   # partner dashboards (multi-publisher Phase 3): never part of the root tenant's build
           echo "pulled: $(ls -1 data 2>/dev/null | wc -l) data file(s)"
 
@@ -269,6 +272,10 @@ jobs:
           GA4_CECPM_BUDGET_SEC: ${{ vars.GA4_CECPM_BUDGET_SEC }}
           # … the Breakeven card's eCPM index from it: GA4_CECPM_USE=true shows it (off: the tab's files as without it)
           GA4_CECPM_USE:        ${{ vars.GA4_CECPM_USE || 'false' }}
+          # 🌍 The Overview's Day 7 / 14 / 30 / 45 / 60 card and country filter (admob_iq/fetch/ga4_retcc.py; data/ga4_retcc/ in
+          # the private repo, kept for good). GA4_RETCC=false stops the reads and hides the filter without a code push
+          GA4_RETCC:            ${{ vars.GA4_RETCC || 'true' }}
+          GA4_RETCC_BUDGET_SEC: ${{ vars.GA4_RETCC_BUDGET_SEC }}
           # ⚖️ Breakeven's Google Ads | Organic split: the cohort cube and the first-session country read of Google Ads
           # users only (admob_iq/fetch/ga4_cube_paid.py, ga4_nvr_paid.py; data/ga4_cube_paid/, data/ga4_nvr_paid/ in the
           # private repo, kept for good) — the cube's and ga4_nvr's own reads with GA4's first-user channel in-list, run

@@ -22,9 +22,9 @@ import json
 import os
 import re
 import sys
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
-from .db import write_json_gz_stable
+from .db import write_gz_stable, write_json_gz_stable
 from .engine import active as act
 from .engine import impact as imp
 from .fetch import ga4_uninstall as gu
@@ -33,6 +33,9 @@ STATE = "active_state.json"
 PREFIX = "active_"
 FILE_RE = re.compile(r"^active_[0-9a-f]{12}\.json\.gz$")
 PORT_FILE = "active_portfolio.json.gz"          # the All-apps "📅 Daily" series (never matches FILE_RE)
+CC_FILE = "active_cc_%s.json.gz"                # … and the Overview row's file of one country (country_step)
+CC_RE = re.compile(r"^active_cc_[A-Z]{2}\.json\.gz$")
+CC_SHORT, CC_FEW = 0.97, 5                      # under this share (and by that many users or more) a read is short
 
 
 def _default():
@@ -89,7 +92,7 @@ def save_state(data_dir, st):
 
 def cfg_from(s, ucfg=None):
     """The settings the engine reads."""
-    return {"retention_changed": (s or {}).get("ga4_retention_changed"),
+    return {"retention_changed": (s or {}).get("ga4_retention_changed"), "retcc": bool((s or {}).get("ga4_retcc")),
             "late_un": (ucfg or {}).get("late_days", 7)}
 
 
@@ -183,15 +186,100 @@ def consts(cfg):
     return out
 
 
-def portfolio_step(out_dir, parts):
+def country_step(out_dir, data_dir, parts):
+    """🌍 The Overview row by country (owner, 28 Dec 2026), from fetch.ga4_retcc's store → one lazy file a country,
+    active_cc_<CC>.json.gz = {"v", "cc", "apps": [{app_id, start (its first day with a user from there), data_till, a1,
+    new, d1, d7, d14, d30, d45, d60}]} with the 📅 Daily file's rules: one value a day from `start`, dN = that INSTALL
+    day's users back on day N, 0 = nobody, null = not known (a day not read, or read while GA4 was still filling it; an
+    install day without usable return data). No money in it: AdMob's own revenue by country is on the page already.
+    Each app's slice (parts) gets d45 / d60 (every country: GA4's whole read) and "cc" = {country: users a day, its last
+    30 days}. When GA4 names a country for under CC_SHORT of a day's returning users (its "(other)" row: the same share is
+    missing in every country, measured) or answers the country read from a part of the users (F_SMP, the biggest app: GA4's
+    own scaling is a few % off either way), that day's named users are scaled by whole ÷ named and so carry a fraction:
+    the page marks them "≈". While an app's history is still being read (the newest days first) its slice says from which
+    day it is here ("cc_from"), and its days before that are null in every country.
+    → (the files written, one hash over them)."""
+    from .fetch import ga4_retcc as rc
+    files, add = {}, []
+    for p in parts:
+        (days, frm), t0, a1, d1 = rc.load_days(data_dir, p["key"]), act._d(p["start"]), p["a1"], p["d1"]
+        half, recs = bool(frm and frm > p["start"]), []
+        for i in range(min(len(a1), (act._d(p["data_till"]) - t0).days + 1)):
+            r = days.get(act._iso(t0 + timedelta(days=i)))
+            recs.append(r if r and a1[i] and rc.users(r) >= CC_SHORT * a1[i] else None)
+        while recs and not recs[-1]:
+            recs.pop()
+        if not recs:
+            continue
+        n = len(recs)
+        day0 = [r and 0 for r in recs]                                  # a day read: 0 until somebody is in it
+        back0 = [[None if j >= len(d1) or d1[j] is None else day0[j + a] for j in range(n - a)] for a in rc.AGES]
+        # users: {cc: {day: [active, new]}} · back: {cc: [(age's place, install day, users)]}
+        whole, users, back = [b[:] for b in back0], {}, {}
+        for i, r in enumerate(recs):
+            for cc, v in (r["u"].items() if r else ()):
+                users.setdefault(cc, {})[i] = v
+            for k, a in enumerate(rc.AGES):
+                j = i - a
+                if not r or j < 0 or back0[k][j] is None:
+                    continue
+                w, named = r["w"][k], sum(v[k] for v in r["c"].values())
+                whole[k][j] = w
+                x = w / named if named and (r["f"] & rc.gcu.F_SMP or named < CC_SHORT * w and w - named >= CC_FEW) else 1
+                if not named and w >= CC_FEW:                           # nobody named at all: no country has a number
+                    back0[k][j] = None
+                for cc, v in r["c"].items():
+                    if v[k]:
+                        back.setdefault(cc, []).append((k, j, v[k] if x == 1 else round(v[k] * x, 2)))
+        cc_n = {}
+        for cc in sorted(c for c in users if CC_RE.match(CC_FILE % c)):
+            u, f = users[cc], min((i for i, v in users[cc].items() if v[0]), default=None)
+            if f is None:
+                continue
+            f = 0 if half else f                                        # (null before frm: users are there, not read yet)
+            a1c, new, bk = day0[f:], day0[f:], [b[f:] for b in back0]
+            for i, v in u.items():
+                if i >= f:
+                    a1c[i - f], new[i - f] = v
+            for k, j, v in back.get(cc, ()):
+                if j >= f:
+                    bk[k][j - f] = v
+            files.setdefault(cc, []).append(json.dumps(dict(
+                {"d%d" % a: bk[k] for k, a in enumerate(rc.AGES)}, app_id=p["app_id"], a1=a1c, new=new,
+                start=act._iso(t0 + timedelta(days=f)), data_till=act._iso(t0 + timedelta(days=n - 1))),
+                separators=(",", ":"), sort_keys=True))
+            cc_n[cc] = round(sum(v or 0 for v in a1c[-30:]) / sum(v is not None for v in day0[-30:]), 1)
+        add.append((p, dict({"d45": whole[4], "d60": whole[5], "cc": cc_n}, **({"cc_from": frm} if half else {}))))
+    sig = hashlib.sha1()
+    for cc, rows in sorted(files.items()):
+        raw = ('{"apps":[%s],"cc":"%s","v":1}' % (",".join(rows), cc)).encode("utf-8")
+        write_gz_stable(os.path.join(out_dir, CC_FILE % cc), raw)
+        sig.update(raw)
+    for p, d in add:
+        p.update(d)
+    return {CC_FILE % cc for cc in files}, sig.hexdigest()[:12]
+
+
+def portfolio_step(out_dir, parts, data_dir=None):
     """The All-apps daily series → active_portfolio.json.gz (deterministic, rewritten only on change) → the pointer for
     dashboard["active"]["portfolio"] = {file, sig, from, to, days, apps, missing, settled_till}. parts = [(row, its
     slice: a dict, None = no day with active users, False = the slice failed)]. Never raises: on a failure the old file
     is removed (a stale series never ships), ONE error-type line is printed and the pointer is None."""
+    keep, cc_sig = set(), None
+    try:                                             # a failure here costs the country filter and Day 45 / 60, no more
+        if data_dir:
+            keep, cc_sig = country_step(out_dir, data_dir, [p for _, p in parts if p])
+    except Exception as e:
+        print("ga4 active countries skipped: %s" % type(e).__name__, file=sys.stderr)
+    for f in os.listdir(out_dir):
+        if CC_RE.match(f) and f not in keep:
+            os.remove(os.path.join(out_dir, f))
     try:
         miss = [{"app_id": r.get("app_id"), "app": r.get("app"),
                  "why": "no_data" if p is None and r.get("status") == "ok" else "error"} for r, p in parts if not p]
         body = act.portfolio([p for _, p in parts if p], miss)
+        if keep:
+            body["cc_sig"] = cc_sig                  # in the pointer's sig too: new country files = a new address for all
         write_json_gz_stable(os.path.join(out_dir, PORT_FILE), body)
         return {"file": PORT_FILE, "sig": _sig(body), "from": body["from"], "to": body["to"],
                 "days": len((body["total"] or {}).get("n") or []), "apps": len(body["apps"]), "missing": len(miss),
@@ -264,7 +352,7 @@ def finish(dashboard, out_dir, rows, market, st, data_dir, no_ga4, cfg, status=N
                "counts": cnt, "consts": c, "market": market or {"weeks": [], "latest": None},
                "alerts": alerts, "alert_counts": ac, "info": info, "closed": closed,
                "no_ga4": [{"app_id": n["app_id"], "app": n["app"], "text": n["text"]} for n in no_ga4 or []],
-               "portfolio": portfolio_step(out_dir, parts), "apps": rows}
+               "portfolio": portfolio_step(out_dir, parts, data_dir if cfg.get("retcc") else None), "apps": rows}
         dashboard["active"] = out
     except Exception as e:
         dashboard.pop("active", None)

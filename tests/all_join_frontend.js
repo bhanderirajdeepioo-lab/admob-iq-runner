@@ -46,6 +46,13 @@ function resp(status, buf) {
   return { ok: status >= 200 && status < 300, status, type: 'basic', arrayBuffer: async () => buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.length),
     json: async () => JSON.parse(buf.toString('utf8')), text: async () => buf.toString('utf8') };
 }
+// a file is unzipped on zlib's own threads: settle() waits for it, however busy the machine is
+let UNZIPPING = 0;
+function Unzip(f) {
+  const d = new DecompressionStream(f), t = new TransformStream({ flush() { UNZIPPING--; } });
+  UNZIPPING++; d.readable.pipeTo(t.writable).catch(() => { UNZIPPING--; });
+  return { writable: d.writable, readable: t.readable };
+}
 const ctx = {};
 async function fetchStub(url, opt) {
   url = String(url);
@@ -70,7 +77,7 @@ Object.assign(ctx, {
   history: { state: null, pushState() {}, replaceState() {}, go() {}, back() {}, forward() {}, length: 1 },
   fetch: fetchStub, setTimeout: () => 0, clearTimeout() {}, setInterval: () => 0, clearInterval() {},
   requestAnimationFrame: () => 0, cancelAnimationFrame() {}, matchMedia: () => ({ matches: false, addEventListener() {}, addListener() {} }),
-  addEventListener() {}, removeEventListener() {}, DecompressionStream, Response, Blob, AbortController,
+  addEventListener() {}, removeEventListener() {}, DecompressionStream: Unzip, Response, Blob, AbortController,
   URLSearchParams, URL, TextDecoder, TextEncoder, Intl, Date, Math, JSON, Promise, Array, Object, Number, String, Boolean,
   RegExp, Error, TypeError, Set, Map, WeakMap, Symbol, Float64Array, Uint8Array, isNaN, isFinite, parseInt, parseFloat,
   encodeURIComponent, decodeURIComponent, unescape, escape, btoa, atob, performance: { now: () => 0 }, getComputedStyle: () => any,
@@ -83,7 +90,7 @@ try { vm.runInContext(fs.readFileSync(scriptPath, 'utf8'), ctx, { filename: 'ind
 const run = code => vm.runInContext(code, ctx);
 let REJ = [];
 process.on('unhandledRejection', e => { REJ.push(String(e && (e.stack || e.message) || e)); });
-const settle = async (n = 30) => { for (let i = 0; i < n; i++) await new Promise(r => setImmediate(r)); };
+const settle = async (n = 30) => { for (let i = 0; i < n; i++) { await new Promise(r => setImmediate(r)); if (UNZIPPING) i = 0; } };
 const out = {};
 const step = async (name, fn) => { try { out[name] = await fn(); } catch (e) { errors.push(name + ': ' + (e.stack || e.message)); } };
 const canon = v => JSON.stringify(v, (k, x) => (x && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.keys(x).sort().map(q => [q, x[q]])) : x));
@@ -1027,6 +1034,11 @@ const tAll = () => FETCHED.filter(u => / \/t\/all\//.test(u));
     await open('/t/all/');
     await run(`dfetch('deductions_daily.json?t=1').then(r=>r.json())`); await run(`fetchGzJson('cpi.json.gz?v=1')`);
     r.opt404 = L().filter(t => /deductions_daily|cpi\.json/.test(t));
+    // the Overview's file of one country: both companies' apps together; one company without users there (404): the other's, no line; a failure is one
+    const ccf = (id, v) => gz({ v: 1, cc: 'XA', apps: [{ app_id: id, start: '2026-11-01', data_till: '2026-11-27', a1: [v], new: [1] }] }), ask = c => run(`fetchGzJson('active_cc_${c}.json.gz').then(j=>({cc:j.cc,a1:j.apps.map(x=>x.a1[0])}))`);
+    world(); FILES['/active_cc_XA.json.gz'] = ccf(A1.id, 5); FILES['/t/beta/active_cc_XA.json.gz'] = ccf(B1.id, 7); FILES['/t/beta/active_cc_XB.json.gz'] = ccf(B1.id, 9);
+    await open('/t/all/'); r.cc = { both: await ask('XA'), one: await ask('XB'), lines: lines().map(l => l.t).filter(t => /active_cc/.test(t)) };
+    STATUS['/t/beta/active_cc_XA.json.gz'] = 500; await ask('XA'); r.cc.bad = lines().map(l => l.t).filter(t => /active_cc/.test(t));
     world(); FILES['/deductions_daily.json'] = Buffer.from(JSON.stringify(dd)); STATUS['/t/beta/deductions_daily.json'] = 500;
     await open('/t/all/');
     await run(`dfetch('deductions_daily.json?t=1').then(r=>r.json())`);

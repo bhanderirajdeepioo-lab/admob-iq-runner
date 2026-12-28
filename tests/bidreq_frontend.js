@@ -26,7 +26,8 @@ function mk(tag) {
     classList: { add() {}, remove() {}, contains: () => false, toggle() {} }, setAttribute() {}, getAttribute: () => null,
     appendChild(c) { el.children.push(c); return c; }, append(...cs) { cs.forEach(c => el.children.push(c)); },
     addEventListener() {}, removeEventListener() {}, querySelector: () => null, querySelectorAll: () => [], insertBefore() {},
-    replaceWith() {}, focus() {}, blur() {}, scrollIntoView() {}, closest: () => null, contains: () => false };
+    replaceWith() {}, focus() {}, blur() {}, scrollIntoView() {}, closest: () => null, contains: () => false,
+    getBoundingClientRect: () => ({ top: 0, bottom: 0, width: 0, height: 0 }) };
   Object.defineProperty(el, 'innerHTML', { get: () => el._h, set: v => { el._h = String(v); } });
   return el;
 }

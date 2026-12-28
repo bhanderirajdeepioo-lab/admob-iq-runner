@@ -1,5 +1,5 @@
-// 📊 The Overview's Users & revenue row (Daily active users · Day 1 retention · Revenue, Firebase-style: the Period solid, the
-// same number of days before it dashed), the Revenue & ad spend chart's days and the Revenue by app table's eCPM (±%) —
+// 📊 The Overview's Users & revenue row (Daily active users · Day 1 and Day N retention · Revenue, Firebase-style: the Period
+// solid, the same number of days before it dashed; every country or one), the Revenue & ad spend chart's days and the Revenue by app table's eCPM (±%) —
 // the page side, run for real: the dashboard script (the page's largest <script>) in a node vm with stub browser globals, on
 // the SYNTHETIC dashboard + 📅 Daily file (active_portfolio.json.gz) tests/test_overview_trio.py writes (made-up apps, ids
 // and counts — no real data). It reports raw HTML / values; the test parses and asserts them (expected numbers by hand).
@@ -17,7 +17,8 @@ function mk(tag) {
     classList: { add() {}, remove() {}, contains: () => false, toggle() {} }, setAttribute() {}, getAttribute: () => null,
     appendChild(c) { el.children.push(c); return c; }, append(...cs) { cs.forEach(c => el.children.push(c)); },
     addEventListener() {}, removeEventListener() {}, querySelector: () => null, querySelectorAll: () => [], insertBefore() {},
-    replaceWith() {}, focus() {}, blur() {}, scrollIntoView() {}, closest: () => null, contains: () => false };
+    replaceWith() {}, focus() {}, blur() {}, scrollIntoView() {}, closest: () => null, contains: () => false,
+    getBoundingClientRect: () => ({ top: 0, bottom: 0, width: 0, height: 0 }) };
   Object.defineProperty(el, 'innerHTML', { get: () => el._h, set: v => { el._h = String(v); } });
   return el;
 }
@@ -152,7 +153,57 @@ const CASES = {
     const h = run('trioHtml()'); run('trioRev=__tr; 1');
     const k = errors.length; for (let i = errors.length - 1; i >= 0; i--) if (/trio-x/.test(errors[i])) errors.splice(i, 1);
     return { h, logged: k - errors.length }; });
-  await step('gap', () => { set({ pfk: 'pf_gap' }); return J(`(()=>{ const g=trioGa4(); return [g.d1('2026-03-01'), g.d1('2026-03-02')]; })()`); });
+  await step('gap', () => { set({ pfk: 'pf_gap' }); return J(`(()=>{ const g=trioGa4(ACTPF); return [g.ret(1,'2026-03-01'), g.ret(1,'2026-03-02')]; })()`); });
+  // Day N: the pick (kept on this device), and an app too young for it
+  await step('dayn', () => { const out = {}, go = (k, o) => { set({ app: 'Demo Gallery', pfk: 'pf_cc', ...o }); out[k] = run('trioHtml()'); };
+    go('d7', {}); run('trioDn(30); 1'); out.kept = ctx.localStorage.getItem('iq_trio_n'); go('d30', {}); go('d30_all', { app: '' }); go('d30_short', { app: 'Short App' });
+    run('trioDn(60); 1'); go('d60', {}); go('d60_short', { app: 'Short App' }); go('d60_all_time', { range: 'all' }); go('d60_old', { pfk: 'pf' }); run('trioDn(7); 1'); return out; });
+  // one country for the whole row: its file asked once (by the 📅 Daily file's own version), "loading" until it is here; revenue is already on the page
+  await step('cc', async () => { const out = {}, cc = c => run(`trioCc('${c}')`), h = () => run('trioHtml()'), land = async f => { run(`__done[0](JSON.parse(JSON.stringify(__FX.${f})))`); await tick(); await tick(); };
+    set({ app: 'Demo Gallery', pfk: 'pf_cc' }); ctl(); run("__tp=trioPaint; trioPaint=()=>{ __calls.push('trio'); }; 1");
+    cc('XA'); out.loading = h(); h(); out.asked = J('__asked'); await land('cc_xa'); out.painted = J('__calls.length'); out.app = h();
+    run("APP=''; 1"); out.all = h(); run("APP='Puzzle Quest'; 1"); out.few = h(); run("APP='Short App'; 1"); out.nobody = h(); run("APP=''; window.__DEV_VIEW__=true; 1"); out.dev = h(); run('window.__DEV_VIEW__=false; 1');
+    out.revGap = J("[trioRevCc('XA','2026-03-09').v('2026-01-31'), trioRevCc('XA','2026-03-09').v('2026-02-01'), trioRevCc('XB','2026-03-09').v('2026-02-20')]");
+    run("DATA.active.portfolio.sig='p2'; 1"); out.newer = h(); out.asked2 = J('__asked'); run("__done[1](new Error('net'))"); await tick(); await tick(); out.failed = h(); h(); out.asked3 = J('__asked.length');
+    run('trioCcAgain(); 1'); out.again = h(); out.asked4 = J('__asked.length'); cc('XC'); h(); run("__done[1](new Error('http 404'))"); await tick(); await tick(); out.none = h(); cc(''); out.back = h();
+    run('trioPaint=__tp; TRIOF=null; 1'); unctl(); return out; });
+  // Demo Gallery's older days are still being read (its countries from 10 Feb on): missing days there, never a smaller total; a line says from when
+  await step('half', () => { const out = {}, h = o => { set({ pfk: 'pf_cc', ...o }); run(`ACTPF=JSON.parse(JSON.stringify(ACTPF)); ACTPF.apps[0].cc_from='2026-02-10'; TRIOCC='${o.cc === '' ? '' : 'XA'}';
+      TRIOF={k:'XA|'+actPfPtr().sig,cc:'XA',err:false,j:JSON.parse(JSON.stringify(__FX.cc_xa))}; ['a1','new','d1','d7','d14','d30','d45','d60'].forEach(k=>{ const a=TRIOF.j.apps[0][k]; for(let i=0;i<40&&i<a.length;i++) if(k==='a1'||k==='new'||i+(+k.slice(1))<40) a[i]=null; }); 1`); return run('trioHtml()'); };
+    out.all = h({}); out.d7 = h({ range: '7d' }); out.app_all_time = h({ app: 'Demo Gallery', range: 'all' }); run('trioDn(30); 1'); out.d30 = h({}); run('trioDn(60); 1'); out.d60 = h({ cc: '' }); run('trioDn(7); trioCc(""); TRIOF=null; 1'); return out; });
+  // few installs in a country, visitors from others: a day over 100% is no point (a note says why), a window over 100% no number
+  await step('over', () => { set({ app: 'Demo Gallery', pfk: 'pf_cc' }); run(`TRIOCC='XA'; TRIOF={k:'XA|'+actPfPtr().sig,cc:'XA',err:false,j:JSON.parse(JSON.stringify(__FX.cc_xa))};
+    (a=>{ a.new=a.new.map(()=>4); a.d1=a.d1.map((x,i)=>i===60?6:2); a.d7=a.d7.map(()=>5); a.d30=a.d30.map(()=>4); })(TRIOF.j.apps[0]); 1`);
+    const h = run('trioHtml()'); run('trioDn(30); 1'); const all = run('trioHtml()'); run('trioDn(7); trioCc(""); TRIOF=null; ACTPF=JSON.parse(JSON.stringify(ACTPF)); ACTPF.apps[0].d1=ACTPF.apps[0].d1.map(()=>0); 1'); const none1 = run('trioHtml()');
+    const days = (n, v) => { run(`TRIOCC='XA'; TRIOF={k:'XA|'+actPfPtr().sig,cc:'XA',err:false,j:JSON.parse(JSON.stringify(__FX.cc_xa))}; (a=>{ a.new=a.new.map(()=>4); a.d1=a.d1.map((x,i)=>i>=40&&i<40+${n}?${v}:2); })(TRIOF.j.apps[0]); 1`);
+      const x = run('trioHtml()'); run('TRIOCC=""; TRIOF=null; 1'); return x; };
+    return { h, all, none1, six: days(6, 6), seven: days(7, 6), one: days(1, 100) }; });
+  // a pick, a landed file: the row alone is drawn again — the pressed control keeps the focus, the country strip its place, the reader theirs
+  await step('paint', () => { set({ app: 'Demo Gallery', pfk: 'pf_cc' }); const f = [], strip = { scrollLeft: 40 }, strip2 = { scrollLeft: 0 }, sel = { id: 'trio-dn' };
+    const D = ctx.document, g = D.getElementById, q = D.querySelector, W = ctx.window, sb = W.scrollBy, by = [], held = []; let bt = 500; W.scrollBy = (x, y) => by.push(y);
+    const row = { contains: e => e === sel, querySelector: () => strip, getBoundingClientRect: () => ({ bottom: bt }), set outerHTML(v) { held.push(D.body.style.overflowAnchor); bt += 120; f.push(v.length > 500); } };
+    D.getElementById = i => i === 'ov-trio' ? row : { focus: o => f.push([i, o]) }; D.querySelector = () => strip2; D.activeElement = sel;
+    run('trioPaint(); 1'); const f1 = f.slice(), gone = []; row.contains = () => true; D.activeElement = { id: '' }; D.getElementById = i => i === 'ov-trio' ? row : i ? { focus: () => gone.push(i) } : null;
+    run('trioPaint(); 1'); const inside = by.slice(); bt = -10; run('trioPaint(); 1'); held.push(D.body.style.overflowAnchor);
+    D.getElementById = g; D.querySelector = q; D.activeElement = null; W.scrollBy = sb; return { f: f1, left: strip2.scrollLeft, gone: gone.slice(0, 1), inside, below: by, held }; });
+  // the five-minute check, same build: a country file that failed is asked again — only while a country is picked
+  await step('same', async () => { set({ app: 'Demo Gallery', pfk: 'pf_cc' }); const n = [];
+    run("__sv=[loadDashboardData,updateFreshness,trioCcAgain,buildOf]; loadDashboardData=async()=>DATA; updateFreshness=()=>{}; buildOf=()=>'b1'; LAST_BUILD='b1'; trioCcAgain=()=>{ __again++; }; 1");
+    for (const cc of ['XA', '']) { run(`__again=0; TRIOCC='${cc}'; TRIOF={k:'',cc:'XA',err:true,j:null}; 1`); await run('refreshData()'); n.push(J('__again')); }
+    run("[loadDashboardData,updateFreshness,trioCcAgain,buildOf]=__sv; TRIOCC=''; TRIOF=null; 1"); return n; });
+  // days nobody installed on, a period before the country's history, holes, tiny numbers
+  await step('edges', () => { const out = {}, XA = f => `TRIOCC='XA'; TRIOF={k:'XA|'+actPfPtr().sig,cc:'XA',err:false,j:JSON.parse(JSON.stringify(__FX.cc_xa))}; (a=>{ ${f} })(TRIOF.j.apps[0]);`;
+    const go = (k, o, code) => { set({ app: 'Demo Gallery', pfk: 'pf_cc', ...o }); run(`ACTPF=JSON.parse(JSON.stringify(ACTPF)); ${code}; 1`); out[k] = run('trioHtml()'); run('trioDn(7); TRIOCC=""; TRIOF=null; 1'); };
+    go('first', {}, 'ACTPF.apps[0].new[30]=0');
+    const q = 'ACTPF.apps[0].new=ACTPF.apps[0].new.map((x,i)=>i>=48?0:x)'; go('quiet', {}, q); go('quiet7', { range: '7d' }, q);
+    go('older', { range: 'custom', rc: { from: '2026-01-10', to: '2026-01-16' } }, XA("for(let i=0;i<40;i++) ['a1','new','d1','d7'].forEach(k=>{ a[k][i]=null; })") + "ACTPF.apps[0].cc_from='2026-02-10'");
+    go('older_all', { app: '', range: 'custom', rc: { from: '2026-01-10', to: '2026-01-16' } }, XA(''));
+    go('wait', {}, "['cc','d45','d60'].forEach(k=>delete ACTPF.apps[0][k]); trioDn(45)");
+    go('prev', {}, XA('for(let i=0;i<36;i++){ a.new[i]=i%6?10:1; a.d1[i]=i%6?5:60; }'));
+    go('tiny', {}, XA('a.a1=a.a1.map((x,i)=>i%2); a.d1=a.d1.map(()=>0)')); go('tiny8', {}, XA('a.a1=a.a1.map((x,i)=>i%2*8)'));
+    go('ended', { app: '' }, XA('') + "delete ACTPF.apps[2].cc; ACTPF.apps[2].data_till='2025-11-01'"); go('none45', { pf: 'none' }, 'trioDn(45)');
+    set({ pfk: 'pf_cc' }); const v = "trioRevCc('XA','2026-03-09').v('2026-02-20')", h0 = J(v);
+    run("Object.values(DATA.countries_daily).forEach(C=>Object.keys(C).forEach(c=>{ C[c]=C[c].filter(r=>r[0]!=='2026-02-20'); })); 1"); out.hole = [h0, J(v)]; return out; });
   // All companies: the window ends on the EARLIEST visible company's last full day; the chart's live part from its today
   await step('allco', () => { set({}); const norm = { rev: J('trioRev().last'), ov: run('renderOverview().innerHTML') };
     run(`__ad=allD; allD=x=>x==='Puzzle Quest'?{latest_complete:'2026-03-08',today_date:'2026-03-09'}:DATA; 1`);
@@ -168,7 +219,7 @@ const CASES = {
     const dws = o => { set(o); return [...run('trioHtml()').matchAll(/data-w="(\d+)"/g)].map(m => +m[1]); };
     const r = { dw: [...h.matchAll(/data-w="(\d+)"/g)].map(m => +m[1]), at199: at(199, 240), at150: at(150, 240), at300: at(300, 240), at293: at(293, 293), at330: at(330, 293),
       dev: dws({ app: 'Demo Gallery', dev: true }) };
-    ctx.innerWidth = 1000; r.w1000 = dws({ app: 'Demo Gallery' }); ctx.innerWidth = 430; r.w430 = dws({ app: 'Demo Gallery' }); ctx.innerWidth = 1280;
+    ctx.innerWidth = 1000; r.w1000 = dws({ app: 'Demo Gallery' }); ctx.innerWidth = 430; r.w430 = dws({ app: 'Demo Gallery' }); ctx.innerWidth = 1600; r.w1600 = dws({ app: 'Demo Gallery' }); ctx.innerWidth = 1280;
     return r; });
   // the per-day dots (the line's and the ad spend's) on a phone-width chart (390px): kept while days sit 6+ units apart
   // (30 days), none past that (60 days) but a faded day's (its first 3 here: the 👥 tab's test installs before launch); the
