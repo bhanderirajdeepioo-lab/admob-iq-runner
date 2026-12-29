@@ -1600,7 +1600,7 @@ body.hub-app #apk>.cx{display:none}body.hub-app #apk-btn{width:auto}   /* "📱 
 @media (max-width:760px){.trio-sel{font-size:16px}}   /* (iOS zooms into a smaller field) */
 .trio-wt{font-size:11.5px;margin-top:8px}.trio-c{display:flex;flex-direction:column;gap:6px;min-width:0}.trio-h{display:flex;flex-wrap:wrap;gap:2px 8px;align-items:baseline;font-size:13px}
 .trio-h .faint{font-size:11.5px}.trio-v{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap}.trio-n{font-size:24px;font-weight:800;color:var(--ink);font-variant-numeric:tabular-nums}
-.trio-ch{font-size:13px;font-weight:700}.trio-sh{font-size:13px;color:var(--ink2)}.trio-f{display:flex;flex-wrap:wrap;gap:2px 14px;font-size:11px}.trio-f span{display:inline-flex;align-items:center;gap:6px}.trio-none{display:flex;align-items:center;justify-content:center;min-height:170px;color:var(--muted);font-size:12.5px;text-align:center}.ov-trio .lnk{background:none;border:0;font:inherit;color:var(--cyan);cursor:pointer;font-weight:600;display:inline-block;padding:9px 2px;margin:-9px 0}
+.trio-ch{font-size:13px;font-weight:700}.trio-al{display:inline-flex;align-items:center;gap:5px;font-size:12px;color:var(--ink2)}.trio-f{display:flex;flex-wrap:wrap;gap:2px 14px;font-size:11px}.trio-f span{display:inline-flex;align-items:center;gap:6px}.trio-none{display:flex;align-items:center;justify-content:center;min-height:170px;color:var(--muted);font-size:12.5px;text-align:center}.ov-trio .lnk{background:none;border:0;font:inherit;color:var(--cyan);cursor:pointer;font-weight:600;display:inline-block;padding:9px 2px;margin:-9px 0}
 .trio-sw{display:inline-block;width:16px;height:0;border-top:2.4px solid var(--ink2)}.trio-sw.trio-dash{border-top:2px dashed #8496b5}.ov-chart .ct .tag{white-space:nowrap}
 @media(min-width:761px){.ov.ov-nk{margin-top:-14px}   /* its first grid row (the tiles) moved up: no empty row gap */
   .ov.ov-nk>.ov-apps{grid-row:3}.ov.ov-nk>.ov-datewise{grid-row:4}.ov.ov-nk>.ov-movers,.ov.ov-nk>.ov-attn{grid-row:5}}   /* (the Users & revenue row + the chart moved up too) */
@@ -5091,8 +5091,9 @@ function cfx(){ const v=curView(), b=baseCur(); if(v===b) return 1;   // USD⇄I
   if(b==="INR"&&v==="USD") return 1/r;
   return 1; }
 const csym=()=>{const c=curView();return CUR_SYM[c]||(c==="USD"?"$":c+" ");};
+const MNF=[0,1,2].map(d=>new Intl.NumberFormat(undefined,{maximumFractionDigits:d}));   // (one each: toLocaleString makes a new one for every number)
 const money=(n)=>{ const x=Number(n*cfx()), a=Math.abs(x);   // a small company's day ($0.42) never reads "$0": cents below $10, as the hub's money()
-  return csym()+x.toLocaleString(undefined,{maximumFractionDigits:a>=10?0:(a>=1?1:2)}); };
+  return csym()+MNF[a>=10?0:(a>=1?1:2)].format(x); };
 const cm=(n,dp)=>csym()+(Number(n)*cfx()).toFixed(dp==null?2:dp);   // small money (eCPM/rates); converts
 // 💱 one $ → ₹ rate per MONTH (owner, 28 Nov 2026: the finance site's month-wise rate is the truth, "poora dashboard wahi
 // use kare"): DATA.fx_month = the build's table {r: {YYYY-MM: ₹ per $}, src, prov, fin_at, cfg} (manual > finance > sheet >
@@ -5863,6 +5864,7 @@ function show(id){
   if(id==='mediation'){ loadMED(()=>medRerender()); if(APP) verEnsure(APP,()=>verRepaint(APP)); }   // lazy-fetch daily-by-source → window to period
   if(id==='overview'&&!TABS_OFF.has('mediation')) Promise.resolve().then(()=>{ if(bqScr()==='overview') loadMED(bqOvPaint); });
   if(id==='overview'&&!TABS_OFF.has('active')&&!ACTPF&&!ACTPFERR) Promise.resolve().then(()=>{ if(bqScr()==='overview') loadACTPf(trioPaint); });   // 📊 its Users & revenue row: the 📅 Daily file   // 📡 its two revenue tiles (Meta · AdMob): the same file, once the Overview really is on screen (render() passes through it)
+  if(id==='overview') trioRnAsk();   // … and Revenue's money by days since install
   if(id==='deductions') loadDED(()=>dedRerender());  // lazy-fetch per-unit decay → window to period
   if(id==='uninstall'){ loadUNI(()=>uniRerender()); US.ensure(()=>uniRerender()); }   // lazy-fetch the GA4 uninstall detail (uninstall.json.gz) + the 🧭 Studio's file
   if(id==='active'){ actEnsure(); AS.ensure(()=>actRerender()); }   // the open app's active_<key>.json.gz (also after setApp on this screen) + the 🧭 Studio's file
@@ -6508,7 +6510,7 @@ function renderOverview(){
 // ---- 📊 Users & revenue, Firebase-style (owner, 7 Dec 2026, on Firebase's Project Overview: "same tino chiz muje hamare
 // dashboard me chahiye with default 30 days and baki time picker pe jo set ho") ----
 // Daily active users · Day 1 retention · Revenue: the Period (a one-day Period: the last 30 days) as a solid line, the same
-// number of days right before it dashed. Each metric ends on its own last full day — GA4 settles late, today is a part-day
+// number of days right before it dashed (a card of several lines: only in each line's +/−). Each metric ends on its own last full day — GA4 settles late, today is a part-day
 // — so each card says its own dates. DAU = the window's LAST day (his pick: "DAU aakhri din ka (Firebase jaisa)") vs the
 // previous window's last day; D1 = Σ came back on day 1 ÷ Σ that install day's GA4 new users (the 👥 tab's rule); Revenue =
 // AdMob, Σ over the window, each day at its month's rate (the tiles' rule). GA4: the 📅 Daily file (active_portfolio.json.gz)
@@ -6517,14 +6519,15 @@ function renderOverview(){
 // Day N (owner, 28 Dec 2026: "day 1 to rahega hi, baki ke day 7 aur sab bhi add hoga"): the same card for Day 7 / 14 / 30 / 45 /
 // 60, picked in its title. The country control over the row is for every card of it: GA4 from the country's own lazy file
 // (active_cc_<CC>.json.gz), revenue from AdMob's rows by country (DATA.countries_daily, each app's top 50; the rest: cty_<CC>.json.gz).
-// Days since install on Daily active users and Revenue (owner, 28 Dec 2026: "dau and revenue pe day nahi lag sakte? 1, 7, 14, 30, 45, 60",
-// then "dono me bana do"): picked in the title, All until then. Day N = of that day's users, the ones who installed exactly N days before:
-// how many (the retention's own counts, by the day they came back) and what they brought (the ROI section's day-by-day money, AdMob-matched:
-// roi_dn.json.gz, a country's roi_dn_<CC>.json.gz, asked once a day is picked) — each with its share of the card's All (owner, 29 Dec 2026:
-// "kuchh to kam pad raha he chart me, ye dono me": a count alone did not say out of how many).
-const TRIO_COV=0.8, TRIO_PREV='#8496b5', TRIO_NS=[7,14,30,45,60];
+// Days since install on Daily active users and Revenue (owner, 28 Dec 2026: "dau and revenue pe day nahi lag sakte? 1, 7, 14, 30, 45, 60";
+// 29 Dec: "ak all ki line ho, ak day 0 ki, ye 2 fix rahe, fir jo select kre like day 45 … total install kitne the vo day 0 se, aur day 30
+// kitna he 28 nov ka"; "revenue me bhi same"): three lines, each on its own scale. All · New users (Day 0), always there · the Day picked in the title,
+// placed on the INSTALL day: at 28 Nov, Day 30 = what 28 Nov's new users did on 28 Dec — how many came back (the retention's own counts) or
+// the money they brought that day (the ROI section's day-by-day money, AdMob-matched: roi_dn.json.gz, a country's roi_dn_<CC>.json.gz). So a
+// picked Day's window ends with the newest install day that has its Day N. Beside each: its share, Day 0 of All, Day N of Day 0.
+const TRIO_COV=0.8, TRIO_PREV='#8496b5', TRIO_NS=[7,14,30,45,60], TRIO_H=252, TRIO_NEW={name:['New users (Day 0)','New users'],color:'#34d99a'}, TRIO_DN='#f5b83d';
 let TRION=7, TRIOCC='', TRIOF=null;   // the Day N card's day (this viewer's last pick) · the row's country ('' = all) · its file {k, cc, j, err}
-let TRIOD=null, TRIOR=null, TRIOX={};   // days since install of the DAU card and of Revenue (null = All) · Revenue's files {a: every country, c: the country, m: AdMob's money there}
+let TRIOD=null, TRIOR=null, TRIOX={};   // the Day picked on the DAU card and on Revenue (null: none; not kept, a new visit starts on the newest days) · Revenue's files {a: every country, c: the country, m: AdMob's money there}
 try{ const v=+localStorage.getItem('iq_trio_n'); if(TRIO_NS.includes(v)) TRION=v; }catch(e){}
 function trioDn(v){ TRION=v; try{ localStorage.setItem('iq_trio_n',v); }catch(e){} trioPaint(); }
 function trioCc(c){ TRIOCC=c; trioPaint(); }
@@ -6544,12 +6547,14 @@ function trioCcLoad(){ const P=actPfPtr(); if(P&&TRIOCC) TRIOF=trioFile(TRIOF,TR
 // AdMob's money in the picked country beyond each app's top 50 countries (null: a build without it, or every app in view has its own rows there)
 function trioMf(){ const c=TRIOCC, cd=DATA.countries_daily||{}; if(!c||!DATA.cty_to||bqDev()||fPlace().every(p=>(cd[p.app]||{})[c])) return null;
   return TRIOX.m=trioFile(TRIOX.m,c+'|'+fullAt()+'|'+DATA.cty_to,c,'cty_'+c+'.json.gz',fullAt(),1); }
-function trioRnPtr(){ const p=DATA.roi&&DATA.roi.dn; return p&&Array.isArray(p.n)&&!TABS_OFF.has('value')?p:null; }
-function trioRnLoad(P,cc){ TRIOX.a=trioFile(TRIOX.a,'|'+P.v,'','roi_dn.json.gz',P.v); if(cc) TRIOX.c=trioFile(TRIOX.c,cc+'|'+P.v,cc,'roi_dn_'+cc+'.json.gz',P.v,1);
-  const m=cc&&trioMf(), q=[TRIOX.a].concat(cc?[TRIOX.c]:[]); return {ok:q.every(t=>t.j)&&(!m||!!m.j||m.err||m.old),err:q.concat(m||[]).some(t=>t.err)}; }   // (m: only the share needs it)
-const trioBad=()=>[TRIOCC&&TRIOF,TRIOR!=null&&TRIOX.a,TRIOR!=null&&TRIOCC&&TRIOX.c,trioMf()].some(t=>t&&t.err);   // a file in use did not come
+function trioRnPtr(){ const p=DATA&&DATA.roi&&DATA.roi.dn; return p&&Array.isArray(p.n)&&!TABS_OFF.has('value')?p:null; }
+function trioRnAsk(){ const P=!bqDev()&&trioRnPtr(), c=TRIOCC; if(P) Promise.resolve().then(()=>{ if(bqScr()!=='overview') return;   // (the row is drawn for every screen)
+  TRIOX.a=trioFile(TRIOX.a,'|'+P.v,'','roi_dn.json.gz',P.v); if(c) TRIOX.c=trioFile(TRIOX.c,c+'|'+P.v,c,'roi_dn_'+c+'.json.gz',P.v,1); }); }
+function trioRnGot(cc){ const c=TRIOX.c, m=cc&&trioMf(), q=[TRIOX.a].concat(cc?[c&&c.cc===cc?c:null]:[]);
+  return {ok:q.every(t=>t&&t.j)&&(!m||!!m.j||m.err||m.old),err:q.concat(m||[]).some(t=>t&&t.err)}; }   // (m: only the share needs it)
+const trioBad=()=>[TRIOCC&&TRIOF,TRIOX.a,TRIOCC&&TRIOX.c,trioMf()].some(t=>t&&t.err);   // a file in use did not come
 const TRIO_RE='⚠️ Data load nahi hua. <button type="button" class="lnk" onclick="trioCcAgain()">Try again</button>', TRIO_WT='⏳ Data load ho raha hai…', trioSign=t=>t&&t.err?' · '+TRIO_RE.replace('Data','Naya data'):'';   // (the sign: the numbers are what is here without it)
-function trioCcAgain(){ [TRIOF,...Object.values(TRIOX)].forEach(t=>{ if(t&&t.err) t.k=''; }); if(ACTPFERR){ ACTPFERR=false; loadACTPf(trioPaint); } trioPaint(); }
+function trioCcAgain(){ [TRIOF,...Object.values(TRIOX)].forEach(t=>{ if(t&&t.err) Object.assign(t,{k:'',old:true,err:false}); }); if(ACTPFERR){ ACTPFERR=false; loadACTPf(trioPaint); } trioPaint(); }
 // the country's file as a 📅 Daily file: each app's name, settled day and stop from there; cc: 0 users is a number, not a missing day
 function trioCcF(){ const F=ACTPF||ACTPF0, t=TRIOF; if(!F||!t||t.cc!==TRIOCC||!t.j) return null;
   if(t.src!==F||t.of!==t.j){ t.src=F; t.of=t.j; t.F={cc:1,currency:F.currency,apps:t.j.apps.map(c=>{ const a=c&&F.apps.find(x=>x&&x.app_id===c.app_id);
@@ -6583,9 +6588,11 @@ function trioGa4(F){ if(!F||!Array.isArray(F.apps)) return null;
     // leaves the small apps' % alone on the newest day
     ret:(N,d)=>{ const i=ix(d), b='d'+N+'d'; return in1(i)&&S[b][i]>0&&!S.inc[i]&&S.nw[i]-S[b][i]<ACT_PF_MISS*S.nw[i]?[S['d'+N+'n'][i],S[b][i]]:null; },
     prov:d=>{ const i=ix(d); return in1(i)&&!!S.pv[i]; }}; }
-function trioRev(){ const by={}; let last='';   // its windows end on the last full day: today's part-day never counts — All
-  fPlace().forEach(p=>{ const lc=allD(p.app).latest_complete||''; if(lc&&(!last||lc<last)) last=lc;   // companies: the earliest one's
-    (p.daily||[]).forEach(r=>{ by[r[0]]=(by[r[0]]||0)+r[1]*kR(r[0])/1e6; }); });
+// AdMob's money (micros) by app and day, all its ad units: added up once a drawing, for every line below
+function trioDaily(){ const M=new Map(); fPlace().forEach(p=>{ if(!M.has(p.app)) M.set(p.app,{}); const o=M.get(p.app); (p.daily||[]).forEach(r=>{ o[r[0]]=(o[r[0]]||0)+r[1]; }); }); return M; }
+function trioRev(P=trioDaily()){ const by={}; let last='';   // its windows end on the last full day: today's part-day never counts — All
+  P.forEach((o,a)=>{ const lc=allD(a).latest_complete||''; if(lc&&(!last||lc<last)) last=lc;   // companies: the earliest one's
+    for(const d in o) by[d]=(by[d]||0)+o[d]*kR(d)/1e6; });
   return {last:last||(DATA&&DATA.latest_complete)||'', v:d=>by[d]==null?null:by[d], idle:d=>!(by[d]>0)}; }   // (idle: AdMob has no row for a day without traffic: $0, not a day without data)
 // AdMob's money from country cc by app: the page's own rows (each app's top 50 countries), then the country's file (the rest). to(app): the last
 // day that is known, '' = none (no file on the server, or — All companies — its company's build made none, or that file failed); known without rows = nobody pays there
@@ -6594,48 +6601,53 @@ function trioCty(cc){ const cd=DATA.countries_daily||{}, m=trioMf(), F=m&&m.j||{
   return {to,rows:a=>own(a)||(to(a)?X.get(a):null)}; }
 // … from one country. A day counts when the apps with a row of any country that day hold ≥98% of its revenue (this country without a
 // row = 0); any: an app has rows for it; no: the visible apps nothing is known of there; hole(days): those with revenue but no rows at all
-function trioRevCc(cc,last){ const Q=trioCty(cc), by={}, tot={}, got={}, on={}, no=[]; let any=false;
-  new Set(fPlace().map(p=>p.app)).forEach(a=>{ const r=Q.rows(a), to=Q.to(a); on[a]=ecCDays(a); if(!r){ if(!to) no.push(a); return; }
+function trioRevCc(cc,last,P=trioDaily()){ const Q=trioCty(cc), by={}, tot={}, got={}, no=[]; let any=false;
+  P.forEach((o,a)=>{ const r=Q.rows(a), to=Q.to(a), on=ecCDays(a); for(const d in o){ tot[d]=(tot[d]||0)+o[d]; if(on.has(d)) got[d]=(got[d]||0)+o[d]; } if(!r){ if(!to) no.push(a); return; }
     any=true; if(to<last) last=to; r.forEach(x=>{ by[x[0]]=(by[x[0]]||0)+x[1]*kR(x[0])/1e6; }); });
-  fPlace().forEach(p=>{ (p.daily||[]).forEach(r=>{ tot[r[0]]=(tot[r[0]]||0)+r[1]; if(on[p.app].has(r[0])) got[r[0]]=(got[r[0]]||0)+r[1]; }); });
-  const hole=ds=>[...new Set(fPlace().filter(p=>(p.daily||[]).some(r=>r[1]>0&&ds.includes(r[0])&&!on[p.app].has(r[0]))).map(p=>p.app))];
+  const hole=ds=>[...P].filter(([a,o])=>{ const on=ecCDays(a); return ds.some(d=>o[d]>0&&!on.has(d)); }).map(([a])=>a);
   return {last,no,hole,any,v:d=>tot[d]>0&&(got[d]||0)>=0.98*tot[d]?by[d]||0:null}; }
-// … from the users who installed exactly N days before (trioRnLoad's files): day d = Σ the apps' money ON day N of install day d − N. A day counts
+// … from the users who installed exactly N days before (trioRnAsk's files): day d = Σ the apps' money ON day N of install day d − N. A day counts
 // when the apps known that day hold ≥98% of its AdMob revenue. no: the apps without it (no GA4 revenue; in a country: not read by country), in no day.
 // of(d): [the money, all AdMob revenue] of the same apps — in a country without those whose money there is not known (a build without the country's file: outside their top 50)
-function trioRevN(N,cc){ const A=new Map(TRIOX.a.j.apps.map(a=>[a.app,a])), C=cc?new Map(TRIOX.c.j.apps.map(a=>[a.app,a])):A, M=new Map(), X=new Map();
-  fPlace().forEach(p=>{ const a=A.get(p.app), to=a&&(!cc||a.cty)?M:X; if(!to.has(p.app)) to.set(p.app,{}); const o=to.get(p.app); (p.daily||[]).forEach(r=>{ o[r[0]]=(o[r[0]]||0)+r[1]; }); });
+function trioRevN(N,cc,P){ const A=new Map(TRIOX.a.j.apps.map(a=>[a.app,a])), C=cc?new Map(TRIOX.c.j.apps.map(a=>[a.app,a])):A, M=new Map(), X=new Map();
+  P.forEach((o,app)=>{ const a=A.get(app); (a&&(!cc||a.cty)?M:X).set(app,o); });
   const on=(ds,Q)=>{ let t=0; Q.forEach(o=>ds.forEach(d=>{ t+=o[d]||0; })); return t; };
   const Q=cc&&trioCty(cc), W=new Map([...M].map(([app,o])=>{ const q=new Map(cc&&Q.rows(app)||[]), D=cc&&ecCDays(app), to=cc&&Q.to(app); return [app,d=>!cc?o[d]||0:d<=to&&D.has(d)?q.get(d)||0:null]; }));
   const mem={}, start=[...M.keys()].map(a=>A.get(a).start).sort()[0]||''; return {any:M.size>0,start,no:ds=>{ const x=on(ds,X); return x>0.02*(x+on(ds,M))?[...X.keys()].filter(a=>on(ds,new Map([[a,X.get(a)]]))>0):[]; },
-    v:d=>{ const q=day(d); return q&&q[0]; }, of:d=>day(d).slice(1), idle:d=>d>=start&&uniAdd(d,-N)<start||!(on([d],M)>0)};   // (idle: $0 — these apps earned nothing, or nobody is N days old yet)
+    v:d=>{ const q=day(d); return q&&q[0]; }, of:d=>(day(d)||[0,0,0]).slice(1), idle:d=>d>=start&&uniAdd(d,-N)<start||!(on([d],M)>0)};   // (idle: $0 — these apps earned nothing, or nobody is N days old yet)
   function day(d){ if(d in mem) return mem[d]; const x=uniAdd(d,-N), k=kR(d); let s=0, got=0, tot=0, sw=0, w=0; M.forEach((o,app)=>{ const a=A.get(app), c=C.get(app), m=o[d]||0; tot+=m;
-      const q=d<a.start||cc&&d>a.cty?null:!c||x<c.start?0:actAt(c['r'+N],uniDiff(c.start,x)), t=W.get(app)(d); if(q!=null){ s+=q; got+=m; if(t!=null){ sw+=q; w+=t; } } });
-      return mem[d]=x>=start&&tot>0&&got>=0.98*tot?[s*k,sw*k,w*k/1e6]:null; } }   // (before `start` + N nobody is N days old: no number)
+      const q=d<a.start||cc&&(d>a.cty||actAt(a.r0,uniDiff(a.start,d))==null)?null:!c||x<c.start?0:actAt(c['r'+N],uniDiff(c.start,x)), t=W.get(app)(d); if(q!=null){ s+=q; got+=m; if(t!=null){ sw+=q; w+=t; } } });
+      return mem[d]=x>=start&&tot>0&&got>=0.98*tot?[s*k,sw*k,w*k/1e6]:null; } }   // (before `start` + N nobody is N days old: no number · a day GA4 has none of the app's money is null in the file of every country, and so not known in any)
 // the row's layout follows its own width (a container query): 4 cards = 4 a row from 1240px, else 2 a row from 640px; 3 (the
 // developer copy) = 3 a row from 900px, else the last one under the two others; 1 = full width; a phone: one a row. A card's
 // chart is drawn at its card's width (padding 17px, gap 14px) — the row's width guessed from the window as btcGuessW does —
 // so it is never redrawn on load: a redraw changes the row's height mid-layout.
 function trioCw(id,n){ const w=btcGuessW(), R=w+2*17, k=n===4&&R>=1240?4:n===3&&R>=900?3:R>=640&&n>1&&!(n===3&&id==='dn')?2:1;
-  return Math.round((R-(k-1)*14)/k-2*17); }
-// one card: its two windows' values (vals(day) → number|null) folded by fold() → headline, change, chart; xo: more chart options; of: day → [what
-// of its value has a known whole, that whole], w: the whole's name → the headline's share and each day's in the hover (none when over 2% of the value has no whole: null, and the card says so)
-function trioCard(id,lab,sub,col,W,vals,fold,fmtH,fmtA,k,n,xo,note,of,w){   // (k: the chart's values × k — money in the shown currency, so its steps are round there)
-  const P=W.prev, cv=W.cur.map(vals), pv=P?P.map(vals):[], cov=a=>a.filter(v=>v!=null).length, sc=a=>a.map(v=>v==null?null:v*(k||1));
-  // a total (xo.idle(day): a day of $0): a day without data — that, or before the account's first one — in either window is out of both for the change, and the card says how many days its number is without
-  const z=xo&&xo.idle, a0=gAxis()[0], ok=(v,d)=>v!=null||d>=a0&&z(d), both=a=>z&&P?a.filter((x,i)=>ok(cv[i],W.cur[i])&&ok(pv[i],P[i])):a, gone=z?W.cur.filter((d,i)=>!ok(cv[i],d)).length:0, m=P?both(P).length:0;
-  const h=fold(W.cur,cv), p=P&&Math.min(cov(pv),m)>=TRIO_COV*P.length?fold(both(P),both(pv)):null, hp=fold(both(W.cur),both(cv)), ch=h!=null&&p>0?hp/p-1:null;
-  const dr=(a)=>fmtRange(a[0],a[a.length-1]), xl=d=>bDay(d,d.slice(0,4)!==refYear());   // (the hover: both days, exact values)
-  const sh=(ds,v)=>{ const q=ds.map((d,i)=>v[i]==null?null:of(d)), f=j=>fold(ds,q.map(x=>x&&x[j])), t=f(1), a=t>0?100*f(0)/t:-1; return f(0)<.98*fold(ds,v)?null:a<0||a>100?'':a&&a<.1?'&lt;0.1%':a.toFixed(1)+'%'; };
-  const s1=of&&h!=null?sh(W.cur,cv):'', nt=[gone&&gone+' din ka data nahi (total me bhi nahi)',note,s1===null&&`Share nahi: total ${w} poora pata nahi`].filter(Boolean).join(' · '), tip=(x,i,q)=>{ const t=of?sh([(q?P:W.cur)[i]],[(q?pv:cv)[i]]):''; return fmtH(x/(k||1))+(t?' · '+t.replace('&lt;','<'):''); };
+  return Object.assign({cw:Math.round((R-(k-1)*14)/k-2*17)},k>1?{h:TRIO_H}:null); }   // (beside each other: one height)
+// one card: its two windows' values (vals(day) → number|null) folded by fold() → headline, change, chart; xo: more chart options. more: the lines under it, the same
+// days by days since install, each on its own scale: [{name: [long, short], color, v: day → number|null, idle, of: day → [what of its value has a known whole, that whole],
+// w: the whole's name → its share (none when over 2% of the value has no whole: null, and the card says so), shade} or {name, color, none: why it has no numbers}]
+function trioCard(id,lab,sub,col,W,vals,fold,fmtH,fmtA,k,n,xo,note,more=[]){   // (k: the chart's values × k — money in the shown currency, so its steps are round there)
+  const P=W.prev, cov=a=>a.filter(v=>v!=null).length, sc=a=>a.map(v=>v==null?null:v*(k||1)), a0=gAxis()[0], dr=a=>fmtRange(a[0],a[a.length-1]), xl=d=>bDay(d,d.slice(0,4)!==refYear());   // (the hover: both days, exact values)
+  // a total (z(day): a day of $0): a day without data — that, or before the account's first one — in either window is out of both for the change, and the card says how many days its number is without
+  const line=(f,z,of)=>{ const cv=W.cur.map(f), pv=P?P.map(f):[], ok=(v,d)=>v!=null||d>=a0&&z(d), both=a=>z&&P?a.filter((x,i)=>ok(cv[i],W.cur[i])&&ok(pv[i],P[i])):a, m=P?both(P).length:0;
+    const h=fold(W.cur,cv), p=P&&Math.min(cov(pv),m)>=TRIO_COV*P.length?fold(both(P),both(pv)):null, hp=fold(both(W.cur),both(cv));
+    const sh=(ds,v)=>{ const q=ds.map((d,i)=>v[i]!=null||z&&z(d)?of(d):null), g=j=>fold(ds,q.map(x=>x&&x[j])), t=g(1), a=t>0?100*g(0)/t:-1; return g(0)<.98*fold(ds,v)?null:a<0||a>100?'':a&&a<.1?'&lt;0.1%':a.toFixed(1)+'%'; };
+    return {cv,pv,h,p,hp,m,ch:h!=null&&p>0?hp/p-1:null,gone:z?W.cur.filter((d,i)=>!ok(cv[i],d)):[],sh:of&&h!=null?sh(W.cur,cv):'',tip:i=>{ const t=of&&cv[i]!=null?sh([W.cur[i]],[cv[i]]):''; return cv[i]==null?'—':fmtH(cv[i])+(t?' · '+t.replace('&lt;','<'):''); }}; };
+  const A=line(vals,xo&&xo.idle), M=more.map(l=>{ const x=l.none?l:line(l.v,l.idle,l.of); return x.none||x.h!=null?Object.assign(x,l):{name:l.name,color:l.color,none:'Is period me data nahi'}; });
+  const hd=l=>[[l.name,'fill="#c2cee3"'],[l.none||l.h==null?'—':fmtH(l.h),'fill="#eaf6ff" font-weight="700"'],...(l.ch!=null?[[ecPct(l.ch),`fill="${{up:'#34d99a',down:'#ff6b6b'}[ecCls(l.ch)]||'#c2cee3'}" font-weight="700"`]]:[]),[l.sh?[l.sh+' of '+l.w,l.sh]:'','fill="#8496b5"']];
+  const nt=[A.gone.length&&A.gone.length+' din ka data nahi (total me bhi nahi)',...M.map(l=>{ const g=l.gone||[], e=l.cv&&l.cv.length-g.length; return g.length&&l.name[1]+(g[0]===W.cur[e]&&l.cv[e-1]!=null?` ${fmtDY(W.cur[e-1])} tak${l.sh?' (% bhi)':''}`:`: ${g.length} din ka data nahi${l.sh?' (% unke bina)':''}`); }),note,...M.map(l=>l.sh===null&&`${l.name[1]}: % nahi, ${l.w} poora pata nahi`)].filter(Boolean).join(' · ');
+  const ch=bTrendChart(W.cur,sc(A.cv),Object.assign({gaps:true,auto:true,color:col,fmt:fmtA,yfmt:x=>fmtA(x,true),xlab:xl,idp:'trio'+id},trioCw(id,n),
+      M.length?{tl:i=>xl(W.cur[i])+(xo&&xo.on?xo.on(W.cur[i]):''),tips:i=>['All '+A.tip(i),...M.map(l=>l.name[1]+' '+(l.none?'—':l.tip(i)))],panes:M.map(l=>({v:l.none?null:sc(l.cv),color:l.color,shade:l.shade,none:l.none,hd:hd(l)}))}
+        :{lines:P?[{v:sc(A.pv),color:TRIO_PREV,dash:'5 4',width:1.8}]:[],tl:i=>xl(W.cur[i])+(P?' vs '+xl(P[i]):''),tfmt:x=>fmtH(x/(k||1))},xo));
   return `<div class="card trio-c" data-trio="${id}"><div class="trio-h"><b>${lab}</b><span class="faint">${sub}</span></div>`
-    +`<div class="trio-v"><span class="trio-n">${h==null?'—':fmtH(h)}</span>${ch!=null?`<span class="trio-ch ${ecCls(ch)}" title="${hAttr('Pichhle '+m+' din ('+dr(W.prev)+'): '+fmtH(p)+(m<P.length?' · ab ke wahi '+m+' din: '+fmtH(hp):''))}">${ecPct(ch)}</span>`:''}${s1?`<span class="trio-sh">${s1} of ${w}</span>`:''}</div>`
-    +bTrendChart(W.cur,sc(cv),Object.assign({cw:trioCw(id,n),gaps:true,auto:true,color:col,fmt:fmtA,yfmt:x=>fmtA(x,true),tfmt:tip,xlab:xl,tl:i=>xl(W.cur[i])+(P?' vs '+xl(P[i]):''),
-      idp:'trio'+id,lines:P?[{v:sc(pv),color:TRIO_PREV,dash:'5 4',width:1.8}]:[]},xo))
-    +`<div class="trio-f faint"><span><i class="trio-sw" style="border-top-color:${col}"></i>${dr(W.cur)}</span>${P?` <span><i class="trio-sw trio-dash"></i>${dr(P)}</span>`:''}${nt?` <span>${nt}</span>`:''}</div></div>`; }
+    +`<div class="trio-v">${M.length?`<span class="trio-al"><i class="trio-sw" style="border-top-color:${col}"></i>All</span>`:''}<span class="trio-n">${A.h==null?'—':fmtH(A.h)}</span>${A.ch!=null?`<span class="trio-ch ${ecCls(A.ch)}" title="${hAttr('Pichhle '+A.m+' din ('+dr(P)+'): '+fmtH(A.p)+(A.m<P.length?' · ab ke wahi '+A.m+' din: '+fmtH(A.hp):''))}">${ecPct(A.ch)}</span>`:''}</div>`
+    +ch
+    +`<div class="trio-f faint"><span>${M.length?'':`<i class="trio-sw" style="border-top-color:${col}"></i>`}${dr(W.cur)}</span>${P?M.length?[A,...M].some(l=>l.ch!=null)?` <span>+/− vs ${xo&&xo.vs||dr(P)}</span>`:'':` <span><i class="trio-sw trio-dash"></i>${dr(P)}</span>`:''}${/url\(#\w+h\)/.test(ch)&&!ch.includes('not final</text>')?' <span>▨ not final</span>':''}${nt?` <span>${nt}</span>`:''}</div></div>`; }
 function trioBox(id,lab,sub,t){ return `<div class="card trio-c" data-trio="${id}"><div class="trio-h"><b>${lab}</b><span class="faint">${sub}</span></div><div class="trio-none">${t}</div></div>`; }
 const trioNoDay=(K,young)=>`Day ${K} ${K>1&&young?`ka data nahi: ${K} din purani install abhi nahi`:'data nahi'}`;
-const trioSince=K=>`Day ${K} = ${K?K+' din pehle':'usi din'} install karne wale users`;
+// a picked Day in the hover (each day's own Day K) and under the chart (its last day, where the Period or the card's own data goes on)
+const trioDayD=K=>d=>{ const x=uniAdd(d,K); return ` · Day ${K} = ${bDay(x,x.slice(0,4)!==refYear())}`; }, trioDayT=(K,W,W0,t)=>{ const e=W.cur[W.cur.length-1]; return `Day ${K} = us din ke new users ${t}`+(W0&&e<W0.cur[W0.cur.length-1]?` (${fmtDY(e)} ke baad walon ka abhi baaki)`:''); };
 const trioSum=(ds,v)=>{ const k=v.filter(x=>x!=null); return k.length?k.reduce((a,b)=>a+b,0):null; }, trioAx=(x,st)=>csym()+(x&&Math.abs(x)<10?x.toFixed(st===true&&+x.toFixed(3)!==+x.toFixed(2)?3:2):trioK(x,st));
 // GA4's not-final days hatched, from the first one in the window (their numbers can still grow)
 const trioNF=(W,f)=>{ const i=W.cur.findIndex(f); return i>=0?{shade:{from:i,label:'not final'}}:null; };
@@ -6653,14 +6665,9 @@ function trioRet(id,lab,K,g,N,n,col,pre,late,cc,wait){ const has=d=>!!g.ret(K,d)
   return trioCard(id,lab,`${pre}${W.cur.length}-day avg · ${K===1?'new users back next day':'back on day '+K}${few?' · kam data':''}`+late,col,W,d=>{ const q=g.ret(K,d); return q&&!ov(q)?100*q[0]/q[1]:null; },
     ds=>{ const q=sum(ds); return q[1]>0&&!ov(q)?100*q[0]/q[1]:null; },x=>x.toFixed(1)+'%',(x,st)=>trioK(x,st)+'%',0,n,
     Object.assign({st0:.1},trioNF(W,d=>g.prov(uniAdd(d,K)))),over?'Yahan install kam hain: doosri country se aaye users bhi gine jaate hain, % zyada aa sakta hai':est?'≈ Jin users ki country GA4 ne nahi batayi, unhe sab countries me baanta hai':''); }   // (a day's Day K is final with its K-th day)
-// Revenue of the users on Day K (P: its pointer; last: AdMob's last full day; nd: why no day of the Period is here)
-function trioRevDay(K,P,lab,cc,pre,g,N,n,last,nd){ const q=trioRnLoad(P,cc), sb=pre+'AdMob-matched';
-  if(nd||!q.ok) return trioBox('rev',lab,sb,nd||(q.err?TRIO_RE:TRIO_WT));
-  const R=trioRevN(K,cc), has=d=>R.v(d)!=null, W=last?trioOwn(trioWins(N,trioLast(last,d=>has(d)||R.idle(d)),has),has):null;
-  if(!W||!W.cur.some(has)) return trioBox('rev',lab,sb,R.any?trioNoDay(K,R.start>uniAdd(last,-K)):cc?'Is country ka data nahi':'GA4 revenue data nahi');
-  const no=R.no(W.cur);
-  return trioCard('rev',lab,`${pre}${W.cur.length}-day total · AdMob-matched${trioSign(q)}`,'#3dd0f0',W,R.v,trioSum,x=>money(x),trioAx,cfx(),n,Object.assign({st0:.01,idle:R.idle},g&&g.prov?trioNF(W,g.prov):null),
-    trioSince(K)+(no.length?` · ${no.length>3?no.length+' apps':hAttr(no.join(', '))} ke bina: unka ${cc?'country data':'GA4 revenue'} nahi`:''),R.of,'revenue'); }
+// the line of a picked Day (v: day x → what x's new users did K days later, null: not known), on the days it and the card's All line (on) are known: {W: those, L: the line} · W null: it has none, L says why
+function trioDayL(K,N,last,on,v,idle,why){ const has=d=>v(d)!=null&&on(d), l0=uniAdd(last,-K), W=trioOwn(trioWins(N,trioLast(l0,d=>has(d)||!!idle&&idle(d)),has),has), ok=!!W&&W.cur.some(has);
+  return {W:ok?W:null,L:Object.assign({name:['Day '+K,'Day '+K],color:TRIO_DN},ok?{v,idle}:{none:why(l0)})}; }
 // the row's Country control (the First open one's look): All countries, the 6 biggest, every country in the select
 function trioCtl(cs){ const top=cs.slice(0,6), in1=c=>top.some(x=>x[0]===c), L=TRIOCC&&!cs.some(x=>x[0]===TRIOCC)?cs.concat([[TRIOCC,0]]):cs, sel=!!TRIOCC&&!in1(TRIOCC);
   const b=(c,t,ti)=>`<button type="button" class="fo-ccc" id="trio-cc-${c}" aria-pressed="${TRIOCC===c}"${ti?` title="${hAttr(ti)}"`:''} onclick="trioCc('${c}')">${t}</button>`;
@@ -6673,38 +6680,46 @@ function trioRow(){ const N=trioN(), ga=!!actPfPtr()&&!TABS_OFF.has('active'), d
   if(!n) return '';
   if(ga&&!ACTPF&&!ACTPFERR) Promise.resolve().then(()=>{ if(bqScr()==='overview') loadACTPf(trioPaint); });   // the 📅 Daily file once the Overview is on screen (render() passes through here)
   const cs=ga?trioCcs():[], cc=cs.length?TRIOCC:'', pre=cc?valFlag(cc)+' '+cc+' · ':''; if(cc) trioCcLoad();
-  const g=ga?trioGa4(cc?trioCcF():F0):null, bad=cc&&TRIOF&&TRIOF.err;
+  trioRnAsk(); const g=ga?trioGa4(cc?trioCcF():F0):null, bad=cc&&TRIOF&&TRIOF.err;
   const re=bad?'<button type="button" class="lnk" onclick="trioCcAgain()">Try again</button>':'<button type="button" class="lnk" onclick="ACTPFERR=false;loadACTPf(trioPaint);trioPaint()">Try again</button>';
   const why=nd?'Is period me data nahi':ACTPFERR||bad?'⚠️ GA4 data load nahi hua. '+re:!ACTPF||cc&&!g?'⏳ GA4 data load ho raha hai…':cc?'Is country se users nahi':'GA4 data nahi';
   const late=ACTPFERR||bad?' · ⚠️ Naya data load nahi hua. '+re:'';   // (the numbers on the cards are the older file's)
   // the days the file has (an older copy, or a company without the country reads: fewer); the card's title is the picker
   const ns=TRIO_NS.filter(k=>((cc&&g?trioCcF():F0||{}).apps||[]).some(a=>a&&Array.isArray(a['d'+k]))), K=ns.includes(TRION)||!ns.length?TRION:ns[0];
   const dn=`Day <select class="trio-sel" id="trio-dn" aria-label="Retention day" onchange="trioDn(+this.value)">${(ns.length?ns:[K]).map(k=>`<option value="${k}"${k===K?' selected':''}>${k}</option>`).join('')}</select> retention`;
-  // days since install (null = All): the DAU card's days as its file has them, Revenue's as the build offers them (45 / 60 once their history is read)
+  // the Day pickers (null: All + Day 0 only): the DAU card's days as its file has them, Revenue's as the build offers them (45 / 60 once their history is read)
   const rp=dv?null:trioRnPtr(), KD=TRIOD<2||!ns.length||ns.includes(TRIOD)?TRIOD:null, dq=KD!=null, KR=rp&&rp.n.includes(TRIOR)?TRIOR:null;
-  const day=(w,lab,ks,k)=>`${lab} <select class="trio-sel" id="trio-k${w}" aria-label="${lab}: days since install" onchange="trioDay('${w}',this.value)">${[null,...ks].map(x=>`<option value="${x==null?'':x}"${x===k?' selected':''}>${x==null?'All':'Day '+x}</option>`).join('')}</select>`;
-  const dl=day('dau','Daily active users',ns.length?[0,1,...ns]:dq?[KD]:[],KD), rl=rp?day('rev','Revenue',rp.n,KR):'Revenue';
+  const day=(w,lab,ks,k)=>`${lab} <select class="trio-sel" id="trio-k${w}" aria-label="${lab}: days since install" onchange="trioDay('${w}',this.value)">${[null,...ks].map(x=>`<option value="${x==null?'':x}"${x===k?' selected':''}>${x==null?'All + Day 0':'Day '+x}</option>`).join('')}</select>`;
+  const dl=ns.length||dq?day('dau','Daily active users',ns.length?[1,...ns]:[KD],KD):'Daily active users', rl=rp?day('rev','Revenue',rp.n.filter(x=>x),KR):'Revenue';
   // the apps whose history (by country, Day 45 / 60) is still being read — when the row (its days and as many before) reaches before what is here
   const r=APP&&actCurRow(), pe=curWinArr().slice(-1)[0]||'', wK=K>30&&ns.includes(K)||!(KD>30)?K:KD,
     e=g&&g.last?uniAdd(g.last,-wK):'', w0=e?uniAdd(pe&&pe<e?pe:e,1-2*N):'';
   const wt=!nd&&(cc||wK>30&&ns.includes(wK))?F0.apps.filter(a=>a&&(APP?!!r&&a.app_id===r.app_id:uniVis(a.app_id))&&!(a.data_till<w0))
     .map(a=>{ const f=a.cc_from&&(cc?a.cc_from:uniAdd(a.cc_from,-wK)); return f?(w0&&f>w0&&f>a.start?`${a.app} (${fmtDY(f)} se hai)`:''):allObjQ(a.cc)?'':a.app; }).filter(Boolean):[];
-  const L=[], G='#34d99a', G2='#f5b83d';
-  if(ga&&g&&!g.none&&g.last&&!nd){ const f=dq?d=>g.back(KD,d):g.dau, has=d=>f(d)!=null, W0=trioWins(N,dq?trioLast(g.last,has):g.last,has), W=dq?trioOwn(W0,has):W0, hd=W&&[...W.cur].reverse().find(has);   // hd: the headline's day
-    const nt=dq?trioSince(KD)+(cc&&W&&W.cur.some(d=>f(d)%1)?' · ≈ Jin users ki country GA4 ne nahi batayi, unhe sab countries me baanta hai':''):'';
-    L.push(W&&(hd||!cc&&!dq)?trioCard('dau',dl,pre+(hd?`${fmtDY(hd)} · GA4${g.prov(hd)?' · not final':''}`:'GA4')+late,'#a78bfa',W,f,
-      (ds,v)=>{ for(let i=v.length-1;i>=0;i--) if(v[i]!=null) return v[i]; return null; },x=>Math.round(x).toLocaleString(),(x,st)=>trioK(st?x:Math.round(x),st),0,n,Object.assign({st0:1},trioNF(W,g.prov)),nt,dq&&(d=>{ const t=g.dau(d); return [t==null?0:f(d),t||0]; }),'DAU'):trioBox('dau',dl,pre+'GA4',wt.length&&(cc||KD>30)?'⏳ Ye data abhi aa raha hai':dq?trioNoDay(KD,g.start>uniAdd(g.last,-KD)):why),
-      trioRet('d1','Day 1 retention',1,g,N,n,G,pre,late,cc,cc&&wt.length),trioRet('dn',dn,K,g,N,n,G2,pre,late,cc,wt.length&&(cc||K>30))); }
+  const L=[], G='#34d99a';
+  if(ga&&g&&!g.none&&g.last&&!nd){ const on=d=>g.dau(d)!=null, W0=trioWins(N,g.last,on), q=dq&&trioDayL(KD,N,g.last,on,d=>g.back(KD,uniAdd(d,KD)),null,l=>wt.length&&(cc||KD>30)?'⏳ Ye data abhi aa raha hai':trioNoDay(KD,g.start>l));
+    const W=q&&q.W||W0, hd=W&&[...W.cur].reverse().find(d=>on(d)&&!(q&&q.W&&q.L.v(d)==null)), pd=W&&W.prev&&[...W.prev].reverse().find(on), M=[Object.assign({v:d=>g.back(0,d),of:d=>[on(d)?g.back(0,d):0,g.dau(d)||0],w:'All'},TRIO_NEW,W&&trioNF(W,g.prov))];   // hd: the headline's day (pd: the one it is compared with)
+    if(q) M.push(Object.assign(q.L,q.W&&{of:d=>g.ret(KD,d)||[0,0],w:'Day 0'},q.W&&trioNF(W,d=>g.prov(uniAdd(d,KD)))));
+    const nt=[q&&q.W&&trioDayT(KD,W,W0,'jo '+KD+' din baad bhi aaye'),cc&&W&&W.cur.some(d=>M.some(l=>l.v&&l.v(d)%1))&&'≈ Jin users ki country GA4 ne nahi batayi, unhe sab countries me baanta hai'].filter(Boolean).join(' · ');
+    L.push(W&&(hd||!cc)?trioCard('dau',dl,pre+(hd?`${fmtDY(hd)} · GA4${g.prov(hd)?' · not final':''}`:'GA4')+late,'#a78bfa',W,g.dau,
+      (ds,v)=>{ if(hd&&ds===W.cur) return v[ds.indexOf(hd)]; for(let i=v.length-1;i>=0;i--) if(v[i]!=null) return v[i]; return null; },x=>Math.round(x).toLocaleString(),(x,st)=>trioK(st?x:Math.round(x),st),0,n,Object.assign({st0:1,on:q&&q.W&&trioDayD(KD),vs:pd&&fmtDY(pd)},trioNF(W,g.prov)),nt,M):trioBox('dau',dl,pre+'GA4',cc&&wt.length?'⏳ Ye data abhi aa raha hai':why),
+      trioRet('d1','Day 1 retention',1,g,N,n,G,pre,late,cc,cc&&wt.length),trioRet('dn',dn,K,g,N,n,TRIO_DN,pre,late,cc,wt.length&&(cc||K>30))); }
   else if(ga) L.push(trioBox('dau',dl,pre+'GA4',why),trioBox('d1','Day 1 retention',pre+'GA4',why),trioBox('dn',dn,pre+'GA4',why));
-  const R0=dv?null:trioRev();
-  if(KR!=null) L.push(trioRevDay(KR,rp,rl,cc,pre,g,N,n,R0.last,nd?why:''));
-  else if(!dv){ const m=cc&&trioMf(), R=cc?trioRevCc(cc,R0.last):R0, has=d=>R.v(d)!=null, W=!nd&&R.last&&(!cc||R.any)?trioOwn(trioWins(N,R.last,has),has):null;
+  const P=dv?null:trioDaily(), R0=dv?null:trioRev(P);
+  if(!dv){ const m=cc&&trioMf(), R=cc?trioRevCc(cc,R0.last,P):R0, has=d=>R.v(d)!=null, W0=!nd&&R.last&&(!cc||R.any)?trioOwn(trioWins(N,R.last,has),has):null;
+    // its lines by days since install (rp: this login has them), from the apps whose money GA4 knows; the picked one as the DAU card's
+    const X=rp&&trioRnGot(cc), D0=X&&X.ok&&trioRevN(0,cc,P), D=D0&&D0.any?D0:null, RN=D&&KR!=null&&trioRevN(KR,cc,P), at=f=>d=>f(uniAdd(d,KR)), q=W0&&RN&&trioDayL(KR,N,R.last,has,at(RN.v),at(RN.idle),l=>trioNoDay(KR,RN.start>l));
+    const W=q&&q.W||W0, nf=f=>W&&g&&g.prov?trioNF(W,f):null, lost=D?D.no((W||{cur:[]}).cur.filter(d=>D.v(d)!=null)):[], M=!rp||D0&&!D?[]:[Object.assign(D?{v:D.v,idle:D.idle,of:D.of,w:'All'}:{none:X.err?'⚠️ Data load nahi hua':TRIO_WT},TRIO_NEW,D&&nf(g&&g.prov))];
+    if(M.length&&KR!=null) M.push(q?Object.assign(q.L,q.W&&{of:d=>[D.v(d)==null?0:q.L.v(d),D.v(d)||0],w:'Day 0'},q.W&&nf(d=>g.prov(uniAdd(d,KR)))):{name:['Day '+KR,'Day '+KR],color:TRIO_DN,none:M[0].none||''});
     // without the country's file: the apps with users there but outside AdMob's top 50 countries, said only when they matter (over 2% of its users)
     const ax=cc&&!APP?F0.apps.filter(a=>a&&allObjQ(a.cc)&&uniVis(a.app_id)&&a.cc[cc]>0):[], u=q=>q.reduce((t,a)=>t+a.cc[cc],0), out=ax.filter(a=>R.no.includes(a.app));
     const nm=q=>q.length>3?q.length+' apps':hAttr(q.join(', ')), hole=cc&&W?R.hole(W.cur):[];
-    const nt=u(out)>0.02*u(ax)?`${nm(out.map(a=>a.app))} ke bina: ye country unke AdMob top 50 me nahi`:'';
+    const z=(D&&W?W.cur:[]).reduce((a,d)=>{ const o=D.of(d); return [a[0]+o[0],a[1]+o[1]]; },[0,0]);   // (a new app's first days: GA4's money is matched to AdMob's by the week)
+    const nt=[u(out)>0.02*u(ax)&&`${nm(out.map(a=>a.app))} ke bina: ye country unke AdMob top 50 me nahi`,q&&q.W&&trioDayT(KR,W,W0,'ka '+KR+' din baad ka revenue'),
+      D0&&!D&&`Day lines nahi: ${cc?'is country ka ':''}GA4 revenue nahi`,lost.length&&`Day lines ${nm(lost)} ke bina: unka ${cc?'country data':'GA4 revenue'} nahi`,
+      z[0]>z[1]&&z[1]>0&&'New users All se zyada: GA4 aur AdMob ka roz ka hisaab thoda alag hota hai'].filter(Boolean).join(' · ');
     if(m&&!m.j&&!((m.err||m.old)&&R.any)) L.push(trioBox('rev',rl,pre+'AdMob',nd?why:m.err?TRIO_RE:TRIO_WT));
-    else L.push(W&&(!cc||W.cur.some(has))?trioCard('rev',rl,`${pre}${W.cur.length}-day total · AdMob${trioSign(m)}`,'#3dd0f0',W,R.v,trioSum,x=>money(x),trioAx,cfx(),n,{st0:.01,idle:R0.idle},nt)
+    else L.push(W&&(!cc||W.cur.some(has))?trioCard('rev',rl,`${pre}${q&&q.W?fmtRange(W.cur[0],W.cur[W.cur.length-1]):W.cur.length+'-day'} total · AdMob${trioSign(m&&m.err?m:X)}`,'#3dd0f0',W,R.v,trioSum,x=>money(x),trioAx,cfx(),n,{st0:.01,idle:R0.idle,on:q&&q.W&&trioDayD(KR)},nt,M)
       :trioBox('rev',rl,pre+'AdMob',nd?why:!cc?'Revenue data nahi':R.any?`Is period me ${hole.length&&hole.length<new Set(fPlace().map(p=>p.app)).size?nm(hole)+' ka AdMob':'AdMob ka'} country data nahi`:R.no.length?'Ye country AdMob ke top 50 me nahi':'Is country se AdMob revenue nahi')); }
   return `<div class="ov-trio" id="ov-trio">${cs.length?trioCtl(cs):''}<div class="trio-r trio-${n}">${L.join('')}</div>${wt.length?`<div class="faint trio-wt">⏳ ${cc?'Country':'Day '+wK} ka data abhi aa raha hai: ${hAttr(wt.join(', '))}</div>`:''}</div>`; }
 function trioPaint(){ const el=document.getElementById('ov-trio'); if(!el) return;   // (the file landed, a pick: the row in place — the focus and the country strip stay where they were)
@@ -14601,6 +14616,7 @@ function bMon(m){ if(!m||m.length<7)return m||''; const MO=['Jan','Feb','Mar','A
 //   auto     – the scale hugs the data in 3 to 6 round steps, line only (an area must start at 0), none under st0 (no axis of
 //              0, 0, 0 users) · tl – i → the hover's day label
 //   tfmt     – the hover's value format (value, point, true for the first extra line's; default fmt; e.g. 456,586 where the axis says 456.6k)
+//   h        – the chart's height · panes – further lines of a very different size, each on its own scale under it (btcPanes)
 // B-01: a chart narrower than 700px is drawn at its REAL width (1 unit = 1 px), so its text is 10.5–12.5 px on a phone
 // instead of 4 px (a 1000-unit drawing shrunk to 319 px). opts.cw = the width to draw at; without it a first guess from the
 // window, then btcFit() redraws the chart at its measured width once it is on screen (and again when that width changes).
@@ -14608,10 +14624,11 @@ function bMon(m){ if(!m||m.length<7)return m||''; const MO=['Jan','Feb','Mar','A
 function btcGuessW(cw){ if(cw>0) return cw; const w=(typeof innerWidth==='number'&&innerWidth>0)?innerWidth:1280;
   return w<=430?w-56:(w<=760?w-60:w-304); }   // the card's inner width: phone · tablet without the menu · beside the 220px menu
 function bTrendChart(months, values, opts){
-  opts=opts||{}; const fmt=opts.fmt||(v=>''+v), yf=opts.yfmt||fmt; const col=opts.color||'#3dd0f0'; const xlab=opts.xlab||bMon;
+  opts=opts||{}; if(opts.panes) return btcPanes(months,values,opts);
+  const pn=opts.pane, fmt=opts.fmt||(v=>''+v), yf=opts.yfmt||fmt; const col=opts.color||'#3dd0f0'; const xlab=opts.xlab||bMon;   // (pn: one of btcPanes' lines — its height h, its axis column mL at least)
   const n=(months||[]).length; if(!n) return '<div class="muted" style="font-size:12px;padding:14px 4px">No trend data</div>';
   const cw=btcGuessW(opts.cw), nar=cw>0&&cw<700;
-  const W=nar?Math.max(240,Math.round(cw)):1000, H=nar?Math.round(Math.max(170,Math.min(230,W*.56))):260, mR=nar?10:18, mT=nar?18:16, mB=nar?24:30;
+  const W=nar?Math.max(240,Math.round(cw)):1000, H=pn?pn.h:opts.h||(nar?Math.round(Math.max(170,Math.min(230,W*.56))):260), mR=nar?10:18, mT=pn?6:nar?18:16, mB=nar?24:30;
   const F=nar?{y:11,x:11,pt:11,mk:11,last:12.5,mark:12,sh:10.5,ch:6.3}:{y:13,x:12.5,pt:12,mk:12,last:14,mark:13,sh:11.5,ch:7.2};   // font sizes (px when narrow)
   let mL=56, pw=W-mL-mR; const ph=H-mT-mB;
   const G=!!opts.gaps, dim=opts.dim||[];
@@ -14624,13 +14641,14 @@ function bTrendChart(months, values, opts){
   const XL=(opts.lines||[]).map(l=>({c:l.color||'#8496b5',d:l.dash||'5 4',w:l.width||2,v:(l.v||[]).map(x=>(x==null||x===''||isNaN(+x))?null:+x)}));
   const xlMax=[]; XL.forEach(l=>l.v.forEach(x=>{ if(x!=null) xlMax.push(x); }));
   let vmax=(Math.max(...real,...(sp.length?sp:[0]),...bMax,...xlMax,0)*1.08)||1, vmin=0, gs=4;   // gs: the grid's steps
-  if(opts.auto){ const all=[...real,...xlMax], lo=Math.min(...all), hi=Math.max(...all);   // opt-in: the scale hugs the data, 3 to 6 round steps (no area)
-    const nice=x=>{ const p=Math.pow(10,Math.floor(Math.log10(x))); for(const m of [1,2,2.5,5,10]) if(m*p>=x) return m*p; return 10*p; };
-    let st=nice(Math.max((hi-lo)/4.6,Math.abs(hi)*0.01,opts.st0||1e-9));
-    for(let g=0;g<6;g++,st=nice(st*1.01)){ vmin=Math.max(0,Math.floor(lo/st)*st); gs=Math.max(3,Math.ceil((hi+(hi-lo)*.04-vmin)/st-1e-9)); vmax=vmin+gs*st;
-      if(new Set(Array.from({length:gs+1},(_,k)=>yf(vmin+k*st))).size>gs) break; } }   // (2,050 and 2,100 both read "2.1k": a bigger step)
+  if(opts.auto){ const all=[...real,...xlMax], lo=Math.min(...all), hi=Math.max(...all), [per,few,most,ms]=pn?[3,2,3,[1,1.5,2,2.5,3,4,5,6,8,10]]:[4.6,3,99,[1,2,2.5,5,10]];   // opt-in: the scale hugs the data, 3 to 6 round steps (a pane, low: 2 or 3, of more sizes; no area)
+    const nice=x=>{ const p=Math.pow(10,Math.floor(Math.log10(x))); for(const m of ms) if(m*p>=x) return m*p; return 10*p; };
+    let st=nice(Math.max((hi-lo)/per,Math.abs(hi)*0.01,opts.st0||1e-9));
+    for(let g=0;g<6;g++,st=nice(st*1.01)){ vmin=Math.max(0,Math.floor(lo/st)*st); gs=Math.max(few,Math.ceil((hi+(hi-lo)*.04-vmin)/st-1e-9)); vmax=vmin+gs*st;
+      if(gs<=most&&new Set(Array.from({length:gs+1},(_,k)=>yf(vmin+k*st))).size>gs) break; } }   // (2,050 and 2,100 both read "2.1k": a bigger step)
   { let L=0; for(let k=0;k<=gs;k++) L=Math.max(L,String(yf(vmin+(vmax-vmin)*k/gs)).length);   // the y-axis column fits its longest label
-    mL=nar?Math.round(Math.min(W*.3,Math.max(34,L*F.ch+12))):Math.round(Math.min(130,Math.max(56,L*F.ch+14))); pw=W-mL-mR; }
+    mL=Math.max(pn&&pn.mL||0,nar?Math.round(Math.min(W*.3,Math.max(34,L*F.ch+12))):Math.round(Math.min(130,Math.max(56,L*F.ch+14)))); pw=W-mL-mR; }
+  if(pn&&pn.mL==null) return {mL};
   const xn=opts.xnum?months.map(Number):null, x0=xn?Math.min(...xn):0, x1=xn?Math.max(...xn):0;
   const xi=xn?(i=> mL + (x1>x0? pw*(xn[i]-x0)/(x1-x0) : pw/2)):(i=> mL + (n<=1? pw/2 : pw*i/(n-1)));
   const yv=v=> mT + ph*(1-(v-vmin)/((vmax-vmin)||1));
@@ -14679,12 +14697,12 @@ function bTrendChart(months, values, opts){
   // the end value (its right end at vx, its baseline at vy) covers no line, it looked cut there: the nearest place around its dot free of every
   // line, else of its own. bits: a line near the dot in short pieces, each [from x, to x, highest, lowest y]
   const cap=F.last*.75, tw=[...String(fmt(vals[li]))].reduce((a,c)=>a+('.,'.includes(c)?.36:c==='%'?1.05:c==='M'?.92:.69),0)*F.last, rx=lx-7-tw>mL?lx-7:lx+7+tw;   // (only the first days have a value: right of the dot)
-  const bits=v=>v.flatMap((b,i)=>{ const a=v[i-1], x=xi(i), w=xi(i-1); if(a==null||b==null||x<rx-tw-40||w>rx) return [];
+  const bits=(v,l,r)=>v.flatMap((b,i)=>{ const a=v[i-1], x=xi(i), w=xi(i-1); if(a==null||b==null||x<l||w>r) return [];
     const m=Math.ceil((x-w)/5), X=k=>w+(x-w)*k/m, Y=k=>yv(a)+(yv(b)-yv(a))*k/m; return Array.from({length:m},(_,k)=>[X(k),X(k+1),Math.min(Y(k),Y(k+1)),Math.max(Y(k),Y(k+1))]); });
-  const own=bits(vals), oth=[...XL.map(l=>l.v),sp].flatMap(bits), free=(p,L)=>L.every(r=>r[1]<=p[0]-tw-2||r[0]>=p[0]+2||r[2]>p[1]+5||r[3]<p[1]-cap-5), at=[];
+  const nb=v=>bits(v,rx-tw-40,rx), own=nb(vals), oth=[...XL.map(l=>l.v),sp].flatMap(nb), free=(p,L)=>L.every(r=>r[1]<=p[0]-tw-2||r[0]>=p[0]+2||r[2]>p[1]+5||r[3]<p[1]-cap-5), at=[];
   for(let j=0;j<=40;j+=4) for(let k=-48;k<=48;k+=3){ const p=[rx-j,ly+k+cap/2,Math.hypot(j,k)]; if(p[1]>=14&&p[1]<=mT+ph+3&&p[0]-tw>mL&&free(p,own)) at.push(p); }
   at.sort((p,q)=>p[2]-q[2]);
-  const [vx,vy]=at.find(p=>free(p,oth))||at[0]||[rx,Math.max(ly-9,14)];
+  const end=at.find(p=>free(p,oth))||at[0]||(pn?null:[rx,Math.max(ly-9,14)]), [vx,vy]=end||[rx,ly];   // (a pane without a free place: its number is over it)
   let ptl='', ptX=-1e9;                              // ptLabels: skip a label that would sit on the previous one or on the end callout
   if(opts.ptLabels) vals.forEach((v,i)=>{ if(v==null||i===li) return; const x=xi(i);
     if(x-ptX<40||(lx-x<60&&Math.abs(yv(v)-ly)<20)) return; ptX=x;
@@ -14693,14 +14711,14 @@ function bTrendChart(months, values, opts){
   (opts.marks||[]).forEach(m=>{ const mi=xn?xn.indexOf(+m.x):months.indexOf(m.x); if(mi<0) return; const mx=xi(mi).toFixed(1), mc=m.color||'#ffd479';
     marksEl+=`<line x1="${mx}" y1="${mT}" x2="${mx}" y2="${(mT+ph).toFixed(1)}" stroke="${mc}" stroke-width="1.4" stroke-dasharray="4 4"/>`
       +(m.label?`<text x="${mx}" y="${(mT-3).toFixed(1)}" text-anchor="middle" font-size="${F.mk}" font-weight="700" fill="${mc}">${m.label}</text>`:''); });
-  const last=`<circle cx="${lx.toFixed(1)}" cy="${ly.toFixed(1)}" r="4.5" fill="${col}"/><text x="${vx.toFixed(1)}" y="${vy.toFixed(1)}" text-anchor="end" font-size="${F.last}" font-weight="700" fill="#eaf6ff" stroke="#111d31" stroke-width="4" stroke-linejoin="round" paint-order="stroke">${fmt(vals[li])}</text>`;
+  const last=`<circle cx="${lx.toFixed(1)}" cy="${ly.toFixed(1)}" r="4.5" fill="${col}"/>${end?`<text x="${vx.toFixed(1)}" y="${vy.toFixed(1)}" text-anchor="end" font-size="${F.last}" font-weight="700" fill="#eaf6ff" stroke="#111d31" stroke-width="4" stroke-linejoin="round" paint-order="stroke">${fmt(vals[li])}</text>`:''}`;
   let markEl='';
   if(opts.mark){ const mi=months.indexOf(opts.mark); if(mi>=0){ const mx=xi(mi).toFixed(1);
     markEl=`<line x1="${mx}" y1="${mT}" x2="${mx}" y2="${(mT+ph).toFixed(1)}" stroke="#ffd479" stroke-width="1.4" stroke-dasharray="4 4"/><circle cx="${mx}" cy="${yv(vals[mi]).toFixed(1)}" r="5.5" fill="#ffd479"/><text x="${mx}" y="${(mT-3).toFixed(1)}" text-anchor="middle" font-size="${F.mark}" font-weight="700" fill="#ffd479">${fmt(vals[mi])}</text>`; } }
   bTrendChart._n=(bTrendChart._n||0)+1; const gid=(opts.idp||'')+'gBT'+bTrendChart._n;   // unique gradient id per chart (idp: a tab's id prefix)
   // hover layer: a transparent overlay snaps to the nearest point → guide line + dot + value label
   const x0v=i=>(!sp.length&&XL.length&&XL[0].v[i]!=null)?XL[0].v[i]:null;   // the first extra line joins the hover (no spend)
-  const tf=opts.tfmt||(v=>fmt(v)), pts=vals.map((v,i)=>(G&&v==null)?null:({x:+xi(i).toFixed(1),y:+yv(v).toFixed(1),l:opts.tl?opts.tl(i):xlab(months[i]),v:tf(v,i),s:sp.length?tf(sp[i],i):(x0v(i)!=null?tf(x0v(i),i,true):null),sy:sp.length?+yv(sp[i]).toFixed(1):(x0v(i)!=null?+yv(x0v(i)).toFixed(1):null)})).filter(p=>p);   // gaps: hover skips missing days
+  const tf=opts.tfmt||(v=>fmt(v)), pts=pn?[]:vals.map((v,i)=>(G&&v==null)?null:({x:+xi(i).toFixed(1),y:+yv(v).toFixed(1),l:opts.tl?opts.tl(i):xlab(months[i]),v:tf(v,i),s:sp.length?tf(sp[i],i):(x0v(i)!=null?tf(x0v(i),i,true):null),sy:sp.length?+yv(sp[i]).toFixed(1):(x0v(i)!=null?+yv(x0v(i)).toFixed(1):null)})).filter(p=>p);   // gaps: hover skips missing days
   const c2=(!sp.length&&XL.length)?XL[0].c:'#e6b84e';
   const ptsAttr=JSON.stringify(pts).replace(/&/g,'&amp;').replace(/'/g,'&#39;');
   const hov=`<line class="bcg" x1="0" x2="0" y1="${mT}" y2="${(mT+ph).toFixed(1)}" stroke="#cfe8ff" stroke-opacity=".4" stroke-width="1" style="visibility:hidden;pointer-events:none"/>`
@@ -14717,18 +14735,45 @@ function bTrendChart(months, values, opts){
   XL.forEach(l=>{ runs(i=>l.v[i]!=null).forEach(sg=>{ if(sg.length<2) return;
     spEl+=`<path d="M${sg.map(i=>`${xi(i).toFixed(1)} ${yv(l.v[i]).toFixed(1)}`).join(' L')}" fill="none" stroke="${l.c}" stroke-width="${l.w}" stroke-dasharray="${l.d}"/>`; }); });
   const sh=opts.shade, shOn=!!(sh&&sh.from!=null&&sh.from>=0&&sh.from<n);
-  let shadeEl='';
+  let shadeEl='', said=false;
   if(shOn){ const sx=Math.max(mL,xi(sh.from)-(n>1&&!xn?pw/(n-1)/2:0));
-    const sy=vy-cap/2<mT+ph/2?mT+ph-6:mT+13;       // the label sits in the half AWAY from the end value
+    const Y=[mT+ph-6,mT+13]; if(vy-cap/2>=mT+ph/2) Y.reverse();       // the label sits in the half AWAY from the end value
+    const r=W-mR-4, l=r-String(sh.label||'').length*F.sh*.55, bt=pn?bits(vals,l,W):[];   // (a pane is low: the other half when the line or the end value is in its way there, or no label)
+    const sy=pn?Y.find(y=>bt.every(b=>b[1]<l||b[0]>r||b[2]>y+3||b[3]<y-F.sh)&&!(end&&vx>l&&vx-tw<r&&vy>y-F.sh&&vy-cap<y+3)):Y[0]; said=!!sh.label&&sy!=null;
     shadeEl=`<rect x="${sx.toFixed(1)}" y="${mT}" width="${Math.max(0,W-mR-sx).toFixed(1)}" height="${ph.toFixed(1)}" fill="url(#${gid}h)"/>`
-      +(sh.label?`<text x="${(W-mR-4).toFixed(1)}" y="${sy.toFixed(1)}" text-anchor="end" font-size="${F.sh}" font-weight="600" fill="#8496b5">${sh.label}</text>`:''); }
+      +(said?`<text x="${r.toFixed(1)}" y="${sy.toFixed(1)}" text-anchor="end" font-size="${F.sh}" font-weight="600" fill="#8496b5">${sh.label}</text>`:''); }
+  const hat=shOn?`<pattern id="${gid}h" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="3" height="8" fill="#8496b5" fill-opacity=".16"/></pattern>`:'';
+  if(pn) return {x:xi,y:yv,xl,said,g:`${hat&&`<defs>${hat}</defs>`}${grid}${shadeEl}<path d="${lineD}" fill="none" stroke="${col}" stroke-width="2.2"/>${spEl}${dots}${last}`};
   const bk=btcKeep(opts._btc,months,values,opts);   // kept so btcFit() can redraw it at its real width
   return `<svg viewBox="0 0 ${W} ${H}" data-pts='${ptsAttr}' id="${bk}" data-w="${W}" style="width:100%;height:auto;display:block">
-    <defs><linearGradient id="${gid}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${col}" stop-opacity=".26"/><stop offset="1" stop-color="${col}" stop-opacity="0"/></linearGradient>${shOn?`<pattern id="${gid}h" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="3" height="8" fill="#8496b5" fill-opacity=".16"/></pattern>`:''}</defs>
+    <defs><linearGradient id="${gid}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${col}" stop-opacity=".26"/><stop offset="1" stop-color="${col}" stop-opacity="0"/></linearGradient>${hat}</defs>
     ${grid}${shadeEl}${bandEl}${opts.auto?'':`<path d="${areaD}" fill="url(#${gid})"/>`}<path d="${lineD}" fill="none" stroke="${col}" stroke-width="2.4"/>${spEl}
     ${xl}${dots}${ptl}${markEl}${marksEl}${last}${hov}</svg>`;
 }
-// interactive tooltip for every bTrendChart: nearest-point snap with guide line, dot + value label
+// Lines of very different sizes as one chart (all users, the day's new ones, those of them back later: on one scale the small ones lie flat on the
+// floor): `values` on top, opts.panes under it, each on its own scale — one date axis, one hover for all. A pane: {v, color, shade, name, hd:
+// its line of text, none: why it has no values}; hd: [[text, look], …] in the order it is read, a text may be [long, short] (short when the
+// line is too wide), the last one stands at the right end. opts.tips: i → each line's text in the hover
+const btcTW=(()=>{ let cx; return (t,fs,bold)=>{ if(cx===undefined) try{ cx=document.createElement('canvas').getContext('2d')||null; }catch(e){ cx=null; }
+  if(!cx) return t.length*fs*.56; cx.font=(bold?'700 ':'')+fs+'px '+getComputedStyle(document.body).fontFamily; return cx.measureText(t).width; }; })();   // a text's width in the page's own font
+function btcPanes(months,values,opts){
+  const cw=btcGuessW(opts.cw), nar=cw>0&&cw<700, W=nar?Math.max(240,Math.round(cw)):1000, H=opts.h||(nar?TRIO_H:320), hs=nar?23:27, xh=nar?24:30, fs=nar?12:13.5, R=W-(nar?10:18);
+  const Q=[{v:values,shade:opts.shade}].concat(opts.panes.map(p=>Object.assign({lines:[],shade:null},p))), n=Q.length, ph=(H-xh-hs*(n-1))/n, Y=i=>i*(ph+hs), draw=(q,mL)=>q.v&&q.v.some(v=>v!=null)?bTrendChart(months,q.v,Object.assign({},opts,{panes:null},q,{pane:{h:ph+xh,mL}})):null;
+  const mL=Math.max(...Q.map(q=>(draw(q)||{mL:0}).mL)); let said=false;   // (what the hatching means is said once)
+  const D=Q.map(q=>{ const d=draw(said&&q.shade?Object.assign({},q,{shade:{from:q.shade.from}}):q,mL); said=said||!!d&&d.said; return d; }), A=D.find(Boolean); if(!A) return bTrendChart(months,[],{});
+  const head=q=>{ const S=q.hd.map(([t,o])=>[[].concat(t),o]), wide=(t,o)=>btcTW(t,fs,/700/.test(o))+7, sum=()=>S.reduce((a,[t,o])=>a+wide(t[0],o),18);
+    for(const x of S) if(x[0].length>1&&sum()>R) x[0].shift();
+    let x=18; return `<line x1="0" x2="13" y1="-4" y2="-4" stroke="${q.color}" stroke-width="2.4"/>`+S.map(([t,o],i)=>{ const e=i&&i===S.length-1, at=e?R:x; x+=wide(t[0],o); return `<text x="${at.toFixed(1)}" y="0" font-size="${fs}"${e?' text-anchor="end"':''} ${o}>${t[0]}</text>`; }).join(''); };
+  const g=Q.map((q,i)=>`<g transform="translate(0 ${Y(i).toFixed(1)})">${i?`<g transform="translate(0 -4)">${head(q)}</g>`:''}${D[i]?D[i].g:`<text x="${W/2}" y="${(ph/2+4).toFixed(1)}" text-anchor="middle" font-size="${fs}" fill="#8496b5">${q.none||''}</text>`}</g>`).join('');
+  const pts=months.map((m,i)=>{ const y=Q.map((q,k)=>D[k]&&q.v[i]!=null?+(Y(k)+D[k].y(q.v[i])).toFixed(1):null), t=opts.tips(i); return y.some(v=>v!=null)?{x:+A.x(i).toFixed(1),l:opts.tl?opts.tl(i):opts.xlab(m),v:t[0],y:y[0],s:t[1],sy:y[1],u:t[2],uy:y[2]}:null; }).filter(Boolean);
+  const dot=(c,q,r)=>q?`<circle class="${c}" r="${r}" fill="${q.color||opts.color}" stroke="#0b1220" stroke-width="1.6" style="visibility:hidden;pointer-events:none"/>`:'', row=(d,t,q)=>q?`<circle class="${d}" r="3.4" fill="${q.color||opts.color}"/><text class="${t}" font-size="13" font-weight="700" fill="#eaf6ff"></text>`:'';
+  const bk=btcKeep(opts._btc,months,values,opts);
+  return `<svg viewBox="0 0 ${W} ${H}" data-pts='${JSON.stringify(pts).replace(/&/g,'&amp;').replace(/'/g,'&#39;')}' id="${bk}" data-w="${W}" style="width:100%;height:auto;display:block">${g}<g transform="translate(0 ${Y(n-1).toFixed(1)})">${A.xl}</g>`
+    +`<line class="bcg" x1="0" x2="0" y1="6" y2="${(H-xh).toFixed(1)}" stroke="#cfe8ff" stroke-opacity=".4" stroke-width="1" style="visibility:hidden;pointer-events:none"/>${dot('bch',Q[0],4.8)}${dot('bch2',Q[1],4.4)}${dot('bch3',Q[2],4.4)}`
+    +`<g class="bct" style="visibility:hidden;pointer-events:none"><rect class="bctbg" rx="7" fill="#0b1220" stroke="#38507a" stroke-width="1"/><text class="bctd" font-size="11" font-weight="600" fill="#8496b5"></text>${row('bcrdot','bctr',Q[0])}${row('bcsdot','bcts',Q[1])}${row('bcudot','bctu',Q[2])}</g>`
+    +`<rect x="${mL}" y="6" width="${(R-mL).toFixed(1)}" height="${(H-xh-6).toFixed(1)}" fill="transparent" style="cursor:crosshair" onmousemove="bChartHover(event,this)" onmouseleave="bChartLeave(this)"/></svg>`;
+}
+// interactive tooltip for every bTrendChart: nearest-point snap with guide line, dot + value label (u / uy: a third line's, btcPanes)
 function bChartHover(ev,ov){ const svg=ov.ownerSVGElement; if(!svg)return;
   let pts; try{pts=JSON.parse(svg.getAttribute('data-pts')||'[]');}catch(e){return;} if(!pts.length)return;
   const r=ov.getBoundingClientRect(); const mL=+ov.getAttribute('x'), pw=+ov.getAttribute('width');
@@ -14736,23 +14781,23 @@ function bChartHover(ev,ov){ const svg=ov.ownerSVGElement; if(!svg)return;
   let best=pts[0],bd=1e9; for(const p of pts){const d=Math.abs(p.x-vbX); if(d<bd){bd=d;best=p;}}
   const W=(svg.viewBox&&svg.viewBox.baseVal&&svg.viewBox.baseVal.width)||1000;
   const g=svg.querySelector('.bcg'); if(g){g.setAttribute('x1',best.x);g.setAttribute('x2',best.x);g.style.visibility='visible';}
-  const dot=svg.querySelector('.bch'); if(dot){dot.setAttribute('cx',best.x);dot.setAttribute('cy',best.y);dot.style.visibility='visible';}
-  const dot2=svg.querySelector('.bch2'); if(dot2){ if(best.sy!=null){dot2.setAttribute('cx',best.x);dot2.setAttribute('cy',best.sy);dot2.style.visibility='visible';} else dot2.style.visibility='hidden'; }
+  [['.bch',best.y],['.bch2',best.sy],['.bch3',best.uy]].forEach(([c,y])=>{ const dot=svg.querySelector(c); if(!dot) return; if(y!=null){dot.setAttribute('cx',best.x);dot.setAttribute('cy',y);dot.style.visibility='visible';} else dot.style.visibility='hidden'; });
   const tg=svg.querySelector('.bct');
-  if(tg){ const bg=tg.querySelector('.bctbg'), td=tg.querySelector('.bctd'), tr=tg.querySelector('.bctr'), ts=tg.querySelector('.bcts'), rd=tg.querySelector('.bcrdot'), sd=tg.querySelector('.bcsdot');
-    const hasS=best.s!=null, k=+svg.getAttribute('data-ts')||1;   // k: a chart drawn with bigger tooltip text (phone) sizes its box to match
-    td.textContent=best.l; tr.textContent=best.v; ts.textContent=hasS?best.s:'';
-    const tw=Math.min(W-6,(Math.max(best.l.length, (''+best.v).length+2, hasS?(''+best.s).length+2:0)*7.7+28)*k);
-    const th=(hasS?58:38)*k;
+  if(tg){ const bg=tg.querySelector('.bctbg'), td=tg.querySelector('.bctd'), tr=tg.querySelector('.bctr'), ts=tg.querySelector('.bcts'), rd=tg.querySelector('.bcrdot'), sd=tg.querySelector('.bcsdot'), tu=tg.querySelector('.bctu'), ud=tg.querySelector('.bcudot');
+    const hasS=best.s!=null, hasU=!!tu&&best.u!=null, k=+svg.getAttribute('data-ts')||1;   // k: a chart drawn with bigger tooltip text (phone) sizes its box to match
+    td.textContent=best.l; tr.textContent=best.v; ts.textContent=hasS?best.s:''; if(tu) tu.textContent=hasU?best.u:'';
+    const tw=Math.min(W-6,(Math.max(best.l.length, (''+best.v).length+2, hasS?(''+best.s).length+2:0, hasU?(''+best.u).length+2:0)*7.7+28)*k);
+    const th=(hasU?76:hasS?58:38)*k;
     let x=best.x-tw/2; x=Math.max(3,Math.min(x,W-tw-3)); let y=best.y-th-10; if(y<2)y=best.y+12;
     bg.setAttribute('x',x);bg.setAttribute('y',y);bg.setAttribute('width',tw);bg.setAttribute('height',th);
     td.setAttribute('x',x+12*k);td.setAttribute('y',y+15*k);
     rd.setAttribute('cx',x+15*k);rd.setAttribute('cy',y+31*k); tr.setAttribute('x',x+24*k);tr.setAttribute('y',y+35*k);
     if(hasS){ sd.setAttribute('cx',x+15*k);sd.setAttribute('cy',y+49*k); ts.setAttribute('x',x+24*k);ts.setAttribute('y',y+53*k); sd.style.display='';ts.style.display=''; }
     else { sd.style.display='none'; ts.style.display='none'; }
+    if(hasU){ ud.setAttribute('cx',x+15*k);ud.setAttribute('cy',y+67*k); tu.setAttribute('x',x+24*k);tu.setAttribute('y',y+71*k); }
     tg.style.visibility='visible'; }
 }
-function bChartLeave(ov){ const svg=ov.ownerSVGElement; if(!svg)return; ['.bcg','.bch','.bch2','.bct'].forEach(s=>{const el=svg.querySelector(s); if(el)el.style.visibility='hidden';}); }
+function bChartLeave(ov){ const svg=ov.ownerSVGElement; if(!svg)return; ['.bcg','.bch','.bch2','.bch3','.bct'].forEach(s=>{const el=svg.querySelector(s); if(el)el.style.visibility='hidden';}); }
 // Touch scrub, every chart (owner, 8 Dec 2026, his phone screenshot of the Overview cards: "Hold and Swipe touch pe number dikhe
 // date pe … Every chart esa hi krna he"). A finger held still on a chart (HOLD ms) or moved sideways on it scrubs: the page stops
 // scrolling and the chart's own hover — the code a mouse uses, fed the finger's point as mouse + pointer events — follows the
@@ -15883,8 +15928,12 @@ function tpPaint(){ const el=document.getElementById('tpick'); if(!el||!ME) retu
 // 📱 a phone / tablet: the picker lets go of its focus first and the switch waits a moment — iOS keeps its own option list on screen
 // while the picker is focused, and the switch below would hand the focus straight to the new page's picker (owner, 8 Dec 2026:
 // "Company switch pe dropdown ese hi rehta he / Chala jana chaiye"). A mouse / keyboard: at once, the picker keeps its focus.
-function tpPick(el){ let t=false; try{ t=matchMedia('(pointer:coarse)').matches; }catch(e){}
-  if(!t) return tpGo(el); try{ el.blur(); }catch(e){} setTimeout(()=>tpGo(el),120); }
+function tchOn(){ try{ return matchMedia('(pointer:coarse)').matches; }catch(e){ return false; } }
+function tpPick(el){ if(!tchOn()) return tpGo(el); try{ el.blur(); }catch(e){} setTimeout(()=>tpGo(el),120); }
+// … and every other dropdown there: a pick lets go of the focus before the page draws itself again — a redraw that gave the focus back to
+// the new copy of the dropdown opened its list a second time on iOS (owner, 29 Dec 2026: "drop down … selected ke bad vaps dikhata he")
+function tchPick(e){ const t=e.target; if(t&&t.tagName==='SELECT'&&t.id!=='tpick'&&tchOn()) t.blur(); }
+document.addEventListener('change',tchPick,true);
 function tpGo(el){ const v=String((el&&el.value)||'/'), m=/^\/t\/([a-z0-9][a-z0-9_-]{0,31})\//.exec(v), to=m?m[1]:null, all=to==='all';
   if(isAll()&&all){ if(APP) hubExit(); return; }
   const r=hubParse(location.hash), h=r&&all&&r.key!=='all'?'#home/all/'+(r.tab||'overview'):String(location.hash||'');

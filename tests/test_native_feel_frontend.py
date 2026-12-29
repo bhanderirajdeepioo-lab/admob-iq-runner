@@ -166,6 +166,14 @@ def test_phone_company_pick_lets_its_list_close(report):
     assert '<select class="ctrl" id="tpick" style="display:none" aria-label="Partner" onchange="tpPick(this)"></select>' in _page()
 
 
+@needs_node
+def test_phone_pick_in_any_dropdown_lets_its_list_close(report):
+    """(owner, 29 Dec 2026: "day ka jo drop down he vo selected ke baad vaps dikhata he") the page draws itself again on a pick and hands
+    the focus to the new copy of the dropdown: iOS opened its list a second time. Heard before the dropdown's own handler (capture)."""
+    assert report["pick"]["any"] == {"phone": 1, "desk": 0, "picker": 0, "field": 0}
+    assert "\ndocument.addEventListener('change',tchPick,true);\n" in _page()
+
+
 def test_more_page_wiring():
     page, js = _page(), _script()
     bot = page[page.index('<nav class="botbar"'):page.index("</nav>", page.index('<nav class="botbar"'))]

@@ -68,7 +68,7 @@ const run = code => vm.runInContext(code, ctx);
 try {
   run([lineOf('const NAV='), lineOf('const HUB_DRILL='), 'let APP="", DETAIL_OPEN=false, POPEN="";',
     'function hubScr(){ return SCR; }', 'function navVK(){ return APP+"|"+hubScr(); }', 'function navK(){ return "navstate"; }',
-    ...['navSub', 'navWire', 'navTo', 'navLand', 'navBack', 'navSib', 'navAnim', 'navPeek', 'navBoot', 'tapWire', 'hAttr', 'storeLnk', 'appNm', 'appChip', 'moreFill', 'moreGo', 'tpPick'].map(fnSrc), 'function tpGo(el){ PICKS.push(el.value); }'].join('\n'));
+    ...['navSub', 'navWire', 'navTo', 'navLand', 'navBack', 'navSib', 'navAnim', 'navPeek', 'navBoot', 'tapWire', 'hAttr', 'storeLnk', 'appNm', 'appChip', 'moreFill', 'moreGo', 'tchOn', 'tpPick', 'tchPick'].map(fnSrc), 'function tpGo(el){ PICKS.push(el.value); }'].join('\n'));
   run('navWire()');
 } catch (e) { errors.push('SETUP ' + e.message); }
 const out = {};
@@ -207,6 +207,10 @@ step('pick', () => {
   const phone = { blurs: blurs.slice(), picks: ctx.PICKS.slice() };
   advance(100); const at100 = ctx.PICKS.slice(); advance(40); const at140 = ctx.PICKS.slice();
   blurs.length = 0; ctx.PICKS.length = 0; ctx.COARSE = false; ctx.PK = mk('/t/1/'); run('tpPick(PK)');
-  return { phone, at100, at140, desk: { blurs: blurs.slice(), picks: ctx.PICKS.slice() } };
+  const desk = { blurs: blurs.slice(), picks: ctx.PICKS.slice() };
+  // every other dropdown: a pick on a phone lets go of the focus; a mouse / keyboard keeps it, so do the picker (it has its own) and any other field
+  const pick = (id, tag, touch) => { let n = 0; ctx.COARSE = touch; ctx.EV = { target: { id, tagName: tag, blur() { n++; } } }; run('tchPick(EV)'); return n; };
+  const any = { phone: pick('trio-kdau', 'SELECT', true), desk: pick('trio-kdau', 'SELECT', false), picker: pick('tpick', 'SELECT', true), field: pick('q', 'INPUT', true) }; ctx.COARSE = false;
+  return { phone, at100, at140, desk, any };
 });
 console.log(JSON.stringify({ errors, out }));

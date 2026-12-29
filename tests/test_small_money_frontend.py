@@ -21,7 +21,7 @@ def _page():
 
 def test_money_keeps_cents_below_ten_dollars_and_the_trend_axis_uses_it():
     page = _page()
-    m = re.search(r"const money=\(n\)=>\{.*?\};", page, re.S)
+    m = re.search(r"const MNF=[^\n]*\nconst money=\(n\)=>\{.*?\};", page, re.S)          # (with its number formatters)
     assert m, "money() not found"
     js = "const csym=()=>'$', cfx=()=>1;\n" + m.group(0) + \
          "\nconsole.log(JSON.stringify([0.42, 0.004, 5.43, 9.96, 12.7, 123.4].map(money)));"
