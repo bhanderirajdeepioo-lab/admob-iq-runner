@@ -635,6 +635,13 @@ def test_the_scale_uses_the_height_and_the_end_value_covers_no_line(rep):
     assert all(len(set(x)) == len(x) >= 4 for x in e["same"]), e["same"]    # 2,050 and 2,100 both read "2.1k": a bigger step
 
 
+def test_the_axis_steps_read_as_they_are_drawn_and_users_are_whole(rep):
+    a = rep["axis"]                         # 300 made-up pairs of values a card, in the card's own formats
+    assert {k: a[k][:2] for k in ("dau", "d1", "rev")} == {k: [0, []] for k in ("dau", "d1", "rev")} and a["dau"][2] == 0
+    assert [t for t, _ in a["see"][:4]] == [["1k", "1.2k", "1.4k", "1.6k", "1.8k", "2k"], ["2.05k", "2.1k", "2.15k", "2.2k", "2.25k", "2.3k"],
+                                            ["$12k", "$12.25k", "$12.5k", "$12.75k", "$13k"], ["17%", "17.5%", "18%", "18.5%", "19%"]] and a["see"][4][1] == "80"
+
+
 def share(h, w):
     """what a card says after its change: its share of the whole, or None"""
     return _one(r'<span class="trio-sh">([^<]*)</span>', h.split('data-trio="%s"' % w)[1].split('data-trio="')[0])

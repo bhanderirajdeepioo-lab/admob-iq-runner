@@ -6556,7 +6556,7 @@ function trioCcF(){ const F=ACTPF||ACTPF0, t=TRIOF; if(!F||!t||t.cc!==TRIOCC||!t
     return a?Object.assign({},c,{app:a.app,settled_till:a.settled_till,stopped:a.stopped,to:a.to}):null; }).filter(Boolean)}; }
   return t.F; }
 function trioN(){ const T=DATA.today_date, w=curWinArr().filter(d=>d!==T); return w.length>=2?uniDiff(w[0],w[w.length-1])+1:30; }   // (calendar days: a day no app has a row on still counts; today's part-day never — a Custom range up to today keeps its first day)
-const trioK=x=>{ const a=Math.abs(x); return a>=1e6?(Math.round(x/1e4)/100)+'M':a>=1e3?(Math.round(x/100)/10)+'k':String(Math.round(x*10)/10); };
+const trioK=(x,st)=>{ const a=Math.abs(x), r=(v,d)=>+v.toFixed(st===true?3:d); return a>=1e6?r(x/1e6,2)+'M':a>=1e3?r(x/1e3,1)+'k':String(r(x,1)); };   // (st: a step of the axis, in full: 1,250 is 1.25k, never 1.3k)
 // N days ending on the Period's last day or the metric's own last day, whichever is earlier, and the N days before them
 // All time: from the metric's own first day (an app's life, not the whole account's) and no "before" to compare with
 function trioWins(N,last,has){ const w=curWinArr(), pe=w[w.length-1]||'', e=pe&&last&&pe<last?pe:last; if(!e) return null;
@@ -6630,13 +6630,13 @@ function trioCard(id,lab,sub,col,W,vals,fold,fmtH,fmtA,k,n,xo,note,of,w){   // (
   const s1=of&&h!=null?sh(W.cur,cv):'', nt=[gone&&gone+' din ka data nahi (total me bhi nahi)',note,s1===null&&`Share nahi: total ${w} poora pata nahi`].filter(Boolean).join(' · '), tip=(x,i,q)=>{ const t=of?sh([(q?P:W.cur)[i]],[(q?pv:cv)[i]]):''; return fmtH(x/(k||1))+(t?' · '+t.replace('&lt;','<'):''); };
   return `<div class="card trio-c" data-trio="${id}"><div class="trio-h"><b>${lab}</b><span class="faint">${sub}</span></div>`
     +`<div class="trio-v"><span class="trio-n">${h==null?'—':fmtH(h)}</span>${ch!=null?`<span class="trio-ch ${ecCls(ch)}" title="${hAttr('Pichhle '+m+' din ('+dr(W.prev)+'): '+fmtH(p)+(m<P.length?' · ab ke wahi '+m+' din: '+fmtH(hp):''))}">${ecPct(ch)}</span>`:''}${s1?`<span class="trio-sh">${s1} of ${w}</span>`:''}</div>`
-    +bTrendChart(W.cur,sc(cv),Object.assign({cw:trioCw(id,n),gaps:true,auto:true,color:col,fmt:fmtA,tfmt:tip,xlab:xl,tl:i=>xl(W.cur[i])+(P?' vs '+xl(P[i]):''),
+    +bTrendChart(W.cur,sc(cv),Object.assign({cw:trioCw(id,n),gaps:true,auto:true,color:col,fmt:fmtA,yfmt:x=>fmtA(x,true),tfmt:tip,xlab:xl,tl:i=>xl(W.cur[i])+(P?' vs '+xl(P[i]):''),
       idp:'trio'+id,lines:P?[{v:sc(pv),color:TRIO_PREV,dash:'5 4',width:1.8}]:[]},xo))
     +`<div class="trio-f faint"><span><i class="trio-sw" style="border-top-color:${col}"></i>${dr(W.cur)}</span>${P?` <span><i class="trio-sw trio-dash"></i>${dr(P)}</span>`:''}${nt?` <span>${nt}</span>`:''}</div></div>`; }
 function trioBox(id,lab,sub,t){ return `<div class="card trio-c" data-trio="${id}"><div class="trio-h"><b>${lab}</b><span class="faint">${sub}</span></div><div class="trio-none">${t}</div></div>`; }
 const trioNoDay=(K,young)=>`Day ${K} ${K>1&&young?`ka data nahi: ${K} din purani install abhi nahi`:'data nahi'}`;
 const trioSince=K=>`Day ${K} = ${K?K+' din pehle':'usi din'} install karne wale users`;
-const trioSum=(ds,v)=>{ const k=v.filter(x=>x!=null); return k.length?k.reduce((a,b)=>a+b,0):null; }, trioAx=x=>csym()+(x&&Math.abs(x)<10?x.toFixed(2):trioK(x));
+const trioSum=(ds,v)=>{ const k=v.filter(x=>x!=null); return k.length?k.reduce((a,b)=>a+b,0):null; }, trioAx=(x,st)=>csym()+(x&&Math.abs(x)<10?x.toFixed(st===true&&+x.toFixed(3)!==+x.toFixed(2)?3:2):trioK(x,st));
 // GA4's not-final days hatched, from the first one in the window (their numbers can still grow)
 const trioNF=(W,f)=>{ const i=W.cur.findIndex(f); return i>=0?{shade:{from:i,label:'not final'}}:null; };
 function trioHtml(){ try{ return trioRow(); }catch(e){ console.error(e);   // a throw here never blanks the Overview
@@ -6651,7 +6651,7 @@ function trioRet(id,lab,K,g,N,n,col,pre,late,cc,wait){ const has=d=>!!g.ret(K,d)
   const sum=ds=>ds.reduce((a,d)=>{ const q=g.ret(K,d); return q?[a[0]+q[0],a[1]+q[1]]:a; },[0,0]), S=sum(W.cur), few=(cc||K>1)&&S[0]<30, est=cc&&W.cur.some(d=>(g.ret(K,d)||[0])[0]%1), ov=q=>!!cc&&q[0]>q[1], over=W.cur.filter(d=>ov(g.ret(K,d)||[0,0])).length;
   if(ov(S)||W.cur.length-over<TRIO_COV*W.cur.length) return trioBox(id,lab,pre+'GA4','% nahi banta: yahan install se zyada users doosri country se aate hain');
   return trioCard(id,lab,`${pre}${W.cur.length}-day avg · ${K===1?'new users back next day':'back on day '+K}${few?' · kam data':''}`+late,col,W,d=>{ const q=g.ret(K,d); return q&&!ov(q)?100*q[0]/q[1]:null; },
-    ds=>{ const q=sum(ds); return q[1]>0&&!ov(q)?100*q[0]/q[1]:null; },x=>x.toFixed(1)+'%',x=>(Math.round(x*10)/10)+'%',0,n,
+    ds=>{ const q=sum(ds); return q[1]>0&&!ov(q)?100*q[0]/q[1]:null; },x=>x.toFixed(1)+'%',(x,st)=>trioK(x,st)+'%',0,n,
     Object.assign({st0:.1},trioNF(W,d=>g.prov(uniAdd(d,K)))),over?'Yahan install kam hain: doosri country se aaye users bhi gine jaate hain, % zyada aa sakta hai':est?'≈ Jin users ki country GA4 ne nahi batayi, unhe sab countries me baanta hai':''); }   // (a day's Day K is final with its K-th day)
 // Revenue of the users on Day K (P: its pointer; last: AdMob's last full day; nd: why no day of the Period is here)
 function trioRevDay(K,P,lab,cc,pre,g,N,n,last,nd){ const q=trioRnLoad(P,cc), sb=pre+'AdMob-matched';
@@ -6693,7 +6693,7 @@ function trioRow(){ const N=trioN(), ga=!!actPfPtr()&&!TABS_OFF.has('active'), d
   if(ga&&g&&!g.none&&g.last&&!nd){ const f=dq?d=>g.back(KD,d):g.dau, has=d=>f(d)!=null, W0=trioWins(N,dq?trioLast(g.last,has):g.last,has), W=dq?trioOwn(W0,has):W0, hd=W&&[...W.cur].reverse().find(has);   // hd: the headline's day
     const nt=dq?trioSince(KD)+(cc&&W&&W.cur.some(d=>f(d)%1)?' · ≈ Jin users ki country GA4 ne nahi batayi, unhe sab countries me baanta hai':''):'';
     L.push(W&&(hd||!cc&&!dq)?trioCard('dau',dl,pre+(hd?`${fmtDY(hd)} · GA4${g.prov(hd)?' · not final':''}`:'GA4')+late,'#a78bfa',W,f,
-      (ds,v)=>{ for(let i=v.length-1;i>=0;i--) if(v[i]!=null) return v[i]; return null; },x=>Math.round(x).toLocaleString(),trioK,0,n,Object.assign({st0:1},trioNF(W,g.prov)),nt,dq&&(d=>{ const t=g.dau(d); return [t==null?0:f(d),t||0]; }),'DAU'):trioBox('dau',dl,pre+'GA4',wt.length&&(cc||KD>30)?'⏳ Ye data abhi aa raha hai':dq?trioNoDay(KD,g.start>uniAdd(g.last,-KD)):why),
+      (ds,v)=>{ for(let i=v.length-1;i>=0;i--) if(v[i]!=null) return v[i]; return null; },x=>Math.round(x).toLocaleString(),(x,st)=>trioK(st?x:Math.round(x),st),0,n,Object.assign({st0:1},trioNF(W,g.prov)),nt,dq&&(d=>{ const t=g.dau(d); return [t==null?0:f(d),t||0]; }),'DAU'):trioBox('dau',dl,pre+'GA4',wt.length&&(cc||KD>30)?'⏳ Ye data abhi aa raha hai':dq?trioNoDay(KD,g.start>uniAdd(g.last,-KD)):why),
       trioRet('d1','Day 1 retention',1,g,N,n,G,pre,late,cc,cc&&wt.length),trioRet('dn',dn,K,g,N,n,G2,pre,late,cc,wt.length&&(cc||K>30))); }
   else if(ga) L.push(trioBox('dau',dl,pre+'GA4',why),trioBox('d1','Day 1 retention',pre+'GA4',why),trioBox('dn',dn,pre+'GA4',why));
   const R0=dv?null:trioRev();
@@ -14608,7 +14608,7 @@ function bMon(m){ if(!m||m.length<7)return m||''; const MO=['Jan','Feb','Mar','A
 function btcGuessW(cw){ if(cw>0) return cw; const w=(typeof innerWidth==='number'&&innerWidth>0)?innerWidth:1280;
   return w<=430?w-56:(w<=760?w-60:w-304); }   // the card's inner width: phone · tablet without the menu · beside the 220px menu
 function bTrendChart(months, values, opts){
-  opts=opts||{}; const fmt=opts.fmt||(v=>''+v); const col=opts.color||'#3dd0f0'; const xlab=opts.xlab||bMon;
+  opts=opts||{}; const fmt=opts.fmt||(v=>''+v), yf=opts.yfmt||fmt; const col=opts.color||'#3dd0f0'; const xlab=opts.xlab||bMon;
   const n=(months||[]).length; if(!n) return '<div class="muted" style="font-size:12px;padding:14px 4px">No trend data</div>';
   const cw=btcGuessW(opts.cw), nar=cw>0&&cw<700;
   const W=nar?Math.max(240,Math.round(cw)):1000, H=nar?Math.round(Math.max(170,Math.min(230,W*.56))):260, mR=nar?10:18, mT=nar?18:16, mB=nar?24:30;
@@ -14628,8 +14628,8 @@ function bTrendChart(months, values, opts){
     const nice=x=>{ const p=Math.pow(10,Math.floor(Math.log10(x))); for(const m of [1,2,2.5,5,10]) if(m*p>=x) return m*p; return 10*p; };
     let st=nice(Math.max((hi-lo)/4.6,Math.abs(hi)*0.01,opts.st0||1e-9));
     for(let g=0;g<6;g++,st=nice(st*1.01)){ vmin=Math.max(0,Math.floor(lo/st)*st); gs=Math.max(3,Math.ceil((hi+(hi-lo)*.04-vmin)/st-1e-9)); vmax=vmin+gs*st;
-      if(new Set(Array.from({length:gs+1},(_,k)=>fmt(vmin+k*st))).size>gs) break; } }   // (2,050 and 2,100 both read "2.1k": a bigger step)
-  { let L=0; for(let k=0;k<=gs;k++) L=Math.max(L,String(fmt(vmin+(vmax-vmin)*k/gs)).length);   // the y-axis column fits its longest label
+      if(new Set(Array.from({length:gs+1},(_,k)=>yf(vmin+k*st))).size>gs) break; } }   // (2,050 and 2,100 both read "2.1k": a bigger step)
+  { let L=0; for(let k=0;k<=gs;k++) L=Math.max(L,String(yf(vmin+(vmax-vmin)*k/gs)).length);   // the y-axis column fits its longest label
     mL=nar?Math.round(Math.min(W*.3,Math.max(34,L*F.ch+12))):Math.round(Math.min(130,Math.max(56,L*F.ch+14))); pw=W-mL-mR; }
   const xn=opts.xnum?months.map(Number):null, x0=xn?Math.min(...xn):0, x1=xn?Math.max(...xn):0;
   const xi=xn?(i=> mL + (x1>x0? pw*(xn[i]-x0)/(x1-x0) : pw/2)):(i=> mL + (n<=1? pw/2 : pw*i/(n-1)));
@@ -14648,7 +14648,7 @@ function bTrendChart(months, values, opts){
   let grid='';
   for(let k=0;k<=gs;k++){ const v=vmin+(vmax-vmin)*k/gs, y=yv(v).toFixed(1);
     grid+=`<line x1="${mL}" y1="${y}" x2="${W-mR}" y2="${y}" stroke="#22314f" stroke-width="1"/>`
-        + `<text x="${mL-(nar?6:9)}" y="${(+y+4).toFixed(1)}" text-anchor="end" font-size="${F.y}" fill="#8496b5">${fmt(v)}</text>`; }
+        + `<text x="${mL-(nar?6:9)}" y="${(+y+4).toFixed(1)}" text-anchor="end" font-size="${F.y}" fill="#8496b5">${yf(v)}</text>`; }
   const step=Math.max(1,Math.ceil(n/(nar?Math.max(2,Math.floor(pw/56)):8))); let xl='';
   let xShow=null;
   if(xn){ // xnum: the days people read first (D0, D1, D3, D7, D14, D30, D45, D60, D90, then every 30) and the end point

@@ -310,5 +310,15 @@ const CASES = {
     out.same = ['2050,2270', '950,1010', '99400,100900', '0.1,0.4'].map(q => { const [a, b] = q.split(',').map(Number); ctx.__v = [a, b, a, b]; const s = run(`bTrendChart(['2026-01-01','2026-01-02','2026-01-03','2026-01-04'],__v,{cw:400,gaps:true,auto:true,color:'#111',xlab:d=>d,fmt:trioK})`);
       return [...s.matchAll(/text-anchor="end" font-size="11" fill="#8496b5">([^<-]*)</g)].map(m => m[1]); });
     return out; });
+  // each card's own number formats on made-up values of every size: the axis' steps read as they are drawn (even), users are whole
+  await step('axis', () => { set({}); run('__bt=bTrendChart; __o={}; bTrendChart=(m,v,o)=>{ __o[o.idp]=o; return __bt(m,v,o); }; trioHtml(); bTrendChart=__bt; 1');
+    let z = 11; const rnd = () => (z = z * 48271 % 2147483647) / 2147483647, out = {}, num = l => parseFloat(l.replace(/[^\d.]/g, '')) * (/M/.test(l) ? 1e6 : /k/.test(l) ? 1e3 : 1);
+    const look = (id, a, b) => { ctx.__v = [a, b, a, b]; const s = run(`bTrendChart(['2026-01-01','2026-01-02','2026-01-03','2026-01-04'],__v,Object.assign({},__o['trio${id}'],{lines:[],shade:null,tl:null,cw:400}))`);
+      return [[...s.matchAll(/text-anchor="end" font-size="11" fill="#8496b5">([^<-]*)</g)].map(m => m[1]).filter(l => !/ Jan/.test(l)), /fill="#eaf6ff"[^>]*>([^<]*)</.exec(s)[1]]; };
+    for (const [id, top] of [['dau', 6], ['d1', 1.9], ['rev', 5]]) { const bad = []; let part = 0;
+      for (let n = 0; n < 300; n++) { const a = Math.pow(10, rnd() * (top + 1) - 1), b = a * (1 + rnd() * rnd()), [t, e] = look(id, a, b), v = t.map(num), d = v.slice(1).map((x, i) => x - v[i]);
+        if (d.some(x => Math.abs(x - d[0]) > 1e-6 * v[v.length - 1])) bad.push(t.join(' ')); part += /\.\d+$/.test(e); }
+      out[id] = [bad.length, bad.slice(0, 3), part]; }
+    out.see = [look('dau', 1050.4, 1899.6), look('dau', 2050, 2270), look('rev', 12020, 12960), look('d1', 17.3, 18.6), look('dau', 60.3, 79.9)]; return out; });
   process.stdout.write(JSON.stringify({ errors, rep }));
 })().catch(e => { errors.push('MAIN ' + (e.stack || e.message)); process.stdout.write(JSON.stringify({ errors, rep })); });
