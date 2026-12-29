@@ -12,15 +12,18 @@ Measured (gads_inst_probe + the device stores, 2 Nov 2026): GA4's Google Ads fir
 Ads' own first-open count on the 8 biggest apps.
 
 Store, kept for good: data/ga4_newusers/<key>.json.gz (private repo)
-    {"v", "app_id", "package", "property_id", "stream_id", "time_zone", "recent_at",
+    {"v", "app_id", "package", "property_id", "stream_id", "time_zone", "recent_at", "upto" (only while a catch-up is cut:
+     the last day it read),
      "days": {YYYY-MM-DD: {"a": {cc: users}, "p": {cc: users}}}   ({} parts = GA4 named nobody; "--" = no country),
      "mark": {YYYY-MM-DD: "s" (read from a GA4 sample) | "t" (subject to thresholding)},
      "backfill": {"oldest": the oldest day read, "done": reached the app's history start}}
 Per app and run (at most MAX_CALLS calls; the property's quota floors as the Audience fetch's; the run's budget):
   * every REFRESH_HOURS the last RECENT_DAYS days (today … FINAL_LAG days back: GA4 still adds to them; the day turning
-    FINAL_LAG old gets its final read here) — replaced whole;
+    FINAL_LAG old gets its final read here) — replaced whole; the days a longer outage left unread or not final are
+    read first, oldest first, CHUNK_DAYS at a time and apart from the window (GA4 samples a range that still changes);
   * the backfill: CHUNK_DAYS at a time, newest first, from the day before the recent window back to the app's history
-    start (the Uninstall store's). Days older than RECENT_DAYS are final in GA4 (their last read was FINAL_LAG days on).
+    start (the Uninstall store's). Days older than RECENT_DAYS are final in GA4 (their last read was FINAL_LAG days on);
+    then any day the history still lacks (a hole, a history start that moved back), the stored days left as they are.
 Switched by GA4_NEWUSERS. Never raises; never prints (log_line: counts only).
 """
 import json
@@ -88,18 +91,28 @@ def read(ga, a, b):
 
 def step_app(ga, store, today, hs, now):
     """One app's run on its store → "fetched" (something read) or "fresh" (nothing due). Raises Stop (gf.Stop)."""
-    did, now_iso = False, gu._now_iso(now)
+    did, now_iso, one = False, gu._now_iso(now), timedelta(days=1)
     days = store.setdefault("days", {})
     mark = store.setdefault("mark", {})
     recent = today - timedelta(days=RECENT_DAYS - 1)
     first = min(hs, recent) if hs else recent
-    if gu._hours_since(store.get("recent_at"), now) >= REFRESH_HOURS:
-        got, mk = read(ga, max(first, gu.refresh_from(store, recent, RECENT_DAYS)), today)
+
+    def take(a, b):
+        got, mk = read(ga, a, b)
         for d, rec in got.items():
             days[d] = rec                               # the newest read of a still-changing day wins
             mark.pop(d, None)
         mark.update(mk)
+    if gu._hours_since(store.get("recent_at"), now) >= REFRESH_HOURS:
+        lo = max(first, gu.refresh_from(store, recent, RECENT_DAYS))
+        if store.get("upto"):                           # a catch-up cut in the middle: on from its last piece
+            lo = max(lo, gu._d(store["upto"]) + one)
+        for a, b in gf._chunks(lo, recent - one, CHUNK_DAYS):   # a longer outage: the days it left unread or not final
+            take(a, b)
+            store["upto"] = b.isoformat()
+        take(recent, today)
         store["recent_at"] = now_iso
+        store.pop("upto", None)
         did = True
     bf = store.setdefault("backfill", {})
     while not bf.get("done"):
@@ -108,13 +121,13 @@ def step_app(ga, store, today, hs, now):
             bf["done"] = True
             break
         a = max(first, top - timedelta(days=CHUNK_DAYS - 1))
-        got, mk = read(ga, a, top)
-        for d, rec in got.items():
-            days[d] = rec
-            mark.pop(d, None)
-        mark.update(mk)
+        take(a, top)
         bf["oldest"] = a.isoformat()
         did = True
+    for run in gu._runs([d for d in gu._days(first, recent - one) if d.isoformat() not in days], 1):
+        for a, b in gf._chunks(*run, CHUNK_DAYS):       # a hole in the history: only the days it lacks
+            take(a, b)
+            did = True
     return "fetched" if did else "fresh"
 
 

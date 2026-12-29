@@ -19,7 +19,8 @@ biggest app's ad unit read lost a part of its impressions — and its eCPMs read
 GA4's standard reports keep these aggregates for the property's whole life.
 
 Store, kept for good: data/ga4_nvr/<key>.json.gz (private repo)
-    {"v", "app_id", "package", "property_id", "stream_id", "time_zone", "recent_at",
+    {"v", "app_id", "package", "property_id", "stream_id", "time_zone", "recent_at", "upto" (only while a catch-up is cut:
+     the last day it read),
      "days": {YYYY-MM-DD: {"u": [[nvr, format, ad unit, revenue, impressions], …], "c": [[nvr, cc, revenue, impressions], …],
                            "s": [[nvr, sessions, users], …], "a": [[nvr, revenue, impressions], …] (an instance with
                            "a" in PARTS)}}     (nvr: "n" new · "r" returning · "x" not set; [] = nothing)
@@ -32,13 +33,15 @@ Store, kept for good: data/ga4_nvr/<key>.json.gz (private repo)
      "backfill": {"oldest": the oldest day read, "done": reached the app's history start}}
 Per app and run (at most MAX_CALLS calls; the property's quota floors as the Audience fetch's; the run's budget):
   * every REFRESH_HOURS the last RECENT_DAYS days (today … FINAL_LAG days back: GA4 still adds to them; the day turning
-    FINAL_LAG old gets its final read here) — replaced whole;
+    FINAL_LAG old gets its final read here) — replaced whole; the days a longer outage left unread or not final are
+    read first, oldest first, CHUNK_DAYS at a time and apart from the window (GA4 samples a range that still changes);
   * a day that left that window still marked "s" (GA4 sampled the still-changing range — a busy app's raw events) is read
     once more ALONE when final, newest first (whole from GA4's daily tables), "rr": {day: 1} keeping it from being asked
     twice (one that stays sampled keeps its mark); a day marked before the store kept each read's own flag ("mp") is
     read alone once more too, to learn them;
   * the backfill: CHUNK_DAYS at a time, newest first, from the day before the recent window back to the app's history
-    start (the Uninstall store's). Days older than RECENT_DAYS are final in GA4 (their last read was FINAL_LAG days on).
+    start (the Uninstall store's). Days older than RECENT_DAYS are final in GA4 (their last read was FINAL_LAG days on),
+    then any day the history still lacks (a hole, a history start that moved back), the stored days left as they are.
     A final day is not always WHOLE: on a busy app GA4 can fold a part of a day's ad units into its "(other)" row (seen in the
     same split read without the eventName filter), which that filter drops — less revenue, fewer rows, no sampling
     or thresholding flag (found 16 Nov 2026 on the first backfill chunk's newest days). So
@@ -272,14 +275,15 @@ def step_app(ga, store, today, hs, now, ask=()):
     """One app's run on its store → "fetched" (something read) or "fresh" (nothing due). Raises Stop (gf.Stop). ask: the
     days REREAD names for the app (a final day the store has is read again alone, bounded: RQ_GAP_H / RQ_CAP; a day
     not named is never read again for it)."""
-    did, now_iso = False, gu._now_iso(now)
+    did, now_iso, one = False, gu._now_iso(now), timedelta(days=1)
     days = store.setdefault("days", {})
     mark = store.setdefault("mark", {})
     recent = today - timedelta(days=RECENT_DAYS - 1)
     first = min(hs, recent) if hs else recent
     mp = store.setdefault("mp", {})                     # each read's own flag of a day ({} = whole)
-    if gu._hours_since(store.get("recent_at"), now) >= REFRESH_HOURS:
-        got, mk, pm = read(ga, max(first, gu.refresh_from(store, recent, RECENT_DAYS)), today)
+
+    def take(a, b):
+        got, mk, pm = read(ga, a, b)
         lone = [store[k] for k in ("rr", "rt") if isinstance(store.get(k), dict)]
         for d, rec in got.items():
             days[d] = rec                               # the newest read of a still-changing day wins
@@ -288,7 +292,16 @@ def step_app(ga, store, today, hs, now, ask=()):
             for x in lone:                              # a day read alone before — under a shorter window
                 x.pop(d, None)                          # (GA4_FINAL_DAYS raised): read alone again once it leaves
         mark.update(mk)
+    if gu._hours_since(store.get("recent_at"), now) >= REFRESH_HOURS:
+        lo = max(first, gu.refresh_from(store, recent, RECENT_DAYS))
+        if store.get("upto"):                           # a catch-up cut in the middle: on from its last piece
+            lo = max(lo, gu._d(store["upto"]) + one)
+        for a, b in gf._chunks(lo, recent - one, CHUNK_DAYS):   # a longer outage: the days it left unread or not final
+            take(a, b)
+            store["upto"] = b.isoformat()
+        take(recent, today)
         store["recent_at"] = now_iso
+        store.pop("upto", None)
         did = True
     # a FINAL day still marked sampled — read while GA4 was still filling it: a busy app's newest days come back sampled
     # (GA4 answers a still-changing range from its raw events), a final day whole — is read once more, ALONE, newest
@@ -408,6 +421,10 @@ def step_app(ga, store, today, hs, now, ask=()):
             _remark(mark, d, pm[d])
         bf["oldest"] = a.isoformat()
         did = True
+    for run in gu._runs([d for d in gu._days(first, recent - one) if d.isoformat() not in days], 1):
+        for a, b in gf._chunks(*run, CHUNK_DAYS):       # a hole in the history: only the days it lacks
+            take(a, b)
+            did = True
     # a FINAL day whose ad units hold less revenue than its countries (u_short): its ad units read again ALONE (one call,
     # by country too, the countries added up), newest first, once — "rt" —; the copy closer to the country read stays,
     # even one GA4 sampled (_merge). After the backfill: every chunk's days are checked too, and none overwrites a day

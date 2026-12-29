@@ -232,15 +232,15 @@ def test_nvr_a_day_read_alone_under_the_pins_window_is_read_alone_again_once_it_
         assert _iso(d) not in store["mark"] and store["mp"][_iso(d)] == {}
 
 
-@pytest.mark.parametrize("name", MONTHLY)
+@pytest.mark.parametrize("name", sorted(set(PER_RANGE) - {"ga4_source"}))      # (ga4_source: one read for both)
 def test_an_outage_is_caught_up_to_the_8_day_window(final_days, tmp_path, name):
-    m, hs, root = final_days(7, MODS[name]), ago(30), str(tmp_path)
-    meta = {"v": m.STORE_V}
-    m.step_app(Ranges(), meta, root, "app-1", TODAY, hs, NOW)
+    m, per, hs, root = _at7(final_days, name), PER_RANGE[name], ago(30), str(tmp_path)
+    st = {"v": m.STORE_V}
+    _step(name, m, Ranges(), st, TODAY, hs, NOW, root)
     back, ga = TODAY + timedelta(days=10), Ranges()                 # ten days without a run
-    m.step_app(ga, meta, root, "app-1", back, hs, NOW + timedelta(days=10))
-    assert ga.asked == [(_iso(ago(6)), _iso(ago(8, back))), (_iso(ago(7, back)), _iso(back))]   # (6 days old then: not final)
-    assert meta["final"] == _iso(ago(7, back))
+    _step(name, m, ga, st, back, hs, NOW + timedelta(days=10), root)
+    assert ga.asked == [x for r in ((_iso(ago(6)), _iso(ago(8, back))), (_iso(ago(7, back)), _iso(back))) for x in [r] * per]
+    assert st.get("final") == (_iso(ago(7, back)) if name in MONTHLY else None)     # (6 days old at the last run: not final)
 
 
 # ── ga4_firstopen_cc: the newest 3 days every refresh, the older not-final ones once a UTC day ──────────────────────

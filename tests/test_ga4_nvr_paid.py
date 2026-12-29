@@ -292,8 +292,9 @@ def test_be_fsq_off_stops_the_re_reads_whatever_list_is_on_disk(tmp_path, monkey
     for off in ("false", "0", "off", "no"):
         monkeypatch.setenv("BE_FSQ", off)
         assert gnp.MOD._asks(str(tmp_path)) == {}, off
-    store = {"v": gv.STORE_V, "days": {"2026-10-20": {"c": [], "a": []}}, "mark": {}, "mp": {}, "rr": {},
-             "recent_at": gu._now_iso(NOW), "backfill": {"done": True}}
+    hs = _date(2026, 10, 20)
+    store = {"v": gv.STORE_V, "days": {d.isoformat(): {"c": [], "a": []} for d in _days(hs, TODAY)}, "mark": {}, "mp": {},
+             "rr": {}, "recent_at": gu._now_iso(NOW), "backfill": {"done": True}}
     before = json.dumps(store, sort_keys=True)
 
     class NoCall:
@@ -301,7 +302,7 @@ def test_be_fsq_off_stops_the_re_reads_whatever_list_is_on_disk(tmp_path, monkey
 
         def report_all(self, *a, **k):
             raise AssertionError("a GA4 call")
-    gnp.MOD.step_app(NoCall(), store, TODAY, _date(2026, 1, 1), NOW, gnp.MOD._asks(str(tmp_path)).get("k1") or ())
+    gnp.MOD.step_app(NoCall(), store, TODAY, hs, NOW, gnp.MOD._asks(str(tmp_path)).get("k1") or ())
     assert json.dumps(store, sort_keys=True) == before
 
 

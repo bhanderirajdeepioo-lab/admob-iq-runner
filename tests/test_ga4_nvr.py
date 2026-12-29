@@ -116,6 +116,17 @@ def _ranges(ga):
     return [(x["dateRanges"][0]["startDate"], x["dateRanges"][0]["endDate"]) for x in ga.asked[::3]]
 
 
+def _cut(make, store, hs):
+    """The next two days, each run cut right after its window read (a quota stop): what left the window still waits."""
+    for i in (1, 2):
+        try:
+            gv.step_app(make(TODAY + timedelta(days=i), stop_after=3), store, TODAY + timedelta(days=i), hs,
+                        NOW + timedelta(days=i))
+            raise AssertionError("no stop")
+        except gf.Stop:
+            pass
+
+
 def test_a_final_day_still_marked_sampled_is_read_once_more_alone_newest_first():
     """16 Nov 2026 (the Breakeven card's day 1 on the busiest app): its newest days kept the sampled mark of the read made
     while GA4 was filling them — once final, each is read again alone and whole; never twice."""
@@ -123,6 +134,7 @@ def test_a_final_day_still_marked_sampled_is_read_once_more_alone_newest_first()
     gv.step_app(RawGA(TODAY), store, TODAY, hs, NOW)
     recent = [(TODAY - timedelta(days=i)).isoformat() for i in range(gv.RECENT_DAYS)]
     assert sorted(store["mark"]) == sorted(recent) and set(store["mark"].values()) == {"s"} and store["rr"] == {}
+    _cut(RawGA, store, hs)
     later, t2 = TODAY + timedelta(days=3), NOW + timedelta(days=3)
     ga = RawGA(later)
     assert gv.step_app(ga, store, later, hs, t2) == "fetched"
@@ -138,6 +150,7 @@ def test_a_final_day_still_marked_sampled_is_read_once_more_alone_newest_first()
 def test_a_final_day_that_stays_sampled_keeps_its_mark_and_is_not_asked_again_and_a_stop_resumes():
     hs, store = TODAY - timedelta(days=20), {"v": gv.STORE_V}
     gv.step_app(RawGA(TODAY), store, TODAY, hs, NOW)                         # (the history whole, the window sampled)
+    _cut(RawGA, store, hs)
     later, t2 = TODAY + timedelta(days=3), NOW + timedelta(days=3)
     ga = FakeGA(sampled=True, stop_after=3 + 3)                             # (from here on every read comes back sampled)                             # the window + one day alone, then a stop
     try:
@@ -210,6 +223,7 @@ def test_a_final_day_whose_ad_unit_read_was_sampled_is_read_once_more_alone_and_
     gv.step_app(UnitRawGA(TODAY), store, TODAY, hs, NOW)
     d = (TODAY - timedelta(days=2)).isoformat()
     assert store["mark"][d] == "s" and store["mp"][d] == {"u": "s"} and store["days"][d]["u"][0][3] == 1.5
+    _cut(UnitRawGA, store, hs)
     later, t2 = TODAY + timedelta(days=3), NOW + timedelta(days=3)
     ga = UnitRawGA(later)
     gv.step_app(ga, store, later, hs, t2)
