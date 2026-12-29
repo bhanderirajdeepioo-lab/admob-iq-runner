@@ -1,7 +1,7 @@
 """📈 eCPM first session vs returning — the fetch (admob_iq.fetch.ga4_nvr), offline with a fake GA4 and made-up ad units /
 countries / numbers: the three reads (ad unit, country, sessions) by newVsReturning, "(not set)" kept as "x", the recent days
-every hour, the history newest first in chunks down to the history start (resumed after a stop), sampled days marked, and a
-counts-only line."""
+every hour, the history newest first in chunks down to the history start (resumed after a stop), sampled days marked, a final
+day's ad units held to its country read (short: read once more alone), and a counts-only line."""
 import json
 from datetime import date, datetime, timedelta, timezone
 
@@ -37,7 +37,10 @@ class FakeGA:
                     base = {"date": d.strftime("%Y%m%d"), "newVsReturning": nv}
                     if "adUnitName" in dims:
                         for fm, un in UNITS:
-                            rows.append(dict(base, adFormat=fm, adUnitName=un, totalAdRevenue=rev / 2, eventCount=imps // 2))
+                            r = dict(base, adFormat=fm, adUnitName=un, totalAdRevenue=rev / 2, eventCount=imps // 2)
+                            by = ((0.6, imps // 2 - imps // 5, "XA"), (0.4, imps // 5, "XB"))     # (by country too)
+                            rows += [dict(r, countryId=c, totalAdRevenue=rev / 2 * x, eventCount=i) for x, i, c in by
+                                     ] if "countryId" in dims else [r]
                     elif "countryId" in dims:
                         rows.append(dict(base, countryId="XA", totalAdRevenue=rev * 0.6, eventCount=int(imps * 0.6)))
                         rows.append(dict(base, countryId="(not set)", totalAdRevenue=rev * 0.4, eventCount=int(imps * 0.4)))
@@ -362,12 +365,13 @@ def test_a_lone_read_part_is_replaced_only_by_a_better_chunk_part_and_a_day_with
 # disagreed with their cohort read): that day read again alone — bounded; no other day ───────────────────────────────
 
 class BumpGA(FakeGA):
-    """GA4 that answers each later read of a range with new numbers (the n-th call's revenue × n): a re-read shows."""
+    """GA4 that answers each later range with new numbers (the n-th range's revenue × (1 + n), the same in its three
+    reads): a re-read shows."""
     def report_all(self, body, **kw):
         rows = super().report_all(body, **kw)
         for r in rows:
             if "totalAdRevenue" in r:
-                r["totalAdRevenue"] = r["totalAdRevenue"] * (1 + self.calls)
+                r["totalAdRevenue"] = r["totalAdRevenue"] * (1 + (self.calls + 2) // 3)
         return rows
 
 
@@ -471,3 +475,177 @@ def test_a_named_day_read_alone_for_its_sampled_mark_starts_its_gap_clock():
     ga = BumpGA()
     gv.step_app(ga, store, TODAY, hs, t + timedelta(hours=25), [d])
     assert _lone(ga) == [(d, d)] and store["rq"][d][0] == 1                  # a day later: its first try
+
+
+# ── the tie check (29 Dec 2026): on a busy app GA4 can fold a part of a final day's ad units into its "(other)" row, which
+# the eventName filter drops — no flag, so no rule read the day again. The ad-unit read is held to the country read ──────
+
+class FoldGA(FakeGA):
+    """The ad-unit read of a `fold` day comes without its banner — half the day's revenue, no flag —, alone as well. Read
+    by country too, that day comes back `lone`: "whole", "sampled" (the banner back, flagged, a tenth over) or "less" (no
+    row at all)."""
+    def __init__(self, fold=(), lone="whole", **kw):
+        super().__init__(**kw)
+        self.fold, self.lone = {x.replace("-", "") for x in fold}, lone
+
+    def report_all(self, body, **kw):
+        rows, dims = super().report_all(body, **kw), [x["name"] for x in body["dimensions"]]
+        if "adUnitName" not in dims:
+            return rows
+        if "countryId" not in dims:
+            return [r for r in rows if r["date"] not in self.fold or r["adFormat"] != "Banner"]
+        if self.lone == "sampled":
+            self.last_metas = [{"samplingMetadatas": [{"samplesReadCount": "1"}]}]
+            return [dict(r, totalAdRevenue=r["totalAdRevenue"] * 1.1) for r in rows]
+        return rows if self.lone == "whole" else []
+
+
+def _ago(n, today=TODAY):
+    return (today - timedelta(days=n)).isoformat()
+
+
+def _alone(ga):
+    """The one-day reads made: [(day, the dimensions after date and newVsReturning)]."""
+    return [(b["dateRanges"][0]["startDate"], [x["name"] for x in b["dimensions"]][2:]) for b in ga.asked
+            if b["dateRanges"][0]["startDate"] == b["dateRanges"][0]["endDate"]]
+
+
+UNIT = ["adFormat", "adUnitName", "countryId"]              # (one short day's lone read)
+
+
+def test_a_final_day_whose_ad_units_are_short_has_them_read_once_more_alone_newest_first():
+    hs, store = TODAY - timedelta(days=20), {"v": gv.STORE_V}
+    ga = FoldGA([_ago(1), _ago(8), _ago(12)])
+    gv.step_app(ga, store, TODAY, hs, NOW)
+    assert _alone(ga) == [(_ago(8), UNIT), (_ago(12), UNIT)] and ga.calls == 3 + 3 + 2     # one call a day, "u" only
+    assert store["rt"] == {_ago(8): 1, _ago(12): 1} and store["mark"] == {}
+    assert store["days"][_ago(8)] == store["days"][_ago(9)] and store["mp"][_ago(8)] == {}  # whole, as its neighbour
+    assert len(store["days"][_ago(1)]["u"]) == 3                             # (short in the window: still read hourly …)
+    later, t2 = TODAY + timedelta(days=5), NOW + timedelta(days=5)
+    ga = FoldGA([_ago(1), _ago(8), _ago(12)])
+    gv.step_app(ga, store, later, hs, t2)
+    assert _alone(ga) == [(_ago(1), UNIT)] and len(store["days"][_ago(1)]["u"]) == 6        # (… read alone once final)
+    ga = FoldGA([_ago(1), _ago(8), _ago(12)])
+    gv.step_app(ga, store, later, hs, t2 + timedelta(hours=1))
+    assert _alone(ga) == [] and ga.calls == 3                                               # the window only: never twice
+
+
+def test_a_short_day_takes_a_fuller_sampled_read_and_no_rule_asks_it_again():
+    hs, d = TODAY - timedelta(days=20), _ago(8)
+    store = {"v": gv.STORE_V}
+    gv.step_app(FoldGA([d], lone="sampled"), store, TODAY, hs, NOW)
+    assert [r[3] for r in store["days"][d]["u"][:2]] == [1.1, 1.1] and len(store["days"][d]["u"]) == 6
+    assert store["mp"][d] == {"u": "s"} and store["mark"] == {d: "s"}         # its flag kept; the country copy is whole
+    ga = FoldGA([d], lone="sampled")
+    gv.step_app(ga, store, TODAY, hs, NOW + timedelta(minutes=20))
+    assert ga.calls == 0
+
+
+def test_a_short_day_keeps_its_copy_when_the_lone_read_is_no_fuller_and_is_asked_once():
+    hs, d = TODAY - timedelta(days=20), _ago(8)
+    store = {"v": gv.STORE_V}
+    ga = FoldGA([d], lone="less")
+    gv.step_app(ga, store, TODAY, hs, NOW)
+    assert _alone(ga) == [(d, UNIT)] and len(store["days"][d]["u"]) == 3 and store["rt"] == {d: 1}
+    ga = FoldGA([d], lone="less")
+    gv.step_app(ga, store, TODAY, hs, NOW + timedelta(minutes=20))
+    assert ga.calls == 0
+
+
+def test_an_older_stores_short_days_are_each_read_once_across_stopped_runs():
+    """A store read before the check (no "rt", days with no flags kept, backfill done): its short days, however old, are
+    read alone as the call cap allows — a stopped run's rest in the next one."""
+    hs, store = TODAY - timedelta(days=40), {"v": gv.STORE_V}
+    gv.step_app(FakeGA(), store, TODAY, hs, NOW)
+    fold = [_ago(n) for n in (10, 11, 12, 13)]
+    for d in fold:
+        store["days"][d]["u"] = [r for r in store["days"][d]["u"] if r[1] != "Banner"]
+        del store["mp"][d]
+    del store["rt"]
+    ga = FoldGA(fold, stop_after=3)
+    try:
+        gv.step_app(ga, store, TODAY, hs, NOW + timedelta(minutes=20))
+        raise AssertionError("no stop")
+    except gf.Stop:
+        pass
+    assert [d for d, _ in _alone(ga)] == fold[:3] and sorted(store["rt"]) == sorted(fold[:3])
+    ga = FoldGA(fold)
+    assert gv.step_app(ga, store, TODAY, hs, NOW + timedelta(minutes=40)) == "fetched"
+    assert _alone(ga) == [(fold[3], UNIT)]
+    assert all(len(store["days"][d]["u"]) == 6 and store["mp"][d] == {} for d in fold) and store["mark"] == {}
+
+
+def test_short_is_a_group_over_the_tolerance_under_its_country_read():
+    def rec(un, ur, cn=100.0, cr=200.0):
+        return {"u": [["n", "Banner", "b", un, 1], ["r", "Banner", "b", ur, 1]],
+                "c": [["n", "XA", cn / 2, 1], ["n", "XB", cn / 2, 1], ["r", "XA", cr, 1], ["x", "XA", 50.0, 1]]}
+    assert gv.u_tie(rec(90.0, 220.0)) == [0.9, 1.1]
+    assert gv.u_short(rec(97.0, 200.0), {}) and gv.u_short(rec(100.0, 194.0), {})       # either group: 3 % under
+    assert not gv.u_short(rec(98.5, 197.0), {}) and not gv.u_short(rec(150.0, 300.0), {})   # 1.5 % under; over
+    assert not gv.u_short(rec(0.0, 0.0, cn=0.9, cr=0.9), {}) and gv.u_short(rec(0.0, 0.0, cn=1.0, cr=0.9), {})   # cents
+    assert not gv.u_short(rec(50.0, 100.0), {"u": "s"}) and not gv.u_short(rec(50.0, 100.0), {"c": "s"})   # a sample's
+    assert gv.u_short(rec(50.0, 100.0), {"s": "s"}) and gv.u_short(rec(50.0, 100.0), {"u": "t"})
+    assert not gv.u_short({"c": rec(1, 1)["c"]}, {}) and not gv.u_short(None, {})           # (no ad-unit read held)
+
+
+def test_a_short_lone_read_for_a_sampled_mark_never_replaces_the_fuller_sampled_ad_units():
+    """The window's ad-unit read came sampled but whole; the day's lone read, once final, comes unflagged and short: the
+    fuller copy and its flag stay, the country and sessions reads are the lone ones."""
+    hs, d = TODAY - timedelta(days=20), _ago(4)
+
+    class G(FoldGA):
+        def report_all(self, body, **kw):
+            rows = super().report_all(body, **kw)
+            a, b = (body["dateRanges"][0][k] for k in ("startDate", "endDate"))
+            one = a == b
+            if "adUnitName" in [x["name"] for x in body["dimensions"]]:
+                self.last_metas = [{"samplingMetadatas": [{"samplesReadCount": "1"}]}] if b >= TODAY.isoformat() else [{}]
+                return [r for r in rows if r["adFormat"] != "Banner"] if one else rows
+            return [dict(r, sessions=r["sessions"] + 1) if "sessions" in r else r for r in rows] if one else rows
+    store = {"v": gv.STORE_V}
+    gv.step_app(G(), store, TODAY, hs, NOW)
+    ga = G()
+    gv.step_app(ga, store, TODAY + timedelta(days=1), hs, NOW + timedelta(days=1))
+    assert [x for x, _ in _alone(ga)] == [d] * 3 and store["rr"][d] == 1 and store["rt"] == {}
+    assert len(store["days"][d]["u"]) == 6 and store["mp"][d] == {"u": "s"} and store["mark"][d] == "s"
+    assert store["days"][d]["s"][0] == ["n", 11, 9]
+
+
+def test_the_ad_units_are_held_to_the_country_copy_that_stays():
+    row = lambda v: [["n", "Banner", "b", v, 1]]
+    c = lambda v: [["n", "XA", v, 1]]
+    cur, own = {"u": row(2.0), "c": c(1.0), "s": []}, {"u": "s"}              # (the country read grew: 1 → 2)
+    gv._merge(cur, own, {"u": row(1.0), "c": c(2.0), "s": []}, {})
+    assert cur == {"u": row(2.0), "c": c(2.0), "s": []} and own == {"u": "s"}
+    cur, own = {"u": row(1.2), "c": c(2.0)}, {}                               # far over is no better than short
+    gv._merge(cur, own, {"u": row(5.0)}, {"u": "s"})
+    assert cur["u"] == row(1.2) and own == {}
+
+
+def test_the_closer_ad_unit_copy_is_judged_by_both_groups():
+    """What a copy lacks adds up over the groups; what it has over counts in a sampled copy only (beside a whole one the
+    country read is the one that lacks)."""
+    u = lambda n, r: [["n", "Banner", "b", n, 1], ["r", "Banner", "b", r, 1]]
+
+    def kept(old, new, nfl={}):
+        cur = {"u": u(*old), "c": [["n", "XA", 100.0, 1], ["r", "XA", 100.0, 1]]}
+        gv._merge(cur, {}, {"u": u(*new)}, nfl)
+        return tuple(r[3] for r in cur["u"])
+    assert kept((108.0, 90.0), (111.0, 100.0)) == (111.0, 100.0)              # one group over never hides the short one
+    assert kept((110.0, 97.0), (100.0, 91.0)) == (110.0, 97.0)
+    assert kept((97.9, 100.0), (102.0, 101.5), {"u": "s"}) == (97.9, 100.0)   # a sample's noise beside a small gap …
+    assert kept((30.0, 50.0), (175.0, 100.0), {"u": "s"}) == (175.0, 100.0)   # … and beside a large one
+
+
+def test_a_day_the_window_reads_again_is_checked_anew_once_it_leaves(monkeypatch):
+    hs, d = TODAY - timedelta(days=20), _ago(6)
+    store = {"v": gv.STORE_V}
+    gv.step_app(FoldGA([d]), store, TODAY, hs, NOW)
+    assert store["rt"] == {d: 1}
+    monkeypatch.setattr(gv, "RECENT_DAYS", 8)                                 # (GA4_FINAL_DAYS raised)
+    gv.step_app(FoldGA([d]), store, TODAY, hs, NOW + timedelta(hours=1))
+    assert store["rt"] == store["rr"] == {} and len(store["days"][d]["u"]) == 3    # the window's own read: short again
+    gv.step_app(FoldGA([d]), store, TODAY + timedelta(days=1), hs, NOW + timedelta(days=1))
+    ga = FoldGA([d])
+    gv.step_app(ga, store, TODAY + timedelta(days=2), hs, NOW + timedelta(days=2))
+    assert _alone(ga) == [(d, UNIT)] and len(store["days"][d]["u"]) == 6

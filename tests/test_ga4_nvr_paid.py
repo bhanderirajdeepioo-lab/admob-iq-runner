@@ -145,6 +145,7 @@ def test_the_country_and_whole_reads_two_calls_a_range_every_read_held_to_google
     assert want_c() != want_c(paid=False) and want_a() != want_a(paid=False)
     assert all(gv.copy_gap(v) < 1e-9 for v in days.values())           # (the country copy sums to the whole read)
     assert store["mark"] == {} and all(store["mp"][d] == {} for d in days) and store["rr"] == {}
+    assert "rt" not in store                                            # (no ad-unit read here: no tie to check)
     assert store["backfill"] == {"oldest": HS.isoformat(), "done": True}
     ga2, srv = _client(monkeypatch, gp.App, sent)
     n = len(sent)

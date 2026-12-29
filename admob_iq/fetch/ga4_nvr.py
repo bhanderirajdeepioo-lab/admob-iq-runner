@@ -12,6 +12,7 @@ THREE reads a range [a, b] (READS; PARTS = the ones made, in this order), pinned
   s   date × newVsReturning                         → sessions, activeUsers
   a   date × newVsReturning                         → totalAdRevenue, eventCount   (eventName == ad_impression) — the
       WHOLE app-level read (no country): fetch.ga4_nvr_paid's only (its yardstick, below); this store never makes it
+  uc  "u" by countryId too, the countries added up: only the lone read of a day whose "u" was short (the tie check, below)
 The impressions are the ad_impression EVENTS (eventCount): measured 3 Nov 2026 (ga4_nvrcc_probe), equal to
 publisherAdImpressions on the country read, but whole on the ad unit reads where publisherAdImpressions is not (the
 biggest app's ad unit read lost a part of its impressions — and its eCPMs read high).
@@ -24,6 +25,7 @@ Store, kept for good: data/ga4_nvr/<key>.json.gz (private repo)
                            "a" in PARTS)}}     (nvr: "n" new · "r" returning · "x" not set; [] = nothing)
      "mark": {YYYY-MM-DD: "s" (a read of the day came from a GA4 sample) | "t" (subject to thresholding)},
      "rr": {YYYY-MM-DD: 1} (a final day read once more alone for its sampled mark),
+     "rt": {YYYY-MM-DD: 1} (a final day whose ad-unit read was SHORT of its country read: "u" read once more alone),
      "rq": {YYYY-MM-DD: [times, last read]} (a final day REREAD named, read again alone — once a day while named),
      "mp": {YYYY-MM-DD: {"u" | "c" | "s": "s" | "t"}} (EACH read's own flag; {} = all three whole; "mark" = "s" when any
            read was sampled, else "t" when any was thresholded — the Breakeven card's day 1 reads only "c"'s own),
@@ -36,14 +38,23 @@ Per app and run (at most MAX_CALLS calls; the property's quota floors as the Aud
     twice (one that stays sampled keeps its mark); a day marked before the store kept each read's own flag ("mp") is
     read alone once more too, to learn them;
   * the backfill: CHUNK_DAYS at a time, newest first, from the day before the recent window back to the app's history
-    start (the Uninstall store's). Days older than RECENT_DAYS are final in GA4 (their last read was FINAL_LAG days on);
+    start (the Uninstall store's). Days older than RECENT_DAYS are final in GA4 (their last read was FINAL_LAG days on).
+    A final day is not always WHOLE: on a busy app GA4 can fold a part of a day's ad units into its "(other)" row (seen in the
+    same split read without the eventName filter), which that filter drops — less revenue, fewer rows, no sampling
+    or thresholding flag (found 16 Nov 2026 on the first backfill chunk's newest days). So
+  * the tie check, on every final day the store has: the ad-unit read's revenue against the country read's, new and
+    returning apart. More than U_TOL short (u_short) → its ad units are read once more ALONE, newest first, within
+    MAX_CALLS, "rt": {day: 1} keeping it from being asked twice. That read is "uc": by country too, GA4 answers from its
+    raw events — sampled, but near whole (one day alone: ga4_nvrcc_probe, 3 Nov 2026; such short days: ga4_nvr_uc's
+    store, 29 Dec 2026) —, while it can give the plain split from the same folded table again;
   * a part of PARTS a stored day lacks (an instance's PARTS grew: fetch.ga4_nvr_paid's "a", 11 Dec 2026) is read ALONE
     for those days, CHUNK_DAYS at a time, newest first — before the backfill, so a day read alone keeps every part.
-A day read again ALONE (the sampled-mark read, REREAD's) keeps each stored part unless the new one is better — whole >
-thresholded > sampled — except the country copy "c" of an instance that reads "a": where the stored copy is OFF its
-whole read (copy_gap over CPY_TOL), the copy closer to the whole read wins, whatever its flag (owner, 8 Dec 2026: "jab
-tak data na aa jaye pura tab tak vo date final kyu hui ?" — a whole-flagged copy GA4 got wrong must not outrank a copy
-that agrees with GA4's whole read).
+A day read again ALONE (the sampled-mark read, REREAD's, the tie check's) keeps each stored part unless the new one is
+better — whole > thresholded > sampled — except the country copy "c" of an instance that reads "a": where the stored copy
+is OFF its whole read (copy_gap over CPY_TOL), the copy closer to the whole read wins, whatever its flag (owner, 8 Dec
+2026: "jab tak data na aa jaye pura tab tak vo date final kyu hui ?" — a whole-flagged copy GA4 got wrong must not outrank
+a copy that agrees with GA4's whole read). The ad units "u" the same way against the country copy: where one of
+the two is short of it (u_short), the closer one wins (u_off), even a sampled one.
 Switched by GA4_NVR. Never raises; never prints (log_line: counts only). A second instance of this module
 (fetch.ga4_paid.instance: its own globals — APP, NAME, DIR, PARTS and its knobs) runs this same code on a store of its
 own: fetch.ga4_nvr_paid, the "c" read of Google Ads users only.
@@ -75,7 +86,8 @@ EV = ("totalAdRevenue", "eventCount")                # the ad reads: impressions
 READS = {"u": ((NVR, "adFormat", "adUnitName"), EV, EVENT),     # a part → its read: the dimensions after date, the
          "c": ((NVR, "countryId"), EV, EVENT),                  # metrics, the eventName filter (None: every event)
          "s": ((NVR,), ("sessions", "activeUsers"), None),
-         "a": ((NVR,), EV, EVENT)}                              # (the whole app-level read: an instance's — copy_gap)
+         "a": ((NVR,), EV, EVENT),                              # (the whole app-level read: an instance's — copy_gap)
+         "uc": ((NVR, "adFormat", "adUnitName", "countryId"), EV, EVENT)}      # (a short day's "u", read alone — u_short)
 PARTS = ("u", "c", "s")             # the reads made, in this order — a day's record holds exactly these parts (a second
 #                                     instance's own: fetch.ga4_nvr_paid reads "c" only)
 FINAL_LAG = ga4_final.lag(4)        # a day's last read is made this many days after it (on day D + FINAL_LAG): final
@@ -97,6 +109,11 @@ RQ_GAP_H = 24.0                     # … each such day read again a day apart, 
 #                                     the reader takes a day off its list once it agrees — "rq": {day: [times, last
 #                                     read]}) …
 RQ_CAP = 2                          # … and at most 2 such days an app a run (newest first)
+U_TOL = 0.02                        # a day's ad-unit read is SHORT (u_short) when its revenue, in a group (new, returning),
+#                                     is more than 2 % under the country read's (measured 29 Dec 2026, every app's every
+#                                     final day: a whole read stays well inside, one GA4 folded falls well outside). One
+#                                     side only: where the ad units hold MORE, the ad unit × country read agreed with them
+#                                     nearly every time — the country read is the one that lacks there
 CPY_TOL = 0.10                      # a day's country copy agrees with its whole read ("a") when its "n" revenue and
 #                                     impressions summed over the countries are each within 10 % of the whole read's
 #                                     (measured 11 Dec 2026, every app's every day: unflagged copies at most 7.2 % off)
@@ -157,20 +174,50 @@ def copy_gap(rec):
     return max(abs(c[0] / w[0] - 1.0), abs(c[1] / w[1] - 1.0))
 
 
+def u_tie(rec):
+    """A day's record → its ad-unit read's revenue ÷ its country read's, one ratio a group ("n", "r") that has $1 or more
+    in the country read (a few cents say nothing); [] = nothing to judge by."""
+    out = []
+    for k in ("n", "r") if isinstance(rec, dict) and "u" in rec else ():
+        c = sum(r[2] for r in rec.get("c") or [] if r[0] == k)
+        if c >= 1.0:
+            out.append(sum(r[3] for r in rec["u"] if r[0] == k) / c)
+    return out
+
+
+def u_short(rec, own):
+    """Did GA4 drop a part of the day's ad-unit read (own: the reads' own flags)? It folds a busy day's ad units into its
+    "(other)" row, the eventName filter drops that row, and no sampling / thresholding flag says so. With a sampled read
+    on either side: no — its gap is the sample's noise."""
+    return "s" not in (own.get("u"), own.get("c")) and any(x < 1.0 - U_TOL for x in u_tie(rec))
+
+
+def u_off(rec, own):
+    """How far a day's ad-unit read is off its country read, the gaps of both groups added up: what it lacks, and in a
+    sampled read what it has over too (a whole one that holds more: the country read is the one that lacks)."""
+    return sum(abs(1.0 - x) if own.get("u") == "s" else max(1.0 - x, 0.0) for x in u_tie(rec))
+
+
 def _merge(cur, own, new, nfl):
-    """A day read again ALONE (new: its parts, nfl: their own flags) into the stored record (cur / own: its parts and
-    their flags, changed in place): each part the new read unless the stored one is better (whole > thresholded >
-    sampled) — but a stored country copy "c" OFF its whole read "a" (copy_gap over CPY_TOL; the whole read the new
-    one, else the stored one, never a sampled one) gives way to a copy closer to it, whatever the flags (a tie: the
-    better flag, the new one if as good)."""
+    """A day read again ALONE (new: its parts — all of PARTS or some —, nfl: their own flags) into the stored record
+    (cur / own: its parts and their flags, changed in place): each part the new read unless the stored one is better
+    (whole > thresholded > sampled) — but a stored country copy "c" OFF its whole read "a" (copy_gap over CPY_TOL; the
+    whole read the new one, else the stored one, never a sampled one) gives way to a copy closer to it, whatever the
+    flags (a tie: the better flag, the new one if as good); the ad units "u" the same way against the country copy kept,
+    when either copy is short of it (u_short; u_off)."""
     yard = next((r for r, f in ((new, nfl), (cur, own)) if "a" in r and f.get("a") != "s"), None)
-    for p in PARTS:
-        gs = gn = None
+    for p in sorted(p for p in PARTS if p in new):      # ("c" before "u": its yardstick)
+        off = False                                     # (a copy off its yardstick: the closer one stays)
         if p == "c" and yard is not None and p in cur:
             gs, gn = copy_gap(dict(yard, c=cur["c"])), copy_gap(dict(yard, c=new["c"]))
-        if gs is not None and gn is not None and gs > CPY_TOL:
-            take = gn < gs or gn == gs and RANK[nfl.get(p)] >= RANK[own.get(p)]    # (off its whole read: the
-            #                                         closer one; a tie: the better flag, the new one if as good)
+            off = gs is not None and gn is not None and gs > CPY_TOL
+        elif p == "u" and p in cur:
+            it, nf = dict(cur, u=new["u"]), dict(own, u=nfl.get("u"))
+            gs, gn = u_off(cur, own), u_off(it, nf)
+            off = u_short(cur, own) or u_short(it, nf)
+        if off:
+            take = gn < gs or gn == gs and RANK[nfl.get(p)] >= RANK[own.get(p)]    # (a tie: the better flag, the new
+            #                                                                        one if as good)
         else:
             take = p not in cur or RANK[nfl.get(p)] >= RANK[own.get(p)]
         if take:
@@ -198,7 +245,7 @@ def read(ga, a, b, parts=None):
             if d is None or not (a <= d <= b):
                 continue
             k = _nvr(r.get(NVR))
-            if part == "u":
+            if part in ("u", "uc"):
                 rec = [k, str(r.get("adFormat") or ""), str(r.get("adUnitName") or ""), _r4(r.get("totalAdRevenue")),
                        int(float(r.get("eventCount") or 0))]
             elif part == "c":
@@ -233,13 +280,13 @@ def step_app(ga, store, today, hs, now, ask=()):
     mp = store.setdefault("mp", {})                     # each read's own flag of a day ({} = whole)
     if gu._hours_since(store.get("recent_at"), now) >= REFRESH_HOURS:
         got, mk, pm = read(ga, max(first, gu.refresh_from(store, recent, RECENT_DAYS)), today)
-        lone = store.get("rr")
+        lone = [store[k] for k in ("rr", "rt") if isinstance(store.get(k), dict)]
         for d, rec in got.items():
             days[d] = rec                               # the newest read of a still-changing day wins
             mark.pop(d, None)
             mp[d] = pm[d]
-            if isinstance(lone, dict):                  # a day read alone before — under a shorter window
-                lone.pop(d, None)                       # (GA4_FINAL_DAYS raised): read alone again once it leaves
+            for x in lone:                              # a day read alone before — under a shorter window
+                x.pop(d, None)                          # (GA4_FINAL_DAYS raised): read alone again once it leaves
         mark.update(mk)
         store["recent_at"] = now_iso
         did = True
@@ -258,9 +305,9 @@ def step_app(ga, store, today, hs, now, ask=()):
                      and (d not in rr or d not in mp)), reverse=True):
         got, mk, pm = read(ga, gu._d(d), gu._d(d))
         cur, own = days.get(d), mp.get(d)
-        if "a" in PARTS and isinstance(cur, dict) and isinstance(own, dict):
-            cur, own = days[d], mp[d] = dict(cur), dict(own)     # (a whole read to judge by: each part merged —
-            _merge(cur, own, got[d], pm[d])                     # a sampled lone read never replaces a whole copy)
+        if isinstance(cur, dict) and isinstance(own, dict):
+            cur, own = days[d], mp[d] = dict(cur), dict(own)     # (each part merged: a sampled lone read never
+            _merge(cur, own, got[d], pm[d])                     # replaces a whole copy, nor a u_short one a closer one)
             _remark(mark, d, own)
         else:
             days[d] = got[d]
@@ -361,6 +408,25 @@ def step_app(ga, store, today, hs, now, ask=()):
             _remark(mark, d, pm[d])
         bf["oldest"] = a.isoformat()
         did = True
+    # a FINAL day whose ad units hold less revenue than its countries (u_short): its ad units read again ALONE (one call,
+    # by country too, the countries added up), newest first, once — "rt" —; the copy closer to the country read stays,
+    # even one GA4 sampled (_merge). After the backfill: every chunk's days are checked too, and none overwrites a day
+    # read here
+    if "u" in PARTS:
+        rt = store.setdefault("rt", {})
+        for d in sorted((d for d, rec in days.items() if d not in rt and first <= gu._d(d) <= edge
+                         and u_short(rec, mp.get(d) or {})), reverse=True):
+            got, _, pm = read(ga, gu._d(d), gu._d(d), ("uc",))
+            units = {}
+            for k, fm, un, rev, imps in got[d]["uc"]:
+                v = units.setdefault((k, fm, un), [0, 0])
+                v[0], v[1] = v[0] + rev, v[1] + imps
+            cur, own = days[d], mp[d] = dict(days[d]), dict(mp.get(d) or {})
+            _merge(cur, own, {"u": sorted([*k, _r4(v[0]), v[1]] for k, v in units.items())},
+                   {"u": f for f in pm[d].values()})
+            _remark(mark, d, own)
+            rr[d] = rt[d] = 1                           # ("rr": a copy taken as a sample is not asked again for its mark)
+            did = True
     return "fetched" if did else "fresh"
 
 
