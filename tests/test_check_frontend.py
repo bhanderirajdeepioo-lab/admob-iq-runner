@@ -176,11 +176,12 @@ def test_the_ads_money_in_full(rep):
     assert re.search(r"⏸ Stop ads in Google Ads Country Cost back in 180 days With Organic Ads, last 7 days \S+ Germany 60% 65% \$400 \S+ Japan 70% 70% \$300", t)
     assert re.search(r"⬇ Halve the budget in Google Ads .* United States 80% 90% \$1,000", t)
     assert re.search(r"Small countries \(12\) \S+ PL \S+ RO … 81% 89% \$200", t) and 'data-ckans="%s|half:US.+|ours"' % A in rep["open"][A]
-    assert "Small countries: each under $500 in 4 weeks, judged together. The answer was the same 4 weeks in a row. On older installs this number was usually within 12% of the real one." in t
+    assert "Small countries: each under $500 in 4 weeks, judged together. Told only after 4 weeks in a row under 85%; stop = under 75% now. On older installs this number was usually within 12% of the real one." in t
     assert "All ads running now: 90% of the cost comes back in 180 days, 95% with Organic." in t and "about 50% of them, in 20 earlier cases" in t
     t = text(rep["open"][B])
     assert re.search(r"Raise the budget a little, about 20% in Google Ads Country Cost back in 90 days Ads, last 7 days \S+ India 160% \$1,000", t)
     assert "Organic new users there rose about 20% (40 times)" in t and "With Organic" not in t
+    assert "Raise is told only after 4 weeks in a row over 130% in 90 days." in t and "under 85%" not in t
     t = text(rep["open"][F])
     assert "All countries 50% forecast 55% $3,000" in t and "50% of the cost comes back in 180 days, 55% with Organic (forecast)." in t
     assert "Forecast: not enough 180-day data yet, so it is told only after 2 weeks in a row under 60%." in t and "4 weeks in a row" not in t and "of the real one" not in t
