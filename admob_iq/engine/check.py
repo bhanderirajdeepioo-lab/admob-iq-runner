@@ -14,6 +14,8 @@ currency can flip); check_build reads the files, keeps the ledger and the answer
            install days × the growth older installs really had, the same answer 4 weeks in a row, for each country with
            enough cost and for all the small ones together; told only where the organic users that go with the ads do not
            pay for them either.
+  chance   where more ads should pay: the app's own ads pay back well and so did a country's, but few run there now; or an app
+           without ads whose free users are as good as the other apps'. Else what was seen, so "no" has its reason too.
   checks   every check by name: ok | bad | watch | nodata. A missing input is "nodata", never "ok": that is how "nothing
            missed" can be read off the page.
 
@@ -44,6 +46,8 @@ TRIAL = 45
 STEPS = (7, 14, 30, 60, 90, 180)
 SURE = .60                                          # a forecast this low two weeks in a row is told as stop (engine low)
 FREE = .60                                          # organic new users that go when a country's ads stop (measured: learnt)
+AGO, PLACES = 91, 12                                # the app's last own answer is at most this old; countries an opportunity names
+AS_GOOD = (.8, 1.0)                                 # free users' 30-day money and day-7 return against the owner's other apps
 OPEN_N = 6                                          # measures an event shows
 CATS = (("gallery", r"gallery|album"), ("calculator", r"calculator|calc\b"), ("messages", r"messages?\b|messaging|\bsms\b"),
         ("phone", r"caller|dialer|phone call|\bcalls?\b"), ("calendar", r"calendar"), ("alarm", r"alarm|clock|stopwatch"),
@@ -628,12 +632,19 @@ def split(ccs, app, t, last, G=None):
     return own + [("+" if own else "*", rest, verdict(rest, app, t))]
 
 
+def weak(S):
+    """split()'s small countries while together they bring back less than they cost, else none: not offered one by one, for
+    soon after they may be told to stop together."""
+    _, p, (_, r, _) = S[-1]
+    return p.who if r is not None and r < 1 else set()
+
+
 def money(ccs, app, t, last, ext=0, ended=False):
     """The money part of one app. ccs = {country: Paid}, app = every country's sum, t = the weekly day the rule is read on,
-    last = the newest day with a known cost. → {"st", "rows", "r180", "s7", "trial", "on", "new", "own", "rest"}; rows = [{"a",
+    last = the newest day with a known cost. → {"st", "rows", "r180", "s7", "trial", "on", "new", "own", "rest", "weak"}; rows = [{"a",
     "c", "r", "h", "s7"}], c = a country, "+" = all the small ones together, "*" = every ad of the app; on = the countries whose
     ads run now (r180 is all of theirs), new = those too new to judge (the dearest first), own = the ones with an answer of
-    their own, rest = the small ones; h = the day the share is for (0 = 180 by a forecast: no four weeks of real numbers yet).
+    their own, rest = the small ones, weak = weak(); h = the day the share is for (0 = 180 by a forecast: no four weeks of real numbers yet).
     st "cut" = every ad was just cut to a trickle: the new level is not judged yet."""
     s0 = first_ads(app, last)
     s7, (on, new), w = app.win("sp", last - 6, last), running(ccs, t, last), lambda c: ccs[c].win("sp", last - 6, last)
@@ -641,7 +652,7 @@ def money(ccs, app, t, last, ext=0, ended=False):
     if test:                                            # (every country of a trial is new: its numbers are shown, nothing is advised)
         on, new = on | new, set()
     out = {"st": "noads", "rows": [], "r180": None, "h": None, "s7": s7, "trial": None, "on": sorted(on),
-           "new": sorted((c for c in new if w(c) >= MIN7), key=lambda c: (-w(c), c)), "own": [], "rest": []}
+           "new": sorted((c for c in new if w(c) >= MIN7), key=lambda c: (-w(c), c)), "own": [], "rest": [], "weak": []}
     if s0 is None or s7 < MIN7:
         return out
     now = Group(app.a, app.n).of(ccs, on)
@@ -662,7 +673,7 @@ def money(ccs, app, t, last, ext=0, ended=False):
     if (not far or far[0] < STOP and not back(now, app, t - 7 * (WEEKS - 1), 180)) and low(ccs, app, t, last):
         return dict(out, st="stop", rows=[{"a": "stop", "c": "*", "r": r180, "h": 0, "s7": now.win("sp", last - 6, last)}])
     told = split(ccs, app, t, last)
-    out["own"], out["rest"] = [c for c, _, _ in told[:-1] if c in on], sorted(told[-1][1].who)
+    out["own"], out["rest"], out["weak"] = [c for c, _, _ in told[:-1] if c in on], sorted(told[-1][1].who), sorted(weak(told))
     for c, p, (a, r, hh) in told:
         w = p.win("sp", last - 6, last)
         if a in ("stop", "half", "raise") and w >= MIN7 and still_on(p, last):
@@ -673,6 +684,75 @@ def money(ccs, app, t, last, ext=0, ended=False):
     out["rows"].sort(key=lambda x: (("stop", "half", "raise").index(x["a"]), x["c"] == "+", -x["s7"]))
     out["st"] = "mixed" if out["rows"] else "ok" if any(v[0] for c, _, v in told if c in on or c in "+*") else "wait"
     return out
+
+
+def past(p, t):
+    """What one country's ads of the last year brought by day 90 → (share, US$); finished days only, None: under US$ 200."""
+    e = t - FIN - 90
+    sp = p.win("sp", e - 363, e)
+    return (p.win(90, e - 363, e) / sp, sp) if sp >= 200 else None
+
+
+def newest(p, app, t):
+    """The newest answer of its own in the last AGO days, as verdict's three: once its ads stop, or are few, the last week
+    with enough of them still speaks."""
+    return next((verdict(p, app, x) for x in range(t, t - AGO - 1, -7) if p.win("sp", x - FIN - 34, x - FIN - 7) >= MIN28), (None,) * 3)
+
+
+def does_well(p, app, t):
+    """past() when this country's own ads of the last year did as well as "raise" and nothing newer says less: neither its
+    newest answer of its own, nor its newest US$ 100 of installs that past() cannot see yet (they come back by day 90 too).
+    Else None. A proof only in an app that does as well: alone it was right in 15 of 26."""
+    v, e = past(p, t), t - FIN - 7
+    if v and v[0] >= UP and newest(p, app, t)[0] in (None, "raise"):
+        lo = next((d for d in range(e - 27, e - 83, -1) if p.win("sp", d, e) >= 100), None)
+        if lo is None or p.win(7, lo, e) / p.win("sp", lo, e) * (growth(p, t, 90) or growth(app, t, 90) or 0) >= 1:
+            return v
+
+
+def chance(ccs, app, t, last):
+    """Where the app's own ads say more of them should pay (owner, 29 Dec 2026: "koi app sari hoi ane marketing hju no thatu
+    hoi ya ubhi hoi to b batave aa app ma aa jgya pr potential chhe"). The app as a whole pays back like "raise", and the
+    country's own ads do well, but few or none run there now: under MIN28 in 4 weeks, or at the pace of the last 2 days.
+    → {"by": "ads", "r", "h": the app's newest answer, "cc": [{"c", "r", "w": US$ of the last 28 days}], those that brought
+    the most first} (left() takes out those with a line); r None: ads of the last AGO days too short or too few for an
+    answer; None: there were none."""
+    if app.win("sp", t - AGO - FIN - 34, last) < MIN28:
+        return None
+    a, r, h = newest(app, app, t)
+    top, new = [], running(ccs, t, last)[1]
+    for c, p in ccs.items() if a == "raise" else ():
+        w = p.win("sp", last - 27, last)
+        many = w >= MIN28 and (still_on(p, last) or 14 * p.win("sp", last - 1, last) >= MIN28)
+        if not many and not (c in new and p.win("sp", last - 6, last) >= MIN7) and (v := does_well(p, app, t)):
+            top.append((-v[1] * (v[0] - 1), {"c": c, "r": v[0], "w": w}))
+    return {"by": "ads", "r": r, "h": h, "cc": [x for _, x in sorted(top, key=lambda x: (x[0], x[1]["c"]))]}
+
+
+def left(opp, said):
+    """One country, one answer: chance() without the countries another line speaks of → its best PLACES, n = all of them."""
+    cc = [x for x in opp["cc"] if x["c"] not in said]
+    return dict(opp, cc=cc[:PLACES], n=len(cc))
+
+
+def as_good(me, others):
+    """An app without ads: is it as good as the owner's other apps, by its free users? me / others = {country: [free new users,
+    their US$ by day 30, back on day 7, of how many (every new user: no file splits these two)]}, only countries with ≥ 200 on
+    both sides, at this app's own weights →
+    {"by": "free", "m": money, "q": return, both against theirs, "u": users, "cc": its good countries, the most users first,
+    "n"} or None: under 1,000 such users. Only a hint: right for 4 of 5 apps, for 4 of the 15 others (29 Dec 2026)."""
+    tot, cc = [0.0] * 5, {}
+    for c, (n, m, q, k) in me.items():
+        x = [sum(v) for v in zip(*(o[c] for o in others if c in o))]
+        if min(n, k) >= 200 and x and min(x[0], x[3]) >= 200 and min(x[1], x[2]) > 0:
+            v = (m, x[1] / x[0] * n, q, x[2] / x[3] * k, n)
+            tot, cc[c] = list(map(sum, zip(tot, v))), (v[0] / v[1], v[2] / v[3], n)
+    if tot[4] < 1000:
+        return None
+    ok = lambda m, q: m >= AS_GOOD[0] and q >= AS_GOOD[1]
+    m, q = tot[0] / tot[1], tot[2] / tot[3]
+    top = sorted((c for c, v in cc.items() if ok(m, q) and ok(*v[:2])), key=lambda c: (-cc[c][2], c))
+    return {"by": "free", "m": m, "q": q, "u": int(tot[4]), "n": len(top), "cc": [dict(zip("cmqu", (c, *cc[c]))) for c in top[:PLACES]]}
 
 
 def worth(mon, go):
@@ -689,15 +769,20 @@ def replay(ccs, app, t, weeks=52):
     """How right the money rule was on this app's own past: every line it would have given, once (the same line in the
     weeks after it is the same one), against what the next 28 days' installs really brought → {"stop": [right, all], …,
     "err": [how far each 180-day share was from the real one of its own installs]}."""
-    out, told, G = {"stop": [0, 0], "half": [0, 0], "raise": [0, 0], "err": []}, {}, Group(app.a, app.n)
+    out, told, G, no = {"stop": [0, 0], "half": [0, 0], "raise": [0, 0], "start": [0, 0], "err": []}, {}, Group(app.a, app.n), {}
     for w in range(weeks, 0, -1):
         x = t - 7 * w
-        for c, p, (a, r, h) in split(ccs, app, x, x - 1, G):
+        S = split(ccs, app, x, x - 1, G)
+        for c, p, v in S:                           # no = {country: the last day it is not offered}, as finish() does it
+            if v[0] in ("stop", "half", "raise") and still_on(p, x - 1):
+                no.update({k: max(no.get(k, 0), x if v[0] == "raise" else x + AGO) for k in (p.who if c in "+*" else [c])})
+        more = left(chance(ccs, app, x, x - 1) or {"cc": ()}, {c for c, d in no.items() if d >= x} | weak(S))
+        for c, p, (a, r, h) in S + [(v["c"], ccs[v["c"]], ("start", v["r"], 90)) for v in more["cc"]]:
             e = x - FIN - 7
             if h == 180 and e + h + FIN <= t:
                 real = p.win(h, e - 27, e)
                 out["err"] += [abs(r * p.win("sp", e - 27, e) / real - 1)] if real > 0 else []
-            if a not in ("stop", "half", "raise") or x + 27 + h + FIN > t:
+            if a not in ("stop", "half", "raise", "start") or x + 27 + h + FIN > t:
                 continue
             sp, k = p.win("sp", x, x + 27), ("+" if c == "*" else c, a)
             new = x - told.get(k, -99) > 28
@@ -706,7 +791,7 @@ def replay(ccs, app, t, weeks=52):
             told[k] = x
             if new:
                 out[a][1] += 1
-                out[a][0] += (p.win(h, x, x + 27) >= sp) == (a == "raise")
+                out[a][0] += (p.win(h, x, x + 27) >= sp) == (a in ("raise", "start"))
     return out
 
 
@@ -761,7 +846,7 @@ def peers(me, others):
 
 
 # ── the line and the checks ──────────────────────────────────────────────────────────────────────────────────────────────
-ORDER = ("fix", "stop", "half", "raise", "trial", "wait", "ok")
+ORDER = ("fix", "stop", "half", "raise", "start", "trial", "wait", "ok")
 
 
 def parts(evs, mon, off=()):
@@ -783,6 +868,13 @@ def parts(evs, mon, off=()):
             if not cc or "+" in cc:                     # (every country but these: said so when they are few)
                 out[-1].update(but=[c for c in mon["own"] if c not in (cc or ())], new=mon["new"])
             usd += lost or 0
+    w = mon.get("opp") or {}                            # (an app that is broken is repaired first)
+    if w.get("cc") and not w.get("hide") and "start" not in off and not any(e["st"] == "bad" and not e.get("hide") for e in evs):
+        cc = [x["c"] for x in w["cc"]]
+        for p in out:                                   # ("stop: all countries except …" is not said of these)
+            if p["a"] in ("stop", "half") and "but" in p:
+                p["but"] += [c for c in cc if c not in p["but"]]
+        out.append({"a": "start", "by": w["by"], "cc": cc})
     t = mon["trial"]
     if t:
         out.append({"a": "trial", "day": t["day"], "of": t["of"], "r7": t["r7"]})

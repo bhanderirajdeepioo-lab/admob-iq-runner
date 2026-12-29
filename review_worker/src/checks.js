@@ -13,7 +13,7 @@ export const CHECKS_CACHE_MS = 30 * 1000;
 
 const APP_RE = /^[0-9a-f]{12}$/;
 const EVENT_RE = /^e:[a-z0-9]{2,8}:(.+)$/;
-const MONEY_RE = /^(?:stop|half|raise):(\*|(?:[A-Z]{2}|\+)(?:\.(?:[A-Z]{2}|\+)){0,39})$/;   // "+" = the small countries together
+const MONEY_RE = /^(?:stop|half|raise|start):(\*|(?:[A-Z]{2}|\+)(?:\.(?:[A-Z]{2}|\+)){0,39})$/;   // "+" = the small countries together
 const TRIAL_RE = /^trial:([1-9]\d{1,2})$/;
 const ANSWERS = ["right", "wrong", "ours", "none"];
 const TRIAL_ANSWERS = ["t15", "t30", "tend", "none"];

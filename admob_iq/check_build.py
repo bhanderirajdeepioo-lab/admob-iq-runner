@@ -214,12 +214,13 @@ def countries(out_dir, body):
                 yield cc, rows
 
 
-def visits(out_dir, body, end, t=None, want=()):
+def visits(out_dir, body, end, t=None, want=(), ads=None, mon=0):
     """The app's country rows → ({age: {country: {install day: (back, new users)}}}, {measure: {country: (sum, new users)}} of
     the last 28 finished install days, [what happened when ads stopped or grew: engine acts], {name: the money all new users
-    of its countries brought, as engine free wants it on day t; None: not one of them is there}). want = {name: its
-    countries}."""
-    ages, peer, did = {j: {} for j in ck.AGES}, {m: {} for m in ("d1", "d7", "d30", "inc7")}, []
+    of its countries brought, as engine free wants it on day t; None: not one of them is there}, {country: its free new users
+    as engine as_good wants them, on the Monday mon}). want = {name: its countries}; ads = {country: its Google Ads users'
+    sums} (None: not known, no free users)."""
+    ages, peer, did, free = {j: {} for j in ck.AGES}, {m: {} for m in ("d1", "d7", "d30", "inc7")}, [], {}
     lo = end - 84 - 28 - 30 - ck.FIN
     money = dict.fromkeys(want)
     for cc, rows in countries(out_dir, body):
@@ -241,7 +242,13 @@ def visits(out_dir, body, end, t=None, want=()):
         if v:
             peer["inc7"][cc] = (sum(x[0] or 0 for x in v), sum(x[1] for x in v))
         did += ck.acts([(X, math.nan if r[3] is None else r[3], max(0, (r[1] or 0) - (r[2] or 0))) for X, r in days], end - ck.FIN)
-    return ages, peer, did, money
+        if ads is not None:                         # (91 install days that are 30, and 7, days old)
+            e, q = mon - ck.FIN - 30, [v for X, v in ages[7].get(cc, {}).items() if 0 <= mon - ck.FIN - 7 - X < 91]
+            v = [(max(0, (r[1] or 0) - (r[2] or 0)), r[7][5] - (ads[cc].win(30, X, X) if cc in ads else 0)) for X, r in days
+                 if 0 <= e - X < 91 and len(r) > 7 and len(r[7]) > 5 and None not in (r[3], r[7][5])]
+            free[cc] = [sum(x[0] for x in v), max(0, sum(x[1] for x in v)),
+                        sum(x[0] for x in q), sum(x[1] for x in q)]
+    return ages, peer, did, money, free
 
 
 def everyone(rows, t):
@@ -382,7 +389,7 @@ class Ctx:
 def look(C, aid, name, key, marks):
     """One app: everything that needs its big files → a small dict (the other apps' numbers come after)."""
     A = {"key": key, "id": aid, "name": name, "cat": ck.cat_of(name), "S": {}, "found": [], "rels": [], "acfg": [], "table": [],
-         "peer": {}, "did": [], "have": {}, "till": {}, "mon": {"st": "nodata", "rows": [], "trial": None, "r180": None, "own": [], "new": []}}
+         "peer": {}, "did": [], "free": {}, "have": {}, "till": {}, "mon": {"st": "nodata", "rows": [], "trial": None, "r180": None, "own": [], "new": [], "weak": []}}
     have, found, fresh = A["have"], A["found"], lambda d: d is not None and C.today - d <= STALE
     adm = A["till"]["adm"] = C.adms.get(name, C.adm)
     e = C.cpi.get(aid) or {}
@@ -433,10 +440,10 @@ def look(C, aid, name, key, marks):
     roi = _read(C.out_dir, e["file"]) if e.get("file") and act and act.get("data_till") else {}
     known = (roi.get("cd") or {}).get("fthru")                  # the last final day of its country rows: the Organic part is theirs
     known = ck.o(known) if known else 0
-    cut = money_of(C, A, marks, known)
+    cut = money_of(C, A, marks, known, roi.get("rows") or ())
     if roi:
         end = min(ck.o(act["data_till"]), ck.o(roi["newest"]) if roi.get("newest") else 9 ** 9)
-        ages, A["peer"], A["did"], every = visits(C.out_dir, roi, end, cut[0], cut[1])
+        ages, A["peer"], A["did"], every, A["free"] = visits(C.out_dir, roi, end, cut[0], cut[1], cut[3], C.today - date.fromordinal(C.today).weekday())
         if cut[0] and min(end, known) >= cut[0] - ck.FIN:       # (all users' numbers behind the ads' ones: not known)
             for r in A["mon"]["rows"] + [dict(c="*", r=A["mon"]["r180"])]:
                 if r["r"] is not None and every[r["c"]]:
@@ -455,12 +462,25 @@ def look(C, aid, name, key, marks):
     return A
 
 
-def money_of(C, A, marks, known):
-    """The ads money of one app into A → (its weekly day, {country of a line, "+", "*": its countries}, {the same: its sums}).
-    known = the last final day of all users' country rows: a few days behind = last week's answer stays till they are there."""
+def never(rbm, key, rows, today):
+    """No Google Ads at all: the ads users' read of this build found none, and every day of the last 13 weeks says US$ 0 (not
+    "not known": a new app whose ads users are not read yet has a cost). rows = the app's own ROI rows."""
+    day = [(ck.o(r[0]), r[3]) for r in rows if len(r) > 3 and today - ck.o(r[0]) <= 98]
+    last = max((x for x, usd in day if usd is not None), default=0)
+    return ((rbm.PAID if isinstance(rbm.PAID, dict) else {}).get(key) or {}).get("st") == "none" and today - last <= STALE and \
+        all(usd == 0 for x, usd in day if x <= last)
+
+
+def money_of(C, A, marks, known, rows=()):
+    """The ads money of one app into A → (its weekly day, {country of a line, "+", "*": its countries}, {the same: its sums},
+    {country: its sums}). known = the last final day of all users' country rows: a few days behind = last week's answer stays
+    till they are there. rows = the app's own ROI rows."""
     key, p = A["key"], paid(C.rbm, A["key"])
+    if never(C.rbm, key, rows, C.today):            # (its free users are asked: finish)
+        A["mon"].update(st="noads", opp=None)
+        return None, {}, {}, {}
     if not p or C.today - p[3] > STALE:
-        return None, {}, {}
+        return None, {}, {}, None
     ccs, app, fthru, last = p
     t = min(C.today, (known if 0 < fthru - known <= ck.FIN else fthru) + ck.FIN)
     t -= date.fromordinal(t).weekday()              # (one answer a week, from Monday on: a line never flips day by day)
@@ -469,14 +489,15 @@ def money_of(C, A, marks, known):
         if k == key and line.startswith("trial:"):
             ext += {"t15": 15, "t30": 30}.get(m["ans"], 0)
             over = over or m["ans"] == "tend"
-    A["mon"] = ck.money(ccs, app, t, last, ext, over)
+    m = ck.money(ccs, app, t, last, ext, over)
+    A["mon"] = dict(m, opp=None if m["trial"] else ck.chance(ccs, app, t, last))
     A["replay"] = ck.replay(ccs, app, t)
     A["till"]["paid"] = last
     for r in A["mon"]["rows"]:                      # "Wrong" / "We did this" on a money line: its countries, MARK_DAYS long
         r["hide"] = any(k == key and line.startswith(r["a"] + ":") and covers(line.split(":")[1].split("."), r["c"])
                         and m["ans"] in SHUT and C.today - ck.o(m["at"]) < MARK_DAYS for (k, line), m in marks.items())
     who = {"*": set(A["mon"]["on"]), "+": set(A["mon"]["rest"]), **{r["c"]: {r["c"]} for r in A["mon"]["rows"] if r["c"] in ccs}}
-    return t, who, {k: ck.Group(app.a, app.n).of(ccs, v) for k, v in who.items()}
+    return t, who, {k: ck.Group(app.a, app.n).of(ccs, v) for k, v in who.items()}, ccs
 
 
 def covers(told, c):
@@ -497,6 +518,20 @@ def finish(A, apps, book, marks, off, today, go=ck.FREE):
     peer = ck.peers(A["peer"], same) if A["peer"] and same else []
     have, mon = dict(A["have"], peer=bool(peer)), ck.worth(A["mon"], go)
     have["money"] = mon["st"] not in ("nodata", "wait", "cut")
+    names = lambda r: mon["on"] if r["c"] == "*" else mon["rest"] if r["c"] == "+" else [r["c"]]
+    down = {c for r in mon["rows"] if r["a"] != "raise" for c in names(r)}
+    A["cut"] = {**{c: d for c, d in A["cut"].items() if today - ck.o(d) <= ck.AGO}, **dict.fromkeys(down, ck.iso(today))}
+    if mon["st"] == "noads" and not mon["opp"] and A["cut"]:         # (told by a forecast, on US$ 100 and more: no "start" either)
+        mon["opp"] = {"by": "ads", "r": None, "h": None, "cc": []}
+    if mon.get("opp"):                              # (told to stop or halve, alone or with others: not offered for AGO days)
+        mon["opp"] = dict(ck.left(mon["opp"], {*A["cut"], *mon["weak"], *(c for r in mon["rows"] for c in names(r))}), cut=bool(A["cut"]))
+        if any(r["a"] != "raise" and r["c"] == "*" for r in mon["rows"]):
+            mon["opp"].update(cc=[], n=0)           # ("Stop ads: all countries" and "More ads in …" do not go together)
+    if mon["st"] == "noads" and not mon["opp"]:     # (no ads, and no answer of its own from the last months)
+        mon["opp"] = ck.as_good(A["free"], [x["free"] for x in apps if x is not A])
+    if mon.get("opp"):                              # (an answer holds for the whole line: the next best countries are no news)
+        mon["opp"]["hide"] = any(k == A["key"] and i.startswith("start:") and m["ans"] in SHUT and today - ck.o(m["at"]) < MARK_DAYS
+                                 for (k, i), m in marks.items())
     st, line, usd = ck.parts(evs, mon, off)
     chk = ck.checks(have, evs, mon, peer)
     why = {"money": mon["st"] if mon["st"] in ("noads", "wait", "cut") else None, "cpi": "noads" if mon["st"] == "noads" else None,
@@ -513,7 +548,7 @@ def finish(A, apps, book, marks, off, today, go=ck.FREE):
             p["since"] = ck.iso(p["since"])
     past = sorted((dict(x, id=i) for i, x in book.items() if not x.get("w") and i not in {e["id"] for e in evs}), key=lambda x: x["last"], reverse=True)
     body = {"v": V, "key": A["key"], "till": {k: ck.iso(v) if v else None for k, v in A["till"].items()}, "st": st, "p": line,
-            "ev": evs, "money": {"st": mon["st"], "rows": mon["rows"], **{k: mon.get(k) for k in ("r180", "o", "h", "s7", "new")}},
+            "ev": evs, "money": {"st": mon["st"], "rows": mon["rows"], **{k: mon.get(k) for k in ("r180", "o", "h", "s7", "new", "opp")}},
             "trial": mon["trial"], "ret": [{k: ck.iso(v) if k == "since" and v else v for k, v in r.items() if k not in ("w", "mix")} for r in A["table"]],
             "peer": {"cat": A["cat"], "n": len(same), "rows": peer}, "checks": chk,
             "past": [{k: x.get(k) for k in ("id", "k", "x", "since", "first", "last", "b", "a", "ans", "res")} for x in past[:PAST_N]]}
@@ -545,7 +580,7 @@ def score(led, apps):
     months; "err" = how far its 180-day share usually was from what really came back."""
     res = [(k, x["res"]) for k, b in led["apps"].items() for x in b.values() if x.get("res")]
     out = {"problem": [sum(r == "right" for _, r in res), len(res), len({k for k, _ in res})]}
-    for k in ("stop", "half", "raise"):
+    for k in ("stop", "half", "raise", "start"):
         v = [a["replay"][k] for a in apps if a.get("replay")]
         out[k] = [sum(x[0] for x in v), sum(x[1] for x in v), sum(x[1] > 0 for x in v)]
     err = [e for a in apps for e in (a.get("replay") or {}).get("err") or ()]
@@ -588,13 +623,14 @@ def run(dashboard, data_dir, out_dir, s=None, now=None, med=None):
     ptr, keep = {}, {INDEX}
     for A in apps:
         f, book = "check_%s.json.gz" % A["key"], copy.deepcopy(led["apps"].get(A["key"]) or {})
+        A["cut"] = led.setdefault("cut", {}).get(A["key"]) or {}         # {country: the last day a line told to stop or halve it}
         try:
             body, x = finish(A, apps, book, marks, bad, today, go)
         except Exception as e:
             lost.append(type(e).__name__)
             continue
         write_json_gz_stable(os.path.join(out_dir, f), body)
-        ptr[A["key"]], led["apps"][A["key"]] = dict(x, id=A["id"]), book
+        ptr[A["key"]], led["apps"][A["key"]], led["cut"][A["key"]] = dict(x, id=A["id"]), book, A["cut"]
         keep.add(f)
     if not ptr:
         _clean(out_dir)

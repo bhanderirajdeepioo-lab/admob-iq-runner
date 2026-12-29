@@ -100,10 +100,13 @@ const rv = () => NODES['ck-rv']._h;
     await click({ 'data-ckans': `${C}|trial:45|t30` }); out.more = see(); POST = b => ({ status: 200, data: { ok: true, marks: FX.marks.concat([{ app: C, line: 'trial:45', ans: 't30' }, b]) } });
     await click({ 'data-ckans': `${C}|trial:75|tend` }); out.end = see(); await click({ 'data-ckopen': 'r:' + C }); out.shut = rv(); return out; });
   await step('words', async () => { page(); const out = {};
-    for (const [n, b] of Object.entries(FX.extra)) { ctx.__b = { [A]: { raw: b } }; run('CK._.set(null,[],__b)'); out[n] = { line: run(`CK._.line({p:__b['${A}'].raw.p,st:__b['${A}'].raw.st,mon:__b['${A}'].raw.money.st,n:16,nd:0},'${A}').h`), panel: run(`CK._.panel('${A}')`) }; }
+    for (const [n, b] of Object.entries(FX.extra)) { ctx.__b = { [A]: { raw: b } }; ctx.__m = FX.marked[n] || []; run('CK._.set(__FX.files["check_index.json.gz"],__m,__b)'); out[n] = { line: run(`CK._.line({p:__b['${A}'].raw.p,st:__b['${A}'].raw.st,mon:__b['${A}'].raw.money.st,n:16,nd:0},'${A}').h`), panel: run(`CK._.panel('${A}')`) }; }
     run(`CK._.set(null,null,{'${A}':{}})`); return out; });
   // new data: the lines and an open answer are read again, once
   await step('fresh', async () => { page(); run('CK.review()'); await tick(); await click({ 'data-ckopen': 'r:' + B }); NET.length = 0; run('CK.review(); CK.review()'); await tick(); const same = NET.slice();
     run('DATA=JSON.parse(JSON.stringify(DATA)); 1'); run('CK.review(); CK.review()'); await tick(); return { same, net: NET.slice() }; });
+  // every full build checks anew: the page says when that was (the numbers come more often than that)
+  await step('when', async () => { run(`CK._.set(null,null,{'${B}':{}})`); page(); run(`DATA.full_at='2026-12-28T04:42:00Z'; DATA.generated_at='2026-12-28T06:00:00Z'; CK.review()`); await tick();   // (B is still open from the step before)
+    return { list: rv(), app: NODES['ck-r-' + B]._h }; });
   console.log(JSON.stringify({ rep, errors }));
 })();

@@ -96,7 +96,7 @@ test("checks: validation — good bodies save, bad ones are 400 with the field a
   const t = await ck();
   const countries = Array.from({ length: 41 }, (_, i) => (i < 26 ? "A" : "B") + String.fromCharCode(65 + (i % 26)));
   const good = [GOOD, { ...GOOD, line: "e:abcdefgh:2024-02-29", ans: "wrong" }, { ...GOOD, line: "stop:*", ans: "ours" },
-    { ...GOOD, line: "half:IN", ans: "right" }, { ...GOOD, line: "stop:DE.+", ans: "ours" }, { ...GOOD, line: "half:+", ans: "none" }, { ...GOOD, line: "raise:" + countries.slice(0, 40).join("."), ans: "wrong" },
+    { ...GOOD, line: "half:IN", ans: "right" }, { ...GOOD, line: "stop:DE.+", ans: "ours" }, { ...GOOD, line: "half:+", ans: "none" }, { ...GOOD, line: "start:KE.ZM", ans: "ours" }, { ...GOOD, line: "raise:" + countries.slice(0, 40).join("."), ans: "wrong" },
     { ...GOOD, line: "trial:45", ans: "t15" }, { ...GOOD, line: "trial:720", ans: "tend" }, { ...GOOD, line: "trial:90", ans: "t30" }];
   for (const b of good) assert.equal((await t.send(b)).status, 200, JSON.stringify(b));
   const puts = gh.puts;
@@ -104,7 +104,7 @@ test("checks: validation — good bodies save, bad ones are 400 with the field a
     [{ ...GOOD, by: "x@example.test" }, "by"], [{ ...GOOD, app: "A1A1A1A1A1A1" }, "app"], [{ ...GOOD, app: "a1" }, "app"],
     [{ line: GOOD.line, ans: "right" }, "app"],
     ...["e:a:2026-01-05", "e:abcdefghi:2026-01-05", "e:AB:2026-01-05", "e:ab:2026-02-30", "e:ab:2026-1-5", "stop:", "stop:in",
-      "stop:IND", "stop:IN.IN", "stop:IN.", "stop:*.IN", "stop:+.+", "stop:DE+", "pause:IN", "raise:" + countries.join("."), "trial:44", "trial:721",
+      "stop:IND", "stop:IN.IN", "stop:IN.", "stop:*.IN", "stop:+.+", "stop:DE+", "pause:IN", "start:", "start:ke", "raise:" + countries.join("."), "trial:44", "trial:721",
       "trial:045", "trial:60.5", "x", 5, undefined].map((line) => [{ ...GOOD, line }, "line"]),
     [{ ...GOOD, ans: "yes" }, "ans"], [{ ...GOOD, ans: "t15" }, "ans"], [{ ...GOOD, line: "trial:60", ans: "right" }, "ans"],
     [{ app: APP, line: "stop:*" }, "ans"],

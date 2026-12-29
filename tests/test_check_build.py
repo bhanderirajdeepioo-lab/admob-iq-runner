@@ -369,6 +369,224 @@ def test_a_trial_longer_by_the_owners_answer(tmp_path):
     assert read(w[2], "check_%s.json.gz" % k)["trial"] is None
 
 
+def ads_of(n, **ccs):
+    """The Google Ads users' rows of app n: these countries', and the app's own (their sum)."""
+    k, own = KEY[n], None
+    for rows in ccs.values():
+        for r in rows:                                                     # (with day 14: a real number for day 90, not a forecast)
+            r[7][4] = r[7][3] * 1.05 if ck.o(r[0]) + 14 <= FIN else None
+            r += [None] * (14 - len(r))
+        own = [list(r) for r in rows] if own is None else [
+            x[:3] + [x[3] + y[3]] + x[4:7] + [[None if u is None else u + v for u, v in zip(x[7], y[7])]] + x[8:] for x, y in zip(own, rows)]
+    gz(roi_build.PAID_DIR, "roi_%s_p00.json.gz" % k, {"c": ccs})
+    gz(roi_build.PAID_DIR, "roi_%s_p.json.gz" % k, {"rows": own, "packs": [["roi_%s_p00.json.gz" % k, "x"]], "fthru": iso(FIN), "thru": iso(ADM), "unk": []})
+
+
+def test_a_good_app_with_few_ads_in_a_good_country_gets_an_opportunity(tmp_path):
+    w = world(tmp_path, fall=False)
+    k, line = KEY["Demo Gallery"], lambda: read(w[2], cb.INDEX)["apps"][KEY["Demo Gallery"]]["p"]
+    ads_of("Demo Gallery", US=roi(d7=1.2), KE=roi(d7=1.2, cost=10.0)[:320] + roi(d7=1.2, cost=1.0)[320:])
+    go(w)
+    assert [(p["a"], p["cc"]) for p in line()] == [("raise", ["US"]), ("start", ["KE"])] and line()[1]["by"] == "ads"
+    o = read(w[2], "check_%s.json.gz" % k)["money"]["opp"]
+    assert o["n"] == 1 and o["cc"][0]["c"] == "KE" and o["cc"][0]["r"] == pytest.approx(1.44) and o["cc"][0]["w"] == 28 and o["hide"] is False
+    right, n, apps = read(w[2], cb.INDEX)["score"]["start"]
+    assert right == n == apps == 1
+    say(w, ("Demo Gallery", "start:TZ.UG", "ours", TODAY - 3))             # (the owner has acted on this line: the next best is no news)
+    go(w)
+    assert [p["a"] for p in line()] == ["raise"] and read(w[2], "check_%s.json.gz" % k)["money"]["opp"]["hide"] is True
+    say(w, ("Demo Gallery", "start:TZ.UG", "ours", TODAY - cb.MARK_DAYS), ("Demo Gallery", "raise:US", "wrong", TODAY), ("Other Gallery", "start:KE", "wrong", TODAY))
+    go(w)
+    assert [p["a"] for p in line()] == ["start"]
+
+
+def test_an_app_without_ads_is_told_when_its_free_users_are_as_good(tmp_path):
+    w = world(tmp_path, fall=False, organic=50.0)                          # (Other Gallery: 600 free users a day bring US$ 55 by day 30)
+    k = KEY["Demo Gallery"]
+
+    def mine(organic, back=310, users=1000, ads=0):
+        rows = [[r[0], users, 0, 0.0] + r[4:6] + [[users] + [back] * 40, r[7]] for r in roi(d7=0.0, organic=organic)]
+        gz(w[2], "roi_%s_c00.json.gz" % k, {"c": {"US": rows, "--": rows}})
+        ads_of("Demo Gallery", US=roi(d7=.5)[:ads] + [r[:3] + [0.0] + r[4:] for r in roi(d7=0.0)][ads:])
+        go(w)
+        return read(w[2], cb.INDEX)["apps"][k], read(w[2], "check_%s.json.gz" % k)["money"]["opp"]
+
+    x, o = mine(80.0)
+    assert x["mon"] == "noads" and x["st"] == "start" and x["p"] == [{"a": "start", "by": "free", "cc": ["US"]}]
+    assert o["m"] == pytest.approx(.08 / (50 / 600), rel=.001) and o["q"] == pytest.approx(310 / 300, rel=.001)
+    assert o["u"] == 90000                                                 # (91 days; the 30 days of the newest are not over)
+    x, o = mine(40.0)                                                      # (half their money: why there is no line)
+    assert x["st"] == "ok" and x["p"] == [] and o["cc"] == [] and o["m"] == pytest.approx(.48, rel=.001)
+    x, o = mine(80.0, ads=360)                                             # (its ads stopped 60 days ago: their own answer says more)
+    assert x["mon"] == "noads" and x["p"] == [] and o["by"] == "ads" and o["r"] == pytest.approx(.625, rel=.01) and o["cc"] == []
+    x, o = mine(80.0, back=240)
+    assert x["p"] == [] and o["q"] == pytest.approx(.8, rel=.001)
+    x, o = mine(.8, back=3, users=10)                                      # (910 of them: nothing said)
+    assert x["p"] == [] and o is None
+    x = read(w[2], cb.INDEX)["apps"][KEY["Other Gallery"]]
+    assert x["st"] == "stop" and read(w[2], "check_%s.json.gz" % KEY["Other Gallery"])["money"]["opp"]["by"] == "ads"      # (its ads run: its free users are not asked)
+
+
+def test_an_app_that_never_had_ads_is_asked_too(tmp_path):
+    w = world(tmp_path, fall=False, organic=50.0)
+    k = KEY["Demo Gallery"]
+
+    def mine(usd, st="none", newest=iso(FIN + 6)):
+        rows = [[r[0], 1000, 0, usd(i), *r[4:6], [1000] + [310] * 40, r[7]] for i, r in enumerate(roi(d7=0.0, organic=80.0))]
+        gz(w[2], "roi_%s_c00.json.gz" % k, {"c": {"US": rows, "--": rows}})
+        gz(w[2], "roi_%s.json.gz" % k, dict(read(w[2], "roi_%s.json.gz" % k), rows=rows))
+        roi_build.PAID[k] = {"st": st}                                     # (roi_build: not one Google Ads user was found)
+        go(w)
+        x, f = read(w[2], cb.INDEX)["apps"][k], read(w[2], "check_%s.json.gz" % k)
+        return x["mon"], [p["a"] for p in x["p"]], f["money"]["opp"], {c["id"]: c["st"] for c in f["checks"]}["money"]
+
+    m, line, o, c = mine(lambda i: 0.0)
+    assert (m, line, c) == ("noads", ["start"], "ok") and o["by"] == "free" and o["cc"][0]["c"] == "US"
+    assert mine(lambda i: 0.0 if i < 417 else None)[0] == "noads"          # (the newest days are not known yet)
+    led = os.path.join(w[1], cb.DIR, cb.LEDGER)
+    with open(led, encoding="utf-8") as f:
+        x = json.load(f)
+    x["cut"][k] = {"US": iso(TODAY - 80)}                                  # (its ads were told to stop, then its cost went missing)
+    with open(led, "w", encoding="utf-8") as f:
+        json.dump(x, f)
+    m, line, o, c = mine(lambda i: 0.0)
+    assert (m, line, c) == ("noads", [], "ok") and o["by"] == "ads" and o["cut"]
+    # "none" is also said while the ads users are not read yet: a cost, or an unknown one, is no "never"
+    for usd in (lambda i: 5.0 if i == 400 else 0.0, lambda i: 5.0 if i > 417 else 0.0, lambda i: None, lambda i: None if i == 400 else 0.0,
+                lambda i: 0.0 if i < 405 else None):
+        assert mine(usd) == ("nodata", [], None, "nodata")
+    assert mine(lambda i: 0.0, "busy")[0] == mine(lambda i: 0.0, "fail")[0] == "nodata"
+
+
+def test_one_country_gets_one_answer(tmp_path):
+    w, P = world(tmp_path, fall=False), []
+    k, none, led = KEY["Demo Gallery"], roi(d7=0.0, cost=0.0), os.path.join(w[1], cb.DIR, cb.LEDGER)
+
+    def line(quiet=lambda i, c: False, organic=0.0, new=True, us=(1.2, 400.0), **small):
+        """US at 400 a day does well; small = {country: (day-7 share, US$ a day)}; quiet = the days without ads; new = nothing
+        was told before."""
+        rows = lambda free: {c: [n if quiet(i, c) else r for i, (r, n) in enumerate(zip(roi(d7=d7, cost=usd, organic=free * (c != "US")), none))]
+                             for c, (d7, usd) in dict(small, US=us).items()}
+        if new and os.path.exists(led):
+            os.remove(led)
+        gz(w[2], "roi_%s_c00.json.gz" % k, {"c": rows(organic)})
+        ads_of("Demo Gallery", **rows(0.0))
+        go(w)
+        P.append(read(w[2], cb.INDEX)["apps"][k]["p"])
+        return [(p["a"], p["cc"]) for p in P[-1]]
+
+    def told(days):
+        with open(led, encoding="utf-8") as f:
+            x = json.load(f)
+        was = x["cut"][k]
+        x["cut"][k] = dict.fromkeys(was, iso(TODAY - days))
+        with open(led, "w", encoding="utf-8") as f:
+            json.dump(x, f)
+        return was
+
+    small, good = dict(dict.fromkeys(("MA", "ZM", "UG"), (.3, 15.0)), KE=(1.2, 8.0)), [("raise", ["US"]), ("start", ["KE"])]
+    off = lambda n: lambda i, c: c != "US" and i >= 420 - n
+    assert line(**small) == [("stop", ["+"]), ("raise", ["US"])]           # KE does well, but it is told to stop with the others …
+    assert told(0) == dict.fromkeys(small, iso(TODAY))
+    for n in (2, 8, 20):                                                   # … so it is not offered once they are stopped, for 13 weeks
+        assert line(off(n), new=False, **small) == good[:1]
+    told(91)
+    assert line(off(20), new=False, **small) == good[:1]
+    told(92)
+    assert line(off(20), new=False, **small) == good and told(0) == {}
+    # together they bring back less than they cost: KE would be told to stop with them soon, so it is not offered
+    assert line(KE=(1.2, 8.0), MA=(.65, 15.0), ZM=(.65, 15.0), UG=(.65, 15.0)) == good[:1] and told(0) == {}
+    assert line(KE=(1.2, 8.0), MA=(.65, 15.0)) == good                     # (105 % together)
+    assert line(organic=30.0, **small) == good[:1] and told(0) == {}       # (nobody was told to stop: their organic users pay for them)
+    assert line(KE=(1.2, 8.0)) == good
+    assert line(KE=(1.2, 17.0), MA=(1.2, 17.0)) == [("raise", ["US", "+"])] and told(0) == {}
+    assert line(lambda i, c: c == "KE" and 405 <= i < 413, KE=(1.2, 18.0)) == [("raise", ["US", "KE"])]    # (a week's pause before the weekly day)
+    # "stop: all countries except …" names the ones where more ads are told too
+    assert line(lambda i, c: c == "BR" and i >= 400, BR=(1.2, 40.0), MA=(.3, 15.0), ZM=(.3, 15.0), UG=(.3, 15.0)) == \
+        [("stop", ["+"]), ("raise", ["US"]), ("start", ["BR"])] and P[-1][0]["but"] == ["US", "BR"]
+    # young ads, the good country stopped five weeks ago: every ad that runs is told to stop, so no "More ads" beside it
+    small = dict(dict.fromkeys(("MA", "ZM", "UG"), (.3, 14.0)), KE=(1.2, 6.0))
+    young = lambda end: lambda i, c: i < 270 or i >= (383 if c == "US" else end)
+    assert line(young(420), us=(1.6, 400.0), **small) == [("stop", None)]
+    assert line(young(410), us=(1.6, 400.0), new=False, **small) == [("start", ["US"])]      # (KE was one of them)
+
+
+@pytest.mark.parametrize("days", [7, 8, 9, 12, 40])
+def test_a_good_app_whose_ads_all_stopped_is_told_at_once(tmp_path, days):
+    w, r = world(tmp_path, fall=False), roi(d7=1.2)
+    ads_of("Demo Gallery", US=r[:-days] + roi(d7=0.0, cost=0.0)[-days:])
+    go(w)
+    x = read(w[2], cb.INDEX)["apps"][KEY["Demo Gallery"]]
+    assert x["mon"] == "noads" and [(p["a"], p["cc"]) for p in x["p"]] == [("start", ["US"])]
+
+
+@pytest.mark.parametrize("began,ended,usd,by", [(75, 9, 100.0, "ads"), (75, 30, 100.0, "ads"), (110, 45, 100.0, "ads"), (40, 9, 100.0, "ads"),
+                                                (40, 9, 15.0, "free"), (230, 150, 100.0, "free")])
+def test_ads_that_ran_too_short_are_not_forgotten(tmp_path, began, ended, usd, by):
+    w = world(tmp_path, fall=False, organic=50.0)                          # an app whose free users are as good starts its first ads: they fail
+    k, on = KEY["Demo Gallery"], lambda i: 420 - began <= i < 420 - ended
+    a, n = roi(d7=.2, cost=usd), roi(d7=0.0, cost=0.0)
+    every = [[f[0], 1000, 400 * on(i), usd * on(i), *f[4:6], [1000] + [310] * 40, [None if v is None else v + (q or 0) * on(i) for v, q in zip(f[7], p[7])]]
+             for i, (f, p) in enumerate(zip(roi(d7=0.0, organic=80.0), a))]
+    gz(w[2], "roi_%s_c00.json.gz" % k, {"c": {"US": every, "--": every}})
+    gz(w[2], "roi_%s.json.gz" % k, dict(read(w[2], "roi_%s.json.gz" % k), rows=every))
+    ads_of("Demo Gallery", US=[a[i] if on(i) else n[i] for i in range(420)])
+    go(w)
+    x, o = read(w[2], cb.INDEX)["apps"][k], read(w[2], "check_%s.json.gz" % k)["money"]["opp"]
+    assert x["mon"] == "noads" and o["by"] == by and [p["a"] for p in x["p"]] == ["start"] * (by == "free")      # (under US$ 500, or over 13 weeks ago: they say nothing)
+    assert by == "free" or o["r"] is None and o["cc"] == [] and not o["cut"]
+    led = os.path.join(w[1], cb.DIR, cb.LEDGER)                            # a line had told to stop these ads: no "start small ads" for 13 weeks
+    for ago, held in ((91, True), (92, False)):
+        with open(led, encoding="utf-8") as f:
+            x = json.load(f)
+        x["cut"][k] = {"US": iso(TODAY - ago)}
+        with open(led, "w", encoding="utf-8") as f:
+            json.dump(x, f)
+        go(w)
+        x, o = read(w[2], cb.INDEX)["apps"][k], read(w[2], "check_%s.json.gz" % k)["money"]["opp"]
+        assert [p["a"] for p in x["p"]] == ["start"] * (by == "free" and not held)
+        assert o["by"] == ("ads" if held else by) and bool(o.get("cut")) == held
+
+
+def test_a_trial_gets_no_opportunity(tmp_path):
+    w = world(tmp_path, fall=False)
+    ads_of("Demo Gallery", US=roi(d7=1.4, days=151), KE=roi(d7=1.4, days=151, cost=9.0))
+    line = lambda: [p["a"] for p in read(w[2], cb.INDEX)["apps"][KEY["Demo Gallery"]]["p"]]
+    go(w)
+    assert "start" in line()
+    say(w, *[("Demo Gallery", "trial:%d" % n, "t30", TODAY) for n in (45, 75, 105, 135)])
+    go(w)
+    assert line() == ["trial"] and read(w[2], "check_%s.json.gz" % KEY["Demo Gallery"])["money"]["opp"] is None
+
+
+def test_free_users_are_everyone_but_the_ads_ones(tmp_path):
+    name, mon = "roi_%s_c00.json.gz" % KEY["Demo Gallery"], FIN + ck.FIN
+    rows = roi(organic=50.0)                                               # (1,000 new users a day, 400 of them from ads; 40 + 50 by day 7)
+    rows[-60][3] = None                                                    # (a day whose cost is not known)
+    gz(str(tmp_path), name, {"c": {"US": rows, "PE": roi(organic=50.0)}})
+    p = ck.Paid(ck.o(rows[0][0]), len(rows))
+    for r in rows:
+        p.add(ck.o(r[0]), 30, r[7][5] and r[3] and 44.0)
+    body = {"cd": {"packs": [[name, "x"]]}}
+    free = cb.visits(str(tmp_path), body, mon, ads={"US": p.sums()}, mon=mon)[4]
+    assert free["US"] == [pytest.approx(90 * 600), pytest.approx(90 * 55), 91 * 300, 91 * 1000]
+    assert free["PE"][:2] == [91 * 600, pytest.approx(91 * 99)]            # (no ads users' rows there: every user's money)
+    p = ck.Paid(ck.o(rows[0][0]), len(rows))
+    for r in rows:
+        p.add(ck.o(r[0]), 30, 500.0)                                       # (the two reads differ: never less than nothing)
+    assert cb.visits(str(tmp_path), body, mon, ads={"US": p.sums()}, mon=mon)[4]["US"][1] == 0
+    late = roi(organic=50.0)                                               # (its country rows are 28 days behind: 28 days without a 30-day money)
+    for r in late[-64:]:
+        r[7][5] = None
+    gz(str(tmp_path), name, {"c": {"US": late}})
+    p = ck.Paid(ck.o(late[0][0]), len(late))
+    for r in late:
+        p.add(ck.o(r[0]), 30, 44.0)
+    u, usd = cb.visits(str(tmp_path), body, mon, ads={"US": p.sums()}, mon=mon)[4]["US"][:2]
+    assert u < 70 * 600 and usd / u == pytest.approx(55 / 600)             # (left out on both sides: a user brings what a user brings)
+    assert cb.visits(str(tmp_path), body, mon, mon=mon)[4] == {}           # (the ads part not known: neither are the free users)
+
+
 def two_countries(w, n, us, free, d7=.4):
     """Demo Gallery with ads in US only (its users bring d7 of the cost + us organic a day) and a country without ads whose
     users bring `free` a day."""
@@ -404,7 +622,7 @@ def test_a_group_of_countries_brings_what_its_countries_bring(tmp_path):
     t, name = FIN + ck.FIN, "roi_%s_c00.json.gz" % KEY["Demo Gallery"]
     gz(str(tmp_path), name, {"c": {"IN": roi(organic=50.0), "PE": roi(organic=10.0), "RO": roi(organic=20.0), "BR": roi(organic=900.0)}})
     body = {"cd": {"packs": [[name, "x"]]}}
-    *_, m = cb.visits(str(tmp_path), body, FIN, t, {"IN": {"IN"}, "+": {"PE", "RO"}, "*": {"IN", "PE", "RO"}})
+    *_, m, _ = cb.visits(str(tmp_path), body, FIN, t, {"IN": {"IN"}, "+": {"PE", "RO"}, "*": {"IN", "PE", "RO"}})
     assert set(m) == {"*", "IN", "+"} and all(x > 0 for x in m["IN"])
     assert m["*"] == pytest.approx([x + y for x, y in zip(m["IN"], m["+"])]) and m["+"][0] == pytest.approx(28 * (2 * 40 + 30))
     assert cb.visits(str(tmp_path), body, FIN)[3] == {}                    # (no ads rows: nothing asked)

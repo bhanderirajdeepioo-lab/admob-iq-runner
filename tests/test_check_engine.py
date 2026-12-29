@@ -339,6 +339,125 @@ def test_the_rule_is_scored_on_the_apps_own_past():
     assert x["raise"][0] == x["raise"][1] > 0 and x["stop"] == [0, 0]
 
 
+# ── where more ads should pay ────────────────────────────────────────────────────────────────────────────────────────────
+def few(cost, d7=1.2, g=1.5, **k):
+    """A country whose ads ran at `cost` a day and at US$ 1 a day in the last 100 days."""
+    return paid(lambda i: cost if i < 400 else 1.0, d7, g, **k)
+
+
+def test_more_ads_where_the_app_and_the_country_paid_back_but_few_run_now():
+    ccs = {"IN": paid(100.0, 1.2, 1.5), "KE": few(10.0), "MA": few(20.0), "ZM": few(10.0, .9, 1.3), "LK": few(.4),
+           "BR": paid(lambda i: 10.0 if i < 400 else 1.0 if i < 494 else 60.0, 1.2, 1.5), "US": paid(lambda i: 90.0 if i < 40 else 0.0, 1.2, 1.5)}
+    w = ck.chance(ccs, whole(ccs), T, T)
+    # IN has its own answer, ZM's ads brought 111 %, LK had under US$ 200, BR has just grown, US ran over a year ago; the
+    # most money brought first
+    assert [x["c"] for x in w["cc"]] == ["MA", "KE"] and w["by"] == "ads" and w["h"] == 90
+    assert w["cc"][1]["w"] == pytest.approx(28) and w["cc"][1]["r"] == pytest.approx(1.2 * (1 + .5 * math.log(90 / 7) / math.log(180 / 7)), rel=.001)
+    many = {"IN": ccs["IN"], **{"A" + c: few(10.0) for c in "ABCDEFGHIJKLMNO"}}
+    w = ck.left(ck.chance(many, whole(many), T, T), {"AA"})
+    assert len(w["cc"]) == ck.PLACES < w["n"] == 14 and "AA" not in [x["c"] for x in w["cc"]]
+
+
+def test_one_country_gets_one_answer_in_the_past_too():
+    ccs = {"IN": paid(100.0, 1.2, 1.5), "KE": few(10.0), "MA": few(20.0)}
+    w = ck.chance(ccs, whole(ccs), T, T)
+    assert [x["c"] for x in ck.left(w, {"MA", "PE"})["cc"]] == ["KE"] and ck.left(w, {"MA"})["n"] == 1 and ck.left(w, ())["n"] == 2
+    long = lambda usd, d7=1.2, g=1.5, **k: paid(usd, d7, g, days=900, **k)
+    poor = {c: long(13.0, .3, 1.2) for c in ("AA", "BB", "CC", "DD")}
+    for small, kind, start in (({"KE": long(9.0), **poor}, "stop", 0),     # KE does well among the poor ones: told to stop with them all year
+                               ({"KE": long(17.0), "MA": long(17.0)}, "raise", 0),
+                               ({"KE": long(9.0)}, "ok", 1)):              # alone, too small for a line: offered, and it paid back
+        ccs = {"IN": long(400.0), **small}
+        app = ck.Group(T - 900, 901).of(ccs, set(ccs))
+        a, rest, v = ck.split(ccs, app, T, T)[-1]
+        assert a == "+" and v[0] == kind and rest.who == set(small) and "KE" in [x["c"] for x in ck.chance(ccs, app, T, T)["cc"]]
+        assert ck.replay(ccs, app, T)["start"] == [start, start], small.keys()
+    # small ones that together bring back 96 %: KE among them is not offered (they may be told to stop soon); 119 %: it is
+    for d7, n in ((.68, 0), (.9, 1)):
+        ccs = {"IN": long(400.0), "KE": long(9.0), **{c: long(13.0, d7, 1.2) for c in poor}}
+        app = ck.Group(T - 900, 901).of(ccs, set(ccs))
+        m = ck.money(ccs, app, T, T)
+        assert ck.replay(ccs, app, T)["start"] == [n, n] and m["weak"] == ([] if n else m["rest"]) and "KE" in m["rest"] and len(m["rows"]) == 1
+    # KE was told to stop with the others, then to raise on its own: the 13 weeks count from the stop all the same
+    ccs = {"IN": long(400.0), "KE": long(lambda i: 9.0 if i < 600 else 40.0 if i < 640 else 5.0 if i < 680 else 0.0),
+           **{c: long(13.0, .3, 1.2, stop=300) for c in poor}}
+    assert ck.replay(ccs, ck.Group(T - 900, 901).of(ccs, set(ccs)), T)["start"] == [0, 0]
+    # BR's own Raise line ends when its ads are cut to a few: it is offered from then on, till they are many again
+    ccs = {"IN": long(400.0), "BR": long(lambda i: 10.0 if 650 <= i < 700 else 40.0)}
+    app = ck.Group(T - 900, 901).of(ccs, set(ccs))
+    assert ck.replay(ccs, app, T)["start"] == [1, 1]
+    # once the poor ones are stopped KE waits 13 weeks: the ones after that are too new to be judged, or it paid back
+    for stop, n in ((210, 0), (300, 1)):
+        ccs = {"IN": long(400.0), "KE": long(9.0), **{c: long(13.0, .3, 1.2, stop=stop) for c in poor}}
+        app = ck.Group(T - 900, 901).of(ccs, set(ccs))
+        assert ck.replay(ccs, app, T)["start"] == [n, n], stop
+
+
+@pytest.mark.parametrize("cut", [0, 2, 9, 16, 30, 60, 85, 200])
+def test_what_does_badly_now_is_not_offered_for_its_old_record(cut):
+    # its users are worth less since 110 days: past() cannot see it yet, its own newest answer (US$ 500) or its newest US$ 100 can
+    for usd in (40.0, 15.0, 3.0):
+        for now, told in ((.3, []), (.6, []), (.8, ["BR"] if usd < 40 else []), (1.2, ["BR"])):
+            ccs = {"IN": paid(400.0, 1.2, 1.5), "BR": paid(usd, lambda i: 1.2 if i < 390 else now, 1.5, stop=cut)}
+            told = ["BR"] if cut == 200 or cut == 85 and usd == 3 else [] if cut < 2 and usd == 40 else told     # (nothing newer; US$ 33 say nothing; many run)
+            assert [x["c"] for x in ck.chance(ccs, whole(ccs), T, T)["cc"]] == told, (usd, now)
+
+
+def test_which_numbers_of_a_country_count():
+    for name, us, told in (
+            ("its newest US$ 100, not all since past()", paid(15.0, lambda i: 1.2 if i < 455 else .3, 1.5), False),
+            ("an own answer over 13 weeks old is in past() by now", paid(40.0, lambda i: 1.2 if i < 330 else .3, 1.5, stop=150), True),
+            ("a first dollar or two after a gap are few", paid(lambda i: 10.0 if i < 450 else 2.0 if i > 493 else 0.0, 1.2, 1.5), True),
+            ("400 a day", paid(400.0, 1.2, 1.5), False),
+            ("400 a day cut to 70 ten days ago", paid(lambda i: 400.0 if i <= 490 else 70.0, 1.2, 1.5), False),
+            ("400 a day cut to 10", paid(lambda i: 400.0 if i <= 490 else 10.0, 1.2, 1.5), True),
+            ("400 a day, stopped", paid(400.0, 1.2, 1.5, stop=10), True),
+            ("25 a day, two slow days", paid(lambda i: 25.0 if i < 499 else 15.0, 1.2, 1.5), False)):
+        ccs = {"IN": paid(400.0, 1.2, 1.5), "US": us}
+        assert ([x["c"] for x in ck.chance(ccs, whole(ccs), T, T)["cc"]] == ["US"]) is told, name
+
+
+def test_few_ads_means_under_500_in_the_last_four_weeks():
+    for usd, told in ((15.0, ["KE"]), (80.0, [])):                         # (grown two weeks ago: too little to be new, too much to be few)
+        ccs = {"IN": paid(100.0, 1.2, 1.5), "KE": paid(lambda i: usd if i > 486 else 17.0, 1.2, 1.5)}
+        assert "KE" not in ck.running(ccs, T, T)[1] and [x["c"] for x in ck.chance(ccs, whole(ccs), T, T)["cc"]] == told
+
+
+def test_a_good_country_of_an_app_that_only_gets_its_cost_back_is_no_opportunity():
+    ccs = {"IN": paid(300.0, .8, 1.25), "KE": few(10.0)}
+    w = ck.chance(ccs, whole(ccs), T, T)
+    assert w["cc"] == [] and w["r"] == pytest.approx(1.0, abs=.05)     # (why not: its own answer)
+
+
+def test_ads_that_stopped_are_an_opportunity_for_three_months():
+    for days, told in ((40, True), (100, True), (150, False)):
+        ccs = {"IN": paid(100.0, 1.2, 1.5, stop=days)}
+        w = ck.chance(ccs, whole(ccs), T, T)
+        assert (bool(w) and [x["c"] for x in w["cc"]] == ["IN"]) is told, days
+
+
+def test_an_app_without_ads_is_read_by_its_free_users():
+    them = [{"IN": [10000, 1000.0, 1000, 10000], "BR": [1000, 500.0, 100, 1000], "US": [100, 900.0, 90, 100],
+             "CA": [9000, 900.0, 900, 9000]}]
+    me = {"IN": [2000, 180.0, 240, 2000], "BR": [1000, 450.0, 110, 1000], "US": [5000, 1.0, 1, 5000], "PE": [9000, 9.0, 9, 9000],
+          "CA": [150, 90.0, 90, 150]}
+    w = ck.as_good(me, them)                                               # (US: too few of theirs, PE: none, CA: too few of mine; the rest at my own weights)
+    assert (w["m"], w["q"], w["u"]) == (pytest.approx(630 / 700), pytest.approx(350 / 300), 3000)
+    assert w["by"] == "free" and [(x["c"], x["u"]) for x in w["cc"]] == [("IN", 2000), ("BR", 1000)] and w["n"] == 2
+    assert w["cc"][0]["m"] == pytest.approx(.9) and w["cc"][0]["q"] == pytest.approx(1.2)
+    assert ck.as_good(dict(me, BR=[1000, 200.0, 110, 1000]), them)["cc"] == []         # (60 % of their money in all)
+    assert [x["c"] for x in ck.as_good(dict(me, BR=[1000, 450.0, 90, 1000]), them)["cc"]] == ["IN"]    # (BR comes back less)
+    assert ck.as_good({"IN": [900, 90.0, 90, 900]}, them) is None          # (under 1,000 of them)
+
+
+def test_the_opportunity_is_scored_on_the_apps_own_past_too():
+    ccs = {"IN": paid(100.0, 1.2, 1.5, days=900), "KE": paid(lambda i: 10.0, 1.2, 1.5, days=900)}
+    app = ck.Group(T - 900, 901).of(ccs, {"IN", "KE"})
+    assert ck.replay(ccs, app, T)["start"] == [1, 1]
+    bad = {"IN": ccs["IN"], "KE": paid(lambda i: 10.0, lambda i: 1.2 if i < 520 else .3, 1.5, days=900)}     # (its newer users do not pay)
+    assert ck.replay(bad, ck.Group(T - 900, 901).of(bad, {"IN", "KE"}), T)["start"] == [0, 1]
+
+
 def test_what_stopping_and_raising_did_to_organic_users():
     rows = [(d, 100.0, 50) for d in range(END - 199, END - 99)] + [(d, 0.0, 20) for d in range(END - 99, END + 1)]
     assert ck.acts(rows, END) == [("stop", pytest.approx(-.6))]
@@ -373,6 +492,27 @@ def test_the_line_is_problems_first_then_money():
     assert ck.parts([ev(st="watch"), ev(hide=True)], MON)[0] == "stop"
     assert ck.parts([ev()], MON, off=("problem", "stop"))[0] == "raise"    # (a kind that was wrong too often)
     assert ck.parts([], {"st": "wait", "trial": None, "rows": []})[0] == "wait"
+
+
+def test_stop_all_countries_except_names_those_where_more_ads_are_told():
+    opp = {"by": "ads", "r": 1.6, "h": 90, "n": 2, "cc": [{"c": "KE", "r": 1.9, "w": 20.0}, {"c": "IN", "r": 1.4, "w": 9.0}]}
+    m = lambda a, c: dict(MON, opp=opp, new=[], rows=[{"a": a, "c": c, "r": .5, "h": 180, "s7": 100.0}])
+    for a, c, but in (("stop", "+", ["DE", "IN", "KE"]), ("half", "+", ["DE", "IN", "KE"]), ("raise", "+", ["DE", "IN"]), ("raise", "*", ["DE", "IN"])):
+        assert ck.parts([], m(a, c))[1][0]["but"] == but, (a, c)
+    assert "but" not in ck.parts([], m("stop", "DE"))[1][0]
+    assert ck.parts([], m("stop", "+"), ("start",))[1][0]["but"] == ["DE", "IN"]
+
+
+def test_an_opportunity_comes_after_raise_and_never_beside_a_problem():
+    opp = {"by": "ads", "r": 1.6, "h": 90, "n": 1, "cc": [{"c": "KE", "r": 1.9, "w": 20.0}]}
+    m = dict(MON, opp=opp)
+    st, out, _ = ck.parts([], m)
+    assert [p["a"] for p in out] == ["stop", "raise", "start"] and out[-1] == {"a": "start", "by": "ads", "cc": ["KE"]}
+    assert ck.parts([], dict(m, rows=[]))[0] == "start" and ck.ORDER.index("raise") + 1 == ck.ORDER.index("start")
+    for evs, w, off in (([ev()], opp, ()), ([], dict(opp, hide=True), ()), ([], opp, ("start",)), ([], dict(opp, cc=[]), ()), ([], None, ())):
+        assert "start" not in [p["a"] for p in ck.parts(evs, dict(MON, opp=w), off)[1]]
+    assert "start" in [p["a"] for p in ck.parts([ev(hide=True)], m)[1]]    # (an answered problem is none)
+    assert "start" not in [p["a"] for p in ck.parts([ev()], m, ("problem",))[1]]       # (open, though its kind is off the line)
 
 
 def test_a_dearer_install_stands_on_its_own_and_names_no_update():

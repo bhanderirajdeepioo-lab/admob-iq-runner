@@ -1564,7 +1564,7 @@ body.hub-in .screen[data-screen=appdetail]>.backlnk:first-child{display:none}   
 .ck-row:hover{background:var(--raise)}.ck-row:focus-visible{outline:2px solid var(--cyan);outline-offset:-2px;border-radius:8px}
 .ck-row::after{content:'▸';color:var(--cyan)}.ck-row[aria-expanded=true]::after{content:'▾'}
 .ck-a{display:flex;align-items:center;gap:8px;min-width:0;font-weight:650;color:#fff}.ck-a>span:last-child{min-width:0}
-.ck-d{min-width:0}.ck-p{display:grid;grid-template-columns:104px minmax(0,1fr);gap:9px;align-items:start}.ck-p+.ck-p{margin-top:5px}.ck-chip{justify-self:start}.ck-cc{white-space:nowrap}.ck-cc:not(:last-child){margin-right:7px}
+.ck-d{min-width:0}.ck-p{display:grid;grid-template-columns:112px minmax(0,1fr);gap:9px;align-items:start}.ck-p+.ck-p{margin-top:5px}.ck-chip{justify-self:start}.ck-cc{white-space:nowrap}.ck-cc:not(:last-child){margin-right:7px}
 .ck-l{font-size:15px;font-weight:650;color:#fff;line-height:1.5}
 .ck-n{margin:8px 0 0;font-size:12.5px;color:var(--muted)}
 .ck-ev{border-top:1px solid var(--line);margin-top:12px;padding-top:11px;font-size:13px}
@@ -1575,7 +1575,7 @@ body.hub-in .screen[data-screen=appdetail]>.backlnk:first-child{display:none}   
 .ck-tw{overflow-x:auto;margin-top:6px}.ck-tb{width:100%;border-collapse:collapse;font-size:13px}.ck-tb th{padding:5px 10px 5px 0;text-align:left;font-size:12px;font-weight:600;color:var(--muted);background:none;text-transform:none;letter-spacing:0;overflow-wrap:normal}.ck-tb td{padding:7px 10px 7px 0;border-top:1px solid var(--line);overflow-wrap:normal}.ck-tb .tid{overflow-wrap:anywhere}
 .ck-c>.ck-f{margin-top:8px}.ck-in{padding:0 0 8px}.ck-in>.ck-ev:first-child{border-top:0;margin-top:0;padding-top:0}
 .ck-c .ck-all{list-style:none;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:4px 14px}
-@media(max-width:760px){.ck-row{grid-template-columns:minmax(0,1fr) 16px}.ck-d{grid-column:1;grid-row:2}.ck-row::after{grid-column:2;grid-row:1}.ck-p{grid-template-columns:98px minmax(0,1fr)}.ck-l{font-size:14.5px}.ck-go,.ck-c .ac-btn{min-height:40px}}
+@media(max-width:760px){.ck-row{grid-template-columns:minmax(0,1fr) 16px}.ck-d{grid-column:1;grid-row:2}.ck-row::after{grid-column:2;grid-row:1}.ck-p{grid-template-columns:106px minmax(0,1fr)}.ck-l{font-size:14.5px}.ck-go,.ck-c .ac-btn{min-height:40px}}
 .hub-ps{color:var(--cyan);font-weight:700;text-decoration:none;white-space:nowrap;padding:4px 0}
 .hub-ps:hover,.hub-ps:focus-visible{text-decoration:underline}
 body.hub-app #apk>.cx{display:none}body.hub-app #apk-btn{width:auto}   /* "📱 Change app ▾" — the app itself is named once, in the title */
@@ -8654,14 +8654,15 @@ function renderFirstOpen(){ return FO.render(); }
 // (Right / Wrong / We did this, a longer trial) goes to /api/checks; the next build learns from it, the page shows it at once.
 // The owner's own page only: never a partner's, a company's, All companies or the developer copy.
 const CK=(()=>{
-let IX=null, IFOR=null, IERR=false, IBUSY=false, MK=null, MBUSY=false, SAVED=Promise.resolve();
+let IX=null, IFOR=null, IAT='', IERR=false, IBUSY=false, MK=null, MBUSY=false, SAVED=Promise.resolve();
 const FS={}, OPEN=new Set(), FOLD=new Set(), HOLD=new Map(), PEND=[];   // app key → its file {raw, for, err, busy} · open answers ("h:<key>" app page, "r:<key>" Review) · open folds · an open row's place in the list · answers being saved
-const E=s=>puE(s), KEY=/^[0-9a-f]{12}$/, ORD=['fix','stop','half','raise','trial','wait','ok'];
+const E=s=>puE(s), KEY=/^[0-9a-f]{12}$/, ORD=['fix','stop','half','raise','start','trial','wait','ok'];
 const on=()=>{ try{ return tmOwner()&&!TEAM&&!window.__DEV_VIEW__; }catch(e){ return false; } };
 const vis=id=>{ try{ return uniVis(id); }catch(e){ return true; } };   // the apps hidden in Settings stay hidden here too
 // ── words ──
 const pc=v=>v==null?'—':(Math.abs(v)<0.1?(v*100).toFixed(1):Math.round(v*100))+'%', ch=v=>v==null?'':(v>0?'+':'−')+Math.round(Math.abs(v)*100)+'%';
 const n0=v=>Math.round(v).toLocaleString('en-US'), dn=v=>Math.round(Math.abs(v)*100)+'%';
+const at=x=>{ const t=Date.parse(x); return isNaN(t)?'':fmtD(new Date(t+330*6e4).toISOString().slice(0,10))+', '+allIst(x); };   // when the build that checked ran (every full build checks every app anew)
 const dur=v=>v>=60?Math.floor(v/60)+'m '+Math.round(v%60)+'s':Math.round(v)+'s';
 const M={home:['New users who reach Home',pc],old:['Returning users a day',n0],sess:['App opens per returning user',v=>v.toFixed(1)],time:['Time per returning user',dur],
   adsu:['Ads per user',v=>(v/1000).toFixed(1)],rev:['Income per 1,000 users',v=>money(v*1000)],ecpm:['eCPM',v=>cm(v)],new:['New users without ads, a day',n0],
@@ -8680,9 +8681,11 @@ const upd=e=>e.rel?'update '+E(e.rel):'an update';
 const since=e=>'since '+fmtDY(e.since)+(e.kind==='update'&&e.rel?` (${upd(e)})`:'');
 const ccs=L=>{ const C=L.filter(c=>c!=='+'), h=C.slice(0,6).map(c=>`<span class="ck-cc" title="${E(valCtyName(c))}">${valFlag(c)} ${E(c)}</span>`).join(' ')+(C.length>6?` +${C.length-6}`:'');
   return C.length===L.length?h:h?h+' and small countries':'Small countries'; };   // ("+" = all the small ones, judged together)
-const CHIP={fix:['bigda','🔧 Fix'],stop:['bigda','⏸ Stop ads'],half:['dhyan','⬇ Halve ads'],raise:['behtar','⬆ Raise ads'],trial:['info','🧪 Trial'],wait:['jaldi','⏳ Wait'],ok:['normal','✓ OK']};
+const cty=c=>valFlag(c)+'&nbsp;'+E(valCtyName(c));
+const CHIP={fix:['bigda','🔧 Fix'],stop:['bigda','⏸ Stop ads'],half:['dhyan','⬇ Halve ads'],raise:['behtar','⬆ Raise ads'],start:['behtar','💡 Opportunity'],trial:['info','🧪 Trial'],wait:['jaldi','⏳ Wait'],ok:['normal','✓ OK']};
 const chip=st=>{ const c=CHIP[st]||CHIP.ok; return `<span class="hub-st st-${c[0]} ck-chip">${c[1]}</span>`; };
 function part(p,key){ if(p.a==='fix') return what(p)+' '+since(p);
+  if(p.a==='start') return (p.by==='ads'?'More ads in ':'Start small ads in ')+ccs(p.cc);
   if(p.a==='trial') return `Day ${p.day} of ${trialOf(key,p.of)}`; const B=p.but||[], N=p.new||[], n=N.length;
   if(p.cc&&(!p.but||B.length>3)) return ccs(p.cc);   // (else every country is meant, but these)
   return 'All countries'+(!B.length&&!n?'':' except '+(B.length+n<=3?ccs(B.concat(N)):(B.length?ccs(B)+' and ':'')+n+' new one'+(n>1?'s':''))); }
@@ -8695,7 +8698,9 @@ function line(x,key){ const P=parts(x,key); if(P.length) return {st:P[0].a,h:P.m
   return {st:'ok',h:row('ok',`Nothing to do${x.nw?`, ${x.nw} to watch`:''}${x.mon==='noads'?', no ads running':''}`)}; }
 // ── the owner's answers (the server's, else the last build's) ──
 const lineId=p=>p.a==='fix'?p.id:p.a==='trial'?'':p.a+':'+(p.cc?p.cc.join('.'):'*');
-function answer(key,line,was){ const own=x=>x.app===key&&x.line===line, p=PEND.filter(own).pop(); if(p) return p.ans==='none'?null:p.ans; if(!MK) return was||null; const m=MK.find(own); return m?m.ans:null; }
+function answer(key,line,was){ const own=x=>x.app===key&&x.line===line, p=PEND.filter(own).pop(); if(p) return p.ans==='none'?null:p.ans; if(!MK) return was||null; const m=MK.find(own); return m&&!over(m)?m.ans:null; }
+const over=m=>/^(stop|half|raise|start):/.test(m.line)&&!!IX&&Date.parse(IX.at)-Date.parse(String(m.at).slice(0,10))>=30*864e5;   // an answer about ads money holds 30 days (check_build MARK_DAYS)
+const done=(key,a)=>(MK||[]).filter(m=>m.app===key&&!over(m)&&m.line.startsWith(a+':')&&['wrong','ours'].includes(m.ans));   // the answers that hide a line of kind a now, the newest last
 const holds=(l,c)=>l.includes('*')||l.includes(c)||c==='*'&&l.includes('+');   // (check_build covers)
 function trialOf(key,of){ let n=of; for(let i=0;i<30;i++){ const a=answer(key,'trial:'+n); if(a==='t15') n+=15; else if(a==='t30') n+=30; else break; } return n; }
 const btn=(key,line,v,t,a)=>`<button type="button" class="ac-btn" data-rw data-ckans="${key}|${E(line)}|${v}" aria-pressed="${a===v}">${t}</button>`;
@@ -8704,12 +8709,12 @@ function asks(key,line,was){ const a=answer(key,line,was), go=PEND.some(x=>x.app
     +(go?'<span class="ck-s">Saving…</span>':a?`<span class="ck-s">${{right:'Saved: sahi',wrong:'Saved: line hat gayi, system isse seekhega',ours:'Saved: iska result system naapega'}[a]||''}</span>`:'')+'</div>'; }
 // ── loading ──
 function index(cb){ if(!on()||IBUSY||IFOR===DATA) return; IBUSY=true; const D=DATA;
-  marks(cb); fetchGzJson('check_index.json.gz').then(j=>{ if(!j||j.v!==1||!j.apps) throw new Error('format'); IX=j; IERR=false; })
+  marks(cb); fetchGzJson('check_index.json.gz').then(j=>{ if(!j||j.v!==1||!j.apps) throw new Error('format'); IX=j; IAT=fullAt(); IERR=false; })
     .catch(()=>{ IERR=!IX; }).then(()=>{ IFOR=D; IBUSY=false; cb&&cb(); }); }
 function marks(cb){ if(MBUSY) return; MBUSY=true;
   puApi('GET','checks',null,'/api/').then(r=>{ if(puOk(r)&&Array.isArray(r.data.marks)) MK=r.data.marks; }).then(()=>{ MBUSY=false; cb&&cb(); }); }
 function load(key,cb){ const f=FS[key]||(FS[key]={}); if(f.busy||f.for===DATA&&!f.err) return; f.busy=true; const D=DATA;
-  fetchGzJson('check_'+key+'.json.gz').then(j=>{ if(!j||j.v!==1||j.key!==key) throw new Error('format'); f.raw=j; f.err=false; })
+  fetchGzJson('check_'+key+'.json.gz').then(j=>{ if(!j||j.v!==1||j.key!==key) throw new Error('format'); f.raw=j; f.at=fullAt(); f.err=false; })
     .catch(()=>{ f.err=!f.raw; }).then(()=>{ f.for=D; f.busy=false; cb&&cb(); }); }
 // ── the answer ──
 const NEXT={place:v=>'Dev se poochho: ye ad kyun band hua? Jaan-bujhkar kiya ho to "We did this" dabao.',home:v=>`Dev se bolo: ${v} me Splash se Home tak ka raasta check kare.`,
@@ -8738,9 +8743,9 @@ const fold=(key,id,head,body)=>`<details class="fo-more ck-f" data-ckf="${key}:$
 function ads(d,key){ const o=d.money||{}, L=[], ln=IX&&IX.learn||{}, st=ln.stop, err=IX&&IX.score&&IX.score.err, Q=o.rows||[], N=o.new||[], cut=Q.some(r=>r.a!=='raise');
   const all=(o.r180!=null?`All ads running now${N.length?', without the new ones':''}: <b>${pc(o.r180)}</b> of the cost comes back in 180 days${o.r180<1&&o.o!=null?`, ${pc(o.o)} with Organic`:''}${o.h===0?' (forecast)':''}.`:'')+(N.length?` Just begun or just grown, too early to judge: ${ccs(N)}.`:'');
   const T={stop:'⏸ Stop ads',half:'⬇ Halve the budget',raise:'⬆ Raise the budget a little, about 20%'};
-  const nm=r=>r.c==='*'?'All countries'+(N.length?' except the new ones':''):r.c!=='+'?valFlag(r.c)+'&nbsp;'+E(valCtyName(r.c)):`Small countries (${r.n||0})<br><span class="ck-s">${ccs(r.top||[])}${r.n>(r.top||[]).length?' …':''}</span>`;
+  const nm=r=>r.c==='*'?'All countries'+(N.length?' except the new ones':''):r.c!=='+'?cty(r.c):`Small countries (${r.n||0})<br><span class="ck-s">${ccs(r.top||[])}${r.n>(r.top||[]).length?' …':''}</span>`;
   // the countries still to be answered in one table; those answered before this build each under their own answer
-  const was=r=>r.hide&&(MK||[]).find(m=>m.app===key&&m.line.startsWith(r.a+':')&&['wrong','ours'].includes(m.ans)&&holds(m.line.slice(r.a.length+1).split('.'),r.c)), G={};
+  const was=r=>r.hide&&done(key,r.a).filter(m=>holds(m.line.slice(r.a.length+1).split('.'),r.c)).pop(), G={};
   Q.forEach(r=>{ const m=was(r), k=r.a+'|'+(m?m.line:''); (G[k]=G[k]||[]).push(r); });
   Object.keys(T).forEach(a=>Object.keys(G).filter(k=>k.startsWith(a+'|')).sort().forEach(k=>{ const R=G[k], id=k.slice(a.length+1)||a+':'+(R[0].c==='*'?'*':R.map(r=>r.c).join('.')), up=a==='raise', w=ln.raise;
     L.push(`<div class="ck-ev"><div class="ck-t"><b>${T[a]}</b> <span>in Google Ads</span></div>`
@@ -8751,6 +8756,17 @@ function ads(d,key){ const o=d.money||{}, L=[], ln=IX&&IX.learn||{}, st=ln.stop,
     +`${Q.some(r=>!r.h)?'Forecast: not enough 180-day data yet, so it is told only after 2 weeks in a row under 60%.':[Q.some(r=>r.h===180)&&'Told only after 4 weeks in a row under 85%; stop = under 75% now.',Q.some(r=>r.h===90)&&'Raise is told only after 4 weeks in a row over 130% in 90 days.'].filter(Boolean).join(' ')}${err&&Q.some(r=>r.h===180)?` On older installs this number was usually within ${dn(err)} of the real one.`:''}</p>`;
   const low=(o.o!=null?o.o:o.r180)<1;   // (no number: false)
   return `<p class="ck-x">💰 ${{noads:'No Google Ads running now.',wait:'Ads money: too new to judge.',cut:'Ads money: ads were just cut, too early to judge.',nodata:'Ads money: data is not ready.'}[o.st]||(o.r180==null||o.r180>=1?'Ads money: OK.':!low?'Ads money: OK with the Organic users the ads bring.':o.h===0?'Ads money: low, but only a forecast yet.':'Ads money: below 100%, but no country is low enough to cut.')} ${all}</p>`; }
+// 💡 where more ads should pay (owner, 29 Dec 2026: "koi app sari hoi ane marketing hju no thatu hoi ya ubhi hoi to b batave … potential chhe"); an app without ads also says why not
+function chance(d,key){ const o=d.money||{}, w=o.opp, R=w&&w.cc||[], by=w&&w.by==='ads', S=(IX&&IX.score||{}).start, same=v=>Math.abs(v-1)<.05;
+  const say=v=>same(v)?'the same':dn(v-1)+(v<1?' less':' more'), free=w&&!by?`Its users without ads earn ${say(w.m)} and come back ${same(w.q)&&w.q<1?'a little less':say(w.q)}, against your other apps in the same countries.`:'';
+  if(!R.length) return o.st!=='noads'||w===undefined?'':`<p class="ck-x">💡 No opportunity now. ${!w?'Too few users without ads, here or in your other apps in the same countries, to judge.':by&&w.r==null?(w.cut?'Its ads were told to stop or halve less than 13 weeks ago.':'Its last ads ran too short or too small to judge.'):by?`When its ads last ran, ${pc(w.r)} of the cost came back in ${w.h} days. It needs 130% in 90 days, 4 weeks in a row, and a country with that record too${w.cut?', not told to stop or halve in the last 13 weeks':''}.`
+    :free+(w.m>=.8&&w.q>=1?' But no country alone is as good in both.':' It needs at least 80% of their income and at least the same return.')}</p>`;
+  if((d.ev||[]).some(e=>e.st==='bad'&&!e.hide)) return '<p class="ck-x">💡 More ads may pay in this app, but fix the problem first.</p>';
+  const m=w.hide&&done(key,'start').pop(), x=v=>same(v)?'same':ch(v-1);
+  return `<div class="ck-ev"><div class="ck-t"><b>💡 ${by?'More ads here':'Start small ads here'}</b> <span>in Google Ads</span></div>`
+    +table(by?['Country','Cost back in 90 days','Ads, last 4 weeks']:['Country','Income per user','Day 7 return','Users without ads'],R.map(r=>[cty(r.c),...(by?[`<b>${pc(r.r)}</b>`,money(r.w)]:[`<b>${x(r.m)}</b>`,x(r.q),n0(r.u)])]))
+    +`<p class="ck-x">${by?`${o.st==='noads'?'When its ads last ran, this app got':'This app gets'} back ${pc(w.r)} of its ad cost in ${w.h} days, and its earlier ads here did well too, but few or none run now.${w.n>R.length?` Best ${R.length} of ${w.n} such countries.`:''}${S&&S[1]?` Earlier, ${S[0]} of ${S[1]} such countries paid back${S[2]===1?', all in 1 app':''}.`:''} In desho ka budget thoda badhao,`
+      :`${free} Only a hint: on your own past 4 of 5 such apps paid back, and 4 of the 15 others (29 Dec 2026). Chhote budget se shuru karo,`} 4 hafte baad phir Check now dabao.</p>`+asks(key,m?m.line:'start:'+R.map(r=>r.c).join('.'))+'</div>'; }
 function trial(d,key){ const t=d.trial; if(!t) return ''; const of=trialOf(key,t.of), id='trial:'+of, end=answer(key,id)==='tend';
   return `<div class="ck-ev"><div class="ck-t"><b>🧪 Trial day ${t.day} of ${of}</b> <span>ads began ${fmtDY(dayOf(t.s0))}</span></div><ul>`
     +(t.r7!=null?`<li>Ad cost back in 7 days: <b>${pc(t.r7)}</b></li>`:'<li>Ad cost back: too few finished days</li>')+(t.r180!=null?`<li>Forecast for 180 days: <b>${pc(t.r180)}</b></li>`:'')+'</ul>'
@@ -8777,8 +8793,8 @@ function panel(key,own){ const f=FS[key]||{}, d=f.raw;
   const ln=line(x,key), ev=(d.ev||[]), bad=ev.filter(e=>e.st==='bad'&&!e.hide), w=ev.filter(e=>e.st==='watch'&&!e.hide), kn=ev.filter(e=>e.st==='known'||e.hide), T=d.till||{};
   const res=p=>({right:'was right',wrong:'was wrong'}[p.res]||'');
   return `<div class="card ck-c" role="region" aria-label="Check now">${own?`<div class="ck-l">${ln.h}</div>`:''}`
-    +`<p class="ck-n">Checked ${C.length} things: <b class="${n('bad')?'down':''}">${n('bad')} bad</b>, ${n('watch')} to watch, ${n('nodata')} with no data${T.act?` · GA4 till ${fmtD(T.act)}`:''}${T.adm?` · AdMob till ${fmtD(T.adm)}`:''}</p>`
-    +bad.map(e=>event(e,key,1)).join('')+trial(d,key)+ads(d,key)+retFold(d,key)+peerFold(d,key)
+    +`<p class="ck-n">Checked ${C.length} things${at(f.at)?' on '+at(f.at):''}: <b class="${n('bad')?'down':''}">${n('bad')} bad</b>, ${n('watch')} to watch, ${n('nodata')} with no data${T.act?` · GA4 till ${fmtD(T.act)}`:''}${T.adm?` · AdMob till ${fmtD(T.adm)}`:''}</p>`
+    +bad.map(e=>event(e,key,1)).join('')+trial(d,key)+ads(d,key)+chance(d,key)+retFold(d,key)+peerFold(d,key)
     +(w.length?fold(key,'watch',`To watch: ${w.length}`,'<p class="fo-note">Not on the line: only one kind of number says it so far, or it began over 75 days ago.</p>'+w.map(e=>event(e,key,1)).join('')):'')
     +(kn.length?fold(key,'known',`Known reasons: ${kn.length}`,kn.map(e=>event(e,key,e.hide)).join('')):'')
     +fold(key,'all',`All ${C.length} checks`,`<ul class="ck-all">${C.map(c=>`<li><span aria-hidden="true">${{ok:'✅',bad:'🔴',watch:'🟡',nodata:'⬜'}[c.st]}</span> ${NAME[c.id]||E(c.id)}: ${{ok:'OK',bad:'Bad',watch:'Watch',nodata:'No data'}[c.st]}${c.why?', '+WHY[c.why]:''}</li>`).join('')}</ul>`)
@@ -8791,7 +8807,7 @@ const putAll=()=>{ OPEN.forEach(x=>put(x[0],x.slice(2))); };
 function redraw(){ review(); putAll(); }
 function hub(name){ if(!on()) return ''; const key=hubKeyOf(name); if(!KEY.test(key)) return ''; const o=OPEN.has('h:'+key); if(o){ load(key,()=>put('h',key)); index(redraw); }
   return `<button type="button" class="ac-btn ac-pri ck-go" data-ckopen="h:${key}" aria-expanded="${o}" aria-controls="ck-h-${key}">🔎 Check now</button><div id="ck-h-${key}">${o?panel(key,1):''}</div>`; }
-const rank=st=>Math.max(0,ORD.indexOf(st)-2), rk=a=>HOLD.has(a.key)?HOLD.get(a.key):rank(a.ln.st);   // problems, stop and halve by the money at stake; then raise, trial, wait, nothing (an open row stays where it is, whatever is answered)
+const rank=st=>Math.max(0,ORD.indexOf(st)-2), rk=a=>HOLD.has(a.key)?HOLD.get(a.key):rank(a.ln.st);   // problems, stop and halve by the money at stake; then raise, opportunity, trial, wait, nothing (an open row stays where it is, whatever is answered)
 function review(){ const r=RV.root&&RV.root.querySelector('#ck-rv'); if(!r) return; if(!on()){ r.innerHTML=''; return; } index(redraw);
   if(!IX){ r.innerHTML=IERR?'':'<div class="card ck-c ck-w" role="status">⏳ Checking every app…</div>'; return; }
   const nm=x=>{ const c=(DATA.apps_catalog||[]).find(a=>String(a.app_id)===String(x.id)); return c&&c.app_name; };
@@ -8799,8 +8815,8 @@ function review(){ const r=RV.root&&RV.root.querySelector('#ck-rv'); if(!r) retu
     .sort((a,b)=>rk(a)-rk(b)||b.x.usd-a.x.usd||a.nm.localeCompare(b.nm));
   const one=a=>{ const o=OPEN.has('r:'+a.key); if(o) load(a.key,()=>put('r',a.key));
     return `<div class="ck-i"><button type="button" class="ck-row" data-ckopen="r:${a.key}" aria-expanded="${o}" aria-controls="ck-r-${a.key}"><span class="ck-a">${appIconId(a.x.id,a.nm,22)}<span>${E(a.nm)}</span></span><span class="ck-d">${a.ln.h}</span></button><div id="ck-r-${a.key}">${o?panel(a.key):''}</div></div>`; };
-  const act=R.filter(a=>rk(a)<rank('wait')), rest=R.filter(a=>!act.includes(a)), S=IX.score||{}, sc=[['problem','problems'],['stop','stop ads'],['half','halve ads'],['raise','raise ads']].filter(([k])=>S[k]&&S[k][1]).map(([k,t])=>`${t} ${S[k][0]} of ${S[k][1]}${S[k][2]<3?` (${S[k][2]} app${S[k][2]>1?'s':''} only)`:''}`);
-  const h=`<div class="card ck-c ck-rvc"><div class="ck-h"><b>🔎 What to do now</b><span>${act.length} of ${R.length} apps · checked ${fmtD(IX.at)}</span></div>${act.map(one).join('')||'<p class="ck-x">Nothing to do in any app.</p>'}`
+  const act=R.filter(a=>rk(a)<rank('wait')), rest=R.filter(a=>!act.includes(a)), S=IX.score||{}, sc=[['problem','problems'],['stop','stop ads'],['half','halve ads'],['raise','raise ads'],['start','opportunity']].filter(([k])=>S[k]&&S[k][1]).map(([k,t])=>`${t} ${S[k][0]} of ${S[k][1]}${S[k][2]<3?` (${S[k][2]} app${S[k][2]>1?'s':''} only)`:''}`);
+  const h=`<div class="card ck-c ck-rvc"><div class="ck-h"><b>🔎 What to do now</b><span>${act.length} of ${R.length} apps · checked ${at(IAT)||fmtD(IX.at)}</span></div>${act.map(one).join('')||'<p class="ck-x">Nothing to do in any app.</p>'}`
     +(rest.length?`<details class="fo-more ck-f" data-ckf="rv:rest"${FOLD.has('rv:rest')?' open':''}><summary>Nothing to do now: ${rest.length} apps</summary>${rest.map(one).join('')}</details>`:'')
     +(sc.length?`<p class="fo-note">How often it was right: ${sc.join(', ')}. Ads lines are tested on your own last 12 months.</p>`:'')+'</div>';
   if(r.innerHTML===h) return; const n=r.nextElementSibling, y=n&&(+window.scrollY||0)>0?n.getBoundingClientRect():null, below=y&&y.top<(+window.innerHeight||0)/2;   // (a reader below it stays where they are)

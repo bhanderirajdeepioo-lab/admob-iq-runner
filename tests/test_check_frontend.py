@@ -68,6 +68,8 @@ BODY = {
 }
 SEEN = {"rd": None, "rel": None, "conf": False, "late": False, "lost": 0, "inc": None, "ans": None, "hide": False, "st": "watch", "same": []}
 MON = {"st": "ok", "rows": [], "h": 180, "s7": 900.0}
+CC = ["DE", "JP", "BR", "US", "FR", "ES", "IT", "SE"]
+OPP = {"by": "ads", "r": 1.45, "h": 90, "n": 20, "hide": False, "cc": [{"c": c, "r": 1.5 + i / 10, "w": 400.0 - 50 * i} for i, c in enumerate(CC)]}
 EXTRA = {
     "but": app(A, "stop", [{"a": "stop", "cc": ["DE", "+"], "but": ["IN"], "s7": 900.0, "lost": 1.0}], money=dict(MON, st="mixed", r180=.7, o=.75, rows=[
         {"a": "stop", "c": "DE", "r": .5, "h": 180, "s7": 400.0, "o": .55}, {"a": "stop", "c": "+", "r": .6, "h": 180, "s7": 500.0, "o": .65, "top": ["PL"], "n": 1}])),
@@ -86,6 +88,31 @@ EXTRA = {
     "every": app(A, "stop", [{"a": "stop", "cc": ["DE", "+"], "but": [], "new": [], "s7": 300.0, "lost": 1.0}]),
     "cut": app(A, "wait", [], money=dict(MON, st="cut", r180=None)),
     "low": app(A, "ok", [], money=dict(MON, r180=.92, o=.97)), "org": app(A, "ok", [], money=dict(MON, r180=.92, o=1.2)),
+    "more": app(A, "raise", [{"a": "raise", "cc": ["IN"], "s7": 900.0, "lost": None}, {"a": "start", "by": "ads", "cc": CC}],
+                money=dict(MON, st="mixed", r180=2.1, rows=[{"a": "raise", "c": "IN", "r": 1.6, "h": 90, "s7": 900.0}], opp=OPP)),
+    **{k: app(A, "raise", [{"a": "raise", "cc": ["IN"], "s7": 900.0, "lost": None}, {"a": "start", "by": "ads", "cc": CC}],
+              money=dict(MON, r180=2.1, opp=OPP)) for k in ("held", "again")},
+    "off": app(A, "start", [{"a": "start", "by": "ads", "cc": CC}], money=dict(MON, st="noads", r180=None, opp=OPP)),
+    "done": app(A, "ok", [], money=dict(MON, r180=2.1, opp=dict(OPP, hide=True, n=2, cc=OPP["cc"][:2]))),
+    "sick": app(A, "fix", [FIX], ev=[dict(SEEN, st="bad", since="2026-11-12", kind="unknown", id=EID, m=[{"k": "old", "b": 9.0, "a": 6.0, "rel": -.33}])], money=dict(MON, opp=OPP)),
+    "kept": app(A, "fix", [FIX], ev=[]),
+    "small": app(A, "start", [{"a": "start", "by": "free", "cc": ["IN", "BR"]}], money=dict(MON, st="noads", r180=None, opp={
+        "by": "free", "m": .97, "q": 1.3, "u": 5400, "n": 2, "hide": False, "cc": [{"c": "IN", "m": 1.4, "q": 1.02, "u": 4000}, {"c": "BR", "m": .85, "q": 1.6, "u": 1400}]})),
+    "no1": app(A, "ok", [], money=dict(MON, st="noads", r180=None, opp={"by": "ads", "r": .7, "h": 180, "n": 0, "cc": [], "hide": False})),
+    "no2": app(A, "ok", [], money=dict(MON, st="noads", r180=None, opp={"by": "free", "m": .6, "q": 1.25, "u": 3000, "n": 0, "cc": [], "hide": False})),
+    "no3": app(A, "ok", [], money=dict(MON, st="noads", r180=None, opp=None)),
+    "no4": app(A, "ok", [], money=dict(MON, st="noads", r180=None, opp={"by": "ads", "r": 1.4, "h": 90, "n": 0, "cc": [], "hide": False})),
+    "no5": app(A, "ok", [], money=dict(MON, st="noads", r180=None, opp={"by": "free", "m": .9, "q": 1.01, "u": 3000, "n": 0, "cc": [], "hide": False})),
+    "no6": app(A, "ok", [], money=dict(MON, st="noads", r180=None, opp={"by": "free", "m": .9, "q": .97, "u": 3000, "n": 0, "cc": [], "hide": False})),
+    "no7": app(A, "ok", [], money=dict(MON, st="noads", r180=None, opp={"by": "ads", "r": None, "h": None, "n": 0, "cc": [], "hide": False, "cut": False})),
+    "no8": app(A, "ok", [], money=dict(MON, st="noads", r180=None, opp={"by": "ads", "r": None, "h": None, "n": 0, "cc": [], "hide": False, "cut": True})),
+    "no9": app(A, "ok", [], money=dict(MON, st="noads", r180=None, opp={"by": "ads", "r": 1.4, "h": 90, "n": 0, "cc": [], "hide": False, "cut": True})),
+    "twice": app(A, "stop", [{"a": "stop", "cc": ["JP"], "s7": 90.0, "lost": 60.0, "but": ["US"], "new": []}], money=dict(MON, rows=[
+        {"a": "stop", "c": "DE", "r": .4, "o": .5, "h": 180, "s7": 100.0, "hide": True}, {"a": "stop", "c": "JP", "r": .3, "o": .4, "h": 180, "s7": 90.0, "hide": False}])),
+    "taken": app(A, "stop", [{"a": "stop", "cc": ["JP"], "s7": 90.0, "lost": 60.0, "but": ["US"], "new": []}], money=dict(MON, rows=[
+        {"a": "stop", "c": "DE", "r": .4, "o": .5, "h": 180, "s7": 100.0, "hide": True}, {"a": "stop", "c": "JP", "r": .3, "o": .4, "h": 180, "s7": 90.0, "hide": False}])),
+    "before": app(A, "ok", [], money=dict(MON, st="noads", r180=None)),
+    "run": app(A, "ok", [], money=dict(MON, r180=1.1, o=1.3, opp={"by": "ads", "r": .9, "h": 180, "n": 0, "cc": [], "hide": False})),
     "fc": app(A, "ok", [], money=dict(MON, r180=.79, o=.85, h=0)), "fine": app(A, "ok", [], money=dict(MON, r180=1.1, o=1.3)),
 }
 
@@ -93,7 +120,7 @@ EXTRA = {
 def index():
     n = lambda k, s: sum(c["st"] == s for c in BODY[k]["checks"])
     usd = {A: 700.0, F: 1500.0, E: 9999.0}
-    return {"v": 1, "at": "2026-12-28", "off": [], "score": {"problem": [0, 0, 0], "stop": [6, 6, 2], "half": [12, 13, 4], "raise": [3, 4, 1], "err": .12},
+    return {"v": 1, "at": "2026-12-28", "off": [], "score": {"problem": [0, 0, 0], "stop": [6, 6, 2], "half": [12, 13, 4], "raise": [3, 4, 1], "start": [5, 6, 1], "err": .12},
             "learn": {"stop": {"n": 20, "ch": -.5}, "raise": {"n": 40, "ch": .2}},
             "apps": {k: {"st": BODY[k]["st"], "p": BODY[k]["p"], "nb": n(k, "bad"), "nw": n(k, "watch"), "nd": n(k, "nodata"), "n": 16, "usd": usd.get(k, 0), "mon": BODY[k]["money"]["st"], "id": i}
                      for k, i in zip(KEYS, IDS)}}
@@ -113,7 +140,14 @@ def rep(tmp_path_factory, src):
     dash = {"currency": "USD", "usd_inr": 90, "today_date": "2026-12-28", "apps": [], "apps_catalog": [
         {"app_id": i, "app_name": n, "account_id": "pub-1", "selected": n != "Hidden App"} for i, n in zip(IDS, NAMES)]}
     files = {"check_index.json.gz": index(), **{"check_%s.json.gz" % k: v for k, v in BODY.items()}}
-    (tmp / "fx.json").write_text(json.dumps({"dash": dash, "files": files, "keys": KEYS, "marks": [], "eid": EID, "extra": EXTRA}))
+    (tmp / "fx.json").write_text(json.dumps({"dash": dash, "files": files, "keys": KEYS, "marks": [], "eid": EID, "extra": EXTRA,
+                                             "marked": {"done": [{"app": A, "line": "start:DE.TZ", "ans": "ours", "at": "2026-12-20T00:00:00Z"}],
+                                                        **{k: [{"app": A, "line": x, "ans": "ours", "at": d + "T10:00:00Z"} for x in (
+                                                            "raise:IN", "start:" + ".".join(CC))] for k, d in (("held", "2026-11-29"), ("again", "2026-11-28"))},
+                                                        "twice": [{"app": A, "line": x, "ans": y, "at": d} for x, y, d in (
+                                                            ("stop:DE.JP", "wrong", "2026-11-20"), ("stop:DE.FR", "wrong", "2026-12-10"), ("stop:DE", "ours", "2026-12-22"))],
+                                                        "taken": [{"app": A, "line": "stop:DE.FR", "ans": "wrong", "at": "2026-11-20"}],
+                                                        "kept": [{"app": A, "line": EID, "ans": "ours", "at": "2026-10-01T00:00:00Z"}]}}))
     (tmp / "app.js").write_text(max(re.findall(r"<script>(.*?)</script>", src, re.S), key=len), encoding="utf-8")
     out = subprocess.run([NODE, os.path.join(ROOT, "tests", "check_frontend.js"), str(tmp / "app.js"), str(tmp / "fx.json")],
                          check=True, capture_output=True, text=True, timeout=300, env={**os.environ, "LC_ALL": "en_US.UTF-8"})
@@ -149,7 +183,7 @@ def test_the_lines_the_most_money_first_the_action_only(rep):
     assert r[D].endswith("⏳ Wait Too little data to judge")                 # (13 of 16 without data: never "Nothing to do")
     t = text(rep["list"]["h"])
     assert "4 of 5 apps · checked 28 Dec Losing" in t and "Nothing to do now: 1 apps" in t
-    assert "stop ads 6 of 6 (2 apps only), halve ads 12 of 13, raise ads 3 of 4 (1 app only)" in t
+    assert "stop ads 6 of 6 (2 apps only), halve ads 12 of 13, raise ads 3 of 4 (1 app only), opportunity 5 of 6 (1 app only)" in t
     assert not re.search(r"\$|%", " ".join(r.values()))                     # (numbers are inside, on a tap)
 
 
@@ -199,6 +233,58 @@ def test_ads_money_without_a_line_says_why(rep):
     assert "Ads money: OK with the Organic users the ads bring. All ads running now: 92% of the cost comes back in 180 days, 120% with Organic." in t["org"]
     assert "Ads money: low, but only a forecast yet. All ads running now: 79% of the cost comes back in 180 days, 85% with Organic (forecast)." in t["fc"]
     assert "Ads money: OK. All ads running now: 110% of the cost comes back in 180 days." in t["fine"]
+
+
+def test_where_more_ads_should_pay(rep):
+    w = lambda k: (text(rep["words"][k]["line"]), text(rep["words"][k]["panel"]), rep["words"][k]["panel"])
+    l, t, h = w("more")
+    assert re.fullmatch(r"⬆ Raise ads \S+ IN 💡 Opportunity More ads in \S+ DE \S+ JP \S+ BR \S+ US \S+ FR \S+ ES \+2", l)
+    assert re.search(r"💡 More ads here in Google Ads Country Cost back in 90 days Ads, last 4 weeks \S+ Germany 150% \$400 \S+ Japan 160% \$350", t)
+    assert "This app gets back 145% of its ad cost in 90 days, and its earlier ads here did well too, but few or none run now. Best 8 of 20 such countries." in t
+    assert "Earlier, 5 of 6 such countries paid back, all in 1 app. In desho ka budget thoda badhao, 4 hafte baad phir Check now dabao." in t
+    assert 'data-ckans="%s|start:DE.JP.BR.US.FR.ES.IT.SE|ours" aria-pressed="false"' % A in h
+    l, t, h = w("done")                                                    # (answered before this build: off the line, under its own answer)
+    assert "Opportunity" not in l and 'data-ckans="%s|start:DE.TZ|ours" aria-pressed="true"' % A in h and "Best " not in t
+    assert w("held")[0] == "✓ OK Nothing to do"                            # (29 days old: still answered, for the same countries)
+    assert w("again")[0].startswith("⬆ Raise ads") and "💡 Opportunity" in w("again")[0] and 'aria-pressed="true"' not in w("again")[2]     # (30 days: over)
+    assert w("kept")[0] == "✓ OK Nothing to do"                            # (an answered problem stays answered)
+    assert "When its ads last ran, this app got back 145% of its ad cost in 90 days" in w("off")[1]
+    l, t, h = w("sick")
+    assert "Opportunity" not in l and "💡 More ads may pay in this app, but fix the problem first." in t and "start:" not in h
+
+
+def test_an_old_answer_does_not_hide_a_new_one(rep):
+    h = rep["words"]["twice"]["panel"]                                     # (one over since 30 days, two that still hold: the newest says it)
+    assert 'data-ckans="%s|stop:DE|ours" aria-pressed="true"' % A in h and "stop:DE.JP" not in h and "stop:DE.FR" not in h
+    assert 'data-ckans="%s|stop:JP|ours" aria-pressed="false"' % A in h
+    h = rep["words"]["taken"]["panel"]                                     # (the newer answer just taken back: the old one is over all the same)
+    assert "stop:DE.FR" not in h and 'data-ckans="%s|stop:DE.JP|ours" aria-pressed="false"' % A in h
+
+
+def test_an_app_without_ads_says_if_ads_could_pay(rep):
+    w = lambda k: (text(rep["words"][k]["line"]), text(rep["words"][k]["panel"]))
+    l, t = w("small")
+    assert re.fullmatch(r"💡 Opportunity Start small ads in \S+ IN \S+ BR", l)
+    assert re.search(r"💡 Start small ads here in Google Ads Country Income per user Day 7 return Users without ads \S+ India \+40% same 4,000 \S+ Brazil −15% \+60% 1,400", t)
+    assert "Its users without ads earn the same and come back 30% more, against your other apps in the same countries. Only a hint: on your own past 4 of 5 such apps paid back, and 4 of the 15 others" in t
+    why = {k: w(k)[1] for k in ("no1", "no2", "no3", "no4", "no5", "no6", "no7", "no8", "no9", "run", "fine")}
+    assert "💡 No opportunity now. When its ads last ran, 70% of the cost came back in 180 days. It needs 130% in 90 days, 4 weeks in a row, and a country with that record too." in why["no1"]
+    assert "💡 No opportunity now. Its users without ads earn 40% less and come back 25% more, against your other apps in the same countries. It needs at least 80% of their income and at least the same return." in why["no2"]
+    assert "💡 No opportunity now. Too few users without ads, here or in your other apps in the same countries, to judge." in why["no3"]
+    assert "140% of the cost came back in 90 days. It needs 130% in 90 days, 4 weeks in a row, and a country with that record too." in why["no4"]
+    assert "earn 10% less and come back the same, against your other apps in the same countries. But no country alone is as good in both." in why["no5"]
+    assert "earn 10% less and come back a little less, against your other apps in the same countries. It needs at least 80%" in why["no6"]
+    assert "💡 No opportunity now. Its last ads ran too short or too small to judge." in why["no7"]
+    assert "💡 No opportunity now. Its ads were told to stop or halve less than 13 weeks ago." in why["no8"] and "too short" not in why["no8"]
+    assert "and a country with that record too, not told to stop or halve in the last 13 weeks." in why["no9"]
+    assert "But no country" not in why["no2"] and "It needs" not in why["no5"]
+    assert "💡" not in w("before")[1]                                       # (a file from before this question: nothing is claimed)
+    assert "💡" not in why["run"] + why["fine"]                            # (its ads run: their own lines say it)
+
+
+def test_when_it_was_checked(rep):
+    assert "4 of 5 apps · checked 28 Dec, 10:12 IST" in text(rep["when"]["list"])
+    assert text(rep["when"]["app"]).startswith("Checked 16 things on 28 Dec, 10:12 IST: 0 bad")
 
 
 def test_a_dearer_install_is_about_the_ads_never_an_update(rep):
