@@ -2256,6 +2256,14 @@ def test_day_n_money_is_the_step_of_the_rows_own_days():
     assert b["start"] == "2026-09-05" and b["r0"] == [1, 2, 2, 2, 2, 2] and b["r1"] == [.5, 1, 1, 1, 1]
     rb._dn(acc, "XC", DNA, rows[:2] + rows[4:], late, None)                         # days without a row: nobody installed,
     assert json.loads(acc.dn["XC"][0][1])["r0"] == [5, 3.5, 0, 0, 1, 2, 2, 2, 2, 2]                    # each value on its own day
+    rb._dn(acc, "XD", DNA, rows, late, None, dead={date(2026, 9, 2)})               # a day GA4 has none of the money AdMob paid: not
+    d = json.loads(acc.dn["XD"][0][1])                                              # known, never $0 — on the day the money came in
+    assert d["r0"] == [5, None] + a["r0"][2:] and d["r1"] == [None] + a["r1"][1:] and d["r7"] == a["r7"]
+    # … and an app whose first weeks with a Day 45 are all such days keeps the column (its history IS read)
+    read = [X0 + timedelta(days=i) for i in range(45, 60)]
+    late = [set(read), {"": {(45, D): 2_000_000 for D in read}}, read[-1], Counter()]
+    rb._dn(acc, "", DNA, _dn_rows(X0, [(1, [1])] * 60), late, lambda D: 1, dead=set(read[:8]))
+    assert json.loads(acc.dn[""][1][1])["r45"] == [None] * 8 + [2] * 7
 
 
 def test_a_countrys_days_end_where_the_countries_hold_the_apps_money():
@@ -2305,14 +2313,24 @@ def test_day_n_files_every_country_and_the_pointer(tmp_path, monkeypatch):
     gone, users = ((CHS + timedelta(days=45 + i)).isoformat() for i in (2, 3))
     recs[users] = {"c": {}}
     del recs[gone]
-    monkeypatch.setattr(rb, "_lost", lambda *a: {CHS + timedelta(days=45 + 5): .3})
+    monkeypatch.setattr(rb, "_lost", lambda *a: {CHS + timedelta(days=i): .3 for i in (50, 69)})
+    world, on = _cc_world, lambda i: CHS + timedelta(days=i)
+
+    def dry(path, **kw):                                            # GA4 has no ad revenue at all: AdMob paid on one of those days
+        w = world(path, **kw)
+        w[1]["sc"].update(G={on(51): 0.0, on(52): 0.0, on(70): 0.0, on(71): 1.0}, M={on(51): 0.0, on(52): 2.0, on(70): 2.0, on(71): 2.0})
+        return w
+    monkeypatch.setitem(globals(), "_cc_world", dry)
     dash2, (_, acc, out) = {}, build("b", recs)
     rb.finish(acc, dash2, str(out))
     late = _dn_read(out)
     assert dash2["roi"]["dn"]["v"] != dash["roi"]["dn"]["v"]
-    assert late["AA"]["a~1"]["r45"][:7] == [.075, .075, None, None, .075, None, .075] and late["AA"]["a~1"]["r60"][0] == .03      # (Sep 15: k 1)
+    assert late["AA"]["a~1"]["r45"][:8] == [.075, .075, None, None, .075, None, .075, .075] and late["AA"]["a~1"]["r60"][0] == .03      # (Sep 15: k 1)
     assert late[""]["a~1"]["r45"][0] == .12 and late[""]["a~1"]["r60"][0] == .036                   # (every country: k 1.2)
     assert len(late[""]["a~1"]["r45"]) == 73 - 45 and set(late["CC"]["a~1"]["r45"]) == {0, None}
+    assert [x is None for x in late[""]["a~1"]["r45"][5:9]] == [True, False, True, False]            # (lost · $0 · none of it · fine)
+    assert None not in got[""]["a~1"]["r0"][68:] and None not in late["AA"]["a~1"]["r0"]             # Day 0 … 30 too: every country's
+    assert [x is None for x in late[""]["a~1"]["r0"][68:]] == [False, True, True, False, False]     # file only (the page takes it for the others)
     # its history still on the way (the newest days first): no such column, not offered
     _, acc, out = build("c", _dn_late_recs(CTODAY - timedelta(days=9), CTODAY, {"AA": [60_000, 30_000]}))
     rb.finish(acc, {}, str(out))

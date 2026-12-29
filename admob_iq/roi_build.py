@@ -2910,13 +2910,14 @@ def _dn_late(data_dir, key):
     return read, out
 
 
-def _dn(acc, cc, a, rows, late, k, cty=None):
+def _dn(acc, cc, a, rows, late, k, cty=None, dead=()):
     """📊 One app's money ON day 0 / 1 / 7 / 14 / 30 (/ 45 / 60) of every install day (AdMob-matched, the rows' own) →
     acc.dn[cc] ("": every country, the app's last call), its JSON for finish()'s files: {app_id, app, start, r0, r1 … (one
     value an install day from `start`, to the last day read), cty (every country's file only: the newest day, `cty` at the
     latest, whose countries hold ≥ 80 % of the app's money — GA4 names a new day's countries hours after the day itself;
     none: it has no country)}. late: _dn_late's two, that last day, a Counter (the countries' money of the newest days).
-    Day N = the step of the row's cumulative d into N; 45 / 60 = late's × k(day). null = not read, 0 = nobody; a country
+    Day N = the step of the row's cumulative d into N; 45 / 60 = late's × k(day). null = not read, or a day in dead (every
+    country's file only: AdMob paid, GA4 has none of it — the page takes it for the countries too), 0 = nobody; a country
     starts on its first install day with money, one with none is left out; no r45 / r60 while their history is still being
     read (the newest days first). A failure costs the card's Day choice only (acc.dn None: finish() writes none of it)."""
     if acc.dn is None or not rows or not late:
@@ -2929,14 +2930,15 @@ def _dn(acc, cc, a, rows, late, k, cty=None):
             if r["X"] <= last:
                 ds[(r["X"] - X0).days] = r["d"] or (None if r["n"] else ZD)
         for N in DN:
-            w = [None if d is None or len(d) <= N else d[N] - d[N - 1] if N else d[0] for d in ds[:max(0, n - N)]]
+            w = [None if d is None or len(d) <= N or X0 + timedelta(days=i + N) in dead else d[N] - d[N - 1] if N else d[0]
+                 for i, d in enumerate(ds[:max(0, n - N)])]
             v[N] = [x if x is None else round(x, 4) or 0 for x in w]
             for i in range(len(w))[-9:]:
                 new[X0 + timedelta(days=i + N)] += v[N][i] or 0
         for N in grc.AGES[grc.R0:]:
             days = [X0 + timedelta(days=i + N) for i in range(max(0, n - N))]
             if not days or any(D in read for D in days[:7]):
-                v[N] = [(round(got.get((N, D), 0) / 1e6 * k(D), 4) or 0) if D in read else None for D in days]
+                v[N] = [(round(got.get((N, D), 0) / 1e6 * k(D), 4) or 0) if D in read and D not in dead else None for D in days]
         if cc:
             f = min((i for w in v.values() for i, x in enumerate(w) if x), default=None)
             if f is None:
@@ -3632,6 +3634,7 @@ def app_step(acc, store, a, key, rev, pre, cfg, out_dir, data_dir, now=None, ids
         if mix:
             body["mix"] = mix
         dnl, cd = [set(), {}, _d(nw) - ONE if nw else P["S"], Counter()], None
+        dead = {_d(D) for D in gone} | {D for D, g in (Pc["sc"].get("G") or {}).items() if not g and Pc["sc"]["M"].get(D)}
         try:                                                       # 📊 (own try: a failure costs day 45 / 60 only)
             dnl[:2] = _dn_late(data_dir, key)
             dnl[0] -= set(lost)                                    # (GA4 lost that day's ad revenue: not known)
@@ -3657,7 +3660,7 @@ def app_step(acc, store, a, key, rev, pre, cfg, out_dir, data_dir, now=None, ids
             ctx = None                                             # only); its time inside the window below
             if t0 is not None:
                 cv.sec += max(0.0, fclk() - t0)
-        _dn(acc, "", a, rows, dnl, lambda D: Pc["sc"]["kf"](D)[0], cty=cd["thru"] if cd else None)     # 📊
+        _dn(acc, "", a, rows, dnl, lambda D: Pc["sc"]["kf"](D)[0], cty=cd["thru"] if cd else None, dead=dead)     # 📊
         if perr and acc.cubep:                                     # ⚖️ the pass could not run (the all-users walk or
             _paid_lost(acc, key, perr)                             # the 🌍 part it rides on raised): "fail", counted
         if cv is not None and fclk and acc.fc is not None:          # the forecast's clock (started on the first app)
