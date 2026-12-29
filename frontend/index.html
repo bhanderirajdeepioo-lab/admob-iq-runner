@@ -6564,7 +6564,7 @@ function trioWins(N,last,has){ const w=curWinArr(), pe=w[w.length-1]||'', e=pe&&
   if(RANGE==='all'){ const i=has?cur.findIndex(has):-1; return {cur:i>0?cur.slice(i):cur,prev:null}; }
   return {cur,prev}; }
 const trioLast=(l,has)=>{ let x=l; for(let k=0;k<9&&x&&!has(x);k++) x=uniAdd(x,-1); return x&&has(x)?x:l; };   // the newest of l's 10 days with a value (none: l)
-// its first Day N is inside the window: its own days, never a "30-day total" of 7
+// its first day (Day N) is inside the window: its own days, never a "30-day total" of 7
 const trioOwn=(W,has)=>W&&W.cur.some(has)&&!has(W.cur[0])&&!(W.prev||[]).some(has)?{cur:W.cur.slice(W.cur.findIndex(has)),prev:null}:W;
 // the GA4 side of a file: {last, dau(d), back(N, d) → users of day d who installed N days before (0: that day's new users), ret(N, d) → [came back on day N, base], prov(d)} · null while it is on its way · {none} without data
 function trioGa4(F){ if(!F||!Array.isArray(F.apps)) return null;
@@ -6586,7 +6586,7 @@ function trioGa4(F){ if(!F||!Array.isArray(F.apps)) return null;
 function trioRev(){ const by={}; let last='';   // its windows end on the last full day: today's part-day never counts — All
   fPlace().forEach(p=>{ const lc=allD(p.app).latest_complete||''; if(lc&&(!last||lc<last)) last=lc;   // companies: the earliest one's
     (p.daily||[]).forEach(r=>{ by[r[0]]=(by[r[0]]||0)+r[1]*kR(r[0])/1e6; }); });
-  return {last:last||(DATA&&DATA.latest_complete)||'', v:d=>by[d]==null?null:by[d]}; }
+  return {last:last||(DATA&&DATA.latest_complete)||'', v:d=>by[d]==null?null:by[d], idle:d=>!(by[d]>0)}; }   // (idle: AdMob has no row for a day without traffic: $0, not a day without data)
 // AdMob's money from country cc by app: the page's own rows (each app's top 50 countries), then the country's file (the rest). to(app): the last
 // day that is known, '' = none (no file on the server, or — All companies — its company's build made none, or that file failed); known without rows = nobody pays there
 function trioCty(cc){ const cd=DATA.countries_daily||{}, m=trioMf(), F=m&&m.j||{apps:[]}, X=new Map(F.apps.map(a=>[a.app,a.rows])), own=a=>(cd[a]||{})[cc],
@@ -6608,7 +6608,7 @@ function trioRevN(N,cc){ const A=new Map(TRIOX.a.j.apps.map(a=>[a.app,a])), C=cc
   const on=(ds,Q)=>{ let t=0; Q.forEach(o=>ds.forEach(d=>{ t+=o[d]||0; })); return t; };
   const Q=cc&&trioCty(cc), W=new Map([...M].map(([app,o])=>{ const q=new Map(cc&&Q.rows(app)||[]), D=cc&&ecCDays(app), to=cc&&Q.to(app); return [app,d=>!cc?o[d]||0:d<=to&&D.has(d)?q.get(d)||0:null]; }));
   const mem={}, start=[...M.keys()].map(a=>A.get(a).start).sort()[0]||''; return {any:M.size>0,start,no:ds=>{ const x=on(ds,X); return x>0.02*(x+on(ds,M))?[...X.keys()].filter(a=>on(ds,new Map([[a,X.get(a)]]))>0):[]; },
-    v:d=>{ const q=day(d); return q&&q[0]; }, of:d=>day(d).slice(1)};
+    v:d=>{ const q=day(d); return q&&q[0]; }, of:d=>day(d).slice(1), idle:d=>d>=start&&uniAdd(d,-N)<start||!(on([d],M)>0)};   // (idle: $0 — these apps earned nothing, or nobody is N days old yet)
   function day(d){ if(d in mem) return mem[d]; const x=uniAdd(d,-N), k=kR(d); let s=0, got=0, tot=0, sw=0, w=0; M.forEach((o,app)=>{ const a=A.get(app), c=C.get(app), m=o[d]||0; tot+=m;
       const q=d<a.start||cc&&d>a.cty?null:!c||x<c.start?0:actAt(c['r'+N],uniDiff(c.start,x)), t=W.get(app)(d); if(q!=null){ s+=q; got+=m; if(t!=null){ sw+=q; w+=t; } } });
       return mem[d]=x>=start&&tot>0&&got>=0.98*tot?[s*k,sw*k,w*k/1e6]:null; } }   // (before `start` + N nobody is N days old: no number)
@@ -6622,12 +6622,14 @@ function trioCw(id,n){ const w=btcGuessW(), R=w+2*17, k=n===4&&R>=1240?4:n===3&&
 // of its value has a known whole, that whole], w: the whole's name → the headline's share and each day's in the hover (none when over 2% of the value has no whole: null, and the card says so)
 function trioCard(id,lab,sub,col,W,vals,fold,fmtH,fmtA,k,n,xo,note,of,w){   // (k: the chart's values × k — money in the shown currency, so its steps are round there)
   const P=W.prev, cv=W.cur.map(vals), pv=P?P.map(vals):[], cov=a=>a.filter(v=>v!=null).length, sc=a=>a.map(v=>v==null?null:v*(k||1));
-  const h=fold(W.cur,cv), p=P&&cov(pv)>=TRIO_COV*P.length?fold(P,pv):null, ch=h!=null&&p>0?h/p-1:null;
+  // a total (xo.idle(day): a day of $0): a day without data — that, or before the account's first one — in either window is out of both for the change, and the card says how many days its number is without
+  const z=xo&&xo.idle, a0=gAxis()[0], ok=(v,d)=>v!=null||d>=a0&&z(d), both=a=>z&&P?a.filter((x,i)=>ok(cv[i],W.cur[i])&&ok(pv[i],P[i])):a, gone=z?W.cur.filter((d,i)=>!ok(cv[i],d)).length:0, m=P?both(P).length:0;
+  const h=fold(W.cur,cv), p=P&&Math.min(cov(pv),m)>=TRIO_COV*P.length?fold(both(P),both(pv)):null, hp=fold(both(W.cur),both(cv)), ch=h!=null&&p>0?hp/p-1:null;
   const dr=(a)=>fmtRange(a[0],a[a.length-1]), xl=d=>bDay(d,d.slice(0,4)!==refYear());   // (the hover: both days, exact values)
   const sh=(ds,v)=>{ const q=ds.map((d,i)=>v[i]==null?null:of(d)), f=j=>fold(ds,q.map(x=>x&&x[j])), t=f(1), a=t>0?100*f(0)/t:-1; return f(0)<.98*fold(ds,v)?null:a<0||a>100?'':a&&a<.1?'&lt;0.1%':a.toFixed(1)+'%'; };
-  const s1=of&&h!=null?sh(W.cur,cv):'', nt=[note,s1===null&&`Share nahi: total ${w} poora pata nahi`].filter(Boolean).join(' · '), tip=(x,i,q)=>{ const t=of?sh([(q?P:W.cur)[i]],[(q?pv:cv)[i]]):''; return fmtH(x/(k||1))+(t?' · '+t.replace('&lt;','<'):''); };
+  const s1=of&&h!=null?sh(W.cur,cv):'', nt=[gone&&gone+' din ka data nahi (total me bhi nahi)',note,s1===null&&`Share nahi: total ${w} poora pata nahi`].filter(Boolean).join(' · '), tip=(x,i,q)=>{ const t=of?sh([(q?P:W.cur)[i]],[(q?pv:cv)[i]]):''; return fmtH(x/(k||1))+(t?' · '+t.replace('&lt;','<'):''); };
   return `<div class="card trio-c" data-trio="${id}"><div class="trio-h"><b>${lab}</b><span class="faint">${sub}</span></div>`
-    +`<div class="trio-v"><span class="trio-n">${h==null?'—':fmtH(h)}</span>${ch!=null?`<span class="trio-ch ${ecCls(ch)}" title="${hAttr('Pichhle '+W.prev.length+' din ('+dr(W.prev)+'): '+fmtH(p))}">${ecPct(ch)}</span>`:''}${s1?`<span class="trio-sh">${s1} of ${w}</span>`:''}</div>`
+    +`<div class="trio-v"><span class="trio-n">${h==null?'—':fmtH(h)}</span>${ch!=null?`<span class="trio-ch ${ecCls(ch)}" title="${hAttr('Pichhle '+m+' din ('+dr(W.prev)+'): '+fmtH(p)+(m<P.length?' · ab ke wahi '+m+' din: '+fmtH(hp):''))}">${ecPct(ch)}</span>`:''}${s1?`<span class="trio-sh">${s1} of ${w}</span>`:''}</div>`
     +bTrendChart(W.cur,sc(cv),Object.assign({cw:trioCw(id,n),gaps:true,auto:true,color:col,fmt:fmtA,tfmt:tip,xlab:xl,tl:i=>xl(W.cur[i])+(P?' vs '+xl(P[i]):''),
       idp:'trio'+id,lines:P?[{v:sc(pv),color:TRIO_PREV,dash:'5 4',width:1.8}]:[]},xo))
     +`<div class="trio-f faint"><span><i class="trio-sw" style="border-top-color:${col}"></i>${dr(W.cur)}</span>${P?` <span><i class="trio-sw trio-dash"></i>${dr(P)}</span>`:''}${nt?` <span>${nt}</span>`:''}</div></div>`; }
@@ -6654,10 +6656,10 @@ function trioRet(id,lab,K,g,N,n,col,pre,late,cc,wait){ const has=d=>!!g.ret(K,d)
 // Revenue of the users on Day K (P: its pointer; last: AdMob's last full day; nd: why no day of the Period is here)
 function trioRevDay(K,P,lab,cc,pre,g,N,n,last,nd){ const q=trioRnLoad(P,cc), sb=pre+'AdMob-matched';
   if(nd||!q.ok) return trioBox('rev',lab,sb,nd||(q.err?TRIO_RE:TRIO_WT));
-  const R=trioRevN(K,cc), has=d=>R.v(d)!=null, W=last?trioOwn(trioWins(N,trioLast(last,has),has),has):null;
+  const R=trioRevN(K,cc), has=d=>R.v(d)!=null, W=last?trioOwn(trioWins(N,trioLast(last,d=>has(d)||R.idle(d)),has),has):null;
   if(!W||!W.cur.some(has)) return trioBox('rev',lab,sb,R.any?trioNoDay(K,R.start>uniAdd(last,-K)):cc?'Is country ka data nahi':'GA4 revenue data nahi');
   const no=R.no(W.cur);
-  return trioCard('rev',lab,`${pre}${W.cur.length}-day total · AdMob-matched${trioSign(q)}`,'#3dd0f0',W,R.v,trioSum,x=>money(x),trioAx,cfx(),n,Object.assign({st0:.01},g&&g.prov?trioNF(W,g.prov):null),
+  return trioCard('rev',lab,`${pre}${W.cur.length}-day total · AdMob-matched${trioSign(q)}`,'#3dd0f0',W,R.v,trioSum,x=>money(x),trioAx,cfx(),n,Object.assign({st0:.01,idle:R.idle},g&&g.prov?trioNF(W,g.prov):null),
     trioSince(K)+(no.length?` · ${no.length>3?no.length+' apps':hAttr(no.join(', '))} ke bina: unka ${cc?'country data':'GA4 revenue'} nahi`:''),R.of,'revenue'); }
 // the row's Country control (the First open one's look): All countries, the 6 biggest, every country in the select
 function trioCtl(cs){ const top=cs.slice(0,6), in1=c=>top.some(x=>x[0]===c), L=TRIOCC&&!cs.some(x=>x[0]===TRIOCC)?cs.concat([[TRIOCC,0]]):cs, sel=!!TRIOCC&&!in1(TRIOCC);
@@ -6696,13 +6698,13 @@ function trioRow(){ const N=trioN(), ga=!!actPfPtr()&&!TABS_OFF.has('active'), d
   else if(ga) L.push(trioBox('dau',dl,pre+'GA4',why),trioBox('d1','Day 1 retention',pre+'GA4',why),trioBox('dn',dn,pre+'GA4',why));
   const R0=dv?null:trioRev();
   if(KR!=null) L.push(trioRevDay(KR,rp,rl,cc,pre,g,N,n,R0.last,nd?why:''));
-  else if(!dv){ const m=cc&&trioMf(), R=cc?trioRevCc(cc,R0.last):R0, W=!nd&&R.last&&(!cc||R.any)?trioWins(N,R.last,d=>R.v(d)!=null):null;
+  else if(!dv){ const m=cc&&trioMf(), R=cc?trioRevCc(cc,R0.last):R0, has=d=>R.v(d)!=null, W=!nd&&R.last&&(!cc||R.any)?trioOwn(trioWins(N,R.last,has),has):null;
     // without the country's file: the apps with users there but outside AdMob's top 50 countries, said only when they matter (over 2% of its users)
     const ax=cc&&!APP?F0.apps.filter(a=>a&&allObjQ(a.cc)&&uniVis(a.app_id)&&a.cc[cc]>0):[], u=q=>q.reduce((t,a)=>t+a.cc[cc],0), out=ax.filter(a=>R.no.includes(a.app));
     const nm=q=>q.length>3?q.length+' apps':hAttr(q.join(', ')), hole=cc&&W?R.hole(W.cur):[];
     const nt=u(out)>0.02*u(ax)?`${nm(out.map(a=>a.app))} ke bina: ye country unke AdMob top 50 me nahi`:'';
     if(m&&!m.j&&!((m.err||m.old)&&R.any)) L.push(trioBox('rev',rl,pre+'AdMob',nd?why:m.err?TRIO_RE:TRIO_WT));
-    else L.push(W&&(!cc||W.cur.some(d=>R.v(d)!=null))?trioCard('rev',rl,`${pre}${W.cur.length}-day total · AdMob${trioSign(m)}`,'#3dd0f0',W,R.v,trioSum,x=>money(x),trioAx,cfx(),n,{st0:.01},nt)
+    else L.push(W&&(!cc||W.cur.some(has))?trioCard('rev',rl,`${pre}${W.cur.length}-day total · AdMob${trioSign(m)}`,'#3dd0f0',W,R.v,trioSum,x=>money(x),trioAx,cfx(),n,{st0:.01,idle:R0.idle},nt)
       :trioBox('rev',rl,pre+'AdMob',nd?why:!cc?'Revenue data nahi':R.any?`Is period me ${hole.length&&hole.length<new Set(fPlace().map(p=>p.app)).size?nm(hole)+' ka AdMob':'AdMob ka'} country data nahi`:R.no.length?'Ye country AdMob ke top 50 me nahi':'Is country se AdMob revenue nahi')); }
   return `<div class="ov-trio" id="ov-trio">${cs.length?trioCtl(cs):''}<div class="trio-r trio-${n}">${L.join('')}</div>${wt.length?`<div class="faint trio-wt">⏳ ${cc?'Country':'Day '+wK} ka data abhi aa raha hai: ${hAttr(wt.join(', '))}</div>`:''}</div>`; }
 function trioPaint(){ const el=document.getElementById('ov-trio'); if(!el) return;   // (the file landed, a pick: the row in place — the focus and the country strip stay where they were)

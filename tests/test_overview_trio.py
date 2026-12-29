@@ -276,9 +276,10 @@ def test_a_day_with_no_admob_rows_still_counts_in_the_period(rep):
 
 def test_a_custom_range_up_to_today_starts_on_its_first_day(rep):
     # Custom 1 Feb … 10 Mar (today, a part-day): 37 days, 1 Feb … 9 Mar = 7 × $10 + 30 × $12 = $430 vs the 37 days before
-    # (data from 1 Jan: 31 of 37 days ≥ 80%) 31 × $10 = $310 → +38.7%
+    # (data from 1 Jan: 31 of 37 days ≥ 80%): the same 31 days, 1 × $10 + 30 × $12 = $370 vs 31 × $10 = $310 → +19.4%
     c = cards(rep["html"]["cus_today"])
-    assert (c["rev"]["n"], c["rev"]["ch"], c["rev"]["sub"]) == ("$430", "+38.7%", "37-day total · AdMob")
+    assert (c["rev"]["n"], c["rev"]["ch"], c["rev"]["sub"]) == ("$430", "+19.4%", "37-day total · AdMob")
+    assert c["rev"]["title"] == "Pichhle 31 din (26 Dec 2025–31 Jan 2026): $310 · ab ke wahi 31 din: $370"
     assert c["rev"]["foot"].split(" | ")[0] == "1 Feb–9 Mar"
 
 
@@ -747,9 +748,41 @@ def test_an_app_too_young_for_the_day_shows_its_own_days(rep):
 
 
 def test_a_day_without_a_big_apps_money_is_no_point_never_a_drop(rep):
-    pts = lambda h: [p["l"][:6] for p in json.loads(H.unescape(re.search(r"data-pts='([^']*)'", h.split('data-trio="rev"')[1]).group(1)))]
+    pts = lambda h, c="rev": [p["l"][:6] for p in json.loads(H.unescape(re.search(r"data-pts='([^']*)'", h.split('data-trio="%s"' % c)[1]).group(1)))]
     for k, n in (("hole", "$8.7"), ("hole_all", "$13")):          # 29 × 0.3 · … + 29 × 0.1 + 28 × 0.05 = 13.0
         assert cards(rep["days"][k])["rev"]["n"] == n and len(pts(rep["days"][k])) == 29 and "22 Feb" not in pts(rep["days"][k])
+        assert "<span>1 din ka data nahi (total me bhi nahi) · Day 7 = " in rep["days"][k]      # the total says it is without it …
+    c = cards(rep["days"]["hole"])["rev"]                          # … and is compared with the same 29 days: 0.3 vs 0.2 a day
+    assert (c["ch"], c["title"]) == ("+50.0%", "Pichhle 29 din (8 Jan–6 Feb): $5.8 · ab ke wahi 29 din: $8.7") and "din ka data nahi" not in rep["days"]["alone"]
+    # only a total: the users' cards have no number of the big app's 1 Mar either, and theirs is no smaller for it
+    assert len(pts(rep["gap_row"], "dau")) == 29 and "total me bhi nahi" not in rep["gap_row"]
+
+
+def test_a_day_admob_paid_nothing_is_0_never_a_missing_day(rep):
+    """AdMob has no row for a day without traffic: an app that stops is a fall, and nothing is missing from its total."""
+    R = {k: cards(h)["rev"] for k, h in rep["days"]["stop"].items()}
+    #  stopped on 28 Feb: 20 × $12 vs 30 × $10 · rows on 3 days · on 6 Mar, 7 days: 3 × $12 vs 7 × $12 · in one country 3 × $3 vs 7 × $3
+    assert {k: (R[k]["n"], R[k]["ch"]) for k in ("all", "few", "week", "cc_week")} == {
+        "all": ("$240", "−20.0%"), "few": ("$36", "−88.0%"), "week": ("$36", "−57.1%"), "cc_week": ("$9", "−57.1%")}
+    assert (R["cc"]["n"], R["d7"]["n"], R["d7"]["ch"]) == ("$57", "$6", "−1.6%")             # 19 × $3 · Day 7: 20 × 0.3 vs 29 × 0.2 + 0.3
+    # Day 7 the same: its days end on AdMob's last one (3 … 9 Mar, 3 × 0.3 vs 7 × 0.3), and only the apps it is made of say what $0 is
+    assert (R["d7_week"]["n"], R["d7_week"]["ch"], R["d7_week"]["foot"]) == ("$0.9", "−57.1%", "3 Mar–9 Mar | 24 Feb–2 Mar")
+    assert (R["d7_two"]["n"], R["d7_two"]["ch"]) == ("$3.6", "−41.0%")                         # (Quiet App, not in it, has rows every day)
+    # Short App earned from 20 Jan, GA4 there from 1 Feb: its Day 1 is not known on 30 and 31 Jan, $0 on 1 Feb → 17 × $0.1 vs 16 × $0.1
+    assert (R["d1_late"]["n"], R["d1_late"]["ch"], R["d1_late"]["title"][:15]) == ("$1.9", "+6.3%", "Pichhle 17 din ")
+    assert (R["before"]["n"], R["before"]["ch"]) == ("$360", None)                             # 3 days with money before: no change on that
+    assert [k for k, h in rep["days"]["stop"].items() if "din ka data nahi" in h] == ["cc_hole", "week7"]
+    assert (R["cc_hole"]["n"], R["cc_hole"]["ch"], R["cc_hole"]["title"][:14]) == ("$18", "0.0%", "Pichhle 6 din ")     # money on 5 Mar, its countries not known: 6 of 7 days
+    assert (R["week7"]["n"], R["week7"]["ch"]) == ("$1.2", None)                               # Day 7 on 4 of 7 days (under 80 %): no change either
+
+
+def test_a_newer_apps_total_is_of_its_own_days(rep):
+    c = cards(rep["html"]["young"])["rev"]                         # AdMob from 20 Jan, $1 a day: 21 of the Period's 30 days
+    assert (c["n"], c["ch"], c["sub"], c["foot"]) == ("$21", None, "21-day total · AdMob", "20 Jan–9 Feb") and "din ka data nahi" not in rep["html"]["young"]
+    # launched inside the window before: $0 there until then, so 26 × $1 vs 23 × $1 — never 23 days vs the same 23
+    assert (lambda c: (c["n"], c["ch"], c["foot"]))(cards(rep["html"]["launch"])["rev"]) == ("$26", "+13.0%", "12 Feb–9 Mar | 17 Jan–11 Feb")
+    assert (lambda c: (c["n"], c["ch"], c["foot"]))(cards(rep["days"]["stop"]["d7_launch"])["rev"]) == ("$0.8", "+23.1%", "21 Feb–8 Mar | 5 Feb–20 Feb")     # its Day 7: 16 vs 13 days
+    assert cards(rep["html"]["early"])["rev"]["n"] == "—" and "din ka data nahi" not in rep["html"]["early"]       # no number: nothing to be without
 
 
 def test_one_countrys_money_by_days_since_install(rep):

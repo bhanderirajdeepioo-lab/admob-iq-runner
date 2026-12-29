@@ -73,6 +73,9 @@ const CASES = {
   gap_lm: { app: 'Demo Gallery', range: 'lastmonth', dashk: 'dash_gap' },
   // Custom 1 Feb … today (10 Mar): today's part-day is no day of the cards — 1 Feb … 9 Mar, never from 31 Jan
   cus_today: { app: 'Demo Gallery', range: 'custom', rc: { from: '2026-02-01', to: '2026-03-10' } },
+  // a newer app (AdMob from 20 Jan) in a Period that starts before it · one that ends before it
+  young: { app: 'Short App', range: 'custom', rc: { from: '2026-01-11', to: '2026-02-09' } }, early: { app: 'Short App', range: 'custom', rc: { from: '2026-01-02', to: '2026-01-12' } },
+  launch: { app: 'Short App', range: 'custom', rc: { from: '2026-02-12', to: '2026-03-09' } },   // … launched inside the window before (17 Jan – 11 Feb)
   // a partner's 👥 tab off / no 📅 Daily file: Revenue alone (full width) · the developer copy without GA4: no row at all
   off: { app: 'Demo Gallery', off: ['active'] }, noptr: { noPtr: true }, dev_off: { app: 'Demo Gallery', dev: true, off: ['active'] },
   // All apps, a big app one day behind (its GA4 ends 7 Mar): 8 Mar holds the small apps alone, 7 Mar their Day 1 only
@@ -156,6 +159,7 @@ const CASES = {
     const k = errors.length; for (let i = errors.length - 1; i >= 0; i--) if (/trio-x/.test(errors[i])) errors.splice(i, 1);
     return { h, logged: k - errors.length }; });
   await step('gap', () => { set({ pfk: 'pf_gap' }); return J(`(()=>{ const g=trioGa4(ACTPF); return [g.ret(1,'2026-03-01'), g.ret(1,'2026-03-02')]; })()`); });
+  await step('gap_row', () => { set({ pfk: 'pf_gap' }); return run('trioHtml()'); });
   // … and that day's users of Day 7: not on the day itself, nor from its installs a week later; then 28 Feb's Day 7 not known / nobody installed
   await step('gap_dau', () => { set({ pfk: 'pf_gap' }); const f = (nw, one) => J(`(()=>{ const F=JSON.parse(JSON.stringify(ACTPF)), a=F.apps[0]; a.d7[58]=null; a.new[58]=${nw}; APP='${one}'; const v=trioGa4(F).back(7,'2026-03-07'); APP=''; return v; })()`);
     return { all: J(`(()=>{ const g=trioGa4(ACTPF); return ['2026-03-01','2026-03-07','2026-03-08'].map(d=>g.back(7,d)); })()`), new: J(`(()=>{ const g=trioGa4(ACTPF); return ['2026-03-01','2026-03-07'].map(d=>g.back(0,d)); })()`), late: [f(200, ''), f(200, 'Demo Gallery')], none: [f(0, ''), f(0, 'Demo Gallery')] }; });
@@ -222,7 +226,16 @@ const CASES = {
     // one country: its own two files; a country nobody brought money from has no file
     run("trioCc('XA'); __asked=[]; 1"); out.cc_loading = h(); out.cc_asked = J('__asked'); await settle('active_cc_XA.json.gz', 0, FX.cc_xa); await settle('roi_dn_XA.json.gz', 0, FX.roi_dn_xa); out.cc = h();
     for (const k of ['half', 'few']) { ctx.__x = FX['roi_dn_xa_' + k]; run('TRIOX.c.j=__x; 1'); out['cc_' + k] = h(); } ctx.__x = FX.roi_dn_xa; run('TRIOX.c.j=__x; 1');
-    app('Demo Gallery'); out.cc_app = h(); app('Puzzle Quest'); out.cc_puzzle = h(); app('Short App'); out.cc_short = h(); app(''); run("trioCc('XC'); 1"); h(); await settle('active_cc_XC.json.gz', 0, { apps: [] }); await settle('roi_dn_XC.json.gz', 1, 'http 404'); out.cc_nobody = h(); run("trioCc(''); 1");
+    app('Demo Gallery'); out.cc_app = h();
+    // AdMob has no row for a day without traffic: the app stops on 28 Feb (a country, all of it, its Day 7) · on 6 Mar, seen over 7 days · earns on 3 days
+    const cut = q => run(`__q=DATA.placements.find(p=>p.app==='Demo Gallery'); __d=__q.daily; __c=DATA.countries_daily; DATA.countries_daily=JSON.parse(JSON.stringify(__c)); __q.daily=__d.filter(r=>${q}); (C=>Object.keys(C).forEach(k=>{ C[k]=C[k].filter(r=>${q}); }))(DATA.countries_daily['Demo Gallery']); 1`);
+    const back = () => run('__q.daily=__d; DATA.countries_daily=__c; 1'), stop = {}; pick('rev', ''); stop.cc_whole = h(); cut("r[0]<'2026-02-28'"); stop.cc = h(); run("trioCc(''); 1"); stop.all = h(); pick('rev', 7); stop.d7 = h(); pick('rev', ''); back();
+    cut("r[0]<'2026-02-08'||r[0]>'2026-02-09'&&r[0]<'2026-02-13'"); stop.few = h(); back(); cut("r[0]<'2026-01-12'||r[0]>='2026-02-08'"); stop.before = h(); back(); run('RANGE="7d"; 1'); cut("r[0]<'2026-03-06'"); stop.week = h(); run("trioCc('XA'); 1"); stop.cc_week = h(); back();
+    cut('1'); run("(C=>Object.keys(C).forEach(k=>{ C[k]=C[k].filter(r=>r[0]!=='2026-03-05'); }))(DATA.countries_daily['Demo Gallery']); 1"); stop.cc_hole = h(); run("trioCc(''); 1"); back();   // money that day, no row of any country
+    run("__r=TRIOX.a.j.apps[0].r7; TRIOX.a.j.apps[0].r7=__r.map((x,i)=>i>=55&&i<58?null:x); 1"); pick('rev', 7); stop.week7 = h(); run('TRIOX.a.j.apps[0].r7=__r; 1');
+    cut("r[0]<'2026-03-06'"); stop.d7_week = h(); back(); run('__p0=DATA.placements; DATA.placements=__p0.filter(p=>/^(Demo|Quiet)/.test(p.app)); RANGE="yesterday"; 1'); app(''); cut("r[0]<'2026-02-20'"); stop.d7_two = h(); back();
+    run('DATA.placements=__p0; RANGE="custom"; RCUSTOM={from:"2026-02-22",to:"2026-03-09"}; 1'); app('Short App'); stop.d7_launch = h(); run('RCUSTOM={from:"2026-02-18",to:"2026-03-08"}; 1'); pick('rev', 1); stop.d1_late = h(); pick('rev', 7); app('Demo Gallery'); run("RANGE='yesterday'; trioCc('XA'); 1"); out.stop = stop;
+    app('Puzzle Quest'); out.cc_puzzle = h(); app('Short App'); out.cc_short = h(); app(''); run("trioCc('XC'); 1"); h(); await settle('active_cc_XC.json.gz', 0, { apps: [] }); await settle('roi_dn_XC.json.gz', 1, 'http 404'); out.cc_nobody = h(); run("trioCc(''); 1");
     // new data: the older money stays until its file is here, and when that fails; the five-minute check asks again; the very first file failing says so
     run("DATA.roi.dn.v='r2'; __asked=[]; 1"); out.newer = h(); await settle('roi_dn.json.gz', 1, 'net'); out.failed = h(); out.asked2 = J('__asked'); out.bad = J('trioBad()'); pick('rev', ''); out.bad_all = J('trioBad()'); pick('rev', 7); run('trioCcAgain(); 1'); h(); out.asked3 = J('__asked.length');
     run('TRIOX={}; 1'); h(); await settle('roi_dn.json.gz', 1, 'net'); out.never = h();
