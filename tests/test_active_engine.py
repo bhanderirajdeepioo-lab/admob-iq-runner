@@ -100,9 +100,10 @@ def check_detail(d, row=None):
     assert d["edges"]["ret_state"] in ("wait", "searching", "found", "whole", "unverified")
     assert d["edges"]["usage_state"] in ("wait", "ok", "partial") and d["edges"]["edge_why"] in ("retention", "ga4")
     dl = d["daily"]
+    every = ("arev", "aimp") if "aimp" in dl else ()                     # (every ad source: only where that report is known)
     _keys(dl, ("start", "a1", "new", "ret", "y", "old", "oq", "old_k", "u", "s", "t", "rev", "imp", "breaks", "inc",
-               "rneg", "rev_gaps", "coh"), "daily")
-    for k in ("a1", "new", "ret", "y", "old", "oq", "rev", "imp"):
+               "rneg", "rev_gaps", "coh") + every, "daily")
+    for k in ("a1", "new", "ret", "y", "old", "oq", "rev", "imp") + every:
         assert len(dl[k]) == H, k
     for g in ("u", "s", "t"):
         assert all(len(dl[g][k]) == H for k in "nro")
@@ -182,6 +183,15 @@ def run(st, rv=None, E=END, astate=None, ustate=None, now=NOW, aid="a", app="App
     d, row = act.evaluate(s, aid, app, astate, now, udet, KEY, rv, mkt, outdated=outdated, cfg=cfg)
     check_detail(d, row)
     return d, row, astate, ustate, udet
+
+
+def test_the_daily_series_hold_every_ad_source_beside_admobs_own_network():
+    """Check now reads arev / aimp: the other networks' half more on top of AdMob's own; not there without that report."""
+    st, rv = make_active_store(days=200, other=lambda d: .5)
+    q = run(st, rv)[0]["daily"]
+    more = [(b / a, d / c) for a, b, c, d in zip(q["rev"], q["arev"], q["imp"], q["aimp"]) if a and c]
+    assert len(more) > 190 and all(abs(x - 1.5) < .002 and abs(y - 1.5) < .002 for x, y in more)
+    assert not {"arev", "aimp"} & set(run(*make_active_store(days=200))[0]["daily"])
 
 
 def daily(st, rv, first, last, astate=None, ustate=None, **kw):

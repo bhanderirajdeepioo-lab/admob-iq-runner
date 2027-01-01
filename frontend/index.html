@@ -1572,7 +1572,8 @@ body.hub-in .screen[data-screen=appdetail]>.backlnk:first-child{display:none}   
 .ck-c ul{margin:6px 0;padding-left:18px;font-size:13px;line-height:1.6}
 .ck-x{margin:8px 0 0;font-size:13px;line-height:1.5}.ck-c .fo-note{margin:10px 0 0}
 .ck-b{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:10px}.ck-b .ac-btn[aria-pressed=true]{outline:2px solid var(--cyan);outline-offset:-2px;color:#fff}.ck-s{font-size:12px;color:var(--muted)}
-.ck-tw{overflow-x:auto;margin-top:6px}.ck-tb{width:100%;border-collapse:collapse;font-size:13px}.ck-tb th{padding:5px 10px 5px 0;text-align:left;font-size:12px;font-weight:600;color:var(--muted);background:none;text-transform:none;letter-spacing:0;overflow-wrap:normal}.ck-tb td{padding:7px 10px 7px 0;border-top:1px solid var(--line);overflow-wrap:normal}.ck-tb .tid{overflow-wrap:anywhere}
+.ck-tw{overflow-x:auto;margin-top:6px}.ck-tb{width:100%;border-collapse:collapse;font-size:13px}.ck-tb th{padding:5px 10px 5px 0;text-align:left;font-size:12px;font-weight:600;color:var(--muted);background:none;text-transform:none;letter-spacing:0;overflow-wrap:normal}.ck-tb td{padding:7px 10px 7px 0;border-top:1px solid var(--line);overflow-wrap:normal}.ck-tb .tid{overflow-wrap:anywhere}.ck-tb .ck-a{font-weight:400;color:inherit}.ck-tb .ck-a b{color:#fff}.ck-cmp td{border-bottom:0}.ck-cmp .ck-u td{border-top:0;padding-top:0}.ck-in .fo-note+.ck-tw{margin-top:14px}
+@media(max-width:767px){.ck-cmp,.ck-cmp thead,.ck-cmp tbody{display:block}.ck-cmp tr{display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}.ck-cmp tr>:first-child{grid-column:1/-1}.ck-cmp th{border-bottom:0}.ck-cmp th:first-child{position:absolute;width:1px;height:1px;padding:0;overflow:hidden;clip-path:inset(50%)}.ck-cmp tr:not(.ck-u)>td:not(:first-child){border-top:0;padding-top:0}}
 .ck-c>.ck-f{margin-top:8px}.ck-in{padding:0 0 8px}.ck-in>.ck-ev:first-child{border-top:0;margin-top:0;padding-top:0}
 .ck-c .ck-all{list-style:none;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:4px 14px}
 @media(max-width:760px){.ck-row{grid-template-columns:minmax(0,1fr) 16px}.ck-d{grid-column:1;grid-row:2}.ck-row::after{grid-column:2;grid-row:1}.ck-p{grid-template-columns:106px minmax(0,1fr)}.ck-l{font-size:14.5px}.ck-go,.ck-c .ac-btn{min-height:40px}}
@@ -8659,6 +8660,7 @@ const FS={}, OPEN=new Set(), FOLD=new Set(), HOLD=new Map(), PEND=[];   // app k
 const E=s=>puE(s), KEY=/^[0-9a-f]{12}$/, ORD=['fix','stop','half','raise','start','trial','wait','ok'];
 const on=()=>{ try{ return tmOwner()&&!TEAM&&!window.__DEV_VIEW__; }catch(e){ return false; } };
 const vis=id=>{ try{ return uniVis(id); }catch(e){ return true; } };   // the apps hidden in Settings stay hidden here too
+const nameOf=id=>{ const c=(DATA.apps_catalog||[]).find(a=>String(a.app_id)===String(id)); return c&&c.app_name; };
 // ── words ──
 const pc=v=>v==null?'—':(Math.abs(v)<0.1?(v*100).toFixed(1):Math.round(v*100))+'%', ch=v=>v==null?'':(v>0?'+':'−')+Math.round(Math.abs(v)*100)+'%';
 const n0=v=>Math.round(v).toLocaleString('en-US'), dn=v=>Math.round(Math.abs(v)*100)+'%';
@@ -8722,9 +8724,9 @@ const NEXT={place:v=>'Dev se poochho: ye ad kyun band hua? Jaan-bujhkar kiya ho 
   cpi:v=>'Google Ads me dekho: kis campaign ya country me install mehnga hua?',new:v=>'Play Console me dekho: un dino store listing ya ranking badli thi?'};
 const FMT={app_open:'App-open ads',interstitial:'Interstitial ads',rewarded:'Rewarded ads',rewarded_interstitial:'Rewarded interstitial ads',banner:'Banner ads',native:'Native ads'};
 const next=e=>{ const v=e.kind==='update'&&e.rel?'update '+E(e.rel):'us din', k=e.m[0].k; return NEXT[k]?NEXT[k](v,e.m[0].x):`Dev se poochho: ${v} me kya badla tha?`; };
-const table=(H,R)=>`<div class="ck-tw"><table class="ck-tb"><thead><tr>${H.map(h=>`<th>${h}</th>`).join('')}</tr></thead><tbody>${R.map(r=>`<tr>${r.map(c=>`<td>${c}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
-function measure(m){ const r=/^ret(\d+)$/.exec(m.k), d=r?[`Day ${r[1]} return`,pc]:M[m.k];
-  const nm=m.k==='place'?`${place(m.x)} <span class="tid">${E(m.x)}</span>`:m.k==='net'?`${E(m.x)}, share of income`:m.k==='drop0'?E(m.x)+' data':d?d[0]:E(m.k);
+const table=(H,R,c)=>`<div class="ck-tw"><table class="ck-tb${c||''}" role="table"><thead role="rowgroup"><tr role="row">${H.map(h=>`<th role="columnheader">${h}</th>`).join('')}</tr></thead><tbody role="rowgroup">${R.map(r=>r.length>1?`<tr role="row">${r.map(c=>`<td role="cell">${c}</td>`).join('')}</tr>`:`<tr class="ck-u" role="row"><td role="cell" colspan="${H.length}">${r[0]}</td></tr>`).join('')}</tbody></table></div>`;   // (a row of one cell = a line under the row above it; the roles said: a phone lays .ck-cmp out as a grid, which drops a table's own)
+function measure(m,all){ const r=/^ret(\d+)$/.exec(m.k), d=r?[`Day ${r[1]} return`,pc]:M[m.k];
+  const nm=m.k==='place'?`${place(m.x)} <span class="tid">${E(m.x)}</span>`:m.k==='net'?`${E(m.x)}, share of income`:m.k==='drop0'?E(m.x)+' data':d?d[0]+(all&&/^(adsu|ecpm|rev)$/.test(m.k)?', all ad networks':''):E(m.k);
   const w=m.k==='place'?v=>money(v)+' a day':m.k==='net'?pc:m.k==='uninst'&&m.u!=='pct'?null:d&&d[1], v=x=>w&&x!=null?w(x):'—';
   return [nm,v(m.b),`<b>${v(m.a)}</b>`,ch(m.rel)]; }
 const NOTE={req:'The app does not ask for this ad any more.',match:'The app asks, but no ad comes back.',show:'The ad comes, but it is not shown.',price:'The ad runs, but its price fell.'};
@@ -8737,7 +8739,7 @@ function cause(e){ const S=e.same||[], a=S.find(s=>s.k==='ads'||s.k==='users'), 
   return `<p class="ck-x">${L.filter(Boolean).join(' ')}</p>`; }
 function event(e,key,ask){ const m=e.m[0], p={k:m.k,x:m.x,b:m.b,n:m.a}, inc=e.inc&&e.inc[0]&&!e.m.some(x=>x.k==='rev')?{k:'rev',b:e.inc[0],a:e.inc[1],rel:e.inc[1]/e.inc[0]-1}:null;
   const R=e.m.filter(x=>x.k!=='impact').concat(inc&&Math.abs(inc.rel)>=.05?[inc]:[]);
-  return `<div class="ck-ev"><div class="ck-t"><b>${what(p)}</b> <span>since ${fmtDY(e.since)}</span></div>${R.length?table(['','Before','Now','Change'],R.map(measure)):''}${cause(e)}`
+  return `<div class="ck-ev"><div class="ck-t"><b>${what(p)}</b> <span>since ${fmtDY(e.since)}</span></div>${R.length?table(['','Before','Now','Change'],R.map(m=>measure(m,e.every))):''}${cause(e)}`
     +(ask?`<p class="ck-x"><b>${WD.next}</b> ${next(e)}</p>${asks(key,e.id,e.ans)}`:'')+'</div>'; }
 const fold=(key,id,head,body)=>`<details class="fo-more ck-f" data-ckf="${key}:${id}"${FOLD.has(key+':'+id)?' open':''}><summary>${head}</summary><div class="ck-in">${body}</div></details>`;
 function ads(d,key){ const o=d.money||{}, L=[], ln=IX&&IX.learn||{}, st=ln.stop, err=IX&&IX.score&&IX.score.err, Q=o.rows||[], N=o.new||[], cut=Q.some(r=>r.a!=='raise');
@@ -8776,17 +8778,26 @@ const NAME={data:'Data is coming',update:'After each update',home:'New users rea
   adsu:'Ads per user',ecpm:'eCPM',rev:'Income per user',place:'Ad places',net:'Ad networks',money:'Ads money',cpi:'Install cost',peer:'Same kind of apps'};
 const WHY={noads:'no ads running',wait:'too new',cut:'ads just cut',alone:'no other app of this kind',few:'too few users'};
 const CAT={gallery:'gallery',calculator:'calculator',messages:'messages',phone:'phone',calendar:'calendar',alarm:'alarm',music:'music',pdf:'PDF',weather:'weather',scanner:'scanner',recorder:'recorder'};
-const PM={d1:['Day 1 return',pc],d7:['Day 7 return',pc],d30:['Day 30 return',pc],inc7:['Income in 7 days, per 1,000 new users',v=>money(v*1000)]};
+const PM={d1:'Day 1 return',d7:'Day 7 return',d30:'Day 30 return'};
 function retFold(d,key){ const R=(d.ret||[]).filter(r=>r.b!=null&&r.a!=null), F=R.filter(r=>r.st==='fell'), far=R.find(r=>r.j===60);   // (day 60: the whole app's, GA4 has it by country for day 1–30 only)
   if(R.every(r=>r===far)) return '<p class="ck-x">↩️ Return days: not enough data to judge.</p>';
   const h=F.length?'🔴 '+F.map(r=>`Day ${r.j} return ${pc(r.b)} → ${pc(r.a)}`).join(', '):`Return days: no fall (day ${R.filter(r=>r!==far).map(r=>r.j).join(', ')})${far&&far.rel<=-.15?`, only day 60 is ${dn(far.rel)} lower`:''}`;
   return fold(key,'ret',h,table(['Day','Before','Now','Change'],R.map(r=>[`Day ${r.j}`,pc(r.b),`<b>${pc(r.a)}</b>`,r.st==='fell'?`<span class="down">${ch(r.rel)}</span>${r.since?' since '+fmtDY(r.since):''}`:Math.abs(r.rel)<.05?'same':ch(r.rel)]))
     +`<p class="fo-note">Before = the 12 weeks earlier, for the same countries as now, so new countries never look like a fall.${far?' Day 60 is one number for the whole app: a hint only.':''}</p>`); }
-function peerFold(d,key){ const p=d.peer||{}, R=p.rows||[], c=CAT[p.cat]||p.cat||''; if(!R.length) return `<p class="ck-x">⚖️ ${p.n?`Your other ${E(c)} apps: not enough data in the same countries to compare.`:'No other app of this kind to compare with.'}</p>`;
-  const lo=R.filter(r=>r.rel<=-.2), hi=R.filter(r=>r.rel>=.2), nm=r=>PM[r.m][0].replace(/,.*/,'')+' '+ch(r.rel);
-  const h=`Against your ${p.n} other ${E(c)} app${p.n>1?'s':''}: `+(lo.length||hi.length?[lo.length?'lower '+lo.map(nm).join(', '):'',hi.length?'higher '+hi.map(nm).join(', '):''].filter(Boolean).join('; '):'about the same');
-  return fold(key,'peer',h,table(['','This app','Others','Difference'],R.map(r=>[PM[r.m][0],`<b>${PM[r.m][1](r.me)}</b>`,PM[r.m][1](r.them),`<span class="${r.rel<=-.2?'down':r.rel>=.2?'up':''}">${Math.abs(r.rel)<.05?'same':ch(r.rel)}</span>`]))
-    +`<p class="fo-note">Same countries on both sides, new users of the last 4 finished weeks.${p.n<3?' Only '+p.n+' other app'+(p.n>1?'s':'')+', so take it as a hint.':''}</p>`); }
+// the owner's other apps of this kind (owner, 1 Jan 2027: "1000 user ma … ak ma 10000 rs and kharcha same 50% cover thai chhe and biji app ma 12000 aave chhe
+// kharacha same 40%"; "aa app mostly aa country ma chale chhe … je top 4-5 country hoi"): what 1,000 users from Google Ads cost and brought, app by app, and where
+// they are. Never by income alone: a user in the USA brings more than one in India, and costs more too
+function peerFold(d,key){ const p=d.peer||{}, c=E(CAT[p.cat]||p.cat||''), R=(p.rows||[]).filter(r=>PM[r.m]), Q=(p.cost||[]).filter(x=>x.me||vis(x.id)&&nameOf(x.id)), me=Q.find(x=>x.me), back=x=>x.r7/x.sp, V=me?Q.filter(x=>x!==me).map(back):[];
+  if(!R.length&&!V.length) return `<p class="ck-x">⚖️ ${p.n?`Your other ${c} apps: not enough data to compare.`:'No other app of this kind to compare with.'}</p>`;
+  const lo=R.filter(r=>r.rel<=-.2), hi=R.filter(r=>r.rel>=.2), nm=r=>PM[r.m]+' '+ch(r.rel);
+  const h=`Against your other ${c} app${p.n>1?'s':''}: `+([V.length?`${pc(back(me))} of the ad cost back in 7 days, ${V.length>1?`the others ${pc(Math.min(...V))} to ${pc(Math.max(...V))}`:(p.n>1?'one of them ':'the other ')+pc(V[0])}`:'',lo.length?'lower '+lo.map(nm).join(', '):'',hi.length?'higher '+hi.map(nm).join(', '):''].filter(Boolean).join('; ')||'about the same');
+  const app=x=>{ const n=nameOf(x.id)||''; return `<span class="ck-a">${appIconId(x.id,n,20)}<span>${x.me?`<b>${E(n)}</b> (this app)`:E(n)}</span></span>`; }, k=(v,x)=>money(v/x.n*1000);
+  return fold(key,'peer',h,(V.length?'<p class="ck-x">For 1,000 users from Google Ads, in their first 7 days:</p>'
+      +table(['App','Income','Ad cost','Cost back'],Q.flatMap(x=>[[app(x),k(x.r7,x),k(x.sp,x),`<b>${pc(back(x))}</b>`],...(x.cc.length?[[`<span class="ck-s">Mostly in: ${x.cc.map(([a,v])=>`<span class="ck-cc">${cty(a)} ${dn(v)}</span>`).join(' ')}</span>`]]:[])]),' ck-cmp')
+      +'<p class="fo-note">Users who came in the last 4 finished weeks. Apps with close numbers can still change places later.</p>'
+      :p.cost?'<p class="fo-note">Ad cost is not compared. It needs 1,000 installs from Google Ads with known income in the last 4 finished weeks, in this app and in one more of this kind.</p>':'')
+    +(R.length?table(['','This app','Others','Difference'],R.map(r=>[PM[r.m],`<b>${pc(r.me)}</b>`,pc(r.them),`<span class="${r.rel<=-.2?'down':r.rel>=.2?'up':''}">${Math.abs(r.rel)<.05?'same':ch(r.rel)}</span>`]))
+      +`<p class="fo-note">Return: same countries on both sides, new users of the last 4 finished weeks.${p.n<3?' Only '+p.n+' other app'+(p.n>1?'s':'')+', so take it as a hint.':''}</p>`:'')); }
 function panel(key,own){ const f=FS[key]||{}, d=f.raw;
   if(!d) return `<div class="card ck-c" role="status">${f.err?'Is app ka check abhi nahi mila. <button type="button" class="ac-btn" data-cktry="'+key+'">Try again</button>':'⏳ Checking…'}</div>`;
   const x={p:d.p,st:d.st,mon:d.money&&d.money.st}, C=d.checks||[], n=s=>C.filter(c=>c.st===s).length; x.nd=n('nodata'); x.nw=n('watch'); x.n=C.length;
@@ -8810,8 +8821,7 @@ function hub(name){ if(!on()) return ''; const key=hubKeyOf(name); if(!KEY.test(
 const rank=st=>Math.max(0,ORD.indexOf(st)-2), rk=a=>HOLD.has(a.key)?HOLD.get(a.key):rank(a.ln.st);   // problems, stop and halve by the money at stake; then raise, opportunity, trial, wait, nothing (an open row stays where it is, whatever is answered)
 function review(){ const r=RV.root&&RV.root.querySelector('#ck-rv'); if(!r) return; if(!on()){ r.innerHTML=''; return; } index(redraw);
   if(!IX){ r.innerHTML=IERR?'':'<div class="card ck-c ck-w" role="status">⏳ Checking every app…</div>'; return; }
-  const nm=x=>{ const c=(DATA.apps_catalog||[]).find(a=>String(a.app_id)===String(x.id)); return c&&c.app_name; };
-  const R=Object.keys(IX.apps).filter(k=>KEY.test(k)).map(key=>{ const x=IX.apps[key]; return {key,x,nm:nm(x),ln:line(x,key)}; }).filter(a=>a.nm&&vis(a.x.id))
+  const R=Object.keys(IX.apps).filter(k=>KEY.test(k)).map(key=>{ const x=IX.apps[key]; return {key,x,nm:nameOf(x.id),ln:line(x,key)}; }).filter(a=>a.nm&&vis(a.x.id))
     .sort((a,b)=>rk(a)-rk(b)||b.x.usd-a.x.usd||a.nm.localeCompare(b.nm));
   const one=a=>{ const o=OPEN.has('r:'+a.key); if(o) load(a.key,()=>put('r',a.key));
     return `<div class="ck-i"><button type="button" class="ck-row" data-ckopen="r:${a.key}" aria-expanded="${o}" aria-controls="ck-r-${a.key}"><span class="ck-a">${appIconId(a.x.id,a.nm,22)}<span>${E(a.nm)}</span></span><span class="ck-d">${a.ln.h}</span></button><div id="ck-r-${a.key}">${o?panel(a.key):''}</div></div>`; };

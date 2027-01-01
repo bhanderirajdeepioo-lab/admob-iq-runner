@@ -55,6 +55,19 @@ def test_one_finding_per_measure_and_a_closed_one_only_while_the_fall_is_there()
     assert ck.act_found({"open": [dict(alert("ret_dau", END - 39, 100, 60), dir="up")]}, {"old": low}, END) == []
 
 
+def test_a_fall_of_ads_per_user_is_one_of_every_source():
+    """That tab counts AdMob's own network (5 → 2.5 ads a user). Every source: 8 → 7.3 = no fall; 8 → 7 (not a half, still a real one) or
+    4.8 = a fall, in those numbers, a closed alert too. Only ads and eCPM are asked so, and only where every source is known."""
+    to, al = lambda v: ser([8.0] * 80 + [v] * 40), lambda m: {"open": [alert(m, END - 30, 5.0, 2.5)]}
+    flat, fell = to(8.0), to(4.8)
+    got = lambda x, **S: [(f["k"], f["b"], f["a"]) for f in ck.act_found(x, S, END)]
+    assert got(al("ads"), adsu=flat, every=True) == got(al("ecpm"), ecpm=flat, every=True) == got(al("ads"), adsu=to(7.3), every=True) == []
+    assert got(al("ads"), adsu=to(7.0), every=True) == [("adsu", 8.0, 7.0)] and got(al("ads"), adsu=fell, every=True) == [("adsu", 8.0, pytest.approx(4.8))]
+    assert got({"closed": [alert("ads", END - 30, 5.0, 2.5, END - 3)]}, adsu=fell, every=True) == [("adsu", 8.0, pytest.approx(4.8))]
+    assert got(al("ads"), adsu=flat, every=False) == got(al("ads"), adsu=flat) == [("adsu", 5.0, 2.5)]
+    assert got(al("ret_dau"), old=flat, every=True) == [("old", 5.0, 2.5)]
+
+
 def test_the_update_check_is_heard_only_while_it_is_new():
     u = lambda d, lv: {"label": "v2", "date": ck.iso(d), "level": lv, "head": {"row": "new_d1"}}
     assert [f["k"] for f in ck.impact_found([u(END - 10, "halt"), u(END - 10, "ok"), u(END - 200, "halt")], END)] == ["impact"]
@@ -473,6 +486,22 @@ def test_other_apps_are_read_in_this_apps_countries():
     r, = ck.peers(me, [other])
     assert r["me"] == pytest.approx(.12) and r["them"] == pytest.approx(.13) and r["cov"] == 1
     assert ck.peers(me, [{"d1": {"FR": (1, 5000)}}]) == []
+
+
+def test_the_cost_and_the_income_of_the_same_four_weeks():
+    """Installs, cost and income: all three of the newest 28 days whose first 7 days are final, no day more or less."""
+    e, p = T - ck.FIN - 7, ck.Paid(T - 60, 61)
+    lo, hi, rows = e - 27, e, []
+    for x in range(T - 60, T + 1):
+        inside = lo <= x <= hi
+        p.add(x, "sp", 10.0 if inside else 1000.0)
+        p.add(x, 7, 4.0 if inside else 1000.0)
+        rows.append([ck.iso(x), 900, 50 if inside else 7000, 10.0])
+    p.sums()
+    assert ck.cost7(p, rows, T) == {"n": 1400, "sp": pytest.approx(280), "r7": pytest.approx(112)}
+    assert ck.cost7(p, [r[:3] + [None] if r[0] == ck.iso(hi) else r for r in rows], T)["n"] == 1350       # (a day of unknown cost)
+    assert ck.cost7(p, [[r[0], 900, 35, 10.0] for r in rows], T) is None                     # 980 installs: too few
+    assert ck.cost7(ck.Paid(T - 60, 61).sums(), rows, T) is None                             # no cost known
 
 
 # ── the line and the checks ──────────────────────────────────────────────────────────────────────────────────────────────

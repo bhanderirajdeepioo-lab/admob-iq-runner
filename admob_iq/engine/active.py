@@ -3085,6 +3085,8 @@ def _daily_out(P, edges):
             "u": P["u"], "s": P["s"], "t": P["t"],
             "rev": [None if v is None else round(v, 4) for v in rev] if rev is not None else [None] * H,
             "imp": [None if v is None else int(round(v)) for v in imps] if imps is not None else [None] * H,
+            **({"arev": [None if v is None else round(v, 4) for v in P["arev"]],          # (every ad source: Check now reads them)
+                "aimp": [None if v is None else int(round(v)) for v in P["aimp"]]} if P.get("aimp") is not None else {}),
             "breaks": [P["iso"][i] for i in range(H) if P["brk"][i]],
             "inc": [P["iso"][i] for i in sorted(P["inc"])], "rneg": [P["iso"][i] for i in sorted(P["rneg"])],
             "rev_gaps": [list(g) for g in edges["rev_gaps"]], "coh": coh}

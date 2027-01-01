@@ -72,11 +72,12 @@ def world(tmp_path, fall=True, organic=0.0, d7=.40, apps=("Demo Gallery", "Other
         k = KEY[n]
         gz(out, "active_%s.json.gz" % k, active(fall and n == "Demo Gallery"))
         dash["active"]["apps"].append({"app_id": ID[n], "file": "active_%s.json.gz" % k})
-        rows, pack = roi(organic=organic, d7=d7), "roi_%s_c00.json.gz" % k
+        share = d7[n] if isinstance(d7, dict) else d7
+        rows, pack = roi(organic=organic, d7=share), "roi_%s_c00.json.gz" % k
         gz(out, "roi_%s.json.gz" % k, {"newest": iso(FIN + 6), "rows": rows, "cd": {"packs": [[pack, "x"]], "fthru": iso(FIN)}})
         gz(out, pack, {"c": {"US": rows, "--": rows}})
         dash["roi"]["apps"][ID[n]] = {"file": "roi_%s.json.gz" % k}
-        mine, p = roi(d7=d7), "roi_%s_p00.json.gz" % k
+        mine, p = roi(d7=share), "roi_%s_p00.json.gz" % k
         for r in mine:                                                     # (day 180 and the ages between, as the ROI step keeps them)
             r += [None] * 6
         gz(pdir, "roi_%s_p.json.gz" % k, {"rows": mine, "packs": [[p, "x"]], "fthru": iso(FIN), "thru": iso(ADM), "unk": []})
@@ -124,7 +125,80 @@ def test_every_app_gets_its_answer_and_its_line(tmp_path):
     e, = [e for e in f["ev"] if e["st"] == "bad"]
     assert e["since"] == iso(FIN - 29) and {m["k"] for m in e["m"]} == {"old", "sess"} and e["same"][0]["x"] == "2.0"
     assert f["money"]["rows"][0]["r"] == pytest.approx(.5, rel=.02)
-    assert f["peer"]["cat"] == "gallery" and f["peer"]["n"] == 1 and {r["m"] for r in f["peer"]["rows"]} >= {"d1", "d7", "d30"}
+    assert f["peer"]["cat"] == "gallery" and f["peer"]["n"] == 1 and {r["m"] for r in f["peer"]["rows"]} == {"d1", "d7", "d30"}
+
+
+def installs(w, name, **cc):
+    """This app's country rows: so many installs from Google Ads a day in each country (a number, or one by the day)."""
+    rows = roi()
+    gz(w[2], "roi_%s_c00.json.gz" % KEY[name], {"c": {c: [r[:2] + [n(ck.o(r[0])) if callable(n) else n] + r[3:] for r in rows] for c, n in cc.items()}})
+
+
+def test_apps_of_a_kind_are_compared_by_the_share_of_the_cost_that_came_back(tmp_path):
+    """Owner, 1 Jan 2027: for 1,000 users the income AND how much of the cost it covers, app by app, and the 4-5 countries each app
+    is mostly in (income alone puts the app in the richer countries first). No country of the two apps is the same here."""
+    w = world(tmp_path, fall=False, d7={"Demo Gallery": .30, "Other Gallery": .45, "Quiet Notes": .40})
+    monday = FIN + 7 - date.fromordinal(FIN + 7).weekday()
+    last = monday - 7 - 7                                                  # the newest day whose first 7 days are final on that Monday
+    installs(w, "Demo Gallery", US=100, FR=12, IN=200, BR=40, ES=8, DE=lambda x: 1120 if x == last - 27 else 0, JP=lambda x: 9999 if x in (last - 28, last + 1) else 0)
+    installs(w, "Other Gallery", ZA=398, LS=2)                              # (half a percent: not "mostly in")
+    go(w)
+    f = {n: read(w[2], "check_%s.json.gz" % KEY[n]) for n in ("Demo Gallery", "Other Gallery", "Quiet Notes")}
+    best, mine = f["Demo Gallery"]["peer"]["cost"]                         # the best first, whichever app is looked at
+    assert (best["id"], best["me"]) == (ID["Other Gallery"], False) and (mine["id"], mine["me"]) == (ID["Demo Gallery"], True)
+    assert mine["n"] == best["n"] == 28 * 400 and mine["sp"] == pytest.approx(2800) and mine["r7"] == pytest.approx(840) and best["r7"] == pytest.approx(1260)
+    assert mine["cc"] == [["IN", .5], ["US", .25], ["BR", .1], ["DE", .1], ["FR", pytest.approx(.03)]] and best["cc"] == [["ZA", .995]]
+    assert [x["me"] for x in f["Other Gallery"]["peer"]["cost"]] == [True, False] and f["Quiet Notes"]["peer"]["cost"] == []
+    st = {n: x["checks"][-1] for n, x in f.items()}
+    assert st == {"Demo Gallery": {"id": "peer", "st": "watch"}, "Other Gallery": {"id": "peer", "st": "ok"}, "Quiet Notes": {"id": "peer", "st": "nodata"}}   # (a third less than the other: to watch)
+    assert f["Demo Gallery"]["peer"]["rows"] == []
+
+
+def test_the_middle_of_the_other_apps_and_only_apps_of_this_kind():
+    """By the share of the cost, never by the income: app c earns the least for a user, and is second."""
+    app = lambda i, cat, r7, sp=100.0, n=2000: {"id": i, "cat": cat, "peer": {}, "cost": r7 is not None and {"n": n, "sp": sp, "r7": r7} or None}
+    G = [app("a", "gallery", 30.0), app("b", "gallery", 20.0), app("c", "gallery", 25.0, 50.0, 9000), app("d", "gallery", 60.0), app("e", "phone", 90.0), app("f", "gallery", None), app("g", None, 70.0), app("h", None, 80.0)]
+    assert [x["id"] for x in cb.costs(G[0], G)] == ["d", "c", "a", "b"] and cb.costs(G[6], G) == []
+    assert cb.behind(cb.costs(G[0], G)) == pytest.approx(.3 / .5 - 1) and cb.behind(cb.costs(G[0], G[:1])) is None and cb.behind([]) is None
+    nothing = [app("a", "gallery", 0.0), app("b", "gallery", 0.0)]                                        # (no income anywhere: nothing to judge by)
+    assert cb.behind(cb.costs(nothing[0], nothing)) is None and cb.behind(cb.costs(nothing[0], nothing + G[3:4])) == -1
+
+
+def test_an_app_with_few_installs_from_ads_is_not_compared_by_cost(tmp_path):
+    w = world(tmp_path, fall=False)
+    k = KEY["Demo Gallery"]
+    body = read(w[2], "roi_%s.json.gz" % k)
+    gz(w[2], "roi_%s.json.gz" % k, dict(body, rows=[r[:2] + [30] + r[3:] for r in body["rows"]]))
+    go(w)
+    mine, other = (read(w[2], "check_%s.json.gz" % KEY[n]) for n in ("Demo Gallery", "Other Gallery"))
+    assert [x["me"] for x in mine["peer"]["cost"]] == [False] and [x["me"] for x in other["peer"]["cost"]] == [True]
+    assert {c["id"]: c["st"] for c in mine["checks"]}["peer"] == "ok" and len(mine["peer"]["rows"]) == 3   # (the return days still are)
+
+
+def test_ads_that_moved_to_another_source_are_no_fall(tmp_path):
+    """AdMob's own network served half the ads, and earned a third, from day 170 on, as the Active users tab says. Every source counted: no
+    fall, or one with its own numbers. A file from before (without every source): as that tab says. Days without a row of any source, where
+    the network's report says 0: no ads at all, never "no data"."""
+    k, day = KEY["Demo Gallery"], iso(FIN - 29)
+    al = {"metric": "ads", "family": "act_drift", "dir": "down", "started": iso(FIN - 20), "before": 5.0, "now": 2.5}
+
+    def fell(imp=25000, rev=30.0, **every):
+        w, a = world(tmp_path, fall=False), active(False)
+        a["daily"].update(imp=[50000] * 170 + [imp] * 30, rev=[90.0] * 170 + [rev] * 30, **every)
+        a["changes"]["open"] = [al]
+        gz(w[2], "active_%s.json.gz" % k, a)
+        go(w)
+        f = read(w[2], "check_%s.json.gz" % k)
+        st = {c["id"]: c["st"] for c in f["checks"]}
+        assert all(e["every"] is bool(every) for e in f["ev"])                                               # (the page says so)
+        return {(m["k"], m["k"] == "adsu" and round(m["b"]), round(m["a"], 3), e["since"]) for e in f["ev"] for m in e["m"]}, st["adsu"], st["rev"]
+    assert fell() == ({("adsu", 5000, 2500, day), ("rev", False, .003, day)}, "watch", "watch")
+    assert fell(arev=[150.0] * 200, aimp=[80000] * 200) == (set(), "ok", "ok")
+    assert fell(arev=[150.0] * 200, aimp=[80000] * 170 + [74000] * 30) == (set(), "ok", "ok")               # (−7 % of −50 %: nearly all of it moved)
+    assert fell(arev=[150.0] * 170 + [90.0] * 30, aimp=[80000] * 170 + [48000] * 30) == ({("adsu", 8000, 4800, day), ("rev", False, .009, day)}, "watch", "watch")
+    gone = fell(0, 0.0, arev=[150.0] * 170 + [None] * 30, aimp=[80000] * 170 + [None] * 30)
+    assert gone == ({("adsu", 8000, 0, day), ("rev", False, 0, day)}, "watch", "watch")
+    assert fell(arev=[150.0] * 170 + [None] * 30, aimp=[80000] * 170 + [None] * 30) == (set(), "nodata", "nodata")        # (the network has ads: not known)
 
 
 def test_an_app_without_ga4_says_no_data_never_ok(tmp_path):
@@ -652,7 +726,7 @@ def test_old_data_is_no_data_and_a_line_of_its_own(tmp_path, days):
     st = {c["id"]: c["st"] for c in f["checks"]}
     assert "ok" not in st.values() and st["data"] == ("bad" if days == 40 else "watch")
     assert [(p["a"], p.get("k"), p.get("x")) for p in f["p"]] == ([("fix", "drop0", "GA4")] if days == 40 else [])
-    assert f["ret"] == [] and f["peer"]["rows"] == []                      # (and no old number is shown as "now")
+    assert f["ret"] == [] and f["peer"]["rows"] == [] and not any(x["me"] for x in f["peer"]["cost"])      # (and no old number is shown as "now")
     assert "why" not in f["checks"][-1] and f["checks"][-1]["id"] == "peer"
 
 

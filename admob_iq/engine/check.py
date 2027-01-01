@@ -155,6 +155,11 @@ def act_found(changes, S, end):
         if x.get("dir") != "down" or x.get("family") not in ("act_drift", "act_slow") or not k or not b or a is None \
                 or not x.get("started"):
             continue
+        if k in ("adsu", "ecpm") and S.get("every"):    # that tab counts AdMob's own network only, which falls too when another ad
+            s = began(S[k], o(x["started"]), end)       # source takes over a part: told only where every source together fell a tenth
+            if not s or s[2] > .9 * s[1]:
+                continue
+            b, a = s[1:]
         shut, m = bool(x.get("closed")), None
         if k in S:
             m = still(S[k], b, a, end)
@@ -448,6 +453,7 @@ def events(found, S, rels, others=(), acfg=(), end=None, today=None):
         out.append({"since": day, "kind": kind, "rel": rel[1] if rel else None, "rd": iso(rel[0]) if rel else None,
                     "conf": lost > 0 or any(f.get("sure") for f in fs) or len(says) > 1 and (less or not says <= {"ads", "update"}),
                     "late": bool(end) and day < max(end, (today or end) - FIN) - KEEP, "lost": max(lost, fell), "inc": inc if None not in inc else None, "same": same[:4],
+                    "every": bool(S.get("every")),          # (its ads and income are every ad source's: the page says so)
                     "m": [{f: x.get(f) for f in ("k", "b", "a", "rel", "x", "f", "u", "note") if x.get(f) is not None}
                           for x in fs[:OPEN_N]]})
     return sorted(out, key=lambda e: -e["since"])
@@ -828,11 +834,11 @@ def acts(rows, end, usd=500, days=364):
 
 # ── the same kind of app ─────────────────────────────────────────────────────────────────────────────────────────────────
 def peers(me, others):
-    """This app against the owner's other apps of its kind, in the same countries at this app's own weights. me / others =
-    {measure: {country: (sum, new users)}} → rows [{"m", "me", "them", "rel", "cov", "n"}] (cov = the share of this app's
-    new users those countries hold; a country counts with ≥ 200 new users on both sides)."""
+    """This app's return days against the owner's other apps of its kind, in the same countries at this app's own weights. me /
+    others = {measure: {country: (sum, new users)}} → rows [{"m", "me", "them", "rel", "cov", "n"}] (cov = the share of this
+    app's new users those countries hold; a country counts with ≥ 200 new users on both sides)."""
     rows = []
-    for m in ("d1", "d7", "d30", "inc7"):
+    for m in ("d1", "d7", "d30"):
         mine, tot = me.get(m) or {}, sum(v[1] for v in (me.get(m) or {}).values())
         a = b = n = 0.0
         for c, (s, k) in mine.items():
@@ -843,6 +849,17 @@ def peers(me, others):
         if n >= 1000 and b > 0:
             rows.append({"m": m, "me": a / n, "them": b / n, "rel": a / b - 1, "cov": n / tot, "n": int(n)})
     return rows
+
+
+def cost7(app, rows, t):
+    """What the Google Ads installs of back()'s newest 28 days cost and what those users earned in their first 7 days → {"n":
+    installs, "sp", "r7": US$}, or None: under 1,000 installs, too few to compare. rows = the app's own ROI rows.
+    Apps are held against each other by r7 ÷ sp (owner, 1 Jan 2027: "1000 user ma … ak ma 10000 rs and kharcha same 50% cover
+    thai chhe and biji app ma 12000 aave chhe kharacha same 40%"): a user in the USA brings more than one in India, and costs
+    more too, so income alone says only where the users are."""
+    e = t - FIN - 7
+    n, sp = sum(r[2] or 0 for r in rows if len(r) > 3 and r[3] and e - 28 < o(r[0]) <= e), app.win("sp", e - 27, e)
+    return {"n": n, "sp": sp, "r7": app.win(7, e - 27, e)} if n >= 1000 and sp > 0 else None
 
 
 # ── the line and the checks ──────────────────────────────────────────────────────────────────────────────────────────────
