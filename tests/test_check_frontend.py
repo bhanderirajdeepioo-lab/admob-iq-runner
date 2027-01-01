@@ -321,6 +321,7 @@ def test_apps_of_a_kind_by_the_share_of_the_ad_cost_that_came_back(rep):
     mostly in. An app hidden in Settings, or not on the dashboard, is not there."""
     t, w = text(rep["open"][A]), {k: text(rep["words"][k]["panel"]) for k in ("three", "noown", "nopeer", "little", "oneof", "older")}
     assert "Against your other gallery app: 50% of the ad cost back in 7 days, the other 40%; lower Day 30 return −29% For 1,000 users from Google Ads, in their first 7 days:" in t
+    assert t.index("Cost back Demo Gallery") < t.index("Of 100 new users, how many opened the app again: This app Others") and "opened the app again" not in w["three"]   # (money, then people)
     assert "App Income Ad cost Cost back Demo Gallery (this app) $60 $120 50% Mostly in: 🇮🇳 India 45% 🇺🇸 United States 6% Losing Gallery $80 $200 40% Users who came" in t
     assert "Canada" not in t and "Hidden App" not in t[t.index("App Income"):]
     assert "Against your other gallery apps: 8.2% of the ad cost back in 7 days, others 50% to 60% For 1,000" in w["three"] and "Not listed: apps with under 1,000 of them, or whose income is not known yet." in w["three"] and "Mostly in" not in w["three"] and "Return:" not in w["three"]
@@ -329,7 +330,7 @@ def test_apps_of_a_kind_by_the_share_of_the_ad_cost_that_came_back(rep):
     assert "Against your other gallery app: about the same " + why in w["nopeer"]                                                     # no income yet, for no other app)
     assert "Against your other gallery apps: 30% of the ad cost back in 7 days, one of them 60% For 1,000" in w["oneof"]
     assert "Your other gallery apps: not enough data to compare." in w["little"]
-    assert "Against your other gallery apps: about the same This app Others Difference Day 7 return 10% 10% same" in w["older"]      # (a file from before)
+    assert "Against your other gallery apps: about the same Of 100 new users, how many opened the app again: This app Others Difference Day 7 return 10% 10% same" in w["older"]      # (a file from before)
     assert "Ad cost" not in w["older"] and "Income in 7 days" not in w["older"]
 
 

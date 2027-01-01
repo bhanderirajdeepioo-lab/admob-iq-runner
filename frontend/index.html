@@ -8796,7 +8796,7 @@ function peerFold(d,key){ const p=d.peer||{}, c=E(CAT[p.cat]||p.cat||''), R=(p.r
       +table(['App','Income','Ad cost','Cost back'],Q.flatMap(x=>[[app(x),k(x.r7,x),k(x.sp,x),`<b>${pc(back(x))}</b>`],...(x.cc.length?[[`<span class="ck-s">Mostly in: ${x.cc.map(([a,v])=>`<span class="ck-cc">${cty(a)} ${dn(v)}</span>`).join(' ')}</span>`]]:[])]),' ck-cmp')
       +'<p class="fo-note">Users who came in the last 4 finished weeks. Not listed: apps with under 1,000 of them, or whose income is not known yet. Close numbers can still change places later.</p>'
       :p.cost?'<p class="fo-note">Ad cost is not compared. It needs 1,000 installs from Google Ads with known income in the last 4 finished weeks, in this app and in one more of this kind.</p>':'')
-    +(R.length?table(['','This app','Others','Difference'],R.map(r=>[PM[r.m],`<b>${pc(r.me)}</b>`,pc(r.them),`<span class="${r.rel<=-.2?'down':r.rel>=.2?'up':''}">${Math.abs(r.rel)<.05?'same':ch(r.rel)}</span>`]))
+    +(R.length?'<p class="ck-x">Of 100 new users, how many opened the app again:</p>'+table(['','This app','Others','Difference'],R.map(r=>[PM[r.m],`<b>${pc(r.me)}</b>`,pc(r.them),`<span class="${r.rel<=-.2?'down':r.rel>=.2?'up':''}">${Math.abs(r.rel)<.05?'same':ch(r.rel)}</span>`]))
       +`<p class="fo-note">Return: same countries on both sides, new users of the last 4 finished weeks.${p.n<3?' Only '+p.n+' other app'+(p.n>1?'s':'')+', so take it as a hint.':''}</p>`:'')); }
 function panel(key,own){ const f=FS[key]||{}, d=f.raw;
   if(!d) return `<div class="card ck-c" role="status">${f.err?'Is app ka check abhi nahi mila. <button type="button" class="ac-btn" data-cktry="'+key+'">Try again</button>':'⏳ Checking…'}</div>`;
