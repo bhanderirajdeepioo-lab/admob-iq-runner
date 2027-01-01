@@ -323,7 +323,7 @@ def test_apps_of_a_kind_by_the_share_of_the_ad_cost_that_came_back(rep):
     assert "Against your other gallery app: 50% of the ad cost back in 7 days, the other 40%; lower Day 30 return −29% For 1,000 users from Google Ads, in their first 7 days:" in t
     assert "App Income Ad cost Cost back Demo Gallery (this app) $60 $120 50% Mostly in: 🇮🇳 India 45% 🇺🇸 United States 6% Losing Gallery $80 $200 40% Users who came" in t
     assert "Canada" not in t and "Hidden App" not in t[t.index("App Income"):]
-    assert "Against your other gallery apps: 8.2% of the ad cost back in 7 days, the others 50% to 60% For 1,000" in w["three"] and "Mostly in" not in w["three"] and "Return:" not in w["three"]
+    assert "Against your other gallery apps: 8.2% of the ad cost back in 7 days, others 50% to 60% For 1,000" in w["three"] and "Not listed: apps with under 1,000 of them, or whose income is not known yet." in w["three"] and "Mostly in" not in w["three"] and "Return:" not in w["three"]
     why = "Ad cost is not compared. It needs 1,000 installs from Google Ads with known income in the last 4 finished weeks, in this app and in one more of this kind."
     assert "Against your other gallery app: higher Day 1 return +50% " + why in w["noown"] and "Losing Gallery" not in w["noown"]      # (true for few installs, for
     assert "Against your other gallery app: about the same " + why in w["nopeer"]                                                     # no income yet, for no other app)
