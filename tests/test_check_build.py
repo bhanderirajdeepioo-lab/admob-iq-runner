@@ -20,6 +20,7 @@ TODAY = date(2026, 6, 30).toordinal()
 ADM, FIN = TODAY - 1, TODAY - 9                                            # AdMob's last full day; GA4's last final day
 ID = {n: "ca-app-pub-000000000000000%d~%d" % (i, 1000 + i) for i, n in enumerate(("Demo Gallery", "Other Gallery", "Quiet Notes"))}
 KEY = {n: file_key(i) for n, i in ID.items()}
+LAST = FIN + 7 - date.fromordinal(FIN + 7).weekday() - 7                   # the last install day + 7 or + 30 that is final on the Monday
 HAVE = dict.fromkeys(ck.CHECKS, True)
 iso = ck.iso
 
@@ -138,15 +139,17 @@ def test_apps_of_a_kind_are_compared_by_the_share_of_the_cost_that_came_back(tmp
     """Owner, 1 Jan 2027: for 1,000 users the income AND how much of the cost it covers, app by app, and the 4-5 countries each app
     is mostly in (income alone puts the app in the richer countries first). No country of the two apps is the same here."""
     w = world(tmp_path, fall=False, d7={"Demo Gallery": .30, "Other Gallery": .45, "Quiet Notes": .40})
-    monday = FIN + 7 - date.fromordinal(FIN + 7).weekday()
-    last = monday - 7 - 7                                                  # the newest day whose first 7 days are final on that Monday
+    last = LAST - 30
     installs(w, "Demo Gallery", US=100, FR=12, IN=200, BR=40, ES=8, DE=lambda x: 1120 if x == last - 27 else 0, JP=lambda x: 9999 if x in (last - 28, last + 1) else 0)
     installs(w, "Other Gallery", ZA=398, LS=2)                              # (half a percent: not "mostly in")
+    f = "roi_%s_c00.json.gz" % KEY["Other Gallery"]
+    gz(w[2], f, {"c": dict(read(w[2], f)["c"], KE=[r[:3] + [None] + r[4:] for r in roi()])})      # (of unknown cost: not in the 1,000 users either)
     go(w)
     f = {n: read(w[2], "check_%s.json.gz" % KEY[n]) for n in ("Demo Gallery", "Other Gallery", "Quiet Notes")}
     best, mine = f["Demo Gallery"]["peer"]["cost"]                         # the best first, whichever app is looked at
     assert (best["id"], best["me"]) == (ID["Other Gallery"], False) and (mine["id"], mine["me"]) == (ID["Demo Gallery"], True)
     assert mine["n"] == best["n"] == 28 * 400 and mine["sp"] == pytest.approx(2800) and mine["r7"] == pytest.approx(840) and best["r7"] == pytest.approx(1260)
+    assert mine["r30"] == pytest.approx(924) and best["r30"] == pytest.approx(1386) and f["Demo Gallery"]["peer"]["of"] == [iso(last - 27), iso(last)]
     assert mine["cc"] == [["IN", .5], ["US", .25], ["BR", .1], ["DE", .1], ["FR", pytest.approx(.03)]] and best["cc"] == [["ZA", .995]]
     assert [x["me"] for x in f["Other Gallery"]["peer"]["cost"]] == [True, False] and f["Quiet Notes"]["peer"]["cost"] == []
     st = {n: x["checks"][-1] for n, x in f.items()}
@@ -154,14 +157,143 @@ def test_apps_of_a_kind_are_compared_by_the_share_of_the_cost_that_came_back(tmp
     assert f["Demo Gallery"]["peer"]["rows"] == []
 
 
+def beside(w, *names):
+    go(w)
+    return [read(w[2], "check_%s.json.gz" % KEY[n])["peer"] for n in names]
+
+
+@pytest.fixture
+def third(monkeypatch):
+    monkeypatch.setitem(ID, "Third Gallery", "ca-app-pub-0000000000000003~1003")
+    monkeypatch.setitem(KEY, "Third Gallery", file_key(ID["Third Gallery"]))
+
+
+def refile(w, name, paid=None, own=lambda r: r, site=lambda r: r, since=0, fthru=None, **body):
+    """One app's files again: its days from `since` on. own() goes over the rows of its ads users, site() over those of all users;
+    paid, body: fields of the two files; fthru: of both."""
+    k = KEY[name]
+    for folder, base, packs, f, new in ((roi_build.PAID_DIR, "roi_%s_p" % k, "roi_%s_p00" % k, own, paid or {}), (w[2], "roi_%s" % k, "roi_%s_c00" % k, site, body)):
+        b, cut = read(folder, base + ".json.gz"), lambda rows, f=f: [f(r) for r in rows if ck.o(r[0]) >= since]
+        till = {} if not fthru else {"fthru": fthru} if f is own else {"cd": dict(b["cd"], fthru=fthru)}
+        gz(folder, base + ".json.gz", dict(b, rows=cut(b["rows"]), **{**till, **new}))
+        gz(folder, packs + ".json.gz", {"c": {c: cut(rows) if f is site else cut(rows, lambda r: r) for c, rows in read(folder, packs + ".json.gz")["c"].items() if len(rows) > 1}})
+
+
+def noads(w, name, **k):
+    """An app that never had Google Ads."""
+    refile(w, name, site=lambda r: r[:2] + [0, 0] + r[4:], **k)
+    roi_build.PAID[KEY[name]] = {"st": "none"}
+
+
+def state(w, *names):
+    return [read(w[2], "check_%s.json.gz" % KEY[n])["checks"][-1] for n in names]
+
+
+ALL3 = ("Demo Gallery", "Other Gallery", "Third Gallery")
+
+
+def test_seven_and_thirty_days_are_of_the_same_users(tmp_path):
+    """Owner, 2 Jan 2027: "a period nu j jovanu hoi / 7 days ma new user ne 30 me old user ne avu no hoi". The newer and older users' money
+    (and how many of them came back) is another: none of it in any number of the comparison, and the days are in the file."""
+    w, last = world(tmp_path, fall=False, d7={"Demo Gallery": .30, "Other Gallery": .45}), LAST - 30
+    for n, back in (("Demo Gallery", {1: 240, 7: 120, 30: 70}), ("Other Gallery", {1: 260, 7: 130, 30: 80})):
+        def site(r):
+            x = ck.o(r[0]) - last
+            if not -27 <= x <= 0:
+                return r[:2] + [7000, 900.0] + r[4:6] + [[1000] + [900] * 40] + r[7:]
+            gone = {0: 1, -5: 7, -27: 30}.get(x)                           # (three days whose count on day 1, 7 or 30 is not known: in no row at all)
+            return r[:6] + [[1000] + [None if i == gone else back.get(i, 500) for i in range(1, 41)]] + r[7:]
+        refile(w, n, site=site, own=lambda r: r if -27 <= ck.o(r[0]) - last <= 0 else r[:3] + [900.0] + r[4:7] + [[v and 5 * v for v in r[7]]] + r[8:])
+    a, = beside(w, "Demo Gallery")
+    assert (a["h"], a["of"], a["n"], a["k"]) == (30, [iso(last - 27), iso(last)], 1, 1)
+    assert [(x["n"], x["sp"], x["r7"] / x["sp"], x["r30"] / x["sp"]) for x in a["cost"]] == [(11200, 2800, pytest.approx(.45), pytest.approx(.495)), (11200, 2800, pytest.approx(.30), pytest.approx(.33))]
+    assert [(r["m"], r["me"], r["them"], r["n"]) for r in a["rows"]] == [(m, pytest.approx(x), pytest.approx(y), 25000) for m, x, y in (("d1", .24, .26), ("d7", .12, .13), ("d30", .07, .08))]
+
+
+def test_a_new_app_is_compared_on_its_first_seven_days_and_is_not_in_the_others_thirty(tmp_path, third):
+    w = world(tmp_path, fall=False, d7=dict(zip(ALL3, (.30, .45, .50))), apps=ALL3)
+    refile(w, "Demo Gallery", since=LAST - 29)                             # (its first user came the day after the last one with 30 finished days)
+    new, old = beside(w, "Demo Gallery", "Other Gallery")
+    assert (new["h"], new["of"]) == (7, [iso(LAST - 7 - 27), iso(LAST - 7)]) and len(new["cost"]) == 3 and {r["m"] for r in new["rows"]} == {"d1", "d7"}
+    assert all("r30" not in x for x in new["cost"]) and [x["me"] for x in new["cost"]] == [False, False, True]
+    assert old["h"] == 30 and old["of"][1] == iso(LAST - 30) and [x["id"] for x in old["cost"]] == [ID["Third Gallery"], ID["Other Gallery"]]
+    assert (new["n"], new["k"], old["n"], old["k"]) == (2, 2, 2, 1)        # (two others of the kind, one of them in these days)
+    assert state(w, *ALL3) == [{"id": "peer", "st": "watch"}, {"id": "peer", "st": "ok"}, {"id": "peer", "st": "ok"}]
+
+
+def test_the_cost_decides_which_days_and_without_it_the_return_days_do(tmp_path, third):
+    """One app is old and has no Google Ads, one is new and has them: the old one with ads stands beside the new one, by the cost of 7 days."""
+    w = world(tmp_path, fall=False, apps=ALL3)
+    noads(w, "Other Gallery")
+    refile(w, "Third Gallery", since=LAST - 29)
+    a, b = beside(w, "Demo Gallery", "Other Gallery")
+    assert a["h"] == 7 and {x["id"] for x in a["cost"]} == {ID["Demo Gallery"], ID["Third Gallery"]} and b["h"] == 30 and {r["m"] for r in b["rows"]} == {"d1", "d7", "d30"}
+    w = world(tmp_path / "2", fall=False)                                  # (nothing but return days, of the first seven)
+    noads(w, "Other Gallery", since=LAST - 29)
+    less = lambda r: r[:6] + [[1000] + [200] * 40] + r[7:]
+    refile(w, "Demo Gallery", site=less)
+    a, b = beside(w, "Demo Gallery", "Other Gallery")
+    assert [(g["h"], [r["m"] for r in g["rows"]], len(g["cost"])) for g in (a, b)] == [(7, ["d1", "d7"], 1)] * 2
+    assert state(w, "Demo Gallery", "Other Gallery") == [{"id": "peer", "st": "watch"}, {"id": "peer", "st": "ok"}]
+
+
+def test_an_app_too_new_to_compare_is_still_an_app_of_this_kind(tmp_path):
+    for since, n, why in ((TODAY - 12, 1, "few"), (TODAY + 1, 0, "alone")):
+        w = world(tmp_path / str(n), fall=False, apps=("Demo Gallery", "Other Gallery") if n else ("Demo Gallery", "Quiet Notes"))
+        if n:
+            noads(w, "Other Gallery", since=since)
+        assert beside(w, "Demo Gallery")[0]["n"] == n and state(w, "Demo Gallery") == [{"id": "peer", "st": "nodata", "why": why}]
+        assert state(w, "Other Gallery" if n else "Quiet Notes") == [dict({"id": "peer", "st": "nodata"}, **({"why": why} if n else {}))]
+
+
+def test_one_period_for_every_app_when_one_is_behind(tmp_path, third):
+    """One or two weeks behind: every app on that week. Three weeks: that one alone is out, the others stay on the newest."""
+    last = LAST - 30
+    for back in (7, 14, 21):
+        w = world(tmp_path / str(back), fall=False, apps=ALL3)
+        refile(w, "Other Gallery", fthru=iso(FIN - back))
+        got, late = beside(w, *ALL3), back == 21
+        assert [g["of"][1] for g in got] == [iso(last - back * (not late))] * 3 and [(g["n"], g["k"]) for g in got] == [(2, 1 if late and i != 1 else 2) for i in range(3)]
+        assert [{x["id"] for x in g["cost"]} for g in got] == [{ID[n] for n in ALL3 if n != "Other Gallery" or not late}] * 3
+        assert [len(g["rows"]) for g in got] == [3, 0 if late else 3, 3]
+
+
+def test_an_app_with_old_numbers_moves_no_week_and_its_country_rows_count(tmp_path, third):
+    w = world(tmp_path, fall=False, apps=ALL3)
+    refile(w, "Other Gallery", fthru=iso(FIN - 14), newest=iso(TODAY - cb.STALE - 1))       # (no news of it for over a week: nothing is said of it)
+    a, b = beside(w, "Demo Gallery", "Other Gallery")
+    assert (a["of"][1], a["n"], a["k"]) == (iso(LAST - 30), 1, 1) and (b["h"], b["n"], b["rows"], b["cost"]) == (None, 2, [], []) and "why" not in state(w, "Other Gallery")[0]
+    w = world(tmp_path / "2", fall=False)                                  # (only the country rows are two weeks behind, the ads users' are not)
+    refile(w, "Demo Gallery", fthru=iso(FIN - 14), paid={"fthru": iso(FIN)})
+    assert {g["of"][1] for g in beside(w, "Demo Gallery", "Other Gallery")} == {iso(LAST - 30 - 14)}
+
+
+def test_an_app_whose_own_read_is_days_behind_waits_with_the_week_before(tmp_path, monkeypatch):
+    """The app's own ads users' rows and its countries' are two reads. The first 3 days behind: its newest install days have a cost
+    and no income yet, and read as "less came back" (and as "Stop ads: all countries")."""
+    monkeypatch.setitem(globals(), "FIN", TODAY - 8)                        # (a Monday − 7: the very last final day counts)
+    own, seen = FIN - 3, {}
+    late = lambda r: r[:7] + [[v if v is None or ck.o(r[0]) + a <= own else None for v, a in zip(r[7], (0, 1, 3, 7, 14, 30, 60, 90, 180, 360))]] + r[8:]
+    for name, paid, f in (("level", {}, lambda r: r), ("behind", {"all": "cohort", "newest": iso(own + 7)}, late), ("cube", {"all": "cube", "newest": iso(FIN + 3)}, lambda r: r)):
+        w = world(tmp_path / name, fall=False, d7={"Demo Gallery": .30, "Other Gallery": .45})
+        refile(w, "Demo Gallery", paid=paid, own=f)
+        seen[name] = cb.paid(roi_build, KEY["Demo Gallery"])[2]
+        a, = beside(w, "Demo Gallery")
+        x, = [x for x in a["cost"] if x["me"]]
+        assert (x["r7"] / x["sp"], x["r30"] / x["sp"]) == (pytest.approx(.30), pytest.approx(.33)), name
+    assert seen == {"level": FIN, "behind": own, "cube": FIN}
+
+
 def test_the_middle_of_the_other_apps_and_only_apps_of_this_kind():
-    """By the share of the cost, never by the income: app c earns the least for a user, and is second."""
-    app = lambda i, cat, r7, sp=100.0, n=2000: {"id": i, "cat": cat, "peer": {}, "cost": r7 is not None and {"n": n, "sp": sp, "r7": r7} or None}
+    """By the share of the cost, never by the income: app c earns the least for a user, and is second. An app without numbers on that week is not there."""
+    wk, e = cb.monday(TODAY), cb.monday(TODAY) - 7 - 30
+    app = lambda i, cat, r30, sp=100.0, n=2000: {"id": i, "cat": cat, "wk": wk, "peer": {}, "cost": {e: r30 is not None and {"n": n, "sp": sp, "r7": 1.0, "r30": r30} or None}}
     G = [app("a", "gallery", 30.0), app("b", "gallery", 20.0), app("c", "gallery", 25.0, 50.0, 9000), app("d", "gallery", 60.0), app("e", "phone", 90.0), app("f", "gallery", None), app("g", None, 70.0), app("h", None, 80.0)]
-    assert [x["id"] for x in cb.costs(G[0], G)] == ["d", "c", "a", "b"] and cb.costs(G[6], G) == []
-    assert cb.behind(cb.costs(G[0], G)) == pytest.approx(.3 / .5 - 1) and cb.behind(cb.costs(G[0], G[:1])) is None and cb.behind([]) is None
+    a = cb.beside(G[0], G)
+    assert [x["id"] for x in a["cost"]] == ["d", "c", "a", "b"] and (a["n"], a["h"], a["of"][1]) == (4, 30, iso(e)) and cb.beside(G[6], G)["cost"] == []
+    assert cb.behind(a["cost"]) == pytest.approx(.3 / .5 - 1) and cb.behind(cb.beside(G[0], G[:1])["cost"]) is None and cb.behind([]) is None
     nothing = [app("a", "gallery", 0.0), app("b", "gallery", 0.0)]                                        # (no income anywhere: nothing to judge by)
-    assert cb.behind(cb.costs(nothing[0], nothing)) is None and cb.behind(cb.costs(nothing[0], nothing + G[3:4])) == -1
+    assert cb.behind(cb.beside(nothing[0], nothing)["cost"]) is None and cb.behind(cb.beside(nothing[0], nothing + G[3:4])["cost"]) == -1
 
 
 def test_an_app_with_few_installs_from_ads_is_not_compared_by_cost(tmp_path):

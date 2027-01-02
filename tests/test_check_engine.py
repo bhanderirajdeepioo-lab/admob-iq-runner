@@ -488,20 +488,21 @@ def test_other_apps_are_read_in_this_apps_countries():
     assert ck.peers(me, [{"d1": {"FR": (1, 5000)}}]) == []
 
 
-def test_the_cost_and_the_income_of_the_same_four_weeks():
-    """Installs, cost and income: all three of the newest 28 days whose first 7 days are final, no day more or less."""
-    e, p = T - ck.FIN - 7, ck.Paid(T - 60, 61)
-    lo, hi, rows = e - 27, e, []
-    for x in range(T - 60, T + 1):
-        inside = lo <= x <= hi
-        p.add(x, "sp", 10.0 if inside else 1000.0)
-        p.add(x, 7, 4.0 if inside else 1000.0)
+@pytest.mark.parametrize("H", (7, 30))
+def test_the_cost_and_the_income_of_the_same_four_weeks(H):
+    """Installs, cost and income, by day 7 and by day 30: all of the same 28 install days, no day more or less."""
+    e, p, rows = T - ck.FIN - H, ck.Paid(T - 100, 101), []
+    for x in range(T - 100, T + 1):
+        inside = e - 27 <= x <= e
+        for col, v in (("sp", 10.0), (7, 4.0), (30, 6.0)):
+            p.add(x, col, v if inside else 1000.0)
         rows.append([ck.iso(x), 900, 50 if inside else 7000, 10.0])
     p.sums()
-    assert ck.cost7(p, rows, T) == {"n": 1400, "sp": pytest.approx(280), "r7": pytest.approx(112)}
-    assert ck.cost7(p, [r[:3] + [None] if r[0] == ck.iso(hi) else r for r in rows], T)["n"] == 1350       # (a day of unknown cost)
-    assert ck.cost7(p, [[r[0], 900, 35, 10.0] for r in rows], T) is None                     # 980 installs: too few
-    assert ck.cost7(ck.Paid(T - 60, 61).sums(), rows, T) is None                             # no cost known
+    assert ck.cost_back(p, rows, e, H) == {"n": 1400, "sp": pytest.approx(280), "r7": pytest.approx(112), **({"r30": pytest.approx(168)} if H == 30 else {})}
+    assert ck.cost_back(p, [r[:3] + [None] if r[0] == ck.iso(e) else r for r in rows], e, H)["n"] == 1350     # (a day of unknown cost)
+    some = lambda k: [[r[0], 900, k if r[0] == ck.iso(e) else 36, 10.0] for r in rows]       # 27 × 36 and k on the last day
+    assert ck.cost_back(p, some(27), e, H) is None and ck.cost_back(p, some(28), e, H)["n"] == 1000           # 999 installs: too few
+    assert ck.cost_back(ck.Paid(T - 100, 101).sums(), rows, e, H) is None                    # no cost known
 
 
 # ── the line and the checks ──────────────────────────────────────────────────────────────────────────────────────────────

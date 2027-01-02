@@ -57,9 +57,9 @@ BODY = {
                                                                           {"a": "half", "c": "+", "r": .81, "h": 180, "s7": 200.0, "o": .89, "top": ["PL", "RO"], "n": 12}]},
         ret=[{"j": 1, "b": .3, "a": .303, "rel": .01, "n": 9000, "st": "ok", "since": None}, {"j": 30, "b": .08, "a": .05, "rel": -.375, "n": 9000, "st": "fell", "since": "2026-11-12"},
              {"j": 60, "b": .07, "a": .055, "rel": -.214, "n": 9000, "st": "ok", "since": None}, {"j": 7, "b": None, "a": None, "rel": None, "n": 0, "st": "nodata", "since": None}],
-        peer={"cat": "gallery", "n": 1, "rows": [{"m": "d30", "me": .05, "them": .07, "rel": -.286, "cov": .9, "n": 5000}], "cost": [
-            {"id": IDS[4], "me": False, "n": 1000, "sp": 100.0, "r7": 90.0, "cc": [["CA", 1.0]]}, {"id": "gone", "me": False, "n": 1000, "sp": 100.0, "r7": 80.0, "cc": [["CA", 1.0]]},
-            {"id": IDS[0], "me": True, "n": 2000, "sp": 240.0, "r7": 120.0, "cc": [["IN", .452], ["US", .055]]}, {"id": IDS[5], "me": False, "n": 4000, "sp": 800.0, "r7": 320.0, "cc": []}]},
+        peer={"cat": "gallery", "n": 1, "h": 30, "of": ["2026-10-25", "2026-11-21"], "rows": [{"m": "d30", "me": .05, "them": .07, "rel": -.286, "cov": .9, "n": 5000}], "cost": [
+            {"id": IDS[4], "me": False, "n": 1000, "sp": 100.0, "r7": 90.0, "r30": 99.0, "cc": [["CA", 1.0]]}, {"id": "gone", "me": False, "n": 1000, "sp": 100.0, "r7": 80.0, "r30": 98.0, "cc": [["CA", 1.0]]},
+            {"id": IDS[0], "me": True, "n": 2000, "sp": 240.0, "r7": 120.0, "r30": 180.0, "cc": [["IN", .452], ["US", .055]]}, {"id": IDS[5], "me": False, "n": 4000, "sp": 800.0, "r7": 320.0, "r30": 480.0, "cc": []}]},
         past=[{"id": "e:old:2026-08-01", "k": "old", "x": None, "since": "2026-08-01", "first": "2026-08-04", "last": "2026-09-01", "b": 100.0, "a": 60.0, "ans": None, "res": "right"}]),
     B: app(B, "raise", [{"a": "raise", "cc": ["IN"], "s7": 1000.0, "lost": None}], money={"st": "mixed", "r180": 1.8, "h": 180, "s7": 1500.0, "rows": [{"a": "raise", "c": "IN", "r": 1.6, "h": 90, "s7": 1000.0}]}),
     C: app(C, "trial", [{"a": "trial", "day": 20, "of": 45, "r7": .2}], money={"st": "trial", "rows": [], "r180": .3, "h": 0, "s7": 50.0},
@@ -79,7 +79,9 @@ EXTRA = {
     "new": app(A, "ok", [], ev=[dict(SEEN, since="2026-11-19", kind="unknown", id="e:new:2026-11-19", m=[{"k": "new", "b": 900.0, "a": 500.0, "rel": -.444}])]),
     "day60": app(A, "ok", [], ret=[{"j": 60, "b": .07, "a": .055, "rel": -.214, "n": 9000, "st": "ok", "since": None}],
                  peer={"cat": "gallery", "n": 3, "rows": [{"m": "d1", "me": .301, "them": .3, "rel": .003, "cov": .9, "n": 5000}]}),
-    "three": app(A, "ok", [], peer={"cat": "gallery", "n": 2, "rows": [], "cost": [{"id": i, "me": i == IDS[0], "n": 1000, "sp": 100.0, "r7": r, "cc": []} for i, r in ((IDS[1], 60.0), (IDS[5], 50.0), (IDS[0], 8.2))]}),
+    "three": app(A, "ok", [], peer={"cat": "gallery", "n": 2, "h": 7, "of": ["2026-11-17", "2026-12-14"], "rows": [], "cost": [{"id": i, "me": i == IDS[0], "n": 1000, "sp": 100.0, "r7": r, "cc": []} for i, r in ((IDS[4], 90.0), (IDS[1], 60.0), (IDS[5], 50.0), (IDS[0], 8.2))]}),
+    "alike": app(A, "ok", [], peer={"cat": "gallery", "n": 3, "k": 1, "h": 7, "of": ["2026-11-17", "2026-12-14"], "rows": [{"m": "d1", "me": .3, "them": .3, "rel": 0, "cov": .9, "n": 5000}],
+                                     "cost": [{"id": i, "me": i == IDS[0], "n": 1000, "sp": 100.0, "r7": r, "cc": []} for i, r in ((IDS[1], 50.4), (IDS[5], 49.9), (IDS[0], 8.2))]}),
     "noown": app(A, "ok", [], peer={"cat": "gallery", "n": 1, "rows": [{"m": "d1", "me": .3, "them": .2, "rel": .5, "cov": .9, "n": 5000}], "cost": [{"id": IDS[5], "me": False, "n": 4000, "sp": 800.0, "r7": 320.0, "cc": []}]}),
     "nopeer": app(A, "ok", [], peer={"cat": "gallery", "n": 1, "rows": [{"m": "d1", "me": .3, "them": .3, "rel": 0, "cov": .9, "n": 5000}], "cost": [{"id": IDS[0], "me": True, "n": 4000, "sp": 800.0, "r7": 320.0, "cc": []}]}),
     "little": app(A, "ok", [], peer={"cat": "gallery", "n": 2, "rows": [], "cost": []}),
@@ -312,25 +314,29 @@ def test_day_60_alone_judges_nothing_and_no_difference_is_the_same(rep):
 def test_return_days_and_the_same_kind_of_apps(rep):
     t = text(rep["open"][A])
     assert "🔴 Day 30 return 8.0% → 5.0% Day Before Now Change Day 1 30% 30% same Day 30 8.0% 5.0% −38% since 12 Nov Day 60 7.0% 5.5% −21%" in t
-    assert "Day 30 return 5.0% 7.0% −29% Return: same countries on both sides, new users of the last 4 finished weeks. Only 1 other app, so take it as a hint." in t
+    assert "Of 100 new users who came 25 Oct to 21 Nov, how many opened the app again: This app Others Difference Day 30 return 5.0% 7.0% −29% Return: the same countries on both sides. Only 1 other app, so take it as a hint." in t
     assert "No other app of this kind to compare with." in text(rep["open"][C])
 
 
 def test_apps_of_a_kind_by_the_share_of_the_ad_cost_that_came_back(rep):
     """Owner, 1 Jan 2027: for 1,000 users the income, the cost and how much of it came back, app by app, with the countries the app is
     mostly in. An app hidden in Settings, or not on the dashboard, is not there."""
-    t, w = text(rep["open"][A]), {k: text(rep["words"][k]["panel"]) for k in ("three", "noown", "nopeer", "little", "oneof", "older")}
-    assert "Against your other gallery app: 50% of the ad cost back in 7 days, the other 40%; lower Day 30 return −29% For 1,000 users from Google Ads, in their first 7 days:" in t
-    assert t.index("Cost back Demo Gallery") < t.index("Of 100 new users, how many opened the app again: This app Others") and "opened the app again" not in w["three"]   # (money, then people)
-    assert "App Income Ad cost Cost back Demo Gallery (this app) $60 $120 50% Mostly in: 🇮🇳 India 45% 🇺🇸 United States 6% Losing Gallery $80 $200 40% Users who came" in t
+    t, w = text(rep["open"][A]), {k: text(rep["words"][k]["panel"]) for k in ("three", "noown", "nopeer", "little", "oneof", "older", "alike")}
+    assert "Against your other gallery app: 75% of the ad cost back in 30 days, the other 60%; lower Day 30 return −29% For 1,000 users from Google Ads who came 25 Oct to 21 Nov:" in t
+    assert t.index("Cost back in 30 days Demo Gallery") < t.index("Of 100 new users who came 25 Oct to 21 Nov, how") and "opened the app again" not in w["three"]   # (money, then people)
+    assert "App Income in 7 days Ad cost Cost back in 7 days Cost back in 30 days Demo Gallery (this app) $60 $120 50% 75% Mostly in: 🇮🇳 India 45% 🇺🇸 United States 6% Losing Gallery $80 $200 40% 60% All numbers are of the same users: the newest 4 weeks with 30 finished days. Not listed: apps with under 1,000 of them, or whose cost or income is not known yet." in t
+    assert "Ad cost Cost back in 7 days" in w["three"] and "Cost back in 30 days" not in w["three"]                                     # (a new app: one group of users all the same)
     assert "Canada" not in t and "Hidden App" not in t[t.index("App Income"):]
-    assert "Against your other gallery apps: 8.2% of the ad cost back in 7 days, others 50% to 60% For 1,000" in w["three"] and "Not listed: apps with under 1,000 of them, or whose income is not known yet." in w["three"] and "Mostly in" not in w["three"] and "Return:" not in w["three"]
-    why = "Ad cost is not compared. It needs 1,000 installs from Google Ads with known income in the last 4 finished weeks, in this app and in one more of this kind."
+    assert "Against your other gallery apps: 8.2% of the ad cost back in 7 days, others 50% to 60% For 1,000 users from Google Ads who came 17 Nov to 14 Dec:" in w["three"] and "No 30 days yet: they need 1,000 users from Google Ads in the same 4 weeks, with 30 finished days and a known cost, in this app and in one more of this kind. Not listed" in w["three"] and "Mostly in" not in w["three"] and "Return:" not in w["three"]
+    why = "Ad cost is not compared. It needs 1,000 installs from Google Ads with known cost and income in the same 4 weeks, in this app and in one more of this kind."
     assert "Against your other gallery app: higher Day 1 return +50% " + why in w["noown"] and "Losing Gallery" not in w["noown"]      # (true for few installs, for
     assert "Against your other gallery app: about the same " + why in w["nopeer"]                                                     # no income yet, for no other app)
-    assert "Against your other gallery apps: 30% of the ad cost back in 7 days, one of them 60% For 1,000" in w["oneof"]
-    assert "Your other gallery apps: not enough data to compare." in w["little"]
-    assert "Against your other gallery apps: about the same Of 100 new users, how many opened the app again: This app Others Difference Day 7 return 10% 10% same" in w["older"]      # (a file from before)
+    assert "Against your other gallery apps: 30% of the ad cost back in 7 days, one of them 60% For 1,000 users from Google Ads who came in the last 4 finished weeks: App" in w["oneof"] and "Not listed" in w["oneof"] and "30 days" not in w["oneof"]      # (a file from before)
+    assert "8.2% of the ad cost back in 7 days, others 50% For" in w["alike"] and "Only 1 other app, so take it as a hint." in w["alike"]       # (three other apps, one of them in the return days)
+    assert 'ck-cmp ck-c4"' in rep["open"][A] and "ck-c4" not in rep["words"]["three"]["panel"]
+    assert ".ck-c4 tr{grid-template-columns:repeat(4," in open(os.path.join(ROOT, "frontend", "index.html"), encoding="utf-8").read()                                       # (a phone: the four numbers in one line)
+    assert "Not enough data to compare with your other gallery apps." in w["little"]
+    assert "Against your other gallery apps: about the same Of 100 new users who came in the last 4 finished weeks, how many opened the app again: This app Others Difference Day 7 return 10% 10% same" in w["older"]      # (a file from before)
     assert "Ad cost" not in w["older"] and "Income in 7 days" not in w["older"]
 
 

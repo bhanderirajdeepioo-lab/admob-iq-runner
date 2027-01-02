@@ -851,15 +851,15 @@ def peers(me, others):
     return rows
 
 
-def cost7(app, rows, t):
-    """What the Google Ads installs of back()'s newest 28 days cost and what those users earned in their first 7 days → {"n":
-    installs, "sp", "r7": US$}, or None: under 1,000 installs, too few to compare. rows = the app's own ROI rows.
-    Apps are held against each other by r7 ÷ sp (owner, 1 Jan 2027: "1000 user ma … ak ma 10000 rs and kharcha same 50% cover
+def cost_back(app, rows, e, H):
+    """What the Google Ads installs of the 28 days to e cost and what those same users earned by day 7 and by day H → {"n":
+    installs, "sp", "r7", "r30" (H = 30): US$}, or None: under 1,000 installs, too few to compare. rows = the app's own ROI rows.
+    Apps are held against each other by income ÷ sp (owner, 1 Jan 2027: "1000 user ma … ak ma 10000 rs and kharcha same 50% cover
     thai chhe and biji app ma 12000 aave chhe kharacha same 40%"): a user in the USA brings more than one in India, and costs
     more too, so income alone says only where the users are."""
-    e = t - FIN - 7
-    n, sp = sum(r[2] or 0 for r in rows if len(r) > 3 and r[3] and e - 28 < o(r[0]) <= e), app.win("sp", e - 27, e)
-    return {"n": n, "sp": sp, "r7": app.win(7, e - 27, e)} if n >= 1000 and sp > 0 else None
+    n = sum(r[2] or 0 for r in rows if len(r) > 3 and r[3] and e - 28 < o(r[0]) <= e)
+    sp = app.win("sp", e - 27, e)
+    return {"n": n, "sp": sp, **{"r%d" % d: app.win(d, e - 27, e) for d in (7, H)}} if n >= 1000 and sp > 0 else None
 
 
 # ── the line and the checks ──────────────────────────────────────────────────────────────────────────────────────────────
